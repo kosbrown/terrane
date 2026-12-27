@@ -10,7 +10,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use terrane_app_core::edits::{Edit, Transaction};
-use terrane_core::data::{Connect, PortKind};
+use terrane_app_core::guide::chains::Chains;
+use terrane_app_core::wiring;
 use terrane_core::graph::{Edge, GraphDoc, GraphOp, GraphPatch, NodeDoc, NodeId, PortRef};
 use terrane_core::registry::Registry;
 use terrane_core::spec::NodeSpec;
@@ -188,35 +189,17 @@ pub fn toggle_favourite(favourites: &mut Vec<String>, type_id: &str) -> bool {
     }
 }
 
-/// The ports of a spec that the library's auto-wiring uses: the primary output of `from` (else
-/// its first output) to the primary input of `to` (else its first input that fits).
-pub fn auto_link(from: &NodeSpec, to: &NodeSpec) -> Option<(&'static str, &'static str)> {
-    let out = from
-        .primary
-        .and_then(|(_, o)| from.output(o))
-        .or_else(|| from.outputs.first())?;
-    let fits = |k: PortKind| out.kind.connect_to(k) != Connect::NeedsConvert;
-    if let Some((i, _)) = to.primary
-        && let Some(inp) = to.input(i)
-        && fits(inp.kind)
-    {
-        return Some((out.id, inp.id));
-    }
-    to.inputs
-        .iter()
-        .find(|i| fits(i.kind))
-        .map(|i| (out.id, i.id))
-}
-
 /// The result of planning an insert.
 #[derive(Debug)]
 pub struct InsertPlan {
-    /// One undo step: add the node (and the wire from `after`).
+    /// One undo step: add the node (and its wires).
     pub tx: Transaction,
     /// The id the new node gets.
     pub id: NodeId,
     /// The wire made from the previous node, if any.
     pub wired: Option<Edge>,
+    /// What to tell the user about the inputs ([`wiring::message`]).
+    pub message: Option<String>,
 }
 
 /// Distance between an inserted node and the node it follows, in canvas units.
@@ -248,24 +231,29 @@ fn insert_pos(graph: &GraphDoc, after: Option<NodeId>, pos: Option<[f32; 2]>) ->
 }
 
 /// Plan inserting a node of `spec` after `after` (the selected node): the new node is placed
-/// right of it (or at `pos`) and its fitting input is wired from `after`'s output.
+/// right of it (or at `pos`) and its fitting input is wired from `after`'s output. With
+/// `connect_all`, its other inputs with one clear source are wired too (the rules of [`wiring`]).
 pub fn plan_insert(
     graph: &GraphDoc,
     registry: &Registry,
     spec: &'static NodeSpec,
     after: Option<NodeId>,
     pos: Option<[f32; 2]>,
+    connect_all: bool,
 ) -> InsertPlan {
     let id = NodeId(graph.next_id);
     let prev = after.and_then(|a| graph.nodes.get(&a).map(|n| (a, n)));
     let p = insert_pos(graph, after, pos);
     let mut node = NodeDoc::new(spec.type_id);
     node.pos = p;
-    let mut tx = Transaction::new(format!("Add {}", spec.label)).with(Edit::AddNode { id, node });
+    let mut tx = Transaction::new(format!("Add {}", spec.label)).with(Edit::AddNode {
+        id,
+        node: node.clone(),
+    });
     let mut wired = None;
     if let Some((a, n)) = prev
         && let Some(from) = registry.spec(&n.type_id)
-        && let Some((o, i)) = auto_link(from, spec)
+        && let Some((o, i)) = wiring::first_link(Chains::builtin(), from, spec)
     {
         let e = Edge {
             from: PortRef::new(a, o),
@@ -275,7 +263,21 @@ pub fn plan_insert(
         tx.push(Edit::Connect(e.clone()));
         wired = Some(e);
     }
-    InsertPlan { tx, id, wired }
+    let mut message = None;
+    if let Some((a, _)) = prev.filter(|_| connect_all) {
+        let patch = wiring::add_patch(id, node, wired.as_ref());
+        let (wires, text) = wiring::complete(graph, registry, &patch, id, &[a]);
+        for e in wires {
+            tx.push(Edit::Connect(e));
+        }
+        message = text;
+    }
+    InsertPlan {
+        tx,
+        id,
+        wired,
+        message,
+    }
 }
 
 /// Builds a preset's chain for a document: nodes with ids from `doc.next_id`, stages wired in
@@ -395,7 +397,7 @@ pub fn plan_preset(
     if let Some(a) = after
         && let Some(n) = graph.nodes.get(&a)
         && let (Some(from), Some(to)) = (registry.spec(&n.type_id), registry.spec(&first_type))
-        && let Some((o, i)) = auto_link(from, to)
+        && let Some((o, i)) = wiring::first_link(Chains::builtin(), from, to)
     {
         let e = Edge {
             from: PortRef::new(a, o),
@@ -409,6 +411,7 @@ pub fn plan_preset(
         tx,
         id: *last,
         wired,
+        message: None,
     })
 }
 
@@ -598,14 +601,14 @@ mod tests {
         let r = reg();
         let mut g = GraphDoc::default();
         let noise_spec = r.spec("trial.noise").unwrap();
-        let first = plan_insert(&g, &r, noise_spec, None, None);
+        let first = plan_insert(&g, &r, noise_spec, None, None, true);
         assert!(first.wired.is_none());
         assert_eq!(first.id, NodeId(g.next_id));
         let mut n = NodeDoc::new("trial.noise");
         n.pos = [10.0, 20.0];
         let a = g.add_node(n);
         let blur = r.spec("trial.blur").unwrap();
-        let p = plan_insert(&g, &r, blur, Some(a), None);
+        let p = plan_insert(&g, &r, blur, Some(a), None, true);
         let e = p.wired.clone().expect("wired");
         assert_eq!(e.from, PortRef::new(a, "height"));
         assert_eq!(e.to, PortRef::new(p.id, "height"));
@@ -617,15 +620,19 @@ mod tests {
         }
         // a node without a fitting input is added without a wire
         let masks = r.spec("trial.masks").unwrap();
-        assert!(plan_insert(&g, &r, masks, Some(a), None).wired.is_none());
+        assert!(
+            plan_insert(&g, &r, masks, Some(a), None, true)
+                .wired
+                .is_none()
+        );
         // an explicit position is kept, a taken one is shifted
-        let p = plan_insert(&g, &r, blur, None, Some([10.0, 20.0]));
+        let p = plan_insert(&g, &r, blur, None, Some([10.0, 20.0]), true);
         match &p.tx.edits[0] {
             Edit::AddNode { node, .. } => assert_eq!(node.pos, [34.0, 44.0]),
             other => panic!("{other:?}"),
         }
         // with no selection the node goes below the others
-        let p = plan_insert(&g, &r, blur, None, None);
+        let p = plan_insert(&g, &r, blur, None, None, true);
         match &p.tx.edits[0] {
             Edit::AddNode { node, .. } => assert_eq!(node.pos, [10.0, 20.0 + BELOW_STEP]),
             other => panic!("{other:?}"),
@@ -634,15 +641,16 @@ mod tests {
 
     #[test]
     fn auto_link_uses_primary_ports_and_kinds() {
+        let link = |from: &NodeSpec, to: &NodeSpec| wiring::first_link(Chains::builtin(), from, to);
         let r = reg();
         let noise = r.spec("trial.noise").unwrap();
         let stack = r.spec("trial.stack").unwrap();
         let points = r.spec("trial.points").unwrap();
         let masks = r.spec("trial.masks").unwrap();
-        assert_eq!(auto_link(noise, stack), Some(("height", "base")));
-        assert_eq!(auto_link(noise, points), Some(("height", "height")));
-        assert_eq!(auto_link(noise, masks), None);
-        assert_eq!(auto_link(masks, noise), None, "no inputs");
+        assert_eq!(link(noise, stack), Some(("height", "base")));
+        assert_eq!(link(noise, points), Some(("height", "height")));
+        assert_eq!(link(noise, masks), None);
+        assert_eq!(link(masks, noise), None, "no inputs");
         let e = LibraryEntry { spec: noise };
         assert_eq!(e.group(), "Trial");
     }

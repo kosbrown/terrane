@@ -11,15 +11,21 @@
 //!    fitting node that is not offered.
 //! 2. **The offer is ordered and stable.** By label, then type id; what the pop-up lists for an
 //!    empty query is the same list.
-//! 3. **Auto-connect follows one fixed rule.** Of the fitting ports of the new node, the primary
-//!    port wins, then a port of exactly the wire's kind, then any fitting port; ties go to the
-//!    first in card order. The pick must be that port, the plan must add one node and one wire
-//!    (no Convert node), and the wired graph must not gain a graph-check issue.
+//! 3. **The first wire follows one fixed rule.** Of the fitting ports of the new node, the primary
+//!    port wins, then (for a wire from an output) the port of the chains table, then a port with
+//!    the same label, then a port of exactly the wire's kind, then any fitting port; ties go to
+//!    the first in card order. The pick must be that port, the plan must add one node and one
+//!    wire (no Convert node), and the wired graph must not gain a graph-check issue.
+//! 4. **The wires of the other inputs are safe.** A second sweep adds every node type after every
+//!    node of a finished terrain and connects its other inputs. Every such wire must go to a free
+//!    single input that is no control, must fit without a Convert node, and must add no
+//!    graph-check issue; no wire that was there is gone.
 //!
-//! The rule is stated here independently of `ops::input_for` / `ops::output_for`, as a rank, so
+//! The rules are stated here independently of `terrane_app_core::wiring` and `ops`, as a rank, so
 //! the test does not just repeat the code under test. The planted tests feed the checks a wrong
 //! offer and a wrong wire and require a failure, so the sweep cannot pass vacuously.
 
+use terrane_app_core::guide::chains::Chains;
 use terrane_core::data::{Connect, PortKind};
 use terrane_core::graph::{Edge, GraphDoc, GraphIssue, GraphOp, GraphPatch, NodeDoc, NodeId};
 use terrane_core::registry::Registry;
@@ -115,9 +121,24 @@ fn all_drags(reg: &Registry) -> Vec<Drag> {
         .collect()
 }
 
-/// The fixed auto-connect rule: of the ports of `spec` on the far side that take the wire, the
-/// primary port ranks first, a port of exactly the wire's kind second, any other fitting port
-/// third; ties go to the first in card order. `None` when no port fits.
+/// True if the chains table has the wire from the dragged output to input `port` of `spec`.
+fn in_chains(spec: &NodeSpec, drag: &Drag, port: &str) -> bool {
+    Chains::builtin().chains.iter().any(|c| {
+        (c.from.type_id.as_str(), c.from.port.as_str()) == (drag.source.type_id, drag.port.id)
+            && (c.to.type_id.as_str(), c.to.port.as_str()) == (spec.type_id, port)
+    })
+}
+
+/// The same label, in any case and either spelling of color; "Mask" says only the kind.
+fn names_match(a: &str, b: &str) -> bool {
+    let word = |s: &str| s.to_ascii_lowercase().replace("colour", "color");
+    word(a) == word(b) && word(a) != "mask"
+}
+
+/// The fixed rule of the first wire: of the ports of `spec` on the far side that take the wire,
+/// the primary port ranks first; then, for a wire from an output, the port of the chains table
+/// and a port with the same label; then a port of exactly the wire's kind, then any other fitting
+/// port. Ties go to the first in card order. `None` when no port fits.
 fn rule_port(spec: &NodeSpec, drag: &Drag) -> Option<&'static str> {
     let side = drag.far_side();
     let primary = spec
@@ -128,12 +149,17 @@ fn rule_port(spec: &NodeSpec, drag: &Drag) -> Option<&'static str> {
         .enumerate()
         .filter(|(_, p)| drag.fits(p.kind))
         .min_by_key(|(card_row, p)| {
+            let new_input = side == Side::In && !p.framework;
             let rank = if Some(p.id) == primary {
                 0
-            } else if p.kind == drag.port.kind {
+            } else if new_input && in_chains(spec, drag, p.id) {
                 1
-            } else {
+            } else if new_input && names_match(p.label, drag.port.label) {
                 2
+            } else if p.kind == drag.port.kind {
+                3
+            } else {
+                4
             };
             (rank, *card_row)
         })
@@ -422,4 +448,173 @@ fn a_planted_wire_to_another_port_fails_the_check() {
     let problems = check_auto_connect(&drag, spec, &plan);
     assert_eq!(problems.len(), 1, "{problems:?}");
     assert!(problems[0].contains("the rule says"), "{problems:?}");
+}
+
+/// The terrain of lesson 4, finished: every kind of node that makes, changes or shows ground.
+fn finished_terrain(reg: &Registry) -> GraphDoc {
+    let types = [
+        "landform.landform",
+        "erosion.hydraulic_erosion",
+        "erosion.thermal_erosion",
+        "water.water_bodies",
+        "color.palette_map",
+        "color.water_tint",
+        "basic.output",
+        "datamaps.slope",
+        "path.path",
+        "surface.rock_layers",
+    ];
+    let wires = [
+        (0, "height", 9, "height"),
+        (9, "height", 1, "height"),
+        (1, "height", 2, "height"),
+        (2, "height", 3, "height"),
+        (3, "height", 4, "value"),
+        (1, "flow", 4, "flow"),
+        (4, "color", 5, "color"),
+        (3, "water_depth", 5, "water_depth"),
+        (3, "height", 6, "height"),
+        (5, "color", 6, "color"),
+        (2, "height", 7, "height"),
+    ];
+    let mut g = GraphDoc::new();
+    for (i, t) in types.iter().enumerate() {
+        let mut n = NodeDoc::new(t);
+        n.pos = [i as f32 * 240.0, 0.0];
+        g.add_node(n);
+    }
+    for (a, ap, b, bp) in wires {
+        let e = Edge {
+            from: terrane_core::graph::PortRef::new(NodeId(a), ap),
+            to: terrane_core::graph::PortRef::new(NodeId(b), bp),
+            slot: 0,
+        };
+        g.connect(e).expect("test wire");
+    }
+    assert!(g.check(reg).is_empty(), "{:?}", g.check(reg));
+    g
+}
+
+/// Problems of the wires that `plan` makes after its first `first` operations, in graph `g`.
+fn check_extra_wires(reg: &Registry, g: &GraphDoc, first: usize, plan: &Plan) -> Vec<String> {
+    let new_id = NodeId(g.next_id);
+    let mut after = g.clone();
+    let mut problems = Vec::new();
+    let mut apply = |after: &mut GraphDoc, ops: &[GraphOp]| {
+        let patch = GraphPatch { ops: ops.to_vec() };
+        if let Err(e) = patch.apply(after) {
+            problems.push(format!("the plan does not apply: {e}"));
+        }
+    };
+    apply(&mut after, &plan.ops[..first]);
+    let before = after.clone();
+    apply(&mut after, &plan.ops[first..]);
+    let spec = reg.spec(&before.nodes[&new_id].type_id).expect("installed");
+    let makes_ground = spec
+        .primary
+        .and_then(|(_, o)| spec.output(o))
+        .or(spec.outputs.first())
+        .is_some_and(|o| o.kind == PortKind::Height);
+    for op in &plan.ops[first..] {
+        let GraphOp::Connect(e) = op else {
+            problems.push(format!("{op:?} is not a new wire"));
+            continue;
+        };
+        let name = format!("{}: {:?} -> {}", spec.type_id, e.from, e.to.port);
+        let Some(input) = spec.input(&e.to.port).filter(|_| e.to.node == new_id) else {
+            problems.push(format!("{name} is not an input of the new node"));
+            continue;
+        };
+        if input.variadic || input.kind == PortKind::Masks {
+            problems.push(format!("{name} takes many wires or many masks"));
+        }
+        if !input.required && makes_ground && spec.category != "render" {
+            problems.push(format!("{name} is a control"));
+        }
+        if before.edges.iter().any(|x| x.to == e.to) {
+            problems.push(format!("{name} has a wire"));
+        }
+    }
+    problems.extend(
+        before
+            .edges
+            .iter()
+            .filter(|e| !after.edges.contains(e))
+            .map(|e| format!("{}: {e:?} is gone", spec.type_id)),
+    );
+    let known = before.check(reg);
+    problems.extend(
+        after
+            .check(reg)
+            .into_iter()
+            .filter(|i| !known.contains(i))
+            .map(|i| format!("{}: new issue {:?}", spec.type_id, i.msg)),
+    );
+    problems
+}
+
+/// Where a new node can go in `g`: after each node, on each wire and before each free input.
+fn places(reg: &Registry, g: &GraphDoc) -> Vec<Pending> {
+    let port = terrane_core::graph::PortRef::new;
+    let mut v: Vec<Pending> = g.edges.iter().cloned().map(Pending::Wire).collect();
+    for (id, n) in &g.nodes {
+        v.push(Pending::Node(*id));
+        let spec = reg.spec(&n.type_id).expect("installed");
+        for o in model::outputs(spec) {
+            v.push(Pending::FromOutput(port(*id, o.id)));
+        }
+        for i in model::inputs(spec) {
+            v.push(Pending::FromInput(port(*id, i.id)));
+        }
+    }
+    v
+}
+
+#[test]
+fn the_other_inputs_of_every_node_get_safe_wires() {
+    let reg = shipping_registry();
+    let g = finished_terrain(&reg);
+    let (mut adds, mut wires) = (0, 0);
+    let mut problems = Vec::new();
+    for pending in places(&reg, &g) {
+        let start = ops::start_nodes(&g, &pending).expect("not a loose node");
+        for spec in ops::addable(&reg, &g, &pending) {
+            // a wire into an input that would make a loop is refused before this step
+            let Ok(mut plan) = ops::plan_add(&g, &reg, spec.type_id, DROP_POS, &pending) else {
+                continue;
+            };
+            let first = plan.ops.len();
+            ops::connect_inputs(&g, &reg, &mut plan, &start);
+            adds += 1;
+            wires += plan.ops.len() - first;
+            problems.extend(
+                check_extra_wires(&reg, &g, first, &plan)
+                    .into_iter()
+                    .map(|p| format!("{pending:?}: {p}")),
+            );
+        }
+    }
+    eprintln!("quick-add sweep: {adds} adds to a terrain, {wires} more wires");
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+    assert!(wires > 100, "the sweep saw almost no wires");
+}
+
+#[test]
+fn a_planted_wire_to_a_control_fails_the_check() {
+    let reg = shipping_registry();
+    let g = finished_terrain(&reg);
+    let after = Pending::Node(NodeId(2));
+    let mut plan = ops::plan_add(&g, &reg, "erosion.hydraulic_erosion", DROP_POS, &after)
+        .expect("Hydraulic Erosion after Thermal Erosion");
+    let first = plan.ops.len();
+    ops::connect_inputs(&g, &reg, &mut plan, &[NodeId(2)]);
+    assert_eq!(plan.ops.len(), first, "every other input is a control");
+    plan.ops.push(GraphOp::Connect(Edge {
+        from: terrane_core::graph::PortRef::new(NodeId(9), "hardness"),
+        to: terrane_core::graph::PortRef::new(NodeId(g.next_id), "hardness"),
+        slot: 0,
+    }));
+    let problems = check_extra_wires(&reg, &g, first, &plan);
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(problems[0].contains("is a control"), "{problems:?}");
 }
