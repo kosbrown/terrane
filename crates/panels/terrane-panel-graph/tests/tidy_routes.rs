@@ -13,11 +13,14 @@ mod common;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use common::*;
 use egui::{Context, Pos2, Rect, pos2, vec2};
 use terrane_app_core::automation::state_json;
 use terrane_app_core::core::AppCore;
+use terrane_app_core::edits::{Edit, Transaction};
+use terrane_app_core::state::AppState;
 use terrane_app_core::state::document::Document;
 use terrane_core::graph::{Edge, GraphDoc, NodeDoc, NodeId, PortRef, links};
 use terrane_core::params::ParamValue;
@@ -25,7 +28,7 @@ use terrane_core::project::format::Project;
 use terrane_core::registry::Registry;
 use terrane_panel_graph::card_preview::{PreviewMode, PreviewModes};
 use terrane_panel_graph::model::{self, Geometry, Side};
-use terrane_panel_graph::route::{self, CLEAR, LANE_GAP, Route};
+use terrane_panel_graph::route::{self, CLEAR, LANE_GAP, Route, Routes, TIGHT};
 use terrane_panel_graph::tidy::tidy;
 use terrane_panel_graph::view::{self, View};
 use terrane_ui_kit::hit::HitRegistry;
@@ -217,8 +220,19 @@ fn lanes(edges: &[Edge], routes: &[Option<Route>]) -> Vec<(PortRef, [f32; 2], f3
     out
 }
 
+/// The routes as the panel makes them for the document `g`.
+fn panel_routes(g: &GraphDoc, reg: &Arc<Registry>, look: &Look) -> Routes {
+    let mut app = AppState::new(reg.clone());
+    let mut p = Project::new("Test");
+    p.graph = g.clone();
+    app.replace_document(Document::from_project(p, None));
+    let mut routes = Routes::default();
+    routes.update(&app, &look.open, &look.previews, None);
+    routes
+}
+
 /// Every rule for the graph `g` after Tidy, for one look of its cards.
-fn check_tidied(what: &str, g: &GraphDoc, reg: &Registry, look: &Look) {
+fn check_tidied(what: &str, g: &GraphDoc, reg: &Arc<Registry>, look: &Look) {
     let g = tidied(g, reg, look);
     let geo = look.geo(&g, reg);
     // no card on another card or on its note line
@@ -234,18 +248,26 @@ fn check_tidied(what: &str, g: &GraphDoc, reg: &Registry, look: &Look) {
         let bad = routed_crossings(&geo, &g.edges, &routes, zoom);
         assert!(bad.is_empty(), "{what}: {bad:#?}\n{g:#?}");
     }
-    let known = g.edges.iter().zip(&routes);
-    let known = known.filter_map(|(e, r)| Some((e, r.as_ref()?)));
-    assert_eq!(route::under_cards(&geo, known), 0, "{what}: the probe");
     let hidden = links::hidden_edges(&g);
     for e in &hidden {
         let x = |id: NodeId| g.nodes[&id].pos[0];
         assert!(x(e.from.node) < x(e.to.node), "{what}: link {e:?}");
     }
-    let one = |e: &Edge| route::route_one(&geo, &e.from, &e.to);
-    let linked: Vec<Option<Route>> = hidden.iter().map(one).collect();
-    let bad = routed_crossings(&geo, &hidden, &linked, 1.0);
-    assert!(bad.is_empty(), "{what}: hidden links {bad:?}");
+    // the routes that the panel draws: every wire and every link has one
+    let made = panel_routes(&g, reg, look);
+    let wires: Vec<_> = made.wires_of(&g.edges).map(|(_, r)| r.clone()).collect();
+    let known: Vec<_> = routes.iter().flatten().cloned().collect();
+    assert_eq!(wires, known, "{what}: the wires of the panel");
+    let (linked, drawn): (Vec<Edge>, Vec<Option<Route>>) = made
+        .links()
+        .map(|(e, r)| (e.clone(), Some(r.clone())))
+        .unzip();
+    assert_eq!(linked, hidden, "{what}: a link without a route");
+    for zoom in [0.25, 0.5, 1.0, 2.0] {
+        let bad = routed_crossings(&geo, &linked, &drawn, zoom);
+        assert!(bad.is_empty(), "{what}: hidden links {bad:#?}");
+    }
+    assert_eq!(made.wires_under_cards(), 0, "{what}: the probe");
     // lanes: clear of the cards, one for each output port, apart from those of other ports
     let lanes = lanes(&g.edges, &routes);
     for (i, (port, x, y)) in lanes.iter().enumerate() {
@@ -273,7 +295,7 @@ fn check_tidied(what: &str, g: &GraphDoc, reg: &Registry, look: &Look) {
 
 #[test]
 fn no_wire_goes_under_a_card_in_any_template_after_tidy() {
-    let reg = shipping_registry();
+    let reg = Arc::new(shipping_registry());
     let all = templates();
     assert!(all.len() >= 13, "{} templates", all.len());
     for (name, g) in &all {
@@ -392,7 +414,7 @@ fn random_graph(seed: u64, reg: &Registry) -> GraphDoc {
 
 #[test]
 fn no_wire_goes_under_a_card_in_random_graphs_after_tidy() {
-    let reg = shipping_registry();
+    let reg = Arc::new(shipping_registry());
     let look = Look::default();
     let (mut wires, mut plain, mut skips, mut hidden) = (0, 0, 0, 0);
     for seed in 0..GRAPHS {
@@ -447,42 +469,142 @@ fn routes_and_positions_do_not_depend_on_the_order_of_the_wires() {
     }
 }
 
+/// Whether a wire can go from `a` to the right to `b` and keep `margin` from the cards `blocks`
+/// above and below it. This search does not use the router. Every card and port is on a multiple
+/// of 8 pt, the width of the narrowest curve: in each strip of that width a wire can get to
+/// every height of a free gap that it is in.
+fn has_way(blocks: &[[f32; 4]], a: [f32; 2], b: [f32; 2], margin: f32) -> bool {
+    const STRIP: f32 = 8.0;
+    for x in [a[0], b[0]].iter().chain(blocks.iter().map(|c| &c[0])) {
+        assert_eq!(x % STRIP, 0.0, "a card or port off the strips");
+    }
+    let mut reach = vec![[a[1], a[1]]];
+    let mut x = a[0];
+    while x < b[0] {
+        let mut taken: Vec<[f32; 2]> = blocks
+            .iter()
+            .filter(|c| c[0] < x + STRIP && c[2] > x)
+            .map(|c| [c[1] - margin, c[3] + margin])
+            .collect();
+        taken.sort_by(|p, q| p[0].total_cmp(&q[0]));
+        let mut gaps = Vec::new();
+        let mut lo = f32::NEG_INFINITY;
+        for t in taken {
+            if t[0] >= lo {
+                gaps.push([lo, t[0]]);
+            }
+            lo = lo.max(t[1]);
+        }
+        gaps.push([lo, f32::INFINITY]);
+        gaps.retain(|g| reach.iter().any(|r| r[0] <= g[1] && g[0] <= r[1]));
+        reach = gaps;
+        x += STRIP;
+    }
+    reach.iter().any(|r| r[0] <= b[1] && b[1] <= r[1])
+}
+
+/// What became of the wires or links of graphs with a moved card.
+#[derive(Debug, Default)]
+struct Moved {
+    all: usize,
+    around: usize,
+    /// Under a card, and the input is left of the output.
+    backward: usize,
+    /// Under a card, and the cards leave no way to the input.
+    shut: usize,
+}
+
+impl Moved {
+    /// Count `wires`. One that goes to the right may be under a card only when there is no way.
+    fn count(&mut self, what: &str, geo: &Geometry<'_>, wires: &[(Edge, Route)]) {
+        let nodes = &geo.graph().nodes;
+        let blocks: Vec<[f32; 4]> = nodes.keys().filter_map(|id| geo.block_of(*id)).collect();
+        for (e, route) in wires {
+            self.all += 1;
+            self.around += usize::from(route.has_lanes());
+            let one = [Some(route.clone())];
+            let bad = routed_crossings(geo, std::slice::from_ref(e), &one, 1.0);
+            if bad.is_empty() {
+                continue;
+            }
+            assert!(!route.has_lanes(), "{what}: {bad:?}");
+            let (a, b) = (route.points()[0], route.points()[route.points().len() - 1]);
+            if b[0] <= a[0] {
+                self.backward += 1;
+            } else {
+                assert!(!has_way(&blocks, a, b, TIGHT), "{what}: has a way: {bad:?}");
+                self.shut += 1;
+            }
+        }
+    }
+}
+
 #[test]
-fn a_card_moved_after_tidy_pushes_wires_away_and_never_breaks_a_route() {
-    let reg = shipping_registry();
+fn a_wire_goes_under_a_moved_card_only_when_there_is_no_way_around() {
+    let reg = Arc::new(shipping_registry());
     let look = Look::default();
-    let (mut detours, mut wires, mut under) = (0, 0, 0);
+    let (mut wires, mut linked) = (Moved::default(), Moved::default());
+    let mut check = |what: &str, tidy: &GraphDoc, id: NodeId, r: &mut Rng, w: usize| {
+        let mut g = tidy.clone();
+        let at = [r.below(w) as f32 - 200.0, r.below(600) as f32 - 200.0];
+        g.nodes.get_mut(&id).expect("node").pos = model::snap(at);
+        let geo = look.geo(&g, &reg);
+        let made = panel_routes(&g, &reg, &look);
+        let routes: Vec<(Edge, Route)> = made
+            .wires_of(&g.edges)
+            .map(|(e, r)| (e.clone(), r.clone()))
+            .collect();
+        assert_eq!(
+            routes.len(),
+            g.edges.len(),
+            "{what}: a wire without a route"
+        );
+        for (e, route) in &routes {
+            let (a, b) = (route.points()[0], route.points()[route.points().len() - 1]);
+            assert_eq!(Some(a), geo.port_pos(&e.from, Side::Out), "{what}");
+            assert_eq!(Some(b), geo.port_pos(&e.to, Side::In), "{what}");
+        }
+        wires.count(what, &geo, &routes);
+        let hidden = links::hidden_edges(&g).len();
+        let links: Vec<(Edge, Route)> = made.links().map(|(e, r)| (e.clone(), r.clone())).collect();
+        assert_eq!(links.len(), hidden, "{what}: a link without a route");
+        linked.count(what, &geo, &links);
+    };
     for (name, g) in templates() {
         let tidy = tidied(&g, &reg, &look);
         let mut r = Rng(7);
         for id in tidy.nodes.keys() {
             for _ in 0..20 {
-                let mut g = tidy.clone();
-                let at = [r.below(2400) as f32 - 200.0, r.below(600) as f32 - 200.0];
-                g.nodes.get_mut(id).expect("node").pos = model::snap(at);
-                let geo = look.geo(&g, &reg);
-                let routes = route::routes(&geo, &g.edges);
-                wires += g.edges.len();
-                under += routed_crossings(&geo, &g.edges, &routes, 1.0).len();
-                // every wire that is not one plain curve is clear of the cards
-                for (e, route) in g.edges.iter().zip(&routes) {
-                    let route = route.as_ref().expect("route");
-                    let (a, b) = (route.points()[0], route.points()[route.points().len() - 1]);
-                    assert_eq!(Some(a), geo.port_pos(&e.from, Side::Out), "{name}");
-                    assert_eq!(Some(b), geo.port_pos(&e.to, Side::In), "{name}");
-                    if route.has_lanes() {
-                        detours += 1;
-                        let one = [Some(route.clone())];
-                        let edge = std::slice::from_ref(e);
-                        let bad = routed_crossings(&geo, edge, &one, 1.0);
-                        assert!(bad.is_empty(), "{name}: {bad:?}");
-                    }
-                }
+                check(&name, &tidy, *id, &mut r, 2400);
             }
         }
     }
-    println!("{wires} wires after a moved card: {detours} go around, {under} times under a card");
-    assert!(detours > 500, "{detours}");
+    // random graphs have links too
+    for seed in 0..100 {
+        let mut tidy = tidied(&random_graph(seed, &reg), &reg, &look);
+        let x0 = tidy
+            .nodes
+            .values()
+            .map(|n| n.pos[0])
+            .fold(f32::MAX, f32::min);
+        let y0 = tidy
+            .nodes
+            .values()
+            .map(|n| n.pos[1])
+            .fold(f32::MAX, f32::min);
+        for n in tidy.nodes.values_mut() {
+            n.pos = [n.pos[0] - x0, n.pos[1] - y0];
+        }
+        let mut r = Rng(seed);
+        let ids: Vec<NodeId> = tidy.nodes.keys().copied().collect();
+        for _ in 0..20 {
+            let id = ids[r.below(ids.len())];
+            check(&format!("seed {seed}"), &tidy, id, &mut r, 1400);
+        }
+    }
+    println!("after a moved card:\nwires {wires:?}\nlinks {linked:?}");
+    assert!(wires.around > 500 && wires.shut > 0, "{wires:?}");
+    assert!(linked.around > 20, "{linked:?}");
 }
 
 /// Two cards far apart with a wire, and cards on the wire at the given places.
@@ -555,6 +677,142 @@ fn a_wire_goes_past_one_card_and_falls_back_to_a_plain_curve() {
     let geo = look.geo(&g, &reg);
     let none = PortRef::new(NodeId(0), "no.such");
     assert!(route::route_one(&geo, &none, &g.edges[0].to).is_none());
+}
+
+/// Whether the only wire of `g` goes under a card.
+fn is_under(g: &GraphDoc) -> bool {
+    let reg = registry(true);
+    let look = Look::default();
+    let route = [Some(only_route(g))];
+    !routed_crossings(&look.geo(g, &reg), &g.edges, &route, 1.0).is_empty()
+}
+
+#[test]
+fn a_card_beside_a_port_does_not_close_the_way_past_the_next_card() {
+    // the first card is in front of the port but lower; the second is right on the wire and
+    // over the first by some of its width
+    let crowded = |end: [f32; 2], cards: &[[f32; 2]]| {
+        let mut g = wire_with_cards(cards);
+        g.nodes.get_mut(&NodeId(1)).expect("node").pos = end;
+        g
+    };
+    let cards = [[224.0, 0.0], [120.0, 90.0]];
+    let g = crowded([448.0, 163.0], &cards);
+    assert!(only_route(&g).has_lanes());
+    assert!(!is_under(&g));
+    // the same at the input
+    let g = crowded([448.0, 0.0], &[[200.0, 0.0], [330.0, 90.0]]);
+    assert!(only_route(&g).has_lanes());
+    assert!(!is_under(&g));
+    // three cards over each other from one port to the other
+    let g = crowded([448.0, 0.0], &[[120.0, 90.0], [224.0, 0.0], [336.0, 90.0]]);
+    assert!(only_route(&g).has_lanes());
+    assert!(!is_under(&g));
+    // a card nearer to the height of the port than the usual space
+    let g = crowded([448.0, 0.0], &[[172.0, 41.0]]);
+    assert!(!is_under(&g));
+}
+
+/// What the panel draws: the routes of the wires and links, and the count of wires under cards.
+fn drawn(routes: &Routes, g: &GraphDoc) -> (Vec<Route>, Vec<(Edge, Route)>, usize) {
+    let own = |(e, r): (&Edge, &Route)| (e.clone(), r.clone());
+    (
+        routes.wires_of(&g.edges).map(|(_, r)| r.clone()).collect(),
+        routes.links().map(own).collect(),
+        routes.wires_under_cards(),
+    )
+}
+
+#[test]
+fn routes_made_again_after_a_change_are_those_made_from_nothing() {
+    let reg = Arc::new(shipping_registry());
+    let mut changed = 0;
+    for seed in 0..60 {
+        let g = tidied(&random_graph(seed, &reg), &reg, &Look::default());
+        let mut app = AppState::new(reg.clone());
+        let mut p = Project::new("Test");
+        p.graph = g;
+        app.replace_document(Document::from_project(p, None));
+        let mut kept = Routes::default();
+        let mut look = Look::default();
+        let mut r = Rng(seed);
+        let mut last = None;
+        for step in 0..40 {
+            let g = &app.doc.project.graph;
+            let ids: Vec<NodeId> = g.nodes.keys().copied().collect();
+            let id = ids[r.below(ids.len())];
+            let mut ignored = None;
+            let from = g.nodes[&id].pos;
+            let edit = match r.below(10) {
+                // a card opens or closes
+                0 => {
+                    if !look.open.remove(&id) {
+                        look.open.insert(id);
+                    }
+                    None
+                }
+                // a card is held over the wires
+                1 => {
+                    ignored = Some(id);
+                    None
+                }
+                // a wire is gone
+                2 if !g.edges.is_empty() => {
+                    let e = g.edges[r.below(g.edges.len())].clone();
+                    Some(Edit::Disconnect(e))
+                }
+                // a card moves: a step of a drag, or far
+                n => {
+                    let far = if n < 6 { 20 } else { 400 };
+                    let by = |r: &mut Rng| r.below(2 * far + 1) as f32 - far as f32;
+                    let to = [from[0] + by(&mut r), from[1] + by(&mut r)];
+                    Some(Edit::MoveNodes(vec![(id, to)]))
+                }
+            };
+            if let Some(edit) = edit {
+                app.commit(Transaction::new("Change").with(edit))
+                    .expect("commit");
+            }
+            kept.update(&app, &look.open, &look.previews, ignored);
+            let mut new = Routes::default();
+            new.update(&app, &look.open, &look.previews, ignored);
+            let g = &app.doc.project.graph;
+            let now = drawn(&kept, g);
+            assert_eq!(now, drawn(&new, g), "seed {seed}, step {step}");
+            changed += usize::from(last.as_ref() != Some(&now));
+            last = Some(now);
+        }
+    }
+    assert!(changed > 1000, "changes that move a wire: {changed}");
+}
+
+#[test]
+fn a_hidden_link_goes_around_a_card_between_its_ends() {
+    let reg = Arc::new(shipping_registry());
+    let mut g = GraphDoc::new();
+    // the third card, on another channel, is between the ends
+    for (t, x, c) in [
+        (links::SEND_TYPE, 0.0, "c"),
+        (links::RECEIVE_TYPE, 640.0, "c"),
+        (links::SEND_TYPE, 320.0, "d"),
+    ] {
+        let id = add(&mut g, t, [x, 0.0]);
+        let channel = ParamValue::Text(c.into());
+        let n = g.nodes.get_mut(&id).expect("node");
+        n.params.set(links::CHANNEL_PARAM, channel);
+    }
+    let look = Look::default();
+    let made = panel_routes(&g, &reg, &look);
+    let links: Vec<_> = made.links().collect();
+    let [(e, r)] = links[..] else {
+        panic!("{links:?}");
+    };
+    assert!(r.has_lanes(), "{r:?}");
+    let geo = look.geo(&g, &reg);
+    let bad = routed_crossings(&geo, std::slice::from_ref(e), &[Some(r.clone())], 1.0);
+    assert!(bad.is_empty(), "{bad:?}");
+    // the panel counts links too
+    assert_eq!(made.wires_under_cards(), 0);
 }
 
 // ---- in the panel
@@ -684,8 +942,6 @@ fn a_card_dropped_on_a_wire_or_on_a_lane_goes_into_it() {
 
 #[test]
 fn the_routes_are_made_again_only_when_the_cards_or_wires_change() {
-    use std::sync::Arc;
-    use terrane_app_core::state::AppState;
     use terrane_panel_graph::GraphPanel;
     let mut app = AppState::new(Arc::new(registry(true)));
     let mut p = Project::new("Test");
@@ -709,8 +965,8 @@ fn the_routes_are_made_again_only_when_the_cards_or_wires_change() {
         show(&mut panel, &mut app, pos2(50.0 * i as f32, 200.0));
     }
     assert_eq!(panel.routes().built(), built, "a moved view or pointer");
-    let moved = terrane_app_core::edits::Edit::MoveNodes(vec![(NodeId(2), [320.0, 400.0])]);
-    app.commit(terrane_app_core::edits::Transaction::new("Move").with(moved))
+    let moved = Edit::MoveNodes(vec![(NodeId(2), [320.0, 400.0])]);
+    app.commit(Transaction::new("Move").with(moved))
         .expect("commit");
     show(&mut panel, &mut app, pos2(10.0, 10.0));
     assert_eq!(panel.routes().built(), built + 1, "a moved card");

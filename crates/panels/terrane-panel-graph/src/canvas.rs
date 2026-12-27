@@ -48,6 +48,7 @@ use terrane_app_core::panel::{AppCtx, Panel, PanelId, Slot, StatusNotices};
 use terrane_app_core::state::AppState;
 use terrane_core::data::PortKind;
 use terrane_core::graph::{Edge, NodeId, PortRef, links};
+use terrane_core::params::Params;
 use terrane_core::registry::Registry;
 use terrane_core::spec::NodeSpec;
 use terrane_ui_kit::fonts::{self, TextRole, Weight};
@@ -183,6 +184,15 @@ pub struct DrawStats {
     pub titles: usize,
 }
 
+/// The problems of the nodes and what they were found in.
+#[derive(Default)]
+struct Issues {
+    revision: Option<u64>,
+    nodes: Vec<(NodeId, String, Params)>,
+    edges: Vec<Edge>,
+    found: BTreeMap<NodeId, String>,
+}
+
 /// The graph canvas.
 pub struct GraphPanel {
     view: View,
@@ -203,7 +213,7 @@ pub struct GraphPanel {
     note_editor: Option<NoteEditor>,
     /// The card previews and their background job (HL19).
     previews: CardPreviews,
-    issues: (u64, BTreeMap<NodeId, String>),
+    issues: Issues,
     timer: FrameTimer,
     stats: DrawStats,
     message: Option<String>,
@@ -252,7 +262,7 @@ impl GraphPanel {
             params_clip: None,
             note_editor: None,
             previews: CardPreviews::default(),
-            issues: (u64::MAX, BTreeMap::new()),
+            issues: Issues::default(),
             timer: FrameTimer::new(),
             stats: DrawStats::default(),
             message: None,
@@ -270,13 +280,19 @@ impl GraphPanel {
     /// The card geometry of the document: previews, wires, open cards, the card under a held
     /// wire and the tutorial's port.
     fn geo<'a>(&'a self, app: &'a AppState) -> Geometry<'a> {
-        Geometry::new(
-            &app.doc.project.graph,
-            app.registry(),
-            self.previews.modes(),
-        )
-        .with_open(&self.open, self.wire_hover)
-        .with_wanted(&app.ui.graph_ports)
+        let modes = self.previews.modes();
+        let geo = Geometry::new(&app.doc.project.graph, app.registry(), modes)
+            .with_open(&self.open, self.wire_hover)
+            .with_wanted(&app.ui.graph_ports);
+        let Some(layouts) = self.routes.layouts(app, &self.open, modes) else {
+            return geo;
+        };
+        let mut layouts = layouts.clone();
+        // the card under a held wire is open here only
+        if let Some(n) = self.wire_hover {
+            layouts.remove(&n);
+        }
+        geo.with_layouts(layouts)
     }
 
     /// The cards whose folded row is open (probe `/panels/graph/open`).
@@ -543,14 +559,25 @@ impl GraphPanel {
 
     fn refresh_issues(&mut self, app: &AppState, reg: &Registry) {
         let rev = app.doc.revision();
-        if self.issues.0 == rev {
+        if self.issues.revision == Some(rev) {
             return;
         }
-        let mut m = BTreeMap::new();
-        for i in app.doc.project.graph.check(reg) {
-            m.entry(i.node).or_insert(i.msg);
+        self.issues.revision = Some(rev);
+        // while a card moves there is nothing new to check
+        let g = &app.doc.project.graph;
+        let nodes = g.nodes.iter().map(|(id, n)| (id, &n.type_id, &n.params));
+        let checked = self.issues.nodes.iter();
+        if self.issues.edges == g.edges && nodes.clone().eq(checked.map(|(i, t, p)| (i, t, p))) {
+            return;
         }
-        self.issues = (rev, m);
+        self.issues.edges.clone_from(&g.edges);
+        self.issues.nodes = nodes
+            .map(|(id, t, p)| (*id, t.clone(), p.clone()))
+            .collect();
+        self.issues.found.clear();
+        for i in g.check(reg) {
+            self.issues.found.entry(i.node).or_insert(i.msg);
+        }
     }
 
     // ---- geometry
@@ -679,12 +706,11 @@ impl GraphPanel {
         let [x, y] = self.view.to_canvas(rect, p);
         let reach = WIRE_HIT / self.view.zoom;
         for (e, r) in self.routes.wires_of(&app.doc.project.graph.edges) {
-            let b = r.bounds();
-            if x < b[0] - reach || x > b[2] + reach || y < b[1] - reach || y > b[3] + reach {
-                continue;
-            }
-            let pts: Vec<Pos2> = r.polyline(16).into_iter().map(Pos2::from).collect();
-            let d = view::distance_to_polyline(pos2(x, y), &pts);
+            let near = r.lines_near([x, y], reach).map(|line| {
+                let line: Vec<Pos2> = line.into_iter().map(Pos2::from).collect();
+                view::distance_to_polyline(pos2(x, y), &line)
+            });
+            let d = near.fold(f32::INFINITY, f32::min);
             if d <= reach && best.is_none_or(|(bd, _)| d < bd) {
                 best = Some((d, e));
             }
@@ -1206,7 +1232,7 @@ impl GraphPanel {
                     Some(NodeState::Error(e)) => Some(e.clone()),
                     _ => None,
                 };
-                let problem = err.or_else(|| self.issues.1.get(&n).cloned());
+                let problem = err.or_else(|| self.issues.found.get(&n).cloned());
                 // HL11: the time badge's sentence, which names the preview rung
                 let timing = status.and_then(CardTiming::of).map(|t| t.tooltip());
                 // HL13: the whole note, which the card may show cut
@@ -2394,7 +2420,7 @@ impl GraphPanel {
         if n.bypass {
             return (Some("Bypassed".into()), None);
         }
-        if self.issues.1.contains_key(&c.id) {
+        if self.issues.found.contains_key(&c.id) {
             return (Some("Needs input".into()), Some(Status::Warning));
         }
         if app.pinned.as_ref().is_some_and(|p| p.node == c.id) {

@@ -10,12 +10,12 @@
 //!
 //! Canvas units are pixels at 100 % zoom; `NodeDoc::pos` is the top-left corner of a card.
 
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
 use terrane_core::data::{Connect, PortKind};
-use terrane_core::graph::{GraphDoc, NodeDoc, NodeId, PortRef, links};
+use terrane_core::graph::{Edge, GraphDoc, NodeDoc, NodeId, PortRef, links};
 use terrane_core::params::{ParamKind, ParamValue};
 use terrane_core::registry::Registry;
 use terrane_core::spec::{NodeSpec, framework::FX_MASK};
@@ -419,28 +419,27 @@ pub struct Geometry<'a> {
     g: &'a GraphDoc,
     reg: &'a Registry,
     previews: &'a PreviewModes,
-    wired: HashSet<(NodeId, Side, &'a str)>,
+    /// The ports with a wire; made when the first layout asks for it.
+    wired: OnceCell<HashSet<(NodeId, Side, &'a str)>>,
     open: Option<&'a BTreeSet<NodeId>>,
     hover: Option<NodeId>,
     wanted: Vec<(NodeId, Side, &'a str)>,
     /// The layouts computed so far (a frame asks for each card's layout many times: wires,
     /// hits, painting).
-    cache: RefCell<HashMap<NodeId, Rc<Layout>>>,
+    cache: RefCell<Layouts>,
 }
+
+/// The layouts of cards.
+pub type Layouts = HashMap<NodeId, Rc<Layout>>;
 
 impl<'a> Geometry<'a> {
     /// Every card folded.
     pub fn new(g: &'a GraphDoc, reg: &'a Registry, previews: &'a PreviewModes) -> Self {
-        let mut wired = HashSet::with_capacity(g.edges.len() * 2);
-        for e in &g.edges {
-            wired.insert((e.from.node, Side::Out, e.from.port.as_str()));
-            wired.insert((e.to.node, Side::In, e.to.port.as_str()));
-        }
         Self {
             g,
             reg,
             previews,
-            wired,
+            wired: OnceCell::new(),
             open: None,
             hover: None,
             wanted: Vec::new(),
@@ -474,13 +473,34 @@ impl<'a> Geometry<'a> {
         self
     }
 
+    /// Take these layouts as those of this graph. They must come from a geometry with the same
+    /// node types, wires, previews, open cards and ports shown.
+    pub fn with_layouts(mut self, layouts: Layouts) -> Self {
+        *self.cache.get_mut() = layouts;
+        self
+    }
+
+    /// The layouts computed so far.
+    pub fn into_layouts(self) -> Layouts {
+        self.cache.into_inner()
+    }
+
     pub fn graph(&self) -> &'a GraphDoc {
         self.g
     }
 
     /// Whether port `port` of `side` of node `id` has a wire.
     pub fn wired(&self, id: NodeId, side: Side, port: &str) -> bool {
-        self.wired.contains(&(id, side, port))
+        let wired = self.wired.get_or_init(|| {
+            let ends = |e: &'a Edge| {
+                [
+                    (e.from.node, Side::Out, e.from.port.as_str()),
+                    (e.to.node, Side::In, e.to.port.as_str()),
+                ]
+            };
+            self.g.edges.iter().flat_map(ends).collect()
+        });
+        wired.contains(&(id, side, port))
     }
 
     /// Whether the folded row of node `id` is open.
