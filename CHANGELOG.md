@@ -8,8 +8,9 @@ All notable changes to Terrane are in this file. The format follows
 
 - **File dialogs of the desktop.** Open, save, import, export and every folder choice now use the
   file dialog of your desktop (GNOME, KDE and others, through the desktop portal). The app keeps
-  working while the dialog is open. Without a desktop portal the app uses its own file browser;
-  `TERRANE_FILE_DIALOGS=builtin` always uses it.
+  working while the dialog is open. When the desktop portal is missing or fails, the app uses its
+  own file browser; `TERRANE_FILE_DIALOGS=builtin` always uses it.
+- **Browse... in the Reference overlay.** The picture can be chosen in a dialog too.
 - **Choose folder... in the Build tab.** The output folder of a build can be chosen in a dialog.
 
 ## 1.0.0 - 2026-12-26

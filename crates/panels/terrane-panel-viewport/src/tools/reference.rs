@@ -2,7 +2,8 @@
 //! lock; never affects builds). Owner: A8.
 //!
 //! Terrain > Reference overlay (`terrain.reference`) opens a card in the viewport: the image file
-//! (a path, relative paths start at the document's folder), opacity, Locked, Fit to world and
+//! (Browse... opens the file dialog; or a path, relative paths start at the document's folder),
+//! opacity, Locked, Fit to world and
 //! Remove. The settings live in the project settings under [`SETTINGS_KEY`] (an undoable
 //! `SetSetting` edit that does not touch the preview or a build). The image is drawn on the
 //! terrain, draped on a 16 x 16 grid of displayed heights, north at the top of the image. While
@@ -18,6 +19,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use terrane_app_core::action::Action;
 use terrane_app_core::edits::{Edit, Transaction};
+use terrane_app_core::file_browser::{FileBrowser, FileFilter, home_dir};
+use terrane_app_core::panel::AppCtx;
 use terrane_app_core::state::AppState;
 use terrane_core::region::DRect;
 use terrane_ui_kit::fonts::TextRole;
@@ -37,6 +40,10 @@ pub const SETTINGS_KEY: &str = "viewport.reference";
 pub const MAX_TEXTURE_PX: u32 = 1024;
 /// Largest image file read.
 pub const MAX_FILE_BYTES: u64 = 256 << 20;
+/// The picture formats the file dialog lists.
+pub const IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "webp", "tif", "tiff", "exr"];
+/// The tag of the overlay's file question.
+const BROWSE_TAG: &str = "viewport.reference";
 /// Cells of the draped grid per side.
 const GRID: usize = 16;
 
@@ -127,6 +134,8 @@ pub struct ReferenceOverlay {
     texture: Option<(PathBuf, TextureHandle, [usize; 2])>,
     error: Option<(PathBuf, String)>,
     path_buf: String,
+    /// Browse... was pressed; [`ReferenceOverlay::file_question`] asks.
+    browse: bool,
     drag: Option<RefDrag>,
     pending: Option<(String, Option<ReferenceSettings>)>,
     drawn: bool,
@@ -156,6 +165,57 @@ impl ReferenceOverlay {
     /// and is not locked (Alt + drag and the middle button still navigate).
     pub fn claims_primary(&self, app: &AppState) -> bool {
         self.open && ReferenceSettings::of(app).is_some_and(|s| !s.locked)
+    }
+
+    /// Ask for the picture after Browse..., and take the answer of the file dialog.
+    pub fn file_question(&mut self, cx: &mut AppCtx<'_>, view: &mut ViewOptions) {
+        if std::mem::take(&mut self.browse) {
+            cx.open_file_browser(
+                BROWSE_TAG,
+                FileBrowser::open_file(self.start_folder(cx.app))
+                    .with_title("Choose a picture")
+                    .with_filter(FileFilter::new("Pictures", IMAGE_EXTENSIONS)),
+            );
+        }
+        if let Some(path) = cx.take_file_path(BROWSE_TAG) {
+            self.path_buf = path.display().to_string();
+            self.use_path(cx.app, view);
+        }
+    }
+
+    /// The folder of the present picture, else of the document, else the home folder.
+    fn start_folder(&self, app: &AppState) -> PathBuf {
+        let doc = app.doc.path.as_deref();
+        let picture = ReferenceSettings::of(app).map(|s| s.file(doc));
+        [picture.as_deref(), doc]
+            .into_iter()
+            .flatten()
+            .filter_map(Path::parent)
+            .find(|d| d.is_dir())
+            .map(Path::to_path_buf)
+            .or_else(home_dir)
+            .unwrap_or_else(|| PathBuf::from("/"))
+    }
+
+    /// Set the picture of the path field; a new overlay covers the world.
+    fn use_path(&mut self, app: &AppState, view: &mut ViewOptions) {
+        let path = self.path_buf.trim();
+        if path.is_empty() {
+            return;
+        }
+        let mut s = ReferenceSettings::of(app).unwrap_or_else(|| {
+            let w = app.doc.project.world.rect;
+            ReferenceSettings {
+                path: String::new(),
+                rect: [w.min.x, w.min.y, w.max.x, w.max.y],
+                opacity: 0.6,
+                locked: false,
+            }
+        });
+        s.path = path.to_string();
+        self.error = None;
+        self.pending = Some(("Set reference".into(), Some(s)));
+        view.reference = true;
     }
 
     fn texture_for(
@@ -355,7 +415,7 @@ impl ReferenceOverlay {
             let te = ui.add(
                 egui::TextEdit::singleline(&mut self.path_buf)
                     .hint_text("Image file (PNG, JPEG ...)")
-                    .desired_width(200.0),
+                    .desired_width(130.0),
             );
             HitRegistry::register(
                 ui.ctx(),
@@ -367,21 +427,12 @@ impl ReferenceOverlay {
             if ui.add(Button::new("Use").dense(true)).clicked() {
                 commit_path = true;
             }
+            if ui.add(Button::new("Browse...").dense(true)).clicked() {
+                self.browse = true;
+            }
         });
-        if commit_path && !self.path_buf.trim().is_empty() {
-            let mut s = cur.clone().unwrap_or_else(|| {
-                let w = app.doc.project.world.rect;
-                ReferenceSettings {
-                    path: String::new(),
-                    rect: [w.min.x, w.min.y, w.max.x, w.max.y],
-                    opacity: 0.6,
-                    locked: false,
-                }
-            });
-            s.path = self.path_buf.trim().to_string();
-            self.error = None;
-            self.pending = Some(("Set reference".into(), Some(s)));
-            view.reference = true;
+        if commit_path {
+            self.use_path(app, view);
         }
         if let Some((_, e)) = &self.error {
             ui.add(egui::Label::new(TextRole::Caption.rich(e).color(t.error)).wrap());
@@ -473,6 +524,33 @@ mod tests {
         app.commit(settings_tx("Remove reference", None))
             .expect("commit");
         assert_eq!(ReferenceSettings::of(&app), None);
+    }
+
+    #[test]
+    fn the_file_dialog_starts_at_the_picture_then_at_the_document() {
+        let pictures = std::env::temp_dir().canonicalize().expect("temp");
+        let docs = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let overlay = ReferenceOverlay::default();
+        let mut app = AppState::default();
+        let home = home_dir().unwrap_or_else(|| PathBuf::from("/"));
+        assert_eq!(overlay.start_folder(&app), home);
+        app.doc.path = Some(docs.join("doc.terrane"));
+        assert_eq!(overlay.start_folder(&app), docs);
+        for (picture, folder) in [
+            (pictures.join("ref.png"), pictures.as_path()),
+            (PathBuf::from("src/ref.png"), &docs.join("src")),
+            (PathBuf::from("/no/such/folder/ref.png"), docs),
+        ] {
+            let s = ReferenceSettings {
+                path: picture.display().to_string(),
+                rect: [0.0, 0.0, 100.0, 50.0],
+                opacity: 0.5,
+                locked: false,
+            };
+            app.commit(settings_tx("Set reference", Some(&s)))
+                .expect("commit");
+            assert_eq!(overlay.start_folder(&app), folder);
+        }
     }
 
     #[test]

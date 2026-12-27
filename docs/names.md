@@ -454,3 +454,4 @@ for the owner's approval.
 | Choose folder... (approved label, new place) | button under Output folder in the Build tab | proposed |
 | "Choose the folder for the build files." (new) | hover text of that button | proposed |
 | Build: choose a folder (new) | title of its dialog, like "Render: choose a folder" | proposed |
+| Browse..., "Choose a picture", Pictures (texts of New from Image in 1.0, new place) | button beside Use in the Reference overlay card; title and file type of its dialog | proposed |
