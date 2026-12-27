@@ -181,6 +181,28 @@ impl Default for AutosavePrefs {
     }
 }
 
+/// The check for a newer version.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UpdatePrefs {
+    /// Ask at start, at most once a day (Settings > Appearance > Check for updates at start).
+    pub at_start: bool,
+    /// When the check at start last asked, in Unix seconds; 0 = never.
+    pub last_check: u64,
+    /// The version the user chose to skip; the check at start does not offer it.
+    pub skip: Option<String>,
+}
+
+impl Default for UpdatePrefs {
+    fn default() -> Self {
+        Self {
+            at_start: true,
+            last_check: 0,
+            skip: None,
+        }
+    }
+}
+
 /// Every preference.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -189,6 +211,7 @@ pub struct Prefs {
     pub preview: PreviewPrefs,
     pub perf: PerfPrefs,
     pub autosave: AutosavePrefs,
+    pub update: UpdatePrefs,
     /// Recently opened files, newest first.
     pub recents: Vec<PathBuf>,
     /// Favourite node types (Nodes tab).

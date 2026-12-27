@@ -528,6 +528,12 @@ pub const ACTIONS: &[ActionInfo] = &[
         "Close the lesson; it can resume later.",
     ),
     a("help.welcome", "Welcome", H, "Show the Welcome sheet."),
+    a(
+        "help.check_updates",
+        "Check for updates",
+        H,
+        "Asks GitHub for the newest version. Nothing about your projects is sent.",
+    ),
     a("help.about", "About Terrane", H, "Version and licences."),
     x("panel", "Panel action", "An action of a panel."),
 ];
@@ -960,6 +966,8 @@ pub enum Action {
     },
     /// A button of the tutorial card.
     TutorialStep(TutorialStep),
+    /// Ask GitHub for the newest version and show the answer.
+    CheckUpdates,
     About,
     /// A panel's own action.
     Panel(PanelId, Box<dyn PanelAction>),
@@ -1091,6 +1099,7 @@ impl Action {
                 self::TutorialStep::Skip => "tutorial.skip",
                 self::TutorialStep::Close => "tutorial.close",
             },
+            CheckUpdates => "help.check_updates",
             About => "help.about",
             Panel(..) => "panel",
         }
@@ -1299,6 +1308,7 @@ impl Action {
             "tutorial.back" => TutorialStep(self::TutorialStep::Back),
             "tutorial.skip" => TutorialStep(self::TutorialStep::Skip),
             "tutorial.close" => TutorialStep(self::TutorialStep::Close),
+            "help.check_updates" => CheckUpdates,
             "help.about" => About,
             "edit.apply" | "panel" => {
                 return Err(format!("action `{id}` cannot be built from arguments"));
