@@ -14,8 +14,10 @@ All notable changes to Terrane are in this file. The format follows
   every way to add a node: Tab, a wire dropped on an empty place, the Add next buttons, the node
   library and the stack. The node and its wires are one undo step. A message names the connected
   inputs, and the required inputs that you still have to connect.
-- Inputs that change the terrain, such as Hardness, Rain and Area, stay open. An input with two
-  possible sources stays open too. No wire that you made is replaced.
+- Inputs that change the terrain, such as Hardness, Rain and Area, stay open, also when the
+  selected node makes a mask. Drag a wire or use an Add next button to connect them. If one of two
+  possible sources comes after the other, the later one is used. If not, the input stays open. No
+  wire that you made is replaced.
 - **Tab connects the new node to the selected node.** Click an empty place in the graph first to
   add a node without wires.
 - A wire from Paint Mask to a new Hydraulic Erosion node goes to Area, not to Hardness.
