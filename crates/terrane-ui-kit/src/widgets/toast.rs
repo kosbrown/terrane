@@ -2,7 +2,7 @@
 //! status icon and word, a message, optional actions and a close button, and disappears after its
 //! time (6 s by default; errors stay until closed).
 
-use egui::{Align2, Area, Context, CornerRadius, Frame, Id, Margin, Order, Stroke};
+use egui::{Align2, Area, Context, CornerRadius, Frame, Id, Margin, Order, Stroke, UiBuilder};
 
 use crate::fonts::{self, TextRole, Weight};
 use crate::hit::{HitEntry, HitRegistry, HitRole};
@@ -33,8 +33,6 @@ pub struct Toast {
     /// Life in seconds; `None` stays until closed.
     pub seconds: Option<f64>,
     created: Option<f64>,
-    /// Give the first action the keyboard focus when it is drawn next.
-    focus: bool,
 }
 
 /// What the user did with toasts this pass.
@@ -48,7 +46,9 @@ pub enum ToastEvent {
     Expired(u64),
 }
 
-/// The toast queue of a window.
+/// The toast queue of a window. A new toast never takes the keyboard focus: the user can be in
+/// the middle of something else, and Space or Enter would press its button. Toasts are the
+/// last in the Tab order: without a focus anywhere, Shift+Tab goes to their last button.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Toasts {
     items: Vec<Toast>,
@@ -98,7 +98,6 @@ impl Toasts {
             actions,
             seconds,
             created: None,
-            focus: false,
         });
         self.next
     }
@@ -111,14 +110,6 @@ impl Toasts {
                 true
             }
             None => false,
-        }
-    }
-
-    /// Give the first action of a toast the keyboard focus. Only for a toast that answers what
-    /// the user just asked for; a background event must not take the focus.
-    pub fn focus(&mut self, id: u64) {
-        if let Some(t) = self.items.iter_mut().find(|t| t.id == id) {
-            t.focus = true;
         }
     }
 
@@ -180,8 +171,13 @@ impl Toasts {
             .anchor(Align2::RIGHT_BOTTOM, egui::vec2(-16.0, -bottom_inset))
             .show(ctx, |ui| {
                 ui.set_max_width(TOAST_WIDTH_PT);
-                for toast in self.items.iter_mut().rev() {
-                    toast_card(ui, &t, toast, &mut remove);
+                for toast in self.items.iter().rev() {
+                    // Ids from the toast, not from its place: the keyboard focus must not pass
+                    // to a button of another toast that comes to the same place.
+                    let id = Id::unique(("terrane-ui-kit::toast", toast.id));
+                    ui.scope_builder(UiBuilder::new().scope_id(id), |ui| {
+                        toast_card(ui, &t, toast, &mut remove);
+                    });
                     ui.add_space(8.0);
                 }
             });
@@ -206,7 +202,7 @@ impl Toasts {
 
 /// One toast card: status icon and word, close button, text and action buttons. A click on
 /// Close or an action goes to `remove`.
-fn toast_card(ui: &mut egui::Ui, t: &Tokens, toast: &mut Toast, remove: &mut Vec<ToastEvent>) {
+fn toast_card(ui: &mut egui::Ui, t: &Tokens, toast: &Toast, remove: &mut Vec<ToastEvent>) {
     let frame = Frame::new()
         .fill(t.card)
         .stroke(Stroke::new(metrics::BORDER, t.control_border))
@@ -251,11 +247,7 @@ fn toast_card(ui: &mut egui::Ui, t: &Tokens, toast: &mut Toast, remove: &mut Vec
                     } else {
                         Button::new(a.as_str())
                     };
-                    let r = ui.add(button.dense(true));
-                    if i == 0 && std::mem::take(&mut toast.focus) {
-                        r.request_focus();
-                    }
-                    if r.clicked() {
+                    if ui.add(button.dense(true)).clicked() {
                         remove.push(ToastEvent::Action(toast.id, i));
                     }
                 }

@@ -91,6 +91,38 @@ fn toast_close_and_action_events() {
     assert!(h.state().toasts.is_empty());
 }
 
+/// The keyboard focus stays with its toast: it does not pass to a toast that takes the place.
+#[test]
+fn the_focus_does_not_move_to_another_toast() {
+    let mut h = harness();
+    let info = Status::Info;
+    let button = |s: &str| Some(s.to_string());
+    let toasts = &mut h.state_mut().toasts;
+    let offer = toasts.push_full(info, "Offer", button("Update"), None);
+    h.run_ok();
+    focus(&mut h, "Update");
+    let had = h.ctx.memory(|m| m.focused());
+    // a new toast is drawn above it
+    let other = h
+        .state_mut()
+        .toasts
+        .push_full(info, "Other", button("Show"), None);
+    h.run_ok();
+    assert_eq!(h.ctx.memory(|m| m.focused()), had);
+    let r = HitRegistry::frame(&h.ctx);
+    assert_eq!(r.by_label("Update").map(|e| e.id), had);
+    // another toast replaces it
+    h.state_mut().toasts.dismiss(other);
+    h.state_mut().toasts.dismiss(offer);
+    h.state_mut()
+        .toasts
+        .push_full(info, "Download", button("Cancel"), None);
+    h.run_ok();
+    h.key_press(Key::Enter);
+    h.run_ok();
+    assert!(h.state().events.is_empty(), "{:?}", h.state().events);
+}
+
 #[test]
 fn toast_expires_with_time() {
     let mut h = harness();
