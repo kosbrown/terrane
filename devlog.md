@@ -163,6 +163,10 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-27
 
+- **14:56** `ff1fb1f` Reference overlay: Browse... opens the file dialog (6 files)
+  - The card had only a typed path. The dialog starts at the present picture, then at the document. The texts are those of New from Image.
+- **14:55** `2c97225` File dialogs: talk to the desktop portal directly (19 files)
+  - rfd reports a dialog that the desktop could not show as a cancel, and it cannot close a dialog. The app now asks the portal itself through zbus, which it has already: - response code 2, a file that is not local and a portal that stops lead to the browser of the app, with a log line; - a cancel in the app closes the dialog, or keeps it from opening; - a failure after a cancel counts for the next qu
 - **13:25** `ab17f16` Docs: the file dialogs of the desktop (8 files)
   - The new texts are in docs/names.md as proposed.
 - **13:25** `23633db` Build tab: Choose folder... for the output folder (3 files)
