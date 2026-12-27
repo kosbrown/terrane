@@ -163,6 +163,14 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-27
 
+- **14:18** `64c5f8a` Docs: update check in README, CHANGELOG and names (3 files)
+  - What is sent, how to turn it off, and what Update does. The failure reasons are proposed names.
+- **14:18** `92c0d20` UI scripts: the update offer, Later, Skip and the Settings switch (9 files)
+  - The releases come from a fixture folder, never from GitHub. The Settings goldens are recorded again for the new row (the dark ones also get the present dark theme tokens). run.sh makes --out absolute: with a relative folder the app used the prefs of the home folder.
+- **14:18** `f18459b` App: update check at start and in the Help menu (20 files)
+  - The app asks GitHub for the newest release at most once a day and offers it: Update, What is new, Later, Skip this version. Update downloads the package, checks its SHA-256, installs it next to the present one (or replaces the AppImage) and offers Restart, which goes through the save question. Other installs open the release page. HTTPS goes through the curl command, so the app links no TLS librar
+- **14:18** `69f50c2` Kit: toasts with several buttons (4 files)
+  - A toast can have more than one button (the first is the primary one), its text can change while it is shown, and panels get the toast events of each pass.
 - **12:05** `499c2c9` Release pipeline: a version tag builds, tests and publishes the release (5 files)
   - GitHub Actions makes the tar.gz, the AppImage and the Blender add-on zip with their checksums, tests the packages and attaches them to the GitHub release. The tag sets the version of the build.
 
