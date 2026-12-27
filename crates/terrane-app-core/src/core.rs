@@ -42,7 +42,9 @@ use crate::file_browser::{BrowserOutcome, FileBrowser, FileChoice};
 use crate::keymap::{KeyContext, Keymap};
 use crate::layout::{self, LibraryShown};
 use crate::native_dialog::{self, DialogStage, NativeAnswer};
-use crate::panel::{AppCtx, Extensions, FileDialogs, Panel, PanelId, PlaceholderPanel, Slot};
+use crate::panel::{
+    AppCtx, Extensions, FileDialogs, Panel, PanelId, PlaceholderPanel, Slot, ToastEvents,
+};
 use crate::state::prefs::UiPrefs;
 use crate::state::{AppState, FileRequest};
 
@@ -419,7 +421,12 @@ impl AppCore {
 
         self.file_dialog(&ctx);
         self.end_frame_a1(&ctx);
-        let _ = self.toasts.show(&ctx, 34.0);
+        let events = self.toasts.show(&ctx, 34.0);
+        if !events.is_empty() {
+            // the panels see them in the next pass
+            ctx.request_repaint();
+        }
+        self.ext.insert(ToastEvents(events));
         self.typing_last_frame = ctx.egui_wants_keyboard_input();
         self.text_field_last_frame = ctx.text_edit_focused();
     }

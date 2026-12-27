@@ -39,6 +39,14 @@ TERRANE_EXEC="\"$exec_path\"" awk '
 cp "$here/share/icons/hicolor/scalable/apps/terrane.svg" "$icons/terrane.svg"
 command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$apps" || true
 
+# The app's update finds its links through this list, also when $PREFIX/bin is not on PATH. A
+# folder that this user cannot write to gets no list; the app does not update that one itself.
+list="$here/.install-prefixes"
+full=$(cd "$prefix" && pwd)
+if [ -w "$here" ] && ! grep -qxF -e "$full" "$list" 2>/dev/null; then
+    printf '%s\n' "$full" >> "$list" || true
+fi
+
 echo "Terrane: installed into $prefix"
 case ":$PATH:" in
     *":$prefix/bin:"*) ;;

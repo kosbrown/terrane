@@ -12,6 +12,12 @@ All notable changes to Terrane are in this file. The format follows
   own file browser; `TERRANE_FILE_DIALOGS=builtin` always uses it.
 - **Browse... in the Reference overlay.** The picture can be chosen in a dialog too.
 - **Choose folder... in the Build tab.** The output folder of a build can be chosen in a dialog.
+- **Update check.** When the app starts, it asks GitHub (at most once a day) whether a newer
+  version exists, and offers it. Nothing is downloaded before you press **Update**. Update
+  downloads the new version, checks its SHA-256 and installs it next to the present one; then
+  **Restart** starts it. "Skip this version" and "Later" are there too. A build from source and
+  an install in a read-only folder open the release page instead. Help > Check for updates asks at
+  any time. Settings > Appearance > Check for updates at start turns the check off.
 
 ## 1.0.0 - 2026-12-26
 

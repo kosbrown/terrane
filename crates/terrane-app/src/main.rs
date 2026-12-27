@@ -15,6 +15,7 @@ mod panels;
 mod record;
 mod render_bridge;
 mod startup;
+mod update;
 
 use std::process::ExitCode;
 
@@ -109,6 +110,12 @@ fn main() -> ExitCode {
         }
         code
     };
+    // Restart after an update: the new program takes this process over.
+    if let Some(next) = update::take_restart() {
+        use std::os::unix::process::CommandExt;
+        let e = next.command().exec();
+        log::error(&format!("cannot start {}: {e}", next.program.display()));
+    }
     ExitCode::from(code.clamp(0, 255) as u8)
 }
 

@@ -29,6 +29,8 @@ pub const EDIT_ITEM: &str = "Edit note...";
 
 /// Gap between the card's bottom edge and the note line, canvas pixels at 100 % zoom.
 const NOTE_GAP: f32 = 4.0;
+/// Height that the note line takes under a card, with its gap, canvas pixels at 100 % zoom.
+pub const LINE_H: f32 = 18.0;
 /// Width of the note field, screen points (about 40 characters of body text).
 const FIELD_WIDTH: f32 = 260.0;
 /// The ellipsis that ends a cut note.

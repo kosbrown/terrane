@@ -51,6 +51,10 @@ image.workspace = true
 bytemuck.workspace = true
 glam.workspace = true
 crossbeam-channel.workspace = true
+semver.workspace = true
+sha2.workspace = true
+flate2.workspace = true
+tar.workspace = true
 terrane-pack-trial = { workspace = true, optional = true }
 raw-window-handle.workspace = true
 wayland-backend.workspace = true

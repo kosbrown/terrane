@@ -90,6 +90,26 @@ where it is. Check the download with `sha256sum -c terrane-1.0.0-linux-x86_64.ta
 (`./Terrane-1.0.0-x86_64.AppImage terrane info my.terrane`). The tar.gz is the tested package; the
 AppImage is not part of the definition of done.
 
+### Updates
+
+When the app starts, it asks GitHub for the newest version, at most once a day. If there is one, it
+offers it; nothing is downloaded or changed before you press **Update**. With the keyboard,
+Shift+Tab goes to the buttons of the offer.
+
+- **What is sent:** one HTTPS request to `api.github.com` with the User-Agent `Terrane`. It has no
+  version number, no identifier and nothing about you or your projects. As with every web request,
+  GitHub sees your IP address. The app uses the `curl` command for it.
+- **How to turn it off:** Settings > Appearance > **Check for updates at start**. Help > **Check for
+  updates** still asks when you want it.
+- **What Update does:** it downloads the new version and checks its SHA-256. A tar.gz package goes
+  into a new folder next to the present one, which stays; if you used `install.sh`, the links and
+  the menu entry change to the new version. A shortcut of your own to the old folder still starts
+  the old version; change it to the new folder. An AppImage is replaced. After an error, your version
+  does not change.
+- **When Update only opens the release page:** for a build from source, for a folder that you
+  cannot write to, when the release has no file for your install, and when the app runs as root.
+  Terrane never asks for administrator rights.
+
 ### Making the package
 
 ```bash
