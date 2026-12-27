@@ -295,9 +295,9 @@ fn controls_stay_open() {
 #[test]
 fn the_first_wire_goes_to_the_primary_input_then_by_the_table() {
     let g = Graph::new(&["paint.paint_mask", "basic.noise", SLOPE], &[]);
-    // not Hardness, the first mask input
+    // a wire that the user pulls: not Hardness, the first mask input
     is(
-        g.add(HYDRAULIC, "paint.paint_mask"),
+        g.add(HYDRAULIC, "paint.paint_mask:mask"),
         &["area <- paint.paint_mask:mask"],
         Some("Connected: Area. Not connected: Height."),
     );
@@ -309,7 +309,7 @@ fn the_first_wire_goes_to_the_primary_input_then_by_the_table() {
     );
     // only the framework mask takes a mask here
     is(
-        g.add("basic.blur", "paint.paint_mask"),
+        g.add("basic.blur", "paint.paint_mask:mask"),
         &["fx.mask <- paint.paint_mask:mask"],
         Some("Connected: Mask. Not connected: Height."),
     );
@@ -318,6 +318,107 @@ fn the_first_wire_goes_to_the_primary_input_then_by_the_table() {
         g.add("path.region_mask", "basic.noise"),
         &[],
         Some("Not connected: Path."),
+    );
+}
+
+#[test]
+fn a_selected_node_gives_no_wire_to_a_control() {
+    // a mask fits only the controls of these nodes: Hardness, Rain, Snowfall, Area
+    let mut g = Graph::new(
+        &[LANDFORM, SLOPE, "paint.paint_mask"],
+        &["landform.landform:height -> datamaps.slope:height"],
+    );
+    for new in [
+        HYDRAULIC,
+        THERMAL,
+        WATER,
+        "aeolian.snow_cover",
+        "basic.blur",
+    ] {
+        is(
+            g.add(new, SLOPE),
+            &["height <- landform.landform:height"],
+            None,
+        );
+        is(
+            g.add(new, "paint.paint_mask"),
+            &[],
+            Some("Not connected: Height."),
+        );
+    }
+    // a bundle of masks still goes to the node that is made for it
+    let masks = Graph::new(&["life.mask_collector"], &[]);
+    is(
+        masks.add("life.mask_split", "life.mask_collector"),
+        &["masks <- life.mask_collector:masks"],
+        None,
+    );
+    // the primary input is no control, and Output only hands its inputs on
+    is(
+        g.add("compose.layer_stack", LANDFORM),
+        &["base <- landform.landform:height"],
+        None,
+    );
+    let palette = g.g.add_node(NodeDoc::new(PALETTE));
+    g.wire((g.id(LANDFORM), "height"), (palette, "value"));
+    is(
+        g.add("basic.output", PALETTE),
+        &["color <- color.palette_map:color"],
+        None,
+    );
+}
+
+#[test]
+fn of_two_sources_as_near_the_later_one_is_clear() {
+    // Palette Map reads Water Bodies and, upstream of that, Hydraulic Erosion: both have a
+    // Height and are two wires away from a node after Palette Map
+    let g = Graph::lesson_chain();
+    let height = "height <- water.water_bodies:height";
+    let color = "color <- color.palette_map:color";
+    for new in ["render.light_bake", "render.relief_shade"] {
+        let (wires, text) = g.add(new, PALETTE);
+        assert!(wires.iter().any(|w| w == height), "{new}: {wires:?}");
+        assert!(wires.iter().any(|w| w == color), "{new}: {wires:?}");
+        assert!(!text.unwrap_or_default().contains("Not connected"), "{new}");
+    }
+    is(
+        g.add("carto.map_sheet", PALETTE),
+        &[
+            "tint <- color.palette_map:color",
+            height,
+            "water <- water.water_bodies:water",
+        ],
+        Some("Connected: Height, Colour, Water."),
+    );
+    // the same for a source with the same label: the flow of the later node
+    let (wires, _) = g.add("datamaps.soil_cover", PALETTE);
+    assert!(wires.iter().any(|w| w == height), "{wires:?}");
+    assert!(
+        wires.iter().any(|w| w == "flow <- water.water_bodies:flow"),
+        "{wires:?}"
+    );
+
+    // two grounds side by side: the user decides
+    let mut g = Graph::new(
+        &[LANDFORM, HYDRAULIC, THERMAL, PALETTE],
+        &[
+            "landform.landform:height -> erosion.hydraulic_erosion:height",
+            "landform.landform:height -> erosion.thermal_erosion:height",
+            "erosion.thermal_erosion:height -> color.palette_map:value",
+            "erosion.hydraulic_erosion:flow -> color.palette_map:flow",
+        ],
+    );
+    let beside = |g: &Graph| g.add("render.light_bake", PALETTE);
+    is(
+        beside(&g),
+        &[color],
+        Some("Connected: Color. Not connected: Height."),
+    );
+    // a wire between them makes one the later one
+    g.wire((g.id(HYDRAULIC), "wear"), (g.id(THERMAL), "area"));
+    assert_eq!(
+        beside(&g).0,
+        [color, "height <- erosion.thermal_erosion:height"]
     );
 }
 

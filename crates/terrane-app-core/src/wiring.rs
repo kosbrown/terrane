@@ -16,7 +16,9 @@
 //!
 //! # The functions
 //!
-//! - [`first_input`] and [`first_link`]: the input that the wire of a new node goes to.
+//! - [`first_input`]: the input that takes a wire which the user pulls or picks.
+//! - [`first_link`]: the wire from a selected node to a new one. The user named no input, so it
+//!   never goes to a control or to the framework mask input.
 //! - [`Wiring::sources_for`]: every output that can feed an input, best first. This is the list
 //!   for a suggestion ("connect from ...").
 //! - [`Wiring::extra_wires`]: the wires for the other inputs of a new node. Only inputs with one
@@ -28,7 +30,9 @@
 //! - A **control** ([`is_control`]): an optional input that changes the shape a node makes, such
 //!   as Hardness, Rain and Area. A wire there would change the terrain without a request.
 //! - The framework mask input, inputs of kind Masks, and inputs that take many wires.
-//! - An input with two equal sources.
+//!   A selected node may connect to one of the last two: a bundle goes to Mask Split.
+//! - An input with two equal sources: the same match, as many wires away, and neither of them
+//!   upstream of the other (else the later one is the clear source).
 //! - An input that has a wire. No function here replaces a wire or makes a loop.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -141,7 +145,20 @@ pub fn first_input(
     let frame = to
         .maskable
         .then_some((FX_MASK, PortKind::Mask, Match::Kind));
+    best_input(chains, from, out, to, |_| true, frame)
+}
+
+/// The best input of `to` that `allowed` lets through, or `frame`, the framework mask input.
+fn best_input(
+    chains: &Chains,
+    from: &NodeSpec,
+    out: &OutputSpec,
+    to: &NodeSpec,
+    allowed: impl Fn(&InputSpec) -> bool,
+    frame: Option<(&'static str, PortKind, Match)>,
+) -> Option<&'static str> {
     open_inputs(to)
+        .filter(|i| allowed(i))
         .filter_map(|i| rank(chains, from, out, to, i).map(|r| (i.id, i.kind, r)))
         .chain(frame.filter(|(_, k, _)| fits(out.kind, *k)))
         // the first of equal keys wins, so ties go to the order on the card
@@ -152,15 +169,22 @@ pub fn first_input(
         .map(|(id, _, _)| id)
 }
 
-/// The wire from a node to a new one after it: the main output of `from` and its
-/// [`first_input`] on `to`.
+/// The wire from the selected node to a new one after it: the main output of `from` and the best
+/// input of `to` in the order of [`first_input`]. The user picked no input here, so a control
+/// ([`is_control`]) and the framework mask get no wire: Hydraulic Erosion added after Slope must
+/// not take the mask as its Hardness. The primary input always counts, and so does an input that
+/// the node only hands on (Color of Output).
 pub fn first_link(
     chains: &Chains,
     from: &NodeSpec,
     to: &NodeSpec,
 ) -> Option<(&'static str, &'static str)> {
     let out = main_output(from)?;
-    first_input(chains, from, out, to).map(|i| (out.id, i))
+    let allowed = |i: &InputSpec| {
+        let primary = to.primary.is_some_and(|(p, _)| p == i.id);
+        primary || !is_control(to, i) || hands_on(to)
+    };
+    best_input(chains, from, out, to, allowed, None).map(|i| (out.id, i))
 }
 
 /// True for an optional input that changes the shape a node makes: an optional input of a node
@@ -177,17 +201,20 @@ pub fn is_control(spec: &NodeSpec, input: &InputSpec) -> bool {
     }
 }
 
-/// True when output `port` of node `id` only hands on an input that has no wire, so the output
-/// has no data. These nodes have an optional input behind each of their outputs (Output, Convert,
-/// Placement, Seamless Tile).
-fn hands_on_nothing(g: &GraphDoc, spec: &NodeSpec, id: NodeId, port: &str) -> bool {
+/// True for a node with an optional input behind each of its outputs (Output, Convert, Placement,
+/// Seamless Tile): it hands its inputs on.
+fn hands_on(spec: &NodeSpec) -> bool {
     let mirrored = |o: &OutputSpec| {
         spec.input(o.id)
             .is_some_and(|i| !i.required && i.kind == o.kind)
     };
-    spec.outputs.len() > 1
-        && spec.outputs.iter().all(mirrored)
-        && !g.edges.iter().any(|e| e.to.node == id && e.to.port == port)
+    spec.outputs.len() > 1 && spec.outputs.iter().all(mirrored)
+}
+
+/// True when output `port` of node `id` only hands on an input that has no wire, so the output
+/// has no data.
+fn hands_on_nothing(g: &GraphDoc, spec: &NodeSpec, id: NodeId, port: &str) -> bool {
+    hands_on(spec) && !g.edges.iter().any(|e| e.to.node == id && e.to.port == port)
 }
 
 /// The graph, the installed nodes and the chains table that the choices are made from.
@@ -330,12 +357,28 @@ impl<'a> Wiring<'a> {
         found.into_iter().map(|(s, _)| s).collect()
     }
 
+    /// The one clear source among equal ones: the only one, or the one that all the others are
+    /// upstream of. Palette Map reads Water Bodies and the Hydraulic Erosion before it, so both
+    /// are as near to a node after it, but only Water Bodies has the ground as it is there.
+    fn latest(&self, equal: &[&Source]) -> Option<PortRef> {
+        let earlier = |s: &Source| {
+            equal.iter().any(|o| {
+                o.from.node != s.from.node
+                    && self.graph.upstream(o.from.node).contains(&s.from.node)
+            })
+        };
+        let mut last = equal.iter().filter(|s| !earlier(s));
+        let first = last.next()?;
+        last.next().is_none().then(|| first.from.clone())
+    }
+
     /// The one clear source of `input` of `node`, or `None`.
     ///
     /// The best source upstream wins, when it is from the chains table or has the same label. The
     /// first required input is what the node works on: when it reads a height or a number, it
     /// takes the nearest Height upstream, because one further up is the ground before a later
-    /// change. Two equal sources (same match, same number of wires) are not clear. A required
+    /// change. Of equal sources (same match, same number of wires) the later one wins; two that
+    /// are not upstream of each other are not clear ([`Wiring::latest`]). A required
     /// input with nothing upstream takes the only node beside it that matches.
     fn clear_source(&self, node: NodeId, input: &InputSpec, start: &[NodeId]) -> Option<PortRef> {
         let spec = self.spec(node)?;
@@ -354,17 +397,16 @@ impl<'a> Wiring<'a> {
         if takes_ground {
             let ground: Vec<&Source> = above().filter(|s| is_ground(&s.from)).collect();
             if let Some(near) = ground.iter().map(|s| s.wires).min() {
-                let mut nearest = ground.iter().filter(|s| s.wires == near);
-                let first = nearest.next().map(|s| s.from.clone());
-                return first.filter(|_| nearest.next().is_none());
+                let nearest: Vec<&Source> =
+                    ground.into_iter().filter(|s| s.wires == near).collect();
+                return self.latest(&nearest);
             }
         }
-        let mut matching = above().filter(named);
-        if let Some(best) = matching.next() {
-            let equal = matching
-                .next()
-                .is_some_and(|s| (s.rank, s.wires) == (best.rank, best.wires));
-            return (!equal).then(|| best.from.clone());
+        if let Some(best) = above().find(named) {
+            let equal: Vec<&Source> = above()
+                .filter(|s| (s.rank, s.wires) == (best.rank, best.wires))
+                .collect();
+            return self.latest(&equal);
         }
         if !input.required {
             return None;
