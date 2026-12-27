@@ -150,7 +150,7 @@ impl Group {
 
 /// Finds routes one after another: a later wire keeps clear of the lanes of the earlier ones.
 pub struct Router {
-    /// Every card with its note line.
+    /// Every card with its note line, left to right.
     cards: Vec<[f32; 4]>,
     lanes: Vec<Lane>,
 }
@@ -160,12 +160,14 @@ impl Router {
     /// onto a wire: the wire must not move away from it).
     pub fn new(geo: &Geometry<'_>, ignored: Option<NodeId>) -> Self {
         let nodes = &geo.graph().nodes;
+        let mut cards: Vec<[f32; 4]> = nodes
+            .keys()
+            .filter(|id| Some(**id) != ignored)
+            .filter_map(|id| geo.block_of(*id))
+            .collect();
+        cards.sort_by(|p, q| p[0].total_cmp(&q[0]));
         Self {
-            cards: nodes
-                .keys()
-                .filter(|id| Some(**id) != ignored)
-                .filter_map(|id| geo.block_of(*id))
-                .collect(),
+            cards,
             lanes: Vec::new(),
         }
     }
@@ -175,13 +177,18 @@ impl Router {
         if b[0] <= a[0] {
             return Route::direct(a, b);
         }
+        // the cards between the two ports (every card has the same width)
+        let first = self
+            .cards
+            .partition_point(|c| c[0] <= a[0] - model::CARD_W - 1.0);
+        let end = self.cards.partition_point(|c| c[0] < b[0]);
         // only the cards that a piece touches are in the way; each turn adds at least one card
         let mut in_way: Vec<usize> = Vec::new();
         loop {
             let Some(pts) = self.path(port, a, b, &in_way) else {
                 return Route::direct(a, b);
             };
-            let touched: Vec<usize> = (0..self.cards.len())
+            let touched: Vec<usize> = (first..end)
                 .filter(|i| !in_way.contains(i) && touches(&pts, self.cards[*i]))
                 .collect();
             if touched.is_empty() {
@@ -379,17 +386,20 @@ pub fn under_cards<'a>(
     geo: &Geometry<'_>,
     wires: impl IntoIterator<Item = (&'a Edge, &'a Route)>,
 ) -> usize {
-    let cards: Vec<(NodeId, [f32; 4])> = geo
+    let mut cards: Vec<(NodeId, [f32; 4])> = geo
         .graph()
         .nodes
         .keys()
         .filter_map(|id| Some((*id, geo.block_of(*id)?)))
         .collect();
+    cards.sort_by(|p, q| p.1[0].total_cmp(&q.1[0]));
     let mut n = 0;
     for (e, r) in wires {
         let bounds = r.bounds();
+        let first = cards.partition_point(|(_, c)| c[0] <= bounds[0] - model::CARD_W - 1.0);
+        let end = cards.partition_point(|(_, c)| c[0] < bounds[2]).max(first);
         let mut line = None;
-        n += cards
+        n += cards[first..end]
             .iter()
             .filter(|(id, _)| *id != e.from.node && *id != e.to.node)
             .filter(|(_, c)| {
