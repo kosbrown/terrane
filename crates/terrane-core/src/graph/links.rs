@@ -72,6 +72,19 @@ pub fn senders(doc: &GraphDoc) -> BTreeMap<&str, Vec<NodeId>> {
     out
 }
 
+/// Why the Receive node `n` gets no height from a Send: it has no channel, or no Send has it.
+/// `None` for a linked Receive and for every other node.
+pub fn unlinked(n: &NodeDoc, senders: &BTreeMap<&str, Vec<NodeId>>) -> Option<String> {
+    if n.type_id != RECEIVE_TYPE {
+        return None;
+    }
+    match channel(n) {
+        None => Some("the Receive node has no channel; name one".into()),
+        Some(c) if !senders.contains_key(c) => Some(format!("no Send node has the channel `{c}`")),
+        Some(_) => None,
+    }
+}
+
 /// The hidden edges of the document: `Send.height -> Receive.height` for every Receive whose
 /// channel has a Send (the Send with the lowest id).
 pub fn hidden_edges(doc: &GraphDoc) -> Vec<Edge> {
@@ -164,7 +177,28 @@ fn resolve_source(feeds: &BTreeMap<NodeId, PortRef>, from: &PortRef) -> PortRef 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ctx::EvalCtx;
+    use crate::data::PortKind;
+    use crate::error::NodeError;
     use crate::graph::{GraphError, GraphOp, GraphPatch, GraphSnapshot};
+    use crate::node::Node;
+    use crate::registry::Registry;
+    use crate::spec::{InputSpec, NodeSpec, OutputSpec};
+
+    static RECEIVE: NodeSpec = NodeSpec {
+        inputs: &[InputSpec::new(PASS_PORT, "Height", PortKind::Height)],
+        outputs: &[OutputSpec::new(PASS_PORT, "Height", PortKind::Height)],
+        ..NodeSpec::new(RECEIVE_TYPE, "Receive", "basic")
+    };
+    struct Receive;
+    impl Node for Receive {
+        fn spec(&self) -> &'static NodeSpec {
+            &RECEIVE
+        }
+        fn eval(&self, _ctx: &mut EvalCtx) -> Result<(), NodeError> {
+            Ok(())
+        }
+    }
 
     fn link_node(type_id: &str, ch: &str) -> NodeDoc {
         let mut n = NodeDoc::new(type_id);
@@ -326,13 +360,23 @@ mod tests {
         g.add_node(link_node(SEND_TYPE, "a"));
         g.add_node(NodeDoc::new(RECEIVE_TYPE));
         g.edges.push(wire(0, 2));
-        let msgs: Vec<(NodeId, String)> = g.link_issues();
+        let msgs: Vec<(NodeId, String)> = g.link_issues(&senders(&g));
         let has = |id: u64, part: &str| msgs.iter().any(|(n, m)| n.0 == id && m.contains(part));
         assert!(has(2, "remove the wire"), "{msgs:?}");
         assert!(has(2, "no Send node has the channel `none`"), "{msgs:?}");
         assert!(has(4, "has no channel"), "{msgs:?}");
         assert!(has(3, "2 Send nodes"), "{msgs:?}");
         assert_eq!(msgs.len(), 4, "{msgs:?}");
+        // a Receive that runs with no input has one issue, with the error it gives
+        let mut r = Registry::new();
+        r.add(Receive);
+        let issues = g.check(&r);
+        let of_4: Vec<_> = issues.iter().filter(|i| i.node.0 == 4).collect();
+        assert_eq!(of_4.len(), 1, "{of_4:?}");
+        assert_eq!(
+            of_4[0].cause,
+            Some(NodeError::MissingInput(PASS_PORT.into()))
+        );
     }
 
     #[test]

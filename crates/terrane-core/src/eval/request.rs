@@ -261,10 +261,20 @@ pub struct StepTiming {
     pub time: Duration,
 }
 
+/// Why a node failed: the typed error, and the region of the step that failed first.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NodeFailure {
+    pub error: NodeError,
+    /// The region of the failed step (a tile in tiled mode).
+    pub region: Region,
+}
+
 /// What a request did: status per node, timings, notices, warnings, stats.
 #[derive(Clone, Debug, Default)]
 pub struct EvalReport {
     pub status: BTreeMap<NodeId, NodeStatus>,
+    /// The first failure of each node with [`NodeStatus::Error`].
+    pub failures: BTreeMap<NodeId, NodeFailure>,
     pub timings: Vec<StepTiming>,
     /// Messages for the user (halo fallback, GPU fallback ...).
     pub notices: Vec<String>,
@@ -291,6 +301,21 @@ impl EvalReport {
             None => s,
         };
         self.status.insert(node, merged);
+    }
+
+    /// Mark `node` failed. The first failure of a node is kept in [`EvalReport::failures`].
+    pub fn set_failed(&mut self, node: NodeId, error: NodeError, region: Region) {
+        self.set_status(node, NodeStatus::Error(error.to_string()));
+        self.failures
+            .entry(node)
+            .or_insert(NodeFailure { error, region });
+    }
+
+    /// Add the failures of `from`; a failure that is here already stays.
+    pub(crate) fn merge_failures(&mut self, from: BTreeMap<NodeId, NodeFailure>) {
+        for (node, f) in from {
+            self.failures.entry(node).or_insert(f);
+        }
     }
 
     pub fn status_of(&self, node: NodeId) -> Option<&NodeStatus> {
@@ -353,6 +378,21 @@ mod tests {
         r.set_status(NodeId(1), Done);
         assert_eq!(r.status_of(NodeId(1)), Some(&Done));
         assert_eq!(r.status_of(NodeId(2)), None);
+        // the first failure of a node stays, also in a merge
+        let region = |x| Region::on_grid(1.0, x, 0, 4, 4);
+        r.set_failed(NodeId(3), NodeError::Failed("one".into()), region(0));
+        r.set_failed(NodeId(3), NodeError::Failed("two".into()), region(4));
+        let mut later = EvalReport::default();
+        later.set_failed(NodeId(3), NodeError::Failed("three".into()), region(8));
+        r.merge_failures(later.failures);
+        assert_eq!(r.status_of(NodeId(3)), Some(&Error("one".into())));
+        assert_eq!(
+            r.failures.get(&NodeId(3)),
+            Some(&NodeFailure {
+                error: NodeError::Failed("one".into()),
+                region: region(0),
+            })
+        );
     }
 
     #[test]

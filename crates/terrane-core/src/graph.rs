@@ -13,6 +13,7 @@
 pub mod links;
 
 use crate::data::Connect;
+use crate::error::NodeError;
 use crate::params::{ParamValue, Params};
 use crate::registry::Registry;
 use serde::{Deserialize, Serialize};
@@ -107,6 +108,9 @@ pub enum GraphError {
 pub struct GraphIssue {
     pub node: NodeId,
     pub msg: String,
+    /// The error the node gives when it runs with this problem, where there is one: a required
+    /// input without a wire, a parameter that is not valid.
+    pub cause: Option<NodeError>,
 }
 
 /// The graph document.
@@ -261,21 +265,30 @@ impl GraphDoc {
     /// and loops.
     pub fn check(&self, reg: &Registry) -> Vec<GraphIssue> {
         let mut out = Vec::new();
-        let mut push = |node: NodeId, msg: String| out.push(GraphIssue { node, msg });
+        let mut push = |node: NodeId, msg: String, cause: Option<NodeError>| {
+            out.push(GraphIssue { node, msg, cause });
+        };
         if self.topo_order().is_err() {
-            push(NodeId(u64::MAX), "the graph has a loop".into());
+            push(NodeId(u64::MAX), "the graph has a loop".into(), None);
         }
-        for (node, msg) in self.link_issues() {
-            push(node, msg);
+        let senders = links::senders(self);
+        for (node, msg) in self.link_issues(&senders) {
+            let unlinked = self
+                .nodes
+                .get(&node)
+                .is_some_and(|n| links::unlinked(n, &senders).is_some());
+            let cause = (unlinked && self.incoming(node).is_empty())
+                .then(|| NodeError::MissingInput(links::PASS_PORT.into()));
+            push(node, msg, cause);
         }
         let hidden = links::hidden_edges(self);
         for (id, n) in &self.nodes {
             let Some(spec) = reg.spec(&n.type_id) else {
-                push(*id, format!("unknown node type `{}`", n.type_id));
+                push(*id, format!("unknown node type `{}`", n.type_id), None);
                 continue;
             };
             if let Err(e) = Params::normalize(spec.params, &n.params) {
-                push(*id, e.to_string());
+                push(*id, e.to_string(), Some(e));
             }
             let inc = self.incoming(*id);
             for i in spec.inputs {
@@ -283,17 +296,20 @@ impl GraphDoc {
                     .iter()
                     .filter(|e| e.to.node == *id && e.to.port == i.id);
                 let count = inc.iter().filter(|e| e.to.port == i.id).count() + linked.count();
-                if i.required && count == 0 {
-                    push(*id, format!("required input `{}` is not connected", i.id));
+                // The hidden input of a Receive takes no wire: the link issue names its channel.
+                let hidden_input = links::is_hidden_input(&n.type_id, i.id);
+                if i.required && count == 0 && !hidden_input {
+                    let msg = format!("required input `{}` is not connected", i.id);
+                    push(*id, msg, Some(NodeError::MissingInput(i.id.into())));
                 }
                 if !i.variadic && count > 1 {
-                    push(*id, format!("input `{}` has {count} wires", i.id));
+                    push(*id, format!("input `{}` has {count} wires", i.id), None);
                 }
             }
             let fx = crate::spec::framework::FX_MASK;
             let fx_count = inc.iter().filter(|e| e.to.port == fx).count();
             if spec.framework_input(fx).is_some() && fx_count > 1 {
-                push(*id, format!("input `{fx}` has {fx_count} wires"));
+                push(*id, format!("input `{fx}` has {fx_count} wires"), None);
             }
             for e in inc {
                 let ins_kind = match spec.input(&e.to.port) {
@@ -301,7 +317,7 @@ impl GraphDoc {
                     None => match spec.framework_input(&e.to.port) {
                         Some(k) => k,
                         None => {
-                            push(*id, format!("no input `{}`", e.to.port));
+                            push(*id, format!("no input `{}`", e.to.port), None);
                             continue;
                         }
                     },
@@ -314,6 +330,7 @@ impl GraphDoc {
                     None => push(
                         *id,
                         format!("source of `{}` has no output `{}`", e.to.port, e.from.port),
+                        None,
                     ),
                     Some(o) if o.kind.connect_to(ins_kind) == Connect::NeedsConvert => push(
                         *id,
@@ -321,6 +338,7 @@ impl GraphDoc {
                             "`{}` needs a Convert node ({:?} to {:?})",
                             e.to.port, o.kind, ins_kind
                         ),
+                        None,
                     ),
                     Some(_) => {}
                 }
@@ -388,8 +406,7 @@ impl GraphDoc {
 
     /// Problems of the hidden links: a drawn wire into a Receive, a Receive whose channel has no
     /// Send (or no channel), and a channel with more than one Send.
-    fn link_issues(&self) -> Vec<(NodeId, String)> {
-        let senders = links::senders(self);
+    fn link_issues(&self, senders: &BTreeMap<&str, Vec<NodeId>>) -> Vec<(NodeId, String)> {
         let mut out = Vec::new();
         for e in self
             .edges
@@ -402,18 +419,8 @@ impl GraphDoc {
                     .to_string(),
             ));
         }
-        for (id, n) in self
-            .nodes
-            .iter()
-            .filter(|(_, n)| n.type_id == links::RECEIVE_TYPE)
-        {
-            match links::channel(n) {
-                None => out.push((*id, "the Receive node has no channel; name one".into())),
-                Some(c) if !senders.contains_key(c) => {
-                    out.push((*id, format!("no Send node has the channel `{c}`")))
-                }
-                Some(_) => {}
-            }
+        for (id, n) in &self.nodes {
+            out.extend(links::unlinked(n, senders).map(|msg| (*id, msg)));
         }
         for (c, ids) in senders.iter().filter(|(_, ids)| ids.len() > 1) {
             for id in &ids[1..] {

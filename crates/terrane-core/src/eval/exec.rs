@@ -1301,9 +1301,12 @@ fn merge_records(
             }
             continue;
         };
-        report.set_status(node, r.status);
-        if let Some(e) = r.error {
-            errors.entry(node).or_insert(e);
+        match r.error {
+            Some(e) => {
+                report.set_failed(node, e.clone(), shared.step(u).region);
+                errors.entry(node).or_insert(e);
+            }
+            None => report.set_status(node, r.status),
         }
         if let Some(t) = r.timing {
             report.timings.push(t);
@@ -1395,6 +1398,7 @@ fn merge_report(into: &mut EvalReport, from: EvalReport) {
     for (n, s) in from.status {
         into.set_status(n, s);
     }
+    into.merge_failures(from.failures);
     into.timings.extend(from.timings);
     for n in from.notices {
         if !into.notices.contains(&n) {

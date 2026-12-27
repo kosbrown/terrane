@@ -811,6 +811,7 @@ fn merge_report(into: &mut EvalReport, from: EvalReport) {
     for (n, s) in from.status {
         into.set_status(n, s);
     }
+    into.merge_failures(from.failures);
     into.timings.extend(from.timings);
     for n in from.notices {
         if !into.notices.contains(&n) {
@@ -1622,6 +1623,7 @@ mod tests {
     use crate::ctx::{EvalCtx, PrepareCtx};
     use crate::eval::backend::MockExecutor;
     use crate::eval::global::SIM_RES_PARAM;
+    use crate::eval::request::NodeStatus;
     use crate::gpu::cost::StaticCost;
     use crate::gpu::registry::GpuRegistry;
     use crate::gpu::types::{
@@ -2007,6 +2009,29 @@ mod tests {
         }
     }
 
+    static FAIL: NodeSpec = NodeSpec {
+        inputs: &[InputSpec::new("a", "A", PortKind::Height)],
+        outputs: &[OutputSpec::new("height", "Height", PortKind::Height)],
+        ..NodeSpec::new("t.fail", "Fail", "t")
+    };
+    /// Fails on every tile that holds the world column 40.
+    struct Fail;
+    impl Node for Fail {
+        fn spec(&self) -> &'static NodeSpec {
+            &FAIL
+        }
+        fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError> {
+            let x = ctx.world_px()[0];
+            if (x..x + i64::from(ctx.region().w)).contains(&40) {
+                return Err(NodeError::Failed("column 40".into()));
+            }
+            let a = ctx.field("a").ok_or(NodeError::MissingInput("a".into()))?;
+            let o = a.crop(&ctx.region())?;
+            ctx.set("height", o);
+            Ok(())
+        }
+    }
+
     // -----------------------------------------------------------------------------------------
     // Rig
     // -----------------------------------------------------------------------------------------
@@ -2023,6 +2048,7 @@ mod tests {
         reg.add(CSrc);
         reg.add(CScale);
         reg.add(CMix);
+        reg.add(Fail);
         assert!(reg.problems().is_empty(), "{:?}", reg.problems());
         ParallelExecutor::new(Arc::new(Engine::new(Arc::new(reg), Budget::new(budget))))
     }
@@ -2682,6 +2708,37 @@ mod tests {
         assert!(!f.stats.direct);
         assert_eq!(f.stats.tiles, 6);
         assert!(field(&f.result.unwrap()).bits_eq(&field(&d.result.unwrap())));
+    }
+
+    #[test]
+    fn a_failed_tile_keeps_the_error_and_its_region() {
+        let mut g = GraphDoc::new();
+        let c = g.add_node(node("t.konst", &[]));
+        let f = unary(&mut g, "t.fail", c, "height", &[]);
+        let end = unary(&mut g, "t.add", f, "height", &[]);
+        for threads in [1, 3] {
+            let out = evaluate_tiled(
+                &exec(GB),
+                &snap(&g),
+                &PortRef::new(end, "height"),
+                Region::on_grid(1.0, 0, 0, 96, 32),
+                &opts(threads),
+                &forced(32),
+                &CancelToken::new(),
+            );
+            assert_eq!(
+                out.result.err(),
+                Some(EvalError::Blocked { node: end, by: f })
+            );
+            assert_eq!(out.report.failures.keys().collect::<Vec<_>>(), vec![&f]);
+            let failure = &out.report.failures[&f];
+            assert_eq!(failure.error, NodeError::Failed("column 40".into()));
+            assert_eq!(failure.region, Region::on_grid(1.0, 32, 0, 32, 32));
+            assert_eq!(
+                out.report.status_of(f),
+                Some(&NodeStatus::Error("column 40".into()))
+            );
+        }
     }
 
     #[test]

@@ -6,7 +6,7 @@ use thiserror::Error;
 
 /// Errors a node (or the context on its behalf) returns. Nodes never panic across the boundary;
 /// the evaluator also runs `eval` inside `catch_unwind` and turns a panic into [`NodeError::Panic`].
-#[derive(Clone, Debug, PartialEq, Error)]
+#[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum NodeError {
     /// The node or the engine broke a rule of the node contract (for example an undeclared fetch).
     #[error("contract error: {0}")]
