@@ -175,6 +175,8 @@ What was built and when. This file is generated from the git history by `tools/d
   - The sheet had a file browser of its own. It now asks like every other place, so it gets the file dialog of the desktop too.
 - **13:25** `072973a` Use the file dialogs of the desktop (16 files)
   - Every open, import, save, export and folder choice asks the desktop portal through rfd, on its own thread and over the app window. The app shows a small waiting sheet with Cancel and goes on drawing. Without a portal the browser of the app takes over, in the same question. Scripts, --offscreen, recordings and TERRANE_FILE_DIALOGS=builtin always use the browser of the app. The package copies the se
+- **12:05** `499c2c9` Release pipeline: a version tag builds, tests and publishes the release (5 files)
+  - GitHub Actions makes the tar.gz, the AppImage and the Blender add-on zip with their checksums, tests the packages and attaches them to the GitHub release. The tag sets the version of the build.
 
 ### 2026-12-26
 
