@@ -14,19 +14,21 @@ use std::path::{Component, Path, PathBuf};
 use flate2::read::GzDecoder;
 use tar::{Archive, EntryType};
 
-use super::source::{Progress, Stop};
+use super::source::{Failure, Progress, Reason, Stop};
 
 /// Most entries of a package (1.0.0 has about 300).
 const MAX_ENTRIES: usize = 50_000;
 /// Most unpacked bytes (1.0.0 has 98 MiB).
 const MAX_BYTES: u64 = 4 << 30;
 
-/// The reason for every archive that is refused.
-const BAD: &str = "the package is not valid";
+/// The failure for every archive that is refused.
+pub fn bad_package() -> Failure {
+    Reason::Damaged.because("the package is not valid")
+}
 
 /// Unpack `archive`, whose entries are all in the folder `top`, into the folder `into`.
 pub fn unpack(archive: &Path, into: &Path, top: &str, progress: &Progress) -> Result<(), Stop> {
-    let bad = |_: io::Error| Stop::from(BAD);
+    let bad = |_: io::Error| Stop::from(bad_package());
     let file = File::open(archive).map_err(bad)?;
     let mut tar = Archive::new(GzDecoder::new(BufReader::new(file)));
     let mut left = MAX_BYTES;
@@ -35,31 +37,35 @@ pub fn unpack(archive: &Path, into: &Path, top: &str, progress: &Progress) -> Re
     for entry in tar.entries().map_err(bad)? {
         progress.check()?;
         let mut entry = entry.map_err(bad)?;
-        let path = safe_path(&entry.path().map_err(bad)?, top).ok_or(BAD)?;
+        let path = safe_path(&entry.path().map_err(bad)?, top).ok_or_else(bad_package)?;
         if !names.insert(path.clone()) || names.len() > MAX_ENTRIES {
-            return Err(BAD.into());
+            return Err(bad_package().into());
         }
         let to = into.join(&path);
         match entry.header().entry_type() {
             EntryType::Directory => fs::create_dir_all(&to).map_err(write_error)?,
             EntryType::Regular => {
                 let mode = entry.header().mode().map_err(bad)?;
-                left = left.checked_sub(entry.size()).ok_or(BAD)?;
+                left = left.checked_sub(entry.size()).ok_or_else(bad_package)?;
                 write_file(&mut entry, &to, mode & 0o111 != 0)?;
             }
             EntryType::Symlink => {
-                let target = entry.link_name().map_err(bad)?.ok_or(BAD)?.into_owned();
+                let target = entry
+                    .link_name()
+                    .map_err(bad)?
+                    .ok_or_else(bad_package)?
+                    .into_owned();
                 if !link_stays_inside(&path, &target) {
-                    return Err(BAD.into());
+                    return Err(bad_package().into());
                 }
                 links.push((path, target));
             }
-            _ => return Err(BAD.into()),
+            _ => return Err(bad_package().into()),
         }
     }
     let under_a_link = |p: &PathBuf| links.iter().any(|(l, _)| p != l && p.starts_with(l));
     if names.iter().any(under_a_link) {
-        return Err(BAD.into());
+        return Err(bad_package().into());
     }
     for (path, target) in &links {
         let at = into.join(path);
@@ -103,7 +109,7 @@ fn link_stays_inside(path: &Path, target: &Path) -> bool {
 fn create_parent(path: &Path) -> Result<(), Stop> {
     match path.parent() {
         Some(dir) => fs::create_dir_all(dir).map_err(write_error),
-        None => Err(BAD.into()),
+        None => Err(bad_package().into()),
     }
 }
 
@@ -118,7 +124,9 @@ fn write_file(from: &mut impl Read, to: &Path, executable: bool) -> Result<(), S
     let mut buffer = vec![0u8; 64 << 10];
     loop {
         // a read error is a damaged archive, a write error is the disk
-        let n = from.read(&mut buffer).map_err(|_| Stop::from(BAD))?;
+        let n = from
+            .read(&mut buffer)
+            .map_err(|_| Stop::from(bad_package()))?;
         if n == 0 {
             break;
         }
@@ -127,12 +135,13 @@ fn write_file(from: &mut impl Read, to: &Path, executable: bool) -> Result<(), S
     file.sync_all().map_err(write_error)
 }
 
-/// The plain words for a failed write.
+/// The failure for a write that failed. That the disk is full comes in the system's own words.
 pub fn write_error(e: io::Error) -> Stop {
-    match e.kind() {
-        io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded => "the disk is full".into(),
-        _ => "the files cannot be written".into(),
-    }
+    let reason = match e.kind() {
+        io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded => Reason::System(e.to_string()),
+        _ => Reason::CannotWrite,
+    };
+    reason.because(e.to_string()).into()
 }
 
 #[cfg(test)]
@@ -203,7 +212,7 @@ mod tests {
         ];
         for (name, entries) in cases {
             let (d, r) = run(entries);
-            assert_eq!(r, Err(BAD.into()), "{name}");
+            assert_eq!(r, Err(bad_package().into()), "{name}");
             let mut outside: Vec<_> = fs::read_dir(d.path())
                 .unwrap()
                 .chain(fs::read_dir(d.path().join("a")).unwrap())
@@ -230,7 +239,7 @@ mod tests {
             fs::write(&archive, bytes).unwrap();
             assert_eq!(
                 unpack(&archive, &into, "t", &Progress::default()),
-                Err(BAD.into())
+                Err(bad_package().into())
             );
         }
     }
@@ -239,11 +248,13 @@ mod tests {
     fn a_full_disk_is_named() {
         assert_eq!(
             write_error(io::ErrorKind::StorageFull.into()),
-            "the disk is full".into()
+            Reason::System("no storage space".into())
+                .because("no storage space")
+                .into()
         );
         assert_eq!(
             write_error(io::ErrorKind::PermissionDenied.into()),
-            "the files cannot be written".into()
+            Reason::CannotWrite.because("permission denied").into()
         );
     }
 }

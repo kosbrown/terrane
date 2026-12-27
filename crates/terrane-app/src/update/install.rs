@@ -6,12 +6,13 @@
 //!   present one, then gets its name with one rename. The present folder stays. When the present
 //!   package was installed with `install.sh` (its link or menu entry points here), the
 //!   `install.sh` of the new package runs too; if that fails, the old one puts its links back and
-//!   the new folder goes away again.
+//!   the new folder goes away again. When the old program starts again later (from a shortcut of
+//!   the user), its next update finds that folder by [`MARK`] and downloads nothing.
 //! - **AppImage:** the new file is made ready in a staging folder next to the present one, then
 //!   takes its place with one rename.
 //! - **Anything else** (a build from source, a folder that cannot be written, a layout this code
 //!   does not know, a program run by root): nothing is installed; the caller opens the release
-//!   page.
+//!   page. The same when the release has no file for this install.
 //!
 //! Before the rename the SHA-256 is checked against the release's `.sha256` file and the new
 //! program must answer `--version`. The checksum comes from the same place as the file, so it
@@ -29,11 +30,17 @@ use semver::Version;
 use sha2::{Digest, Sha256};
 
 use super::release::{Asset, Release, parse_checksum};
-use super::source::{MAX_CHECKSUM, MAX_FILE, Progress, Source, Stop};
-use super::unpack::{unpack, write_error};
+use super::source::{MAX_CHECKSUM, MAX_FILE, Progress, Reason, Source, Stop};
+use super::unpack::{bad_package, unpack, write_error};
 
 /// Start of the staging folder's name; the process id follows.
 const STAGING: &str = ".terrane-update-";
+/// File in a package folder that an update made: the SHA-256 of its archive.
+const MARK: &str = ".terrane-update";
+/// File in a package folder where `install.sh` lists the prefixes it linked the package into.
+const PREFIX_LIST: &str = ".install-prefixes";
+/// How many folders of one version are looked at (`name`, `name-2`, ...).
+const MAX_FOLDERS: u32 = 100;
 /// Files and folders that make a folder a Terrane package.
 const PACKAGE_FILES: [&str; 5] = [
     "bin/terrane",
@@ -50,10 +57,10 @@ pub const APP_IMAGE_VARS: [&str; 5] = ["APPIMAGE", "APPDIR", "ARGV0", "OWD", "TE
 /// How the running program was installed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Install {
-    /// The package folder, and the prefix `install.sh` linked it into, if it did.
+    /// The package folder, and the prefixes `install.sh` linked it into.
     Package {
         root: PathBuf,
-        prefix: Option<PathBuf>,
+        prefixes: Vec<PathBuf>,
     },
     /// The AppImage file.
     AppImage(PathBuf),
@@ -106,19 +113,19 @@ impl Install {
         let Some(root) = package_root(&exe) else {
             return Install::Other;
         };
-        let prefix = linked_prefix(&root, s);
-        if let Some(p) = &prefix
-            && !fs::metadata(p.join("bin")).is_ok_and(|m| m.uid() == user)
-        {
+        let prefixes = linked_prefixes(&root, s);
+        let is_own = |p: &PathBuf| fs::metadata(p.join("bin")).is_ok_and(|m| m.uid() == user);
+        if !prefixes.iter().all(is_own) {
             // links that another user (root) made: this user cannot change them
             return Install::Other;
         }
-        Install::Package { root, prefix }
+        Install::Package { root, prefixes }
     }
 
-    /// The release file this install needs.
-    pub fn asset<'a>(&self, release: &'a Release) -> Option<&'a Asset> {
-        release.asset(&self.asset_name(release)?)
+    /// The release file this install needs, and its checksum file.
+    fn assets<'a>(&self, release: &'a Release) -> Option<(&'a Asset, &'a Asset)> {
+        let file = release.asset(&self.asset_name(release)?)?;
+        Some((file, release.asset(&format!("{}.sha256", file.name))?))
     }
 
     fn asset_name(&self, release: &Release) -> Option<String> {
@@ -132,10 +139,7 @@ impl Install {
     /// Whether `release` has every file for an update of this install. A release that is still
     /// being made has none.
     pub fn is_ready(&self, release: &Release) -> bool {
-        match self.asset(release) {
-            Some(a) => release.asset(&format!("{}.sha256", a.name)).is_some(),
-            None => *self == Install::Other,
-        }
+        *self == Install::Other || self.assets(release).is_some()
     }
 }
 
@@ -160,9 +164,10 @@ fn is_package(root: &Path) -> bool {
     PACKAGE_FILES.iter().all(|f| root.join(f).exists())
 }
 
-/// The prefix whose link or menu entry, made by `install.sh`, points to the package `root`:
-/// `~/.local`, or one with its `bin` folder on `PATH`.
-fn linked_prefix(root: &Path, s: &Surroundings) -> Option<PathBuf> {
+/// The prefixes whose link or menu entry, made by `install.sh`, points to the package `root`.
+/// Looked at are those in the package's [`PREFIX_LIST`], `~/.local`, and those with their `bin`
+/// folder on `PATH` (the list can be missing).
+fn linked_prefixes(root: &Path, s: &Surroundings) -> Vec<PathBuf> {
     let program = root.join("bin/terrane-app");
     let is_ours = |p: PathBuf| p.canonicalize().is_ok_and(|p| p == program);
     let home = s.home.as_ref().map(|h| h.join(".local"));
@@ -171,7 +176,9 @@ fn linked_prefix(root: &Path, s: &Surroundings) -> Option<PathBuf> {
         .iter()
         .filter(|p| p.ends_with("bin"))
         .filter_map(|p| p.parent().map(Path::to_path_buf));
-    home.into_iter().chain(on_path).find(|prefix| {
+    let list = fs::read_to_string(root.join(PREFIX_LIST)).unwrap_or_default();
+    let listed = list.lines().map(PathBuf::from).filter(|p| p.is_absolute());
+    let is_linked = |prefix: &PathBuf| {
         let link = prefix.join("bin/terrane-app");
         let entry = prefix.join("share/applications/terrane.desktop");
         (link.is_symlink() && is_ours(link))
@@ -179,7 +186,15 @@ fn linked_prefix(root: &Path, s: &Surroundings) -> Option<PathBuf> {
                 .ok()
                 .and_then(|t| menu_entry_program(&t))
                 .is_some_and(is_ours)
-    })
+    };
+    let mut found = Vec::new();
+    for prefix in listed.chain(home).chain(on_path).filter(is_linked) {
+        let prefix = prefix.canonicalize().unwrap_or(prefix);
+        if !found.contains(&prefix) {
+            found.push(prefix);
+        }
+    }
+    found
 }
 
 /// The program of a menu entry that `install.sh` wrote: the quoted path of its `Exec` line, with
@@ -239,7 +254,7 @@ pub fn install(
         Install::Package { root: at, .. } | Install::AppImage(at) => at.parent(),
         Install::Other => None,
     };
-    let Some(parent) = parent else {
+    let (Some(parent), Some((asset, sum))) = (parent, install.assets(release)) else {
         return Ok(Done::OpenPage);
     };
     let staging = match Staging::new(parent) {
@@ -248,47 +263,65 @@ pub fn install(
         // a folder this user cannot write to
         Err(_) => return Ok(Done::OpenPage),
     };
-    let asset = install
-        .asset(release)
-        .ok_or("the release has no file for this computer")?;
-    let file = download(release, asset, source, &staging, progress)?;
+    let want = checksum(asset, sum, source, &staging, progress)?;
+    if let Install::Package { root, prefixes } = install
+        && let Some(there) = installed_before(parent, release, &want, &staging, progress)?
+    {
+        return link_package(&there, root, prefixes);
+    }
+    let file = download(asset, &want, source, &staging, progress)?;
     match install {
-        Install::Package { root, prefix } => {
-            place_package(&file, release, root, prefix.as_deref(), &staging, progress)
+        Install::Package { root, prefixes } => {
+            let new = place_package(&file, release, &want, parent, &staging, progress)?;
+            let done = link_package(&new, root, prefixes);
+            if done.is_err() {
+                let _ = fs::remove_dir_all(&new);
+            }
+            done
         }
         Install::AppImage(old) => place_app_image(&file, release, old, progress),
         Install::Other => Ok(Done::OpenPage),
     }
 }
 
-/// Fetch `asset` and its checksum into the staging folder, and compare.
-fn download(
-    release: &Release,
+/// The checksum of `asset`, from the release file `sum`.
+fn checksum(
     asset: &Asset,
+    sum: &Asset,
+    source: &Source,
+    staging: &Staging,
+    progress: &Progress,
+) -> Result<[u8; 32], Stop> {
+    let sum_file = staging.0.join("checksum");
+    source.fetch(&sum.url, &sum_file, MAX_CHECKSUM, None, progress)?;
+    let sum = fs::read_to_string(&sum_file)
+        .ok()
+        .and_then(|t| parse_checksum(&t, &asset.name))
+        .ok_or_else(|| Reason::Damaged.because("the checksum of the release cannot be read"))?;
+    Ok(sum)
+}
+
+/// Fetch `asset` into the staging folder and compare its checksum with `want`.
+fn download(
+    asset: &Asset,
+    want: &[u8; 32],
     source: &Source,
     staging: &Staging,
     progress: &Progress,
 ) -> Result<PathBuf, Stop> {
-    let sum = release
-        .asset(&format!("{}.sha256", asset.name))
-        .ok_or("the release has no checksum for this file")?;
-    let sum_file = staging.0.join("checksum");
-    source.fetch(&sum.url, &sum_file, MAX_CHECKSUM, None, progress)?;
-    let want = fs::read_to_string(&sum_file)
-        .ok()
-        .and_then(|t| parse_checksum(&t, &asset.name))
-        .ok_or("the checksum of the release cannot be read")?;
     let file = staging.0.join("download");
     source.fetch(&asset.url, &file, MAX_FILE, Some(asset.size), progress)?;
     let have = sha256(&file, progress)?;
-    if have != want {
-        return Err("the checksum of the download is wrong".into());
+    if have != *want {
+        return Err(Reason::Damaged
+            .because("the checksum of the download is wrong")
+            .into());
     }
     Ok(file)
 }
 
 fn sha256(file: &Path, progress: &Progress) -> Result<[u8; 32], Stop> {
-    let unreadable = |_| Stop::from("the download cannot be read");
+    let unreadable = |e: io::Error| Reason::Damaged.because(format!("cannot be read: {e}"));
     let mut f = File::open(file).map_err(unreadable)?;
     let mut hash = Sha256::new();
     let mut buffer = vec![0u8; 1 << 20];
@@ -302,35 +335,91 @@ fn sha256(file: &Path, progress: &Progress) -> Result<[u8; 32], Stop> {
     }
 }
 
+/// The name of the package folder number `n` of one version: `name`, `name-2`, `name-3` ...
+fn folder_name(name: &str, n: u32) -> String {
+    match n {
+        1 => name.to_string(),
+        n => format!("{name}-{n}"),
+    }
+}
+
+/// The folder in `parent` where an earlier update put exactly this release (the archive with the
+/// checksum `want`), when its program still starts. Only a folder of this user counts: in a
+/// shared place like /tmp another user could make one.
+fn installed_before(
+    parent: &Path,
+    release: &Release,
+    want: &[u8; 32],
+    staging: &Staging,
+    progress: &Progress,
+) -> Result<Option<PathBuf>, Stop> {
+    let user = fs::metadata(&staging.0).map_err(write_error)?.uid();
+    let name = release.package_name();
+    for n in 1..=MAX_FOLDERS {
+        let dir = parent.join(folder_name(&name, n));
+        let is_same = fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir() && m.uid() == user)
+            && is_package(&dir)
+            && fs::read_to_string(dir.join(MARK)).is_ok_and(|t| t.trim() == hex(want));
+        if !is_same {
+            continue;
+        }
+        let program = dir.join("bin/terrane");
+        match must_start(
+            Command::new(program).arg("--version"),
+            &release.version,
+            progress,
+        ) {
+            Ok(()) => return Ok(Some(dir)),
+            Err(Stop::Cancelled) => return Err(Stop::Cancelled),
+            Err(Stop::Failed(_)) => {} // damaged since then: download again
+        }
+    }
+    Ok(None)
+}
+
+fn hex(sum: &[u8; 32]) -> String {
+    sum.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Unpack and check the package, then give it its name in `parent`.
 fn place_package(
     archive: &Path,
     release: &Release,
-    root: &Path,
-    prefix: Option<&Path>,
+    sum: &[u8; 32],
+    parent: &Path,
     staging: &Staging,
     progress: &Progress,
-) -> Result<Done, Stop> {
+) -> Result<PathBuf, Stop> {
     let name = release.package_name();
     unpack(archive, &staging.0, &name, progress)?;
     let ready = staging.0.join(&name);
     if !is_package(&ready) {
-        return Err("the package is not valid".into());
+        return Err(bad_package().into());
     }
     must_start(
         Command::new(ready.join("bin/terrane")).arg("--version"),
         &release.version,
         progress,
     )?;
+    fs::write(ready.join(MARK), hex(sum) + "\n").map_err(write_error)?;
     progress.check()?;
-    let parent = root.parent().ok_or("the files cannot be written")?;
     let new = rename_to_free_name(&ready, parent, &name).map_err(write_error)?;
     sync_folder(parent);
-    if let Some(prefix) = prefix
-        && !run_install_sh(&new, prefix)
-    {
-        run_install_sh(root, prefix);
-        let _ = fs::remove_dir_all(&new);
-        return Err("the menu entry cannot be changed".into());
+    Ok(new)
+}
+
+/// Point the links and menu entries of the package `old` in `prefixes` to the package `new`. After
+/// an error all of them point to `old` again.
+fn link_package(new: &Path, old: &Path, prefixes: &[PathBuf]) -> Result<Done, Stop> {
+    for (i, prefix) in prefixes.iter().enumerate() {
+        if !run_install_sh(new, prefix) {
+            for p in &prefixes[..=i] {
+                run_install_sh(old, p);
+            }
+            return Err(Reason::CannotWrite
+                .because("the links and the menu entry cannot be changed")
+                .into());
+        }
     }
     Ok(Done::Installed(Restart {
         program: new.join("bin/terrane-app"),
@@ -344,13 +433,10 @@ fn place_package(
 fn rename_to_free_name(from: &Path, parent: &Path, name: &str) -> io::Result<PathBuf> {
     let mut n = 1;
     loop {
-        let to = match n {
-            1 => parent.join(name),
-            n => parent.join(format!("{name}-{n}")),
-        };
+        let to = parent.join(folder_name(name, n));
         match fs::rename(from, &to) {
             Ok(()) => return Ok(to),
-            Err(e) if n < 100 && to.symlink_metadata().is_ok() => {
+            Err(e) if n < MAX_FOLDERS && to.symlink_metadata().is_ok() => {
                 let _ = e; // the name is taken
                 n += 1;
             }
@@ -405,7 +491,7 @@ fn place_app_image(
 
 /// Run the new program with `--version`: it must start here (glibc, processor) and be `version`.
 fn must_start(c: &mut Command, version: &Version, progress: &Progress) -> Result<(), Stop> {
-    let bad = || Stop::from("the new version does not start on this computer");
+    let bad = || Stop::from(Reason::DoesNotStart.because("--version gives no good answer"));
     c.stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
@@ -546,6 +632,10 @@ mod tests {
             self.dir.path().canonicalize().unwrap().join(p)
         }
 
+        fn source_file(&self, name: &str) -> PathBuf {
+            self.path("source").join(name)
+        }
+
         /// Put a release file and its checksum into the source folder.
         fn publish(&self, name: &str, bytes: &[u8]) {
             fs::write(self.path("source").join(name), bytes).unwrap();
@@ -580,10 +670,10 @@ mod tests {
             }
         }
 
-        fn package(&self, prefix: Option<PathBuf>) -> Install {
+        fn package(&self, prefixes: &[&Path]) -> Install {
             Install::Package {
                 root: self.root.clone(),
-                prefix,
+                prefixes: prefixes.iter().map(|p| p.to_path_buf()).collect(),
             }
         }
 
@@ -621,7 +711,7 @@ mod tests {
     #[test]
     fn a_package_update_puts_a_new_folder_next_to_the_old_one() {
         let b = Bench::new();
-        let i = b.package(None);
+        let i = b.package(&[]);
         assert!(i.is_ready(&b.release()));
         let p = Progress::default();
         let done = b.run_with(&i, &p).unwrap();
@@ -640,10 +730,76 @@ mod tests {
             0,
             "install.sh did not run"
         );
-        // the name is taken now: a second update takes the next one and replaces nothing
-        let again = b.run(&i).unwrap();
+    }
+
+    /// The old program starts again, from a shortcut of the user, and updates again.
+    #[test]
+    fn a_second_update_of_the_old_program_uses_the_folder_that_is_there() {
+        let b = Bench::new();
+        let i = b.package(&[]);
+        let tar = format!("{}.tar.gz", arch_name("1.1.0"));
+        let first = b.run(&i).unwrap();
+        // without its file, a download would fail
+        let bytes = fs::read(b.path("source").join(&tar)).unwrap();
+        fs::write(b.path("source").join(&tar), "").unwrap();
+        assert_eq!(b.run(&i), Ok(first));
+        assert_eq!(b.apps(), [arch_name("1.0.0"), arch_name("1.1.0")]);
+        // a linked package gets its links too
+        let prefix = b.path("home/.local");
+        assert!(run_install_sh(&b.root, &prefix));
+        b.run(&b.package(&[&prefix])).unwrap();
+        assert_eq!(
+            fs::read_link(prefix.join("bin/terrane-app")).unwrap(),
+            b.new_root.join("bin/terrane-app")
+        );
+        // a folder that no longer starts is not used, and not replaced
+        fs::write(b.source_file(&tar), bytes).unwrap();
+        fs::write(b.new_root.join("bin/terrane"), "").unwrap();
         let second = b.path("apps").join(format!("{}-2", arch_name("1.1.0")));
-        assert!(matches!(again, Done::Installed(r) if r.program.starts_with(&second)));
+        let done = b.run(&i).unwrap();
+        assert!(matches!(done, Done::Installed(r) if r.program.starts_with(&second)));
+    }
+
+    #[test]
+    fn a_folder_that_no_update_made_is_left_alone() {
+        let b = Bench::new();
+        // the user unpacked something there; it can be incomplete
+        fs::create_dir_all(b.new_root.join("bin")).unwrap();
+        let second = b.path("apps").join(format!("{}-2", arch_name("1.1.0")));
+        for _ in 0..2 {
+            let done = b.run(&b.package(&[])).unwrap();
+            assert!(matches!(done, Done::Installed(r) if r.program.starts_with(&second)));
+        }
+        assert_eq!(b.apps().len(), 3, "{:?}", b.apps());
+        assert_eq!(fs::read_dir(b.new_root.join("bin")).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn a_prefix_that_is_not_on_path_is_found_and_linked_again() {
+        let b = Bench::new();
+        let (one, two) = (b.path("home/my apps"), b.path("home/.local"));
+        // relative, as a user can type it
+        let ok = Command::new("/bin/sh")
+            .arg(b.root.join("install.sh"))
+            .env("PREFIX", "my apps")
+            .current_dir(b.path("home"))
+            .stdout(Stdio::null())
+            .status();
+        assert!(ok.unwrap().success());
+        assert!(run_install_sh(&b.root, &two));
+        assert!(run_install_sh(&b.root, &two));
+        let list = fs::read_to_string(b.root.join(PREFIX_LIST)).unwrap();
+        assert_eq!(list.lines().count(), 2, "{list}");
+        let prefixes = linked_prefixes(&b.root, &b.surroundings());
+        assert_eq!(prefixes, [one.clone(), two.clone()]);
+        b.run(&b.package(&[&one, &two])).unwrap();
+        for prefix in [one, two] {
+            assert_eq!(
+                fs::read_link(prefix.join("bin/terrane-app")).unwrap(),
+                b.new_root.join("bin/terrane-app")
+            );
+        }
+        assert!(linked_prefixes(&b.root, &b.surroundings()).is_empty());
     }
 
     #[test]
@@ -657,10 +813,10 @@ mod tests {
             b.root.join("bin/terrane-app")
         );
         assert_eq!(
-            linked_prefix(&b.root, &b.surroundings()),
-            Some(prefix.clone())
+            linked_prefixes(&b.root, &b.surroundings()),
+            std::slice::from_ref(&prefix)
         );
-        b.run(&b.package(Some(prefix.clone()))).unwrap();
+        b.run(&b.package(&[&prefix])).unwrap();
         assert_eq!(
             fs::read_link(&link).unwrap(),
             b.new_root.join("bin/terrane-app")
@@ -670,7 +826,7 @@ mod tests {
             menu_entry_program(&entry),
             Some(b.new_root.join("bin/terrane-app"))
         );
-        assert_eq!(linked_prefix(&b.root, &b.surroundings()), None);
+        assert!(linked_prefixes(&b.root, &b.surroundings()).is_empty());
     }
 
     #[test]
@@ -688,8 +844,10 @@ mod tests {
             &tar_gz(&p.entries()),
         );
         assert_eq!(
-            b.run(&b.package(Some(prefix.clone()))),
-            Err("the menu entry cannot be changed".into())
+            b.run(&b.package(&[&prefix])),
+            Err(Reason::CannotWrite
+                .because("the links and the menu entry cannot be changed")
+                .into())
         );
         b.assert_unchanged();
         assert_eq!(
@@ -703,47 +861,61 @@ mod tests {
         let tar = format!("{}.tar.gz", arch_name("1.1.0"));
         let sum = format!("{tar}.sha256");
         type Damage<'a> = &'a dyn Fn(&Bench);
-        let cases: [(&str, Damage<'_>); 7] = [
-            ("the checksum of the download is wrong", &|b| {
-                let f = b.path("source").join(&tar);
-                let mut bytes = fs::read(&f).unwrap();
-                *bytes.last_mut().unwrap() ^= 1;
-                fs::write(&f, bytes).unwrap();
-            }),
-            ("the checksum of the download is wrong", &|b| {
-                // the download ended early
-                let f = b.path("source").join(&tar);
-                let bytes = fs::read(&f).unwrap();
-                fs::write(&f, &bytes[..bytes.len() / 2]).unwrap();
-            }),
-            ("the checksum of the release cannot be read", &|b| {
-                fs::write(b.path("source").join(&sum), "none").unwrap();
-            }),
-            ("the release has no checksum for this file", &|b| {
-                fs::remove_file(b.path("source").join(&sum)).unwrap();
-            }),
-            ("the release has no file for this computer", &|b| {
-                fs::remove_file(b.path("source").join(&tar)).unwrap();
-            }),
-            ("the package is not valid", &|b| {
+        let no_start = "--version gives no good answer";
+        let cases: [(Reason, &str, Damage<'_>); 5] = [
+            (
+                Reason::Damaged,
+                "the checksum of the download is wrong",
+                &|b| {
+                    let f = b.path("source").join(&tar);
+                    let mut bytes = fs::read(&f).unwrap();
+                    *bytes.last_mut().unwrap() ^= 1;
+                    fs::write(&f, bytes).unwrap();
+                },
+            ),
+            (
+                Reason::Damaged,
+                "the checksum of the download is wrong",
+                &|b| {
+                    // the download ended early
+                    let f = b.path("source").join(&tar);
+                    let bytes = fs::read(&f).unwrap();
+                    fs::write(&f, &bytes[..bytes.len() / 2]).unwrap();
+                },
+            ),
+            (
+                Reason::Damaged,
+                "the checksum of the release cannot be read",
+                &|b| {
+                    fs::write(b.path("source").join(&sum), "none").unwrap();
+                },
+            ),
+            (Reason::Damaged, "the package is not valid", &|b| {
                 b.publish(&tar, &tar_gz(&[Entry::File("../evil", b"", 0o755)]));
             }),
-            ("the new version does not start on this computer", &|b| {
+            (Reason::DoesNotStart, no_start, &|b| {
                 // the right name, another program
                 let p = package(&arch_name("1.1.0"), "1.0.9");
                 b.publish(&tar, &tar_gz(&p.entries()));
             }),
         ];
-        for (reason, damage) in cases {
+        for (reason, detail, damage) in cases {
             let b = Bench::new();
             damage(&b);
-            assert_eq!(b.run(&b.package(None)), Err(reason.into()));
+            assert_eq!(b.run(&b.package(&[])), Err(reason.because(detail).into()));
+            b.assert_unchanged();
+        }
+        // a release without the file or its checksum: the page
+        for missing in [&tar, &sum] {
+            let b = Bench::new();
+            fs::remove_file(b.path("source").join(missing)).unwrap();
+            assert_eq!(b.run(&b.package(&[])), Ok(Done::OpenPage), "{missing}");
             b.assert_unchanged();
         }
         let b = Bench::new();
         let p = Progress::default();
         p.cancel();
-        assert_eq!(b.run_with(&b.package(None), &p), Err(Stop::Cancelled));
+        assert_eq!(b.run_with(&b.package(&[]), &p), Err(Stop::Cancelled));
         b.assert_unchanged();
     }
 
@@ -751,7 +923,7 @@ mod tests {
     fn a_release_without_its_files_is_not_ready() {
         let b = Bench::new();
         let empty = Release::parse(&answer("1.1.0", &[])).unwrap();
-        assert!(!b.package(None).is_ready(&empty));
+        assert!(!b.package(&[]).is_ready(&empty));
         assert!(!Install::AppImage("/x".into()).is_ready(&b.release()));
         assert!(Install::Other.is_ready(&empty), "it needs no file");
     }
@@ -767,7 +939,9 @@ mod tests {
         b.publish(&image_name("1.1.0"), version("1.0.0").as_bytes());
         assert_eq!(
             b.run(&i),
-            Err("the new version does not start on this computer".into())
+            Err(Reason::DoesNotStart
+                .because("--version gives no good answer")
+                .into())
         );
         assert_eq!(fs::read_to_string(&old).unwrap(), version("1.0.0"));
         b.publish(&image_name("1.1.0"), version("1.1.0").as_bytes());
@@ -789,7 +963,7 @@ mod tests {
         // /proc refuses new folders for every user, root too
         let i = Install::Package {
             root: "/proc/terrane".into(),
-            prefix: None,
+            prefixes: Vec::new(),
         };
         assert_eq!(b.run(&i), Ok(Done::OpenPage));
         assert_eq!(b.run(&Install::Other), Ok(Done::OpenPage));
@@ -799,7 +973,7 @@ mod tests {
     fn each_kind_of_install_is_known() {
         let b = Bench::new();
         let s = b.surroundings();
-        assert_eq!(Install::detect(&s), b.package(None));
+        assert_eq!(Install::detect(&s), b.package(&[]));
         // through a link, as install.sh makes it
         let link = b.path("home/link");
         std::os::unix::fs::symlink(b.root.join("bin/terrane-app"), &link).unwrap();
@@ -807,7 +981,7 @@ mod tests {
             exe: Some(link),
             ..s.clone()
         };
-        assert_eq!(Install::detect(&linked), b.package(None));
+        assert_eq!(Install::detect(&linked), b.package(&[]));
         // root, or nobody knows who
         for user in [Some(0), None] {
             let s = Surroundings { user, ..s.clone() };
@@ -836,11 +1010,11 @@ mod tests {
             user: Some(owner + 1),
             ..b.surroundings()
         };
-        assert_eq!(linked_prefix(&b.root, &s), Some(prefix.clone()));
+        assert_eq!(linked_prefixes(&b.root, &s), std::slice::from_ref(&prefix));
         assert_eq!(Install::detect(&s), Install::Other);
         // only the menu entry is left
         fs::remove_file(prefix.join("bin/terrane-app")).unwrap();
-        assert_eq!(linked_prefix(&b.root, &s), Some(prefix));
+        assert_eq!(linked_prefixes(&b.root, &s), [prefix]);
     }
 
     #[test]
@@ -863,7 +1037,7 @@ mod tests {
             exe: b.surroundings().exe,
             ..s.clone()
         };
-        assert_eq!(Install::detect(&inside), b.package(None));
+        assert_eq!(Install::detect(&inside), b.package(&[]));
         let gone = Surroundings {
             app_image: Some("/nonexistent".into()),
             ..s

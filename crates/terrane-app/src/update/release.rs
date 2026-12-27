@@ -3,6 +3,8 @@
 use semver::Version;
 use serde::Deserialize;
 
+use super::source::{Failure, Reason};
+
 /// Every address the update opens or downloads starts with this.
 pub const REPOSITORY: &str = "https://github.com/kosbrown/terrane/";
 
@@ -47,8 +49,8 @@ struct AnswerAsset {
 impl Release {
     /// Read GitHub's answer. An address outside the repository is an error for the page, and
     /// leaves a file out.
-    pub fn parse(json: &[u8]) -> Result<Release, String> {
-        let bad = || "Terrane cannot read the answer of GitHub".to_string();
+    pub fn parse(json: &[u8]) -> Result<Release, Failure> {
+        let bad = || Reason::GitHub.because("the answer cannot be read");
         let a: Answer = serde_json::from_slice(json).map_err(|_| bad())?;
         let tag = a.tag_name.strip_prefix('v').unwrap_or(&a.tag_name);
         let version = Version::parse(tag).map_err(|_| bad())?;

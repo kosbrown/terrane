@@ -23,6 +23,8 @@ pub mod source;
 pub mod testing;
 pub mod unpack;
 
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -42,7 +44,7 @@ use terrane_ui_kit::widgets::toast::ToastEvent;
 use crate::cli::Args;
 use install::{Done, Install, Restart, Surroundings};
 use release::Release;
-use source::{Progress, Source, Stop};
+use source::{Failure, Progress, Reason, Source, Stop};
 
 /// Panel id that receives Help > Check for updates (`dispatch::owner_panel`), and the name of
 /// the script probe.
@@ -98,9 +100,29 @@ fn unix_now() -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
+/// Open the page `url` with `program` (`xdg-open`) on a thread of its own, which nobody waits for:
+/// on a plain window manager xdg-open runs the browser itself and ends only when the browser
+/// closes. On an IO thread of the app that would hold up saving, Quit and Restart.
+fn open_in_browser(program: &Path, url: &str) {
+    let mut command = Command::new(program);
+    command
+        .arg(url)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let url = url.to_string();
+    let _ = std::thread::Builder::new()
+        .name("terrane-open-page".into())
+        .spawn(move || {
+            if !command.status().is_ok_and(|s| s.success()) {
+                crate::log::warn(&format!("update: cannot open {url}"));
+            }
+        });
+}
+
 /// The result of a worker thread.
 enum Answer {
-    Checked(Result<Release, String>),
+    Checked(Result<Release, Failure>),
     Installed(Release, Result<Done, Stop>),
 }
 
@@ -119,7 +141,7 @@ impl Job {
         ctx: &Context,
         release: Option<Release>,
         work: impl FnOnce(&Progress) -> Answer + Send + 'static,
-    ) -> Option<Job> {
+    ) -> std::io::Result<Job> {
         let (send, answer) = channel();
         let progress = Arc::new(Progress::default());
         let (shared, ctx) = (progress.clone(), ctx.clone());
@@ -128,9 +150,8 @@ impl Job {
             .spawn(move || {
                 let _ = send.send(work(&shared));
                 ctx.request_repaint();
-            })
-            .ok()?;
-        Some(Job {
+            })?;
+        Ok(Job {
             answer,
             progress,
             release,
@@ -178,6 +199,8 @@ pub struct UpdatePanel {
     restarting: bool,
     /// The last page opened, for scripts.
     opened: Option<String>,
+    /// The program that opens a page in the browser.
+    opener: PathBuf,
 }
 
 impl Default for UpdatePanel {
@@ -206,15 +229,23 @@ impl UpdatePanel {
             installed: None,
             restarting: false,
             opened: None,
+            opener: "xdg-open".into(),
         }
     }
 
-    fn check(&mut self, ctx: &Context) {
-        if self.job.is_none() {
-            let source = self.source.clone();
-            self.job = Job::start(ctx, None, move |_| {
-                Answer::Checked(source.latest().and_then(|a| Release::parse(&a)))
-            });
+    fn check(&mut self, ctx: &Context, cx: &mut AppCtx<'_>) {
+        if self.job.is_some() {
+            return;
+        }
+        let source = self.source.clone();
+        match Job::start(ctx, None, move |_| {
+            Answer::Checked(source.latest().and_then(|a| Release::parse(&a)))
+        }) {
+            Ok(job) => self.job = Some(job),
+            Err(e) => {
+                let e = Reason::System(e.to_string()).because("the check does not start");
+                self.checked(cx, Err(e));
+            }
         }
     }
 
@@ -234,7 +265,7 @@ impl UpdatePanel {
         let mut prefs = cx.app.prefs.clone();
         prefs.update.last_check = now;
         cx.app.queue(Action::SetPrefs(Box::new(prefs)));
-        self.check(ctx);
+        self.check(ctx, cx);
     }
 
     /// Help > Check for updates.
@@ -248,11 +279,10 @@ impl UpdatePanel {
                     Some(Some(r)) => {
                         let version = r.version.clone();
                         self.show(cx, Shown::Download(version));
-                        self.focus(ctx, cx);
                     }
                     _ => {
                         self.asked = true;
-                        self.check(ctx);
+                        self.check(ctx, cx);
                     }
                 }
             }
@@ -260,13 +290,7 @@ impl UpdatePanel {
     }
 
     fn poll(&mut self, ctx: &Context, cx: &mut AppCtx<'_>) {
-        let Some(job) = &self.job else {
-            // the thread could not start
-            if std::mem::take(&mut self.asked) {
-                cannot_check(cx, "the check does not start");
-            }
-            return;
-        };
+        let Some(job) = &self.job else { return };
         let answer = match job.answer.try_recv() {
             Ok(a) => a,
             Err(TryRecvError::Empty) => {
@@ -278,25 +302,28 @@ impl UpdatePanel {
                 return;
             }
             // the thread ended without an answer
-            Err(TryRecvError::Disconnected) => match job.release.clone() {
-                None => Answer::Checked(Err("the check stopped".into())),
-                Some(r) => Answer::Installed(r, Err("the update stopped".into())),
-            },
+            Err(e @ TryRecvError::Disconnected) => {
+                let e = Reason::System(e.to_string()).because("the thread stopped");
+                match job.release.clone() {
+                    None => Answer::Checked(Err(e)),
+                    Some(r) => Answer::Installed(r, Err(e.into())),
+                }
+            }
         };
         self.job = None;
         match answer {
-            Answer::Checked(r) => self.checked(ctx, cx, r),
+            Answer::Checked(r) => self.checked(cx, r),
             Answer::Installed(release, r) => self.updated(cx, release, r),
         }
     }
 
-    fn checked(&mut self, ctx: &Context, cx: &mut AppCtx<'_>, answer: Result<Release, String>) {
+    fn checked(&mut self, cx: &mut AppCtx<'_>, answer: Result<Release, Failure>) {
         let asked = std::mem::take(&mut self.asked);
         let release = match answer {
             Ok(r) => r,
-            Err(reason) => {
+            Err(e) => {
                 if asked {
-                    cannot_check(cx, &reason);
+                    cannot_check(cx, &e);
                 }
                 return;
             }
@@ -315,7 +342,6 @@ impl UpdatePanel {
                     cx.toasts.push(Status::Ok, "You have the newest version.");
                 }
             }
-            self.focus(ctx, cx);
         } else if self.offers_at_start(&release, &cx.app.prefs.update) {
             self.waiting = Some(release);
         }
@@ -337,19 +363,9 @@ impl UpdatePanel {
                 self.installed = Some((version.clone(), restart.clone()));
                 self.show(cx, Shown::Installed(version, restart));
             }
-            Ok(Done::OpenPage) => self.open_page(cx, &release.page),
+            Ok(Done::OpenPage) => self.open_page(&release.page),
             Err(Stop::Cancelled) => {}
-            Err(Stop::Failed(reason)) => update_failed(cx, &reason),
-        }
-    }
-
-    /// Give the first button of this panel's toast the keyboard focus, unless a field or button
-    /// has it: for the answer to Help > Check for updates.
-    fn focus(&self, ctx: &Context, cx: &mut AppCtx<'_>) {
-        if let Some((id, _)) = &self.toast
-            && ctx.memory(|m| m.focused().is_none())
-        {
-            cx.toasts.focus(*id);
+            Err(Stop::Failed(e)) => update_failed(cx, &e),
         }
     }
 
@@ -410,7 +426,7 @@ impl UpdatePanel {
         match (shown, button) {
             (Shown::Offer(r), 0) => self.start_update(ctx, cx, r),
             (Shown::Offer(r), 1) => {
-                self.open_page(cx, &r.page);
+                self.open_page(&r.page);
                 // the offer stays until it is answered
                 self.show(cx, Shown::Offer(r));
             }
@@ -435,21 +451,26 @@ impl UpdatePanel {
 
     fn start_update(&mut self, ctx: &Context, cx: &mut AppCtx<'_>, release: Release) {
         if self.install == Install::Other {
-            self.open_page(cx, &release.page);
+            self.open_page(&release.page);
             return;
         }
         let (install, source) = (self.install.clone(), self.source.clone());
         let version = release.version.clone();
         // a check that still runs has no more use
         self.asked = false;
-        self.job = Job::start(ctx, Some(release.clone()), move |progress| {
+        self.job = None;
+        match Job::start(ctx, Some(release.clone()), move |progress| {
             let done = install::install(&install, &release, &source, progress);
             Answer::Installed(release, done)
-        });
-        if self.job.is_some() {
-            self.show(cx, Shown::Download(version));
-        } else {
-            update_failed(cx, "the update does not start");
+        }) {
+            Ok(job) => {
+                self.job = Some(job);
+                self.show(cx, Shown::Download(version));
+            }
+            Err(e) => {
+                let e = Reason::System(e.to_string()).because("the update does not start");
+                update_failed(cx, &e);
+            }
         }
     }
 
@@ -467,22 +488,13 @@ impl UpdatePanel {
     }
 
     /// Open a page of the project in the browser. With the test source it is only recorded.
-    fn open_page(&mut self, cx: &mut AppCtx<'_>, page: &str) {
+    fn open_page(&mut self, page: &str) {
         if !release::is_ours(page) {
             return;
         }
         self.opened = Some(page.to_string());
-        if !self.source.is_real() {
-            return;
-        }
-        let page = page.to_string();
-        if let Some(io) = cx.app.io() {
-            drop(io.submit(move || {
-                let r = std::process::Command::new("xdg-open").arg(&page).status();
-                if !r.is_ok_and(|s| s.success()) {
-                    crate::log::warn(&format!("update: cannot open {page}"));
-                }
-            }));
+        if self.source.is_real() {
+            open_in_browser(&self.opener, page);
         }
     }
 
@@ -508,16 +520,18 @@ fn download_text(version: &Version, percent: u32) -> String {
     format!("Downloading Terrane {version}: {percent} %")
 }
 
-fn cannot_check(cx: &mut AppCtx<'_>, reason: &str) {
-    cx.toasts.push(
-        Status::Warning,
-        format!("Cannot check for updates: {reason}"),
-    );
+fn cannot_check(cx: &mut AppCtx<'_>, e: &Failure) {
+    let text = format!("Cannot check for updates: {}", e.reason.text());
+    crate::log::warn(&format!("{text} ({})", e.detail));
+    cx.toasts.push(Status::Warning, text);
 }
 
-fn update_failed(cx: &mut AppCtx<'_>, reason: &str) {
-    let text = format!("The update failed: {reason}. Your version did not change.");
-    crate::log::warn(&text);
+fn update_failed(cx: &mut AppCtx<'_>, e: &Failure) {
+    let text = format!(
+        "The update failed: {}. Your version did not change.",
+        e.reason.text()
+    );
+    crate::log::warn(&format!("{text} ({})", e.detail));
     cx.toasts.push(Status::Error, text);
 }
 
@@ -568,9 +582,8 @@ impl Panel for UpdatePanel {
 mod tests {
     use super::*;
     use clap::Parser;
-    use egui::{Event, PointerButton, RawInput, Rect, pos2, vec2};
+    use egui::{Event, Modifiers, PointerButton, RawInput, Rect, pos2, vec2};
     use sha2::Digest;
-    use std::path::Path;
     use terrane_app_core::core::{AppCore, shell_panels};
     use terrane_app_core::ctx::{GpuHandles, HostInfo};
     use terrane_app_core::state::AppState;
@@ -588,16 +601,18 @@ mod tests {
     impl App {
         /// `at_start`: a normal start in a window.
         fn new(dir: &Path, install: Install, at_start: bool) -> Self {
+            let source = Source::Folder(dir.join("source"));
+            let panel = UpdatePanel::new(source, Version::new(1, 0, 0), install);
+            Self::with(dir, panel, at_start)
+        }
+
+        fn with(dir: &Path, panel: UpdatePanel, at_start: bool) -> Self {
             let source = dir.join("source");
             let config = dir.join("config");
             std::fs::create_dir_all(&source).unwrap();
             let state = AppState::new(Arc::new(Registry::new())).with_config_dir(Some(config));
             let mut panels = shell_panels();
-            panels.push(Box::new(UpdatePanel::new(
-                Source::Folder(source.clone()),
-                Version::new(1, 0, 0),
-                install,
-            )));
+            panels.push(Box::new(panel));
             let mut core = AppCore::new(panels, HostInfo::default()).with_state(state);
             if at_start {
                 core.extensions().insert(AtStart);
@@ -655,6 +670,32 @@ mod tests {
         fn check(&mut self) {
             self.core.app_mut().queue_id("help.check_updates");
             self.settle();
+        }
+
+        /// Press and release `key`.
+        fn key(&mut self, key: egui::Key) {
+            self.key_with(key, Modifiers::NONE);
+        }
+
+        fn key_with(&mut self, key: egui::Key, modifiers: Modifiers) {
+            let event = |pressed| Event::Key {
+                key,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers,
+            };
+            self.frame(vec![event(true)]);
+            self.frame(vec![event(false)]);
+            self.frame(Vec::new());
+        }
+
+        /// The label of the button that has the keyboard focus.
+        fn focused(&mut self) -> Option<String> {
+            let id = self.ctx.memory(|m| m.focused())?;
+            let reg = HitRegistry::frame(&self.ctx);
+            let e = reg.entries().iter().find(|e| e.id == id)?;
+            Some(e.label.clone())
         }
 
         fn click(&mut self, label: &str) {
@@ -736,7 +777,7 @@ mod tests {
     fn the_check_at_start_is_silent_when_it_has_nothing_to_offer() {
         let package = Install::Package {
             root: "/nonexistent/x".into(),
-            prefix: None,
+            prefixes: Vec::new(),
         };
         for (version, install) in [
             (None, Install::Other),
@@ -773,7 +814,7 @@ mod tests {
         a.check();
         assert_eq!(
             a.toasts(),
-            ["Cannot check for updates: there is no connection to GitHub"]
+            ["Cannot check for updates: the connection to GitHub failed"]
         );
         a.clear();
         a.release("1.0.0", &[]);
@@ -784,10 +825,6 @@ mod tests {
         a.check();
         a.check();
         assert_eq!(a.toasts(), [OFFER], "one offer, not two");
-        assert!(
-            a.ctx.memory(|m| m.focused()).is_some(),
-            "Update has the focus"
-        );
         assert_eq!(a.core.app().prefs.update.last_check, 0);
         // a build from source: both buttons open the page of the release
         a.click(WHAT_IS_NEW);
@@ -799,6 +836,67 @@ mod tests {
         assert!(a.toasts().is_empty());
     }
 
+    /// The answer comes while the user works on something else: Space and Enter must not reach it.
+    #[test]
+    fn an_answer_takes_no_focus_and_shift_tab_reaches_its_buttons() {
+        use egui::Key;
+        let d = tempfile::tempdir().unwrap();
+        let mut a = App::new(d.path(), Install::Other, false);
+        a.release("1.1.0", &[]);
+        a.check();
+        assert_eq!(a.ctx.memory(|m| m.focused()), None);
+        a.key(Key::Space);
+        a.key(Key::Enter);
+        a.settle();
+        assert_eq!(a.toasts(), [OFFER], "nothing was pressed");
+        assert_eq!(a.probe()["opened"], Value::Null);
+        for b in [SKIP, LATER, WHAT_IS_NEW, UPDATE] {
+            a.key_with(Key::Tab, Modifiers::SHIFT);
+            assert_eq!(a.focused().as_deref(), Some(b));
+        }
+        a.key(Key::Tab);
+        assert_eq!(a.focused().as_deref(), Some(WHAT_IS_NEW));
+        // What is new shows the offer again; the next Enter presses none of its buttons
+        a.key(Key::Enter);
+        assert!(a.probe()["opened"].is_string());
+        assert_eq!(a.toasts(), [OFFER]);
+        assert_eq!(a.focused(), None);
+    }
+
+    /// A browser that stays in the foreground of xdg-open holds up nothing.
+    #[test]
+    fn an_open_browser_does_not_hold_up_saving_or_the_end_of_the_app() {
+        let d = tempfile::tempdir().unwrap();
+        let answer = String::from_utf8(testing::answer("1.1.0", &[])).unwrap();
+        let curl = testing::program(d.path(), "curl", &format!("printf '%s' '{answer}'"));
+        let source = Source::GitHub { curl };
+        let mut panel = UpdatePanel::new(source, Version::new(1, 0, 0), Install::Other);
+        let log = d.path().join("opened");
+        let body = format!("echo \"$1\" >> '{}'\nexec sleep 20", log.display());
+        panel.opener = testing::program(d.path(), "xdg-open", &body);
+        let mut a = App::with(d.path(), panel, false);
+        a.check();
+        assert_eq!(a.toasts(), [OFFER]);
+        a.click(WHAT_IS_NEW);
+        a.click(WHAT_IS_NEW);
+        let page = "https://github.com/kosbrown/terrane/releases/tag/v1.1.0";
+        let opened = || std::fs::read_to_string(&log).unwrap_or_default();
+        let begin = std::time::Instant::now();
+        while opened().lines().count() < 2 && begin.elapsed().as_secs() < 10 {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert_eq!(opened(), format!("{page}\n{page}\n"));
+        // both IO threads are free
+        let (send, done) = channel();
+        let io = a.core.app_mut().io().unwrap();
+        drop(io.submit(move || send.send(())));
+        let wait = std::time::Duration::from_secs(5);
+        assert_eq!(done.recv_timeout(wait), Ok(()), "a save would wait");
+        let begin = std::time::Instant::now();
+        drop(a);
+        assert!(begin.elapsed().as_secs() < 5, "Quit and Restart would wait");
+    }
+
     #[test]
     fn update_installs_and_restart_asks_about_unsaved_changes() {
         let d = tempfile::tempdir().unwrap();
@@ -806,7 +904,7 @@ mod tests {
         std::fs::create_dir(&apps).unwrap();
         let install = Install::Package {
             root: apps.join("present"),
-            prefix: None,
+            prefixes: Vec::new(),
         };
         let mut a = App::new(d.path(), install, false);
         let name = format!("terrane-1.1.0-linux-{}", std::env::consts::ARCH);
@@ -821,8 +919,7 @@ mod tests {
         a.click(UPDATE);
         assert_eq!(
             a.toasts(),
-            ["The update failed: the checksum of the download is wrong. \
-              Your version did not change."]
+            ["The update failed: the download is damaged. Your version did not change."]
         );
         assert_eq!(std::fs::read_dir(&apps).unwrap().count(), 0);
         a.clear();

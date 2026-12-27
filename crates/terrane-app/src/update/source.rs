@@ -43,18 +43,61 @@ const FILE_SECONDS: u32 = 3600;
 /// How often a running download is looked at.
 const POLL: Duration = Duration::from_millis(100);
 
+/// Why a check or an update failed, in the few plain words the user sees (docs/names.md,
+/// "Update check").
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Reason {
+    Connection,
+    GitHub,
+    NoCurl,
+    Damaged,
+    DoesNotStart,
+    CannotWrite,
+    /// The system's own words for an error, for example that the disk is full.
+    System(String),
+}
+
+impl Reason {
+    pub fn text(&self) -> &str {
+        match self {
+            Reason::Connection => "the connection to GitHub failed",
+            Reason::GitHub => "GitHub answered with an error",
+            Reason::NoCurl => "curl is not installed",
+            Reason::Damaged => "the download is damaged",
+            Reason::DoesNotStart => "the new version does not start on this computer",
+            Reason::CannotWrite => "the files cannot be written",
+            Reason::System(text) => text,
+        }
+    }
+
+    /// This reason with the exact cause, which goes to the log only.
+    pub fn because(self, detail: impl Into<String>) -> Failure {
+        Failure {
+            reason: self,
+            detail: detail.into(),
+        }
+    }
+}
+
+/// A failed check or update.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Failure {
+    pub reason: Reason,
+    /// The exact cause, for the log.
+    pub detail: String,
+}
+
 /// Why a download ended without a file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Stop {
     /// The user stopped it, or the app closes.
     Cancelled,
-    /// It failed, with the reason in plain words.
-    Failed(String),
+    Failed(Failure),
 }
 
-impl From<&str> for Stop {
-    fn from(reason: &str) -> Self {
-        Stop::Failed(reason.to_string())
+impl From<Failure> for Stop {
+    fn from(f: Failure) -> Self {
+        Stop::Failed(f)
     }
 }
 
@@ -114,12 +157,13 @@ impl Source {
     }
 
     /// GitHub's description of the newest release (JSON).
-    pub fn latest(&self) -> Result<Vec<u8>, String> {
+    pub fn latest(&self) -> Result<Vec<u8>, Failure> {
         match self {
             Source::GitHub { curl } => curl_answer(curl, LATEST_URL),
             #[cfg(any(test, debug_assertions))]
-            Source::Folder(dir) => std::fs::read(dir.join("latest.json"))
-                .map_err(|_| "there is no connection to GitHub".to_string()),
+            Source::Folder(dir) => {
+                std::fs::read(dir.join("latest.json")).map_err(|_| curl_failed(Some(7)))
+            }
         }
     }
 
@@ -163,29 +207,33 @@ fn command(curl: &Path, url: &str, limit: u64, seconds: u32) -> Command {
     c
 }
 
-fn start(mut c: Command) -> Result<Child, String> {
+fn start(mut c: Command) -> Result<Child, Failure> {
     c.spawn().map_err(|e| match e.kind() {
-        ErrorKind::NotFound => "curl is not installed".to_string(),
-        _ => "curl does not start".to_string(),
+        ErrorKind::NotFound => Reason::NoCurl.because("curl is not on PATH"),
+        _ => Reason::System(e.to_string()).because("curl does not start"),
     })
 }
 
-/// The plain words for an exit code of curl (`man curl`, "EXIT CODES").
-fn reason(code: Option<i32>) -> &'static str {
-    match code {
-        Some(5..=7) => "there is no connection to GitHub",
-        Some(28) => "GitHub did not answer in time",
-        Some(22) => "GitHub answered with an error",
+/// The failure for an exit code of curl (`man curl`, "EXIT CODES").
+fn curl_failed(code: Option<i32>) -> Failure {
+    let (reason, detail) = match code {
+        Some(5..=7) => (Reason::Connection, "no connection"),
+        Some(28) => (Reason::Connection, "no answer in time"),
         Some(35 | 51 | 53 | 54 | 58..=60 | 66 | 77 | 80 | 82 | 83 | 90 | 91) => {
-            "the secure connection failed"
+            (Reason::Connection, "the secure connection failed")
         }
-        Some(63) => "the file is too large",
-        Some(23) => "the files cannot be written",
-        _ => "the download stopped before its end",
-    }
+        Some(22) => (Reason::GitHub, "an HTTP error"),
+        Some(63) => (Reason::GitHub, "the file is too large"),
+        Some(23) => (Reason::CannotWrite, "curl cannot write the file"),
+        _ => (Reason::Connection, "the download stopped before its end"),
+    };
+    reason.because(match code {
+        Some(code) => format!("{detail} (curl {code})"),
+        None => detail.to_string(),
+    })
 }
 
-fn curl_answer(curl: &Path, url: &str) -> Result<Vec<u8>, String> {
+fn curl_answer(curl: &Path, url: &str) -> Result<Vec<u8>, Failure> {
     let mut c = command(curl, url, MAX_ANSWER, SMALL_SECONDS);
     c.args(["--header", "Accept: application/vnd.github+json"])
         .stdout(Stdio::piped());
@@ -197,12 +245,12 @@ fn curl_answer(curl: &Path, url: &str) -> Result<Vec<u8>, String> {
     };
     if read.is_err() || answer.len() as u64 > MAX_ANSWER {
         stop(&mut child);
-        return Err(reason(Some(63)).into());
+        return Err(curl_failed(Some(63)));
     }
     match child.wait() {
         Ok(s) if s.success() => Ok(answer),
-        Ok(s) => Err(reason(s.code()).into()),
-        Err(_) => Err(reason(None).into()),
+        Ok(s) => Err(curl_failed(s.code())),
+        Err(_) => Err(curl_failed(None)),
     }
 }
 
@@ -221,27 +269,27 @@ fn curl_file(
     };
     let mut c = command(curl, url, limit, seconds);
     c.arg("--output").arg(to).stdout(Stdio::null());
-    let mut child = start(c).map_err(Stop::Failed)?;
+    let mut child = start(c)?;
     loop {
         let status = match child.try_wait() {
             Ok(s) => s,
             Err(_) => {
                 stop(&mut child);
-                return Err(reason(None).into());
+                return Err(curl_failed(None).into());
             }
         };
         let done = std::fs::metadata(to).map_or(0, |m| m.len());
         // older versions of curl only honour --max-filesize when the server names the size
         if done > limit {
             stop(&mut child);
-            return Err(reason(Some(63)).into());
+            return Err(curl_failed(Some(63)).into());
         }
         if let Some(size) = size {
             progress.set(done, size);
         }
         match status {
             Some(s) if s.success() => return Ok(()),
-            Some(s) => return Err(reason(s.code()).into()),
+            Some(s) => return Err(curl_failed(s.code()).into()),
             None => {}
         }
         if let Err(e) = progress.check() {
@@ -268,24 +316,22 @@ fn copy_file(
     progress: &Progress,
 ) -> Result<(), Stop> {
     use std::io::Write;
-    let mut from = File::open(from).map_err(|_| Stop::from(reason(Some(22))))?;
-    let mut to = File::create_new(to).map_err(|_| Stop::from(reason(Some(23))))?;
+    let mut from = File::open(from).map_err(|_| curl_failed(Some(22)))?;
+    let mut to = File::create_new(to).map_err(|_| curl_failed(Some(23)))?;
     let mut buffer = vec![0u8; 64 << 10];
     let mut done = 0u64;
     loop {
         progress.check()?;
-        let n = from
-            .read(&mut buffer)
-            .map_err(|_| Stop::from(reason(None)))?;
+        let n = from.read(&mut buffer).map_err(|_| curl_failed(None))?;
         if n == 0 {
             return Ok(());
         }
         done += n as u64;
         if done > limit {
-            return Err(reason(Some(63)).into());
+            return Err(curl_failed(Some(63)).into());
         }
         to.write_all(&buffer[..n])
-            .map_err(|_| Stop::from(reason(Some(23))))?;
+            .map_err(|_| curl_failed(Some(23)))?;
         if let Some(size) = size {
             progress.set(done, size);
         }
@@ -329,7 +375,7 @@ mod tests {
         let s = Source::GitHub {
             curl: "/nonexistent/curl".into(),
         };
-        assert_eq!(s.latest().unwrap_err(), "curl is not installed");
+        assert_eq!(s.latest().unwrap_err().reason, Reason::NoCurl);
         let d = tempfile::tempdir().unwrap();
         let r = s.fetch(
             "https://github.com/x",
@@ -338,7 +384,7 @@ mod tests {
             None,
             &Progress::default(),
         );
-        assert_eq!(r, Err("curl is not installed".into()));
+        assert!(matches!(r, Err(Stop::Failed(f)) if f.reason == Reason::NoCurl));
     }
 
     /// A stand-in for curl that writes `text` to its `--output` file (or stdout), then runs
@@ -360,15 +406,23 @@ mod tests {
     fn answers_and_errors_of_curl_come_back() {
         let d = tempfile::tempdir().unwrap();
         assert_eq!(fake_curl(d.path(), "{}", "").latest().unwrap(), b"{}");
-        for (code, want) in [
-            (6, "there is no connection to GitHub"),
-            (22, "GitHub answered with an error"),
-            (28, "GitHub did not answer in time"),
-            (60, "the secure connection failed"),
-            (18, "the download stopped before its end"),
+        for (code, reason, detail) in [
+            (6, Reason::Connection, "no connection (curl 6)"),
+            (22, Reason::GitHub, "an HTTP error (curl 22)"),
+            (28, Reason::Connection, "no answer in time (curl 28)"),
+            (
+                60,
+                Reason::Connection,
+                "the secure connection failed (curl 60)",
+            ),
+            (
+                18,
+                Reason::Connection,
+                "the download stopped before its end (curl 18)",
+            ),
         ] {
             let s = fake_curl(d.path(), "", &format!("exit {code}"));
-            assert_eq!(s.latest().unwrap_err(), want);
+            assert_eq!(s.latest().unwrap_err(), reason.because(detail));
         }
     }
 
@@ -380,13 +434,13 @@ mod tests {
         let cut = fake_curl(d.path(), "half", "exit 18");
         assert_eq!(
             cut.fetch(url, &to, 100, Some(8), &p),
-            Err("the download stopped before its end".into())
+            Err(curl_failed(Some(18)).into())
         );
         assert_eq!(p.percent(), 50);
         let endless = fake_curl(d.path(), "0123456789", "exec sleep 60");
         assert_eq!(
             endless.fetch(url, &to, 5, None, &p),
-            Err("the file is too large".into())
+            Err(curl_failed(Some(63)).into())
         );
         p.cancel();
         assert_eq!(
