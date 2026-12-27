@@ -8,7 +8,8 @@
 # `appimagetool` is on PATH or named by $APPIMAGETOOL, turns it into
 # <out dir>/Terrane-<version>-<arch>.AppImage. Without appimagetool it stops after the AppDir
 # and says so (exit 3). appimagetool needs FUSE to run itself; without FUSE set
-# APPIMAGE_EXTRACT_AND_RUN=1.
+# APPIMAGE_EXTRACT_AND_RUN=1. appimagetool downloads the AppImage runtime (the part that starts
+# the image) unless $APPIMAGE_RUNTIME names a runtime file.
 #
 # The AppImage starts the app. To run the command-line tool from it, give `terrane` as the
 # first argument (`./Terrane-....AppImage terrane eval ...`) or start it through a link named
@@ -70,5 +71,7 @@ if [ -z "$tool" ]; then
     exit 3
 fi
 image="$out/Terrane-$version-$arch.AppImage"
-ARCH=$arch "$tool" --no-appstream "$appdir" "$image"
+args=(--no-appstream)
+[ -z "${APPIMAGE_RUNTIME:-}" ] || args+=(--runtime-file "$APPIMAGE_RUNTIME")
+ARCH=$arch "$tool" "${args[@]}" "$appdir" "$image"
 echo "appimage: $image"
