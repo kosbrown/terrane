@@ -163,6 +163,9 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-27
 
+- **15:06** `1b90b60` Release check also for dependency changes; file dialog words approved (2 files)
+  - A pull request that changes Cargo.lock now builds and tests the packages, because a new dependency can change the libraries that the programs need.
+- **15:05** `7d389d9` Merge main into claude/native-dialogs (2 files)
 - **14:56** `ff1fb1f` Reference overlay: Browse... opens the file dialog (6 files)
   - The card had only a typed path. The dialog starts at the present picture, then at the document. The texts are those of New from Image.
 - **14:55** `2c97225` File dialogs: talk to the desktop portal directly (19 files)
@@ -175,6 +178,8 @@ What was built and when. This file is generated from the git history by `tools/d
   - The sheet had a file browser of its own. It now asks like every other place, so it gets the file dialog of the desktop too.
 - **13:25** `072973a` Use the file dialogs of the desktop (16 files)
   - Every open, import, save, export and folder choice asks the desktop portal through rfd, on its own thread and over the app window. The app shows a small waiting sheet with Cancel and goes on drawing. Without a portal the browser of the app takes over, in the same question. Scripts, --offscreen, recordings and TERRANE_FILE_DIALOGS=builtin always use the browser of the app. The package copies the se
+- **13:14** `37e81d3` Merge pull request #31 from kosbrown/claude/release-pipeline (0 files)
+  - Release pipeline: a version tag makes the GitHub release
 - **12:05** `499c2c9` Release pipeline: a version tag builds, tests and publishes the release (5 files)
   - GitHub Actions makes the tar.gz, the AppImage and the Blender add-on zip with their checksums, tests the packages and attaches them to the GitHub release. The tag sets the version of the build.
 
