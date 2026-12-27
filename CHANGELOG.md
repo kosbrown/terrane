@@ -4,6 +4,15 @@ All notable changes to Terrane are in this file. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version numbers follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+- **Update check.** When the app starts, it asks GitHub (at most once a day) whether a newer
+  version exists, and offers it. Nothing is downloaded before you press **Update**. Update
+  downloads the new version, checks its SHA-256 and installs it next to the present one; then
+  **Restart** starts it. "Skip this version" and "Later" are there too. A build from source and
+  an install in a read-only folder open the release page instead. Help > Check for updates asks at
+  any time. Settings > Appearance > Check for updates at start turns the check off.
+
 ## 1.0.0 - 2026-12-26
 
 Terrane 1.0 is the first release. Terrane is a native Linux desktop app for procedural terrain

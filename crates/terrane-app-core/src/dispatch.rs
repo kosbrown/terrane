@@ -90,6 +90,7 @@ pub fn owner_panel(a: &Action) -> Option<PanelId> {
         Settings => "settings",
         NodeHelp | NodeReference(_) | Shortcuts | About => "help",
         Welcome => "welcome",
+        CheckUpdates => "update",
         Tutorials | StartLesson { .. } | TutorialStep(_) => "tutorial",
         Import | ImportPath { .. } => "import",
         Generate | GenerateHeightmap(_) | SaveHeightmap | SaveHeightmapTo(_) => "generate",

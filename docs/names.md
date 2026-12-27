@@ -442,3 +442,18 @@ layout).
 | Map style guide tips (new) | Node guide tips of Value Lines: "Connect a height to Value for contour lines.", "Connect a water mask to Mask and set Source to Mask edge for a coastline.", "Connect Lines to a layer mask of Color Layers."; of Relief Shade: "Connect the final height, and a color map to Color.", "Connect Occlusion to darken the valleys.", "Connect a land mask to keep the sea flat." | approved |
 | Map style menu help texts (new) | help texts of the Terrain menu and command palette entries: "Save the color output as one image file." (Export color image), "Color the map with green land, relief shade, a dark sea and bright lakes." (Natural map style), "Color the map with sepia land on old paper and ink lines." (Old map style), "Color the map with dark grey land and light grey water." (Inverse grey map style) | approved |
 | Map style graph notes (new) | the node notes in the three style graphs that Apply map style adds: Natural 36 notes, Old map 13, Inverse grey 10 (for example "Strong relief shade with the light from the north-east.", "Sepia tones by height, from the coast to the top.", "Dark greys of the land.") | approved |
+
+### Update check
+
+**Approved by the user on 2026-12-27** ("Approve update check"; the reasons in the last row: "Approve reasons").
+
+| Name | Where | Status |
+|---|---|---|
+| "Terrane <version> is available. You have <version>."; Update, What is new, Later, Skip this version | toast of a newer version; its buttons | approved |
+| "Downloading Terrane <version>: <n> %" | toast of the download (with the reused button Cancel) | approved |
+| "Terrane <version> is installed. Restart to use it."; Restart | toast after the update; its button | approved |
+| "The update failed: <reason>. Your version did not change." | toast | approved |
+| Check for updates; `help.check_updates`; `update` | Help menu and command palette; action id; panel id | approved |
+| "You have the newest version.", "Cannot check for updates: <reason>" | toasts of Help > Check for updates | approved |
+| Check for updates at start; "Asks GitHub for the newest version. Nothing about your projects is sent." | switch in Settings > Appearance; its line and the help text of the menu item | approved |
+| Reasons: "the connection to GitHub failed", "GitHub answered with an error", "curl is not installed", "the download is damaged", "the new version does not start on this computer", "the files cannot be written"; for a full disk the words of the system | the <reason> of "The update failed" and "Cannot check for updates" | approved |

@@ -1,0 +1,67 @@
+# The update check: Help > Check for updates offers a newer version in a toast; Later and Close
+# drop it, What is new opens the release page (only recorded here), Skip this version is
+# remembered, Update of a build from source opens the release page. By mouse and by keyboard, dark
+# and light; then the switch in Settings. The releases come from tests/fixtures/update (run.sh
+# sets TERRANE_UPDATE_SOURCE; only debug builds read it, so do not use --release).
+# The check at start never runs under a script; its tests are in crates/terrane-app/src/update.rs.
+# restart-with: update_check.restart.jsonl
+# Run: tests/ui/_harness/run.sh tests/ui/update_check.jsonl (tiers A and B).
+{"action": "file.open_path", "args": {"path": "${fixtures}/trial-landscape.terrane"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 10}}, "timeout": 30}
+{"wait": {"until": {"state": "/panels/welcome/open", "eq": false}}, "timeout": 10}
+{"wait": {"frames": 10}}
+{"assert": {"all": [{"state": "/panels/update/busy", "eq": false}, {"state": "/panels/update/shown", "eq": null}, {"state": "/panels/update/at_start", "eq": true}]}}
+{"caption": "Help > Check for updates offers the newer version", "seconds": 2}
+{"click": {"label": "Help", "role": "menu_button"}}
+{"wait": {"until": {"label": "Check for updates", "role": "menu_item"}}, "timeout": 5}
+{"click": {"label": "Check for updates", "role": "menu_item"}}
+{"wait": {"until": {"state": "/panels/update/shown", "eq": "offer"}}, "timeout": 10}
+{"wait": {"frames": 3}}
+{"assert": {"all": [{"label": "Update", "role": "button"}, {"label": "What is new", "role": "button"}, {"label": "Later", "role": "button"}, {"label": "Skip this version", "role": "button"}]}}
+{"screenshot": "offer_dark.png"}
+{"caption": "Later closes the offer; nothing is remembered", "seconds": 2}
+{"click": {"label": "Later", "role": "button"}}
+{"wait": {"until": {"state": "/panels/update/shown", "eq": null}}, "timeout": 5}
+{"assert": {"all": [{"state": "/panels/update/skip", "eq": null}, {"not": {"label": "Skip this version", "role": "button"}}]}}
+{"caption": "By keyboard: the palette, then Shift+Tab to What is new", "seconds": 2}
+{"action": "view.theme"}
+{"key": "Ctrl+K"}
+{"wait": {"until": {"state": "/ui/palette_open", "eq": true}}, "timeout": 5}
+{"type": "Check for updates"}
+{"wait": {"frames": 3}}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/update/shown", "eq": "offer"}}, "timeout": 10}
+{"wait": {"frames": 3}}
+{"screenshot": "offer_light.png"}
+{"key": "Enter"}
+{"wait": {"frames": 3}}
+{"assert": {"all": [{"state": "/panels/update/shown", "eq": "offer"}, {"state": "/panels/update/opened", "eq": null}, {"state": "/panels/update/busy", "eq": false}]}}
+{"key": "Shift+Tab"}
+{"wait": {"frames": 2}}
+{"key": "Shift+Tab"}
+{"wait": {"frames": 2}}
+{"key": "Shift+Tab"}
+{"wait": {"frames": 2}}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/update/opened", "eq": "https://github.com/kosbrown/terrane/releases/tag/v99.0.0"}}, "timeout": 5}
+{"assert": {"state": "/panels/update/shown", "eq": "offer"}}
+{"caption": "Skip this version is remembered", "seconds": 2}
+{"click": {"label": "Skip this version", "role": "button"}}
+{"wait": {"until": {"state": "/panels/update/skip", "eq": "99.0.0"}}, "timeout": 5}
+{"assert": {"state": "/panels/update/shown", "eq": null}}
+{"caption": "The Help menu still shows a skipped version", "seconds": 2}
+{"action": "help.check_updates"}
+{"wait": {"until": {"state": "/panels/update/shown", "eq": "offer"}}, "timeout": 10}
+{"wait": {"frames": 3}}
+{"click": {"label": "Update", "role": "button"}}
+{"wait": {"until": {"state": "/panels/update/shown", "eq": null}}, "timeout": 5}
+{"assert": {"all": [{"state": "/panels/update/busy", "eq": false}, {"state": "/panels/update/installed", "eq": null}]}}
+{"caption": "Settings turns the check at start off", "seconds": 2}
+{"action": "edit.settings"}
+{"wait": {"until": {"label": "Check for updates at start", "role": "toggle", "pane": "settings"}}, "timeout": 5}
+{"wait": {"frames": 3}}
+{"screenshot": "settings.png"}
+{"click": {"label": "Check for updates at start", "role": "toggle", "pane": "settings"}}
+{"wait": {"until": {"state": "/panels/update/at_start", "eq": false}}, "timeout": 5}
+{"wait": {"idle": true}}
+{"wait": {"frames": 10}}
