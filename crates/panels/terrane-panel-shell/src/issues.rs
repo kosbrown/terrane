@@ -1,14 +1,19 @@
 //! The Issues popover (plan 4 "Empty states and errors": node badge, inspector banner and the
 //! Issues popover). A click on "Issues N" in the status bar opens it above the bar: one row per
-//! issue of the preview (and of the GPU runtime) with its status word and text; a row that names
-//! a node has a "Select" button that selects the node. With no issues it shows an empty state.
+//! issue of the preview (and of the GPU runtime) with its status word, the name of its node and
+//! the reason (the same Why sentence as in the inspector); a row that names a node has a
+//! "Select" button that selects the node. A blocked node has no row: the node that failed has
+//! one. With no issues it shows an empty state.
 
 use egui::{Context, CornerRadius, Frame, Margin, Stroke};
 use serde_json::json;
 use terrane_app_core::action::Action;
 use terrane_app_core::automation::probes::ScriptProbes;
 use terrane_app_core::engine_bridge::Issue;
+use terrane_app_core::failure;
 use terrane_app_core::panel::{AppCtx, Panel, PanelId, Slot};
+use terrane_app_core::state::AppState;
+use terrane_core::graph::NodeId;
 use terrane_panel_sidebar::statusbar::IssuesRequested;
 use terrane_ui_kit::fonts::TextRole;
 use terrane_ui_kit::hit::{HitEntry, HitRegistry, HitRole};
@@ -32,6 +37,29 @@ pub struct IssuesPopover {
     /// The pass in which a click outside closed it: the same click on "Issues N" must not open
     /// it again in the next pass.
     closed_in_pass: Option<u64>,
+}
+
+/// One row: an issue with the text to show.
+struct Row {
+    node: Option<NodeId>,
+    status: Status,
+    /// "<node>: <why>", or the text alone when no node is named.
+    text: String,
+}
+
+impl Row {
+    fn of(app: &AppState, i: &Issue) -> Self {
+        let g = &app.doc.project.graph;
+        let text = failure::issue_text(g, app.registry(), i);
+        Self {
+            node: i.node,
+            status: i.status,
+            text: match i.node {
+                Some(n) => format!("{}: {text}", failure::node_name(g, app.registry(), n)),
+                None => text,
+            },
+        }
+    }
 }
 
 /// Panel id of the popover (it receives no actions; the id only names it).
@@ -58,18 +86,29 @@ impl Panel for IssuesPopover {
                 .is_some_and(|p| p + 1 >= ctx.cumulative_pass_nr());
             self.open = !self.open && !just_closed;
         }
-        let issues = cx.app.bridge.issues();
+        let issues: Vec<Row> = cx
+            .app
+            .bridge
+            .issues()
+            .iter()
+            .map(|i| Row::of(cx.app, i))
+            .collect();
         if self.open {
             self.show(ctx, cx, &issues);
         }
-        cx.ext
-            .get_or_default::<ScriptProbes>()
-            .set("issues", json!({"open": self.open, "count": issues.len()}));
+        cx.ext.get_or_default::<ScriptProbes>().set(
+            "issues",
+            json!({
+                "open": self.open,
+                "count": issues.len(),
+                "rows": issues.iter().map(|i| &i.text).collect::<Vec<_>>(),
+            }),
+        );
     }
 }
 
 impl IssuesPopover {
-    fn show(&mut self, ctx: &Context, cx: &mut AppCtx<'_>, issues: &[Issue]) {
+    fn show(&mut self, ctx: &Context, cx: &mut AppCtx<'_>, issues: &[Row]) {
         let t = tokens(ctx);
         let frame = Frame::new()
             .fill(t.card)
@@ -114,7 +153,7 @@ impl IssuesPopover {
 }
 
 /// One issue; true when its Select button was pressed.
-fn issue_row(ui: &mut egui::Ui, index: usize, issue: &Issue) -> bool {
+fn issue_row(ui: &mut egui::Ui, index: usize, issue: &Row) -> bool {
     let t = tokens(ui.ctx());
     let mut pressed = false;
     ui.push_id(index, |ui| {

@@ -48,7 +48,7 @@
 {"wait": {"until": {"state": "/panels/inspector/rows/0/widget", "eq": "table"}}, "timeout": 5}
 {"caption": "A missing input names the problem", "seconds": 2}
 {"action": "graph.select", "args": {"nodes": [22]}}
-{"wait": {"until": {"state": "/panels/inspector/banner", "contains": "Missing input"}}, "timeout": 10}
+{"wait": {"until": {"state": "/panels/inspector/banner", "contains": "The input Colour has no wire."}}, "timeout": 10}
 {"caption": "Two nodes of different kinds", "seconds": 1}
 {"action": "graph.select", "args": {"nodes": [1, 2]}}
 {"wait": {"until": {"state": "/panels/inspector/mode", "eq": "multi"}}, "timeout": 5}

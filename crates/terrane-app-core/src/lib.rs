@@ -8,6 +8,7 @@ pub mod ctx;
 pub mod dispatch;
 pub mod edits;
 pub mod engine_bridge;
+pub mod failure;
 pub mod file_browser;
 pub mod generate;
 pub mod guide;
