@@ -1,0 +1,4 @@
+# Second half of update_check.jsonl: a new app process with the prefs the first half saved. The
+# skipped version and the switch are remembered, and nothing was asked at start.
+{"wait": {"frames": 10}}
+{"assert": {"all": [{"state": "/panels/update/skip", "eq": "99.0.0"}, {"state": "/panels/update/at_start", "eq": false}, {"state": "/panels/update/shown", "eq": null}, {"state": "/panels/update/busy", "eq": false}]}}

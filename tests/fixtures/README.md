@@ -17,3 +17,6 @@ TERRANE_BLESS=1 cargo test -p terrane-pack-trial --test fixture_docs    # rewrit
 | `trial-params.terrane` | One fixture node per parameter kind (Paint with a stroke resource, Layer List fed twice by a Noise) and the `convert` node `Colour to Height` left unconnected on purpose (missing-input state). 23 nodes. |
 
 The `.assets` folders hold the paint stroke resources (`.tpaint`).
+
+`update/latest.json` is GitHub's answer for a release 99.0.0 without files. The UI harness gives
+this folder to the update check (`TERRANE_UPDATE_SOURCE`), so that no script asks GitHub.
