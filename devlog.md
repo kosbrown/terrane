@@ -161,8 +161,21 @@ What was built and when. This file is generated from the git history by `tools/d
 ## Log
 
 
+### 2026-12-27
+
+- **13:25** `ab17f16` Docs: the file dialogs of the desktop (8 files)
+  - The new texts are in docs/names.md as proposed.
+- **13:25** `23633db` Build tab: Choose folder... for the output folder (3 files)
+  - The chosen folder goes in front of the last part of the output template, so each project and profile keeps its own folder.
+- **13:25** `036c9e6` New from Image: Browse... uses the shared file question (3 files)
+  - The sheet had a file browser of its own. It now asks like every other place, so it gets the file dialog of the desktop too.
+- **13:25** `072973a` Use the file dialogs of the desktop (16 files)
+  - Every open, import, save, export and folder choice asks the desktop portal through rfd, on its own thread and over the app window. The app shows a small waiting sheet with Cancel and goes on drawing. Without a portal the browser of the app takes over, in the same question. Scripts, --offscreen, recordings and TERRANE_FILE_DIALOGS=builtin always use the browser of the app. The package copies the se
+
 ### 2026-12-26
 
+- **22:00** `a825519` Merge pull request #30 from kosbrown/claude/ui-harness-cli (0 files)
+  - UI harness: find the terrane command without TERRANE_CLI
 - **20:48** `9847886` UI harness: find the terrane command without TERRANE_CLI (1 files)
   - Scripts that build (e2e_build_export, region_build, variants_build, the tutorial lessons) need the terrane command. The app looks for TERRANE_CLI, else a terrane next to terrane-app, and target-app/ has none. So a plain run.sh run failed these scripts with "The terrane command was not found". run.sh now does what tools/ui-golden.sh does: TERRANE_CLI when it is set, else target/release/terrane, bui
 - **19:22** `a1fbcc0` Merge pull request #29 from kosbrown/claude/release-1.0.0 (0 files)
