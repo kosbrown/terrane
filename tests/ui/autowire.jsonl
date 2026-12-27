@@ -1,0 +1,98 @@
+# A new node connects all its inputs that have one clear source: from the node library with the
+# keyboard, from an Add next chip, and with Tab on a selected node. The node and its wires are one
+# undo step, and a message names the inputs. A click on an empty place first gives a loose node.
+# The rules: crates/terrane-app-core/src/wiring.rs.
+# Runs in tier A and tier B through tests/ui/_harness/run.sh.
+{"caption": "Open a terrain; the Welcome sheet closes", "seconds": 2}
+{"action": "file.open_path", "args": {"path": "${fixtures}/trial-landscape.terrane"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 10}}, "timeout": 30}
+{"wait": {"until": {"state": "/panels/welcome/open", "eq": false}}, "timeout": 10}
+{"action": "file.new"}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 0}}, "timeout": 10}
+{"caption": "Build a chain from the node library, with the keyboard only", "seconds": 2}
+{"key": "Ctrl+F"}
+{"wait": {"until": {"target": {"label": "Find a node", "role": "search"}, "focused": true}}, "timeout": 5}
+{"type": "Landform"}
+{"wait": {"until": {"state": "/panels/sidebar/nodes/current", "eq": "landform.landform"}}, "timeout": 5}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 1}}, "timeout": 5}
+{"type": "Hydraulic Erosion"}
+{"wait": {"until": {"state": "/panels/sidebar/nodes/current", "eq": "erosion.hydraulic_erosion"}}, "timeout": 5}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 2}}, "timeout": 5}
+{"type": "Thermal Erosion"}
+{"wait": {"until": {"state": "/panels/sidebar/nodes/current", "eq": "erosion.thermal_erosion"}}, "timeout": 5}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 3}}, "timeout": 5}
+{"type": "Water Bodies"}
+{"wait": {"until": {"state": "/panels/sidebar/nodes/current", "eq": "water.water_bodies"}}, "timeout": 5}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 4}}, "timeout": 5}
+{"assert": {"all": [{"state": "/doc/edges", "eq": 3}, {"state": "/toasts", "eq": []}]}, "comment": "the controls (Hardness, Rain, Area ...) stay open, and one wire needs no message"}
+{"caption": "Palette Map gets the height and the flow", "seconds": 2}
+{"type": "Palette Map"}
+{"wait": {"until": {"state": "/panels/sidebar/nodes/current", "eq": "color.palette_map"}}, "timeout": 5}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 5}}, "timeout": 5}
+{"assert": {"all": [{"state": "/doc/edges", "eq": 5}, {"state": "/history/undo_label", "eq": "Add Palette Map"}, {"state": "/history/len", "eq": 5}, {"state": "/toasts", "contains": "Connected: Value, Flow."}]}}
+{"key": "Escape"}
+{"action": "view.maximize_graph"}
+{"wait": {"frames": 5}}
+{"screenshot": "autowire_palette_dark.png"}
+{"caption": "The Add next chip: Water Tint gets the color and the water", "seconds": 2}
+{"wait": {"until": {"target": {"label": "Add next: Water Tint", "role": "button"}}}, "timeout": 5}
+{"click": {"label": "Add next: Water Tint", "role": "button"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 6}}, "timeout": 5}
+{"assert": {"all": [{"state": "/doc/edges", "eq": 8}, {"state": "/history/undo_label", "eq": "Add Water Tint"}, {"state": "/history/len", "eq": 6}, {"state": "/panels/graph/message", "eq": "Connected: Color, Water Depth, Water Type."}]}}
+{"caption": "The long wires go around the cards", "seconds": 2}
+{"key": "Ctrl+L"}
+{"wait": {"frames": 3}}
+{"click": {"label": "Frame All", "role": "button"}}
+{"wait": {"frames": 5}}
+{"assert": {"all": [{"state": "/panels/graph/drawn/wires", "eq": 8}, {"state": "/panels/graph/drawn/wires_under_cards", "eq": 0}]}}
+{"screenshot": "autowire_tint_dark.png"}
+{"caption": "Tab on the selected Landform: Mask Blend says what is open", "seconds": 2}
+{"click": {"node": 0, "uv": [0.5, 0.06]}}
+{"wait": {"until": {"state": "/selection/nodes", "eq": [0]}}, "timeout": 5}
+{"key": "Tab"}
+{"wait": {"until": {"state": "/panels/graph/quick_add", "eq": ""}}, "timeout": 5}
+{"type": "Mask Blend"}
+{"wait": {"frames": 2}}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 7}}, "timeout": 5}
+{"assert": {"all": [{"state": "/doc/edges", "eq": 10}, {"state": "/history/undo_label", "eq": "Add Mask Blend"}, {"state": "/panels/graph/message", "eq": "Connected: A, Mask. Not connected: B."}, {"state": "/toasts", "contains": "Not connected: B."}]}}
+{"wait": {"frames": 5}}
+{"screenshot": "autowire_blend_dark.png"}
+{"caption": "One undo removes the node and its wires", "seconds": 2}
+{"key": "Ctrl+Z"}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 6}, {"state": "/doc/edges", "eq": 8}, {"state": "/history/undo_label", "eq": "Tidy layout"}]}}
+{"key": "Ctrl+Shift+Z"}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 7}, {"state": "/doc/edges", "eq": 10}]}}
+{"key": "Ctrl+Z"}
+{"caption": "A click on an empty place first: a loose node", "seconds": 2}
+{"click": {"pane": "editor", "uv": [0.5, 0.94]}}
+{"wait": {"until": {"state": "/selection/nodes", "eq": []}}, "timeout": 5}
+{"key": "Tab"}
+{"wait": {"until": {"state": "/panels/graph/quick_add", "eq": ""}}, "timeout": 5}
+{"type": "Blur"}
+{"wait": {"frames": 2}}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 7}}, "timeout": 5}
+{"assert": {"all": [{"state": "/doc/edges", "eq": 8}, {"state": "/history/undo_label", "eq": "Add Blur"}]}}
+{"key": "Ctrl+Z"}
+{"caption": "Undo each add: its wires go with it", "seconds": 2}
+{"key": "Ctrl+Z"}
+{"assert": {"state": "/history/undo_label", "eq": "Add Water Tint"}}
+{"key": "Ctrl+Z"}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 5}, {"state": "/doc/edges", "eq": 5}]}}
+{"key": "Ctrl+Z"}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 4}, {"state": "/doc/edges", "eq": 3}]}}
+{"caption": "The same in the light theme", "seconds": 2}
+{"action": "view.theme"}
+{"key": "Ctrl+Shift+Z"}
+{"key": "Ctrl+Shift+Z"}
+{"key": "Ctrl+Shift+Z"}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 6}, {"state": "/doc/edges", "eq": 8}]}}
+{"wait": {"frames": 5}}
+{"screenshot": "autowire_tint_light.png"}
+{"action": "view.theme"}
