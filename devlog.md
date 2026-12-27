@@ -163,6 +163,8 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-27
 
+- **21:31** `6f61eba` Changelog: version 1.1.1 (1 files)
+  - Also adds the entry of 1.0.1 and the Tidy layout change.
 - **21:31** `1859e30` Merge claude/connect-inputs into claude/failure-reason (6 files)
 - **21:31** `1b8a80f` Merge main into claude/connect-inputs (8 files)
 - **22:24** `35e48ef` Merge pull request #35 from kosbrown/claude/about-update (0 files)
