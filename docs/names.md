@@ -442,3 +442,12 @@ layout).
 | Map style guide tips (new) | Node guide tips of Value Lines: "Connect a height to Value for contour lines.", "Connect a water mask to Mask and set Source to Mask edge for a coastline.", "Connect Lines to a layer mask of Color Layers."; of Relief Shade: "Connect the final height, and a color map to Color.", "Connect Occlusion to darken the valleys.", "Connect a land mask to keep the sea flat." | approved |
 | Map style menu help texts (new) | help texts of the Terrain menu and command palette entries: "Save the color output as one image file." (Export color image), "Color the map with green land, relief shade, a dark sea and bright lakes." (Natural map style), "Color the map with sepia land on old paper and ink lines." (Old map style), "Color the map with dark grey land and light grey water." (Inverse grey map style) | approved |
 | Map style graph notes (new) | the node notes in the three style graphs that Apply map style adds: Natural 36 notes, Old map 13, Inverse grey 10 (for example "Strong relief shade with the light from the north-east.", "Sepia tones by height, from the coast to the top.", "Dark greys of the land.") | approved |
+
+## Connect the inputs of a new node
+
+**Approved by the user on 2026-12-27** ("Approve words and plan").
+
+| Name | Where | Status |
+|---|---|---|
+| "Connected: <inputs>." (new) | message (toast and graph message) after an add that connects more than one input; <inputs> are the labels of the inputs, for example "Connected: Value, Flow." | approved |
+| "Not connected: <inputs>." (new) | the same message, for the required inputs without a source, for example "Connected: A, Mask. Not connected: B." | approved |

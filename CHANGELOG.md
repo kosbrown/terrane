@@ -4,6 +4,22 @@ All notable changes to Terrane are in this file. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version numbers follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Changed
+
+- **A new node connects all its inputs that have one clear source.** Before, a new node got one
+  wire. Now Palette Map added after Water Bodies also gets the Flow of Hydraulic Erosion, and
+  Water Tint added after Palette Map also gets the water depth and the water type. This works for
+  every way to add a node: Tab, a wire dropped on an empty place, the Add next buttons, the node
+  library and the stack. The node and its wires are one undo step. A message names the connected
+  inputs, and the required inputs that you still have to connect.
+- Inputs that change the terrain, such as Hardness, Rain and Area, stay open. An input with two
+  possible sources stays open too. No wire that you made is replaced.
+- **Tab connects the new node to the selected node.** Click an empty place in the graph first to
+  add a node without wires.
+- A wire from Paint Mask to a new Hydraulic Erosion node goes to Area, not to Hardness.
+
 ## 1.0.0 - 2026-12-26
 
 Terrane 1.0 is the first release. Terrane is a native Linux desktop app for procedural terrain
