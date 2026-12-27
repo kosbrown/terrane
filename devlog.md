@@ -169,6 +169,12 @@ What was built and when. This file is generated from the git history by `tools/d
   - Space or Enter cannot start an update that appears while the user works. The browser opens on a thread of its own, so it does not hold up saving, Quit or Restart. The old program uses an update that is already there, links in a prefix that is not on PATH are found and changed, and there are 6 failure reasons in place of 23; the exact cause goes to the log. A release without the needed files opens 
 - **17:02** `7b90971` Kit: the keyboard focus never moves to another toast (2 files)
   - A new toast never takes the focus, and its buttons have ids of their own, so the focus does not pass to a button of another toast. Shift+Tab reaches the buttons.
+- **16:45** `7057dfe` Merge pull request #32 from kosbrown/claude/tidy-wires (0 files)
+  - Tidy layout: wires go around the node cards
+- **15:01** `2484890` Graph performance test: long wires around cards while a card moves (1 files)
+  - 300 tidied nodes with 555 wires, about half of which skip columns, need about 1000 lanes. The test measures the still view and a card that moves on every frame, under the same 3 ms budget in a release build. Before the last change the moving card took 26 ms; now it takes 2.6 ms when the machine has free cores.
+- **14:47** `eafa316` Graph: a wire finds the way past a card beside its port, and dragging stays fast (6 files)
+  - Where a card beside a port overlapped the next card, the router passed both at the height of the port or gave up and drew a plain curve under a card. Now a search over the edges of the cards finds a way to the right if there is one, with less space from the cards when there is no other. While a card moves, only the routes that the change can reach are made again, the layouts of the cards stay, and
 - **14:18** `64c5f8a` Docs: update check in README, CHANGELOG and names (3 files)
   - What is sent, how to turn it off, and what Update does. The failure reasons are proposed names.
 - **14:18** `92c0d20` UI scripts: the update offer, Later, Skip and the Settings switch (9 files)
@@ -177,10 +183,6 @@ What was built and when. This file is generated from the git history by `tools/d
   - The app asks GitHub for the newest release at most once a day and offers it: Update, What is new, Later, Skip this version. Update downloads the package, checks its SHA-256, installs it next to the present one (or replaces the AppImage) and offers Restart, which goes through the save question. Other installs open the release page. HTTPS goes through the curl command, so the app links no TLS librar
 - **14:18** `69f50c2` Kit: toasts with several buttons (4 files)
   - A toast can have more than one button (the first is the primary one), its text can change while it is shown, and panels get the toast events of each pass.
-- **15:01** `2484890` Graph performance test: long wires around cards while a card moves (1 files)
-  - 300 tidied nodes with 555 wires, about half of which skip columns, need about 1000 lanes. The test measures the still view and a card that moves on every frame, under the same 3 ms budget in a release build. Before the last change the moving card took 26 ms; now it takes 2.6 ms when the machine has free cores.
-- **14:47** `eafa316` Graph: a wire finds the way past a card beside its port, and dragging stays fast (6 files)
-  - Where a card beside a port overlapped the next card, the router passed both at the height of the port or gave up and drew a plain curve under a card. Now a search over the edges of the cards finds a way to the right if there is one, with less space from the cards when there is no other. While a card moves, only the routes that the change can reach are made again, the layouts of the cards stay, and
 - **13:18** `375c259` UI tests: card preview goldens with wires around the cards (5 files)
   - The old goldens of card_preview.jsonl showed three wires under cards after Tidy layout. The new ones show them around the cards; nothing else in the pictures changed. graph_tidy_wires.jsonl waits a second before its double-click, which the first slow frames of the real window (tier B) can miss.
 - **12:40** `2987ec5` UI script: Tidy layout leaves no wire under a card (1 files)
