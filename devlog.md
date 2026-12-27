@@ -163,6 +163,12 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-27
 
+- **17:02** `091913a` Docs and UI script: the update offer by keyboard, the failure reasons (3 files)
+  - The script checks that Enter does not reach the new offer, then goes to its buttons with Shift+Tab. The failure reasons are proposed names.
+- **17:02** `053d557` App: safer update offer, no second download, fewer failure reasons (6 files)
+  - Space or Enter cannot start an update that appears while the user works. The browser opens on a thread of its own, so it does not hold up saving, Quit or Restart. The old program uses an update that is already there, links in a prefix that is not on PATH are found and changed, and there are 6 failure reasons in place of 23; the exact cause goes to the log. A release without the needed files opens 
+- **17:02** `7b90971` Kit: the keyboard focus never moves to another toast (2 files)
+  - A new toast never takes the focus, and its buttons have ids of their own, so the focus does not pass to a button of another toast. Shift+Tab reaches the buttons.
 - **14:18** `64c5f8a` Docs: update check in README, CHANGELOG and names (3 files)
   - What is sent, how to turn it off, and what Update does. The failure reasons are proposed names.
 - **14:18** `92c0d20` UI scripts: the update offer, Later, Skip and the Settings switch (9 files)
