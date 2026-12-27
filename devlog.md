@@ -163,6 +163,8 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-27
 
+- **21:24** `7b7eb42` Failure reason: no blocked node without a cause, one issue for one node (2 files)
+  - A blocked node whose wires or settings changed is stale, as a node that failed itself is. A node that fails in more than one preview rung gives one issue, that of the last rung, and none when a later rung has a result.
 - **19:41** `8ae4a64` UI script: reach the section Why it failed with the keyboard (1 files)
 - **17:48** `eefea7a` Docs: why a node failed (3 files)
 - **17:48** `054f22c` Say why a node failed: what, where, when, why and how to fix (12 files)
