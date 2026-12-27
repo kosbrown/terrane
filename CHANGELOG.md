@@ -4,6 +4,27 @@ All notable changes to Terrane are in this file. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version numbers follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Added
+
+- **Why a node failed.** The properties of a failed node now say why it has no result and how to
+  fix it, in plain words. Open "Why it failed" to see what, where, when, why and how to fix.
+  "Copy details" copies this text for a problem report. A file name in the message is copied too.
+- A node that waits for a failed node now names the first node that failed, and why.
+
+### Changed
+
+- Each row in the Issues list starts with the name of the node and gives the same reason as the
+  properties.
+
+### Fixed
+
+- Nodes do not stay on "Computing" after a preview that failed.
+- One missing input gives one row in the Issues list, not two.
+- A node that you repair does not keep its old error, also when you view another node.
+- The message for a preview that cannot run does not show internal text any more.
+
 ## 1.0.0 - 2026-12-26
 
 Terrane 1.0 is the first release. Terrane is a native Linux desktop app for procedural terrain

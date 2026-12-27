@@ -442,3 +442,41 @@ layout).
 | Map style guide tips (new) | Node guide tips of Value Lines: "Connect a height to Value for contour lines.", "Connect a water mask to Mask and set Source to Mask edge for a coastline.", "Connect Lines to a layer mask of Color Layers."; of Relief Shade: "Connect the final height, and a color map to Color.", "Connect Occlusion to darken the valleys.", "Connect a land mask to keep the sea flat." | approved |
 | Map style menu help texts (new) | help texts of the Terrain menu and command palette entries: "Save the color output as one image file." (Export color image), "Color the map with green land, relief shade, a dark sea and bright lakes." (Natural map style), "Color the map with sepia land on old paper and ink lines." (Old map style), "Color the map with dark grey land and light grey water." (Inverse grey map style) | approved |
 | Map style graph notes (new) | the node notes in the three style graphs that Apply map style adds: Natural 36 notes, Old map 13, Inverse grey 10 (for example "Strong relief shade with the light from the north-east.", "Sepia tones by height, from the coast to the top.", "Dark greys of the land.") | approved |
+
+## Words for a failed node
+
+The user approved these words on 2026-12-27 ("Approve words and plan"). The texts are in
+`crates/terrane-app-core/src/failure.rs`. The card line, the pop-up and the action
+`graph.failure` come with the change of the node card.
+
+| Name | Where | Status |
+|---|---|---|
+| Why it failed | Pop-up title, card menu item, accessible name of the reason on the card, disclosure in the inspector, label of the action `graph.failure` | approved |
+| Explain why the selected node has no result. | Help text of the action in the command palette | approved |
+| What / Where / When / Why / How to fix | Row labels in the tooltip, the pop-up, the inspector and the copied text (the tooltip leaves out How to fix) | approved |
+| `No <port> input` | Card line: a required input has no wire | approved |
+| `Check <setting>` | Card line: a setting is not valid | approved |
+| Not enough memory | Card line: memory limit | approved |
+| File problem | Card line: file error | approved |
+| Cannot compute | Card line: other failure | approved |
+| Node fault | Card line: the node itself has a fault | approved |
+| `<node> failed` | Card line of a blocked node; names the first node that failed | approved |
+| `<node> has no result.` | What row, for failed and blocked nodes | approved |
+| `<node>, input <port>` / `<node>, setting <setting>` / `<node>, before this node` | Where row. For large previews add: `tile at x <x>, y <y>` | approved |
+| `<n> s ago, in the <res> px preview` (also min, h) | When row | approved |
+| `The input <port> has no wire.` | Why row, inspector banner, Issues | approved |
+| `The setting <setting> is not valid: <reason>.` | Why row, inspector banner, Issues | approved |
+| `The node needs <n> GB, which is more than the free memory.` | Why row, inspector banner, Issues | approved |
+| `The node has a fault: <message>.` | Why row, inspector banner, Issues | approved |
+| `<node> failed, so this node has no result.` | Why row and banner of a blocked node | approved |
+| `Connect a <kind> output to <port>.` | How to fix | approved |
+| `Change <setting>, or reset the parameters.` | How to fix | approved |
+| Use a lower preview resolution. | How to fix (memory) | approved |
+| Make sure that the file exists and that you can open it. | How to fix (file) | approved |
+| Change the settings or the inputs, then try again. | How to fix (other failure) | approved |
+| Try again. If it fails again, copy the details and report the problem. | How to fix (node fault) | approved |
+| `Repair <node> first.` | How to fix (blocked node) | approved |
+| Try again / Reset parameters / `Select <node>` | Buttons in the pop-up and the inspector | approved |
+| Copy details | Button in the pop-up and in the inspector | approved |
+| Details copied. | Toast | approved |
+| `The preview could not run: <reason>.` | Toast for an error that names no node | approved |
