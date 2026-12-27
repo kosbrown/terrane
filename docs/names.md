@@ -445,13 +445,13 @@ layout).
 
 ## Proposed names (file dialogs of the desktop)
 
-The owner asked for the file dialogs of the desktop on 2026-12-27. These texts are new and wait
-for the owner's approval.
+The owner asked for the file dialogs of the desktop on 2026-12-27 and approved the words of the
+plan on the same day. A row that is still *proposed* waits for the owner's approval.
 
 | Name | Where | Status |
 |---|---|---|
-| "The file dialog is open." (new) | line of the small sheet in the app while the file dialog of the desktop is open; the sheet has the title of the dialog and the button Cancel | proposed |
-| Choose folder... (approved label, new place) | button under Output folder in the Build tab | proposed |
-| "Choose the folder for the build files." (new) | hover text of that button | proposed |
-| Build: choose a folder (new) | title of its dialog, like "Render: choose a folder" | proposed |
+| "The file dialog is open." (new) | line of the small sheet in the app while the file dialog of the desktop is open; the sheet has the title of the dialog and the button Cancel | approved |
+| Choose folder... (approved label, new place) | button under Output folder in the Build tab | approved |
+| "Choose the folder for the build files." (new) | hover text of that button | approved |
+| Build: choose a folder (new) | title of its dialog, like "Render: choose a folder" | approved |
 | Browse..., "Choose a picture", Pictures (texts of New from Image in 1.0, new place) | button beside Use in the Reference overlay card; title and file type of its dialog | proposed |
