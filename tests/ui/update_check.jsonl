@@ -23,7 +23,7 @@
 {"click": {"label": "Later", "role": "button"}}
 {"wait": {"until": {"state": "/panels/update/shown", "eq": null}}, "timeout": 5}
 {"assert": {"all": [{"state": "/panels/update/skip", "eq": null}, {"not": {"label": "Skip this version", "role": "button"}}]}}
-{"caption": "By keyboard: the palette, then Tab to What is new", "seconds": 2}
+{"caption": "By keyboard: the palette, then Shift+Tab to What is new", "seconds": 2}
 {"action": "view.theme"}
 {"key": "Ctrl+K"}
 {"wait": {"until": {"state": "/ui/palette_open", "eq": true}}, "timeout": 5}
@@ -33,7 +33,14 @@
 {"wait": {"until": {"state": "/panels/update/shown", "eq": "offer"}}, "timeout": 10}
 {"wait": {"frames": 3}}
 {"screenshot": "offer_light.png"}
-{"key": "Tab"}
+{"key": "Enter"}
+{"wait": {"frames": 3}}
+{"assert": {"all": [{"state": "/panels/update/shown", "eq": "offer"}, {"state": "/panels/update/opened", "eq": null}, {"state": "/panels/update/busy", "eq": false}]}}
+{"key": "Shift+Tab"}
+{"wait": {"frames": 2}}
+{"key": "Shift+Tab"}
+{"wait": {"frames": 2}}
+{"key": "Shift+Tab"}
 {"wait": {"frames": 2}}
 {"key": "Enter"}
 {"wait": {"until": {"state": "/panels/update/opened", "eq": "https://github.com/kosbrown/terrane/releases/tag/v99.0.0"}}, "timeout": 5}
