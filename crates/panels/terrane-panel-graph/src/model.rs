@@ -22,6 +22,7 @@ use terrane_core::spec::{NodeSpec, framework::FX_MASK};
 use terrane_ui_kit::tokens::{Category, DataKind, Tokens};
 
 use crate::card_preview::PreviewModes;
+use crate::note;
 
 /// Width of a node card.
 pub const CARD_W: f32 = 168.0;
@@ -529,6 +530,17 @@ impl<'a> Geometry<'a> {
     pub fn rect_of(&self, id: NodeId) -> Option<[f32; 4]> {
         let n = self.g.nodes.get(&id)?;
         Some(self.card_rect(id, n))
+    }
+
+    /// The place that card `id` takes: its rectangle and, when the node has a note, the note line
+    /// under it.
+    pub fn block_of(&self, id: NodeId) -> Option<[f32; 4]> {
+        let n = self.g.nodes.get(&id)?;
+        let mut r = self.card_rect(id, n);
+        if n.note.is_some() {
+            r[3] += note::LINE_H;
+        }
+        Some(r)
     }
 
     /// The canvas position of a port (`side` says whether `p.port` is an input or an output).

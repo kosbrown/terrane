@@ -70,6 +70,7 @@ use crate::ops::{self, Pending};
 use crate::perf::FrameTimer;
 use crate::quick_add::{self, QuickAdd};
 use crate::replace::{self, ParamClipboard};
+use crate::route::{Route, Routes};
 use crate::tidy;
 use crate::view::{self, Framed, View};
 
@@ -219,6 +220,8 @@ pub struct GraphPanel {
     legend_in_header: bool,
     /// The mini map in the last frame.
     map_shown: bool,
+    /// The paths of the wires, for painting, clicks and dropped nodes.
+    routes: Routes,
 }
 
 /// What the graph hints showed in a frame.
@@ -260,6 +263,7 @@ impl GraphPanel {
             canvas_w: 0.0,
             legend_in_header: false,
             map_shown: false,
+            routes: Routes::default(),
         }
     }
 
@@ -294,6 +298,11 @@ impl GraphPanel {
     /// UI time of the canvas per frame, milliseconds (last, median of the recent frames).
     pub fn timer(&self) -> &FrameTimer {
         &self.timer
+    }
+
+    /// The paths of the wires of the last frame.
+    pub fn routes(&self) -> &Routes {
+        &self.routes
     }
 
     /// What the last frame drew.
@@ -339,6 +348,7 @@ impl GraphPanel {
         self.previews.update(ui.ctx(), app, gesture);
         self.take_forwarded(ui, rect, app);
         self.intercept_queue(ui, rect, app);
+        self.update_routes(app);
         if self.frame_all {
             self.frame_all_nodes(rect, app);
         }
@@ -480,7 +490,9 @@ impl GraphPanel {
             g.nodes
                 .keys()
                 .filter_map(card)
-                .chain(frames.iter().map(|f| f.rect)),
+                .chain(frames.iter().map(|f| f.rect))
+                // a wire can pass above or below every card
+                .chain(self.routes.lane_bounds()),
         );
         // the focus when the graph is larger than the view: the node the viewport shows (pinned,
         // viewed, else the default output), else the selection
@@ -502,8 +514,7 @@ impl GraphPanel {
     }
 
     fn tidy(&mut self, app: &mut AppState, only: Option<&BTreeSet<NodeId>>) {
-        let reg = app.registry().clone();
-        let moves = tidy::tidy(&app.doc.project.graph, &reg, only, self.previews.modes());
+        let moves = tidy::tidy(&self.geo(app), only);
         if !moves.is_empty() {
             app.history.seal();
             app.queue(Action::Apply(
@@ -642,53 +653,39 @@ impl GraphPanel {
         Hit::Canvas
     }
 
-    /// Whether wire `e` can pass through `area` (canvas units): a cheap test from the bounds
-    /// of its two cards, before their layouts are made.
-    fn wire_may_reach(&self, app: &AppState, e: &Edge, area: [f32; 4]) -> bool {
-        let g = &app.doc.project.graph;
-        let reg = app.registry();
-        let bound = |id: NodeId| {
-            g.nodes.get(&id).map(|n| {
-                let preview = self.previews.modes().get(id).is_some();
-                let h = model::max_height(reg.spec(&n.type_id), preview);
-                [n.pos[0], n.pos[1], n.pos[0] + model::CARD_W, n.pos[1] + h]
-            })
+    /// Make the paths of the wires again if the cards or the wires changed. A lone card without
+    /// wires that is being dragged is not in the way of any wire, so it can be dropped on one.
+    fn update_routes(&mut self, app: &AppState) {
+        let loose = match &self.gesture {
+            Gesture::Move { start, .. } if start.len() == 1 => {
+                start.keys().next().copied().filter(|n| !is_wired(app, *n))
+            }
+            _ => None,
         };
-        let (Some(a), Some(b)) = (bound(e.from.node), bound(e.to.node)) else {
-            return true;
-        };
-        let u = model::bounds([a, b]).unwrap_or(a);
-        // the curve bulges sideways by half the distance and 30 pt (screen) at most
-        let dx = (u[2] - u[0]) * 0.5 + 30.0 / self.view.zoom;
-        model::overlaps([u[0] - dx, u[1], u[2] + dx, u[3]], area)
+        self.routes
+            .update(app, &self.open, self.previews.modes(), loose);
+    }
+
+    /// The screen points of the wire `r`.
+    fn route_screen(&self, rect: Rect, r: &Route) -> Vec<Pos2> {
+        r.polyline(self.view.wire_segments())
+            .into_iter()
+            .map(|p| self.view.to_screen(rect, p))
+            .collect()
     }
 
     fn wire_at(&self, rect: Rect, app: &AppState, p: Pos2) -> Option<Edge> {
-        let g = &app.doc.project.graph;
-        let geo = self.geo(app);
         let mut best: Option<(f32, &Edge)> = None;
-        let cp = self.view.to_canvas(rect, p);
+        let [x, y] = self.view.to_canvas(rect, p);
         let reach = WIRE_HIT / self.view.zoom;
-        for e in &g.edges {
-            if !self.wire_may_reach(
-                app,
-                e,
-                [cp[0] - reach, cp[1] - reach, cp[0] + reach, cp[1] + reach],
-            ) {
+        for (e, r) in self.routes.wires_of(&app.doc.project.graph.edges) {
+            let b = r.bounds();
+            if x < b[0] - reach || x > b[2] + reach || y < b[1] - reach || y > b[3] + reach {
                 continue;
             }
-            let (Some(a), Some(b)) = (
-                self.port_screen(rect, &geo, &e.from, Side::Out),
-                self.port_screen(rect, &geo, &e.to, Side::In),
-            ) else {
-                continue;
-            };
-            let bb = Rect::from_two_pos(a, b).expand(WIRE_HIT + (b.x - a.x).abs() * 0.5 + 30.0);
-            if !bb.contains(p) {
-                continue;
-            }
-            let d = view::distance_to_polyline(p, &view::wire_points(a, b, 16));
-            if d <= WIRE_HIT && best.is_none_or(|(bd, _)| d < bd) {
+            let pts: Vec<Pos2> = r.polyline(16).into_iter().map(Pos2::from).collect();
+            let d = view::distance_to_polyline(pos2(x, y), &pts);
+            if d <= reach && best.is_none_or(|(bd, _)| d < bd) {
                 best = Some((d, e));
             }
         }
@@ -1034,13 +1031,7 @@ impl GraphPanel {
                 if start.len() == 1
                     && let Some((&n, _)) = start.iter().next()
                     && !last.is_empty()
-                    && !app
-                        .doc
-                        .project
-                        .graph
-                        .edges
-                        .iter()
-                        .any(|e| e.from.node == n || e.to.node == n)
+                    && !is_wired(app, n)
                     && let Some(w) = self.wire_under_node(rect, app, n, end)
                 {
                     match ops::plan_insert_on_wire(&app.doc.project.graph, reg, n, &w) {
@@ -1716,32 +1707,14 @@ impl GraphPanel {
             (Gesture::Move { start, .. }, Some(p)) if start.len() == 1 => start
                 .keys()
                 .next()
-                .filter(|n| {
-                    !g.edges
-                        .iter()
-                        .any(|e| e.from.node == **n || e.to.node == **n)
-                })
+                .filter(|n| !is_wired(app, **n))
                 .and_then(|n| self.wire_under_node(rect, app, *n, p)),
             _ => None,
         };
-        let segs = self.view.wire_segments();
         let width = (metrics::WIRE * self.view.zoom.max(0.75)).max(1.0);
         let vis = self.view.visible(rect);
-        for e in &g.edges {
-            if !self.wire_may_reach(app, e, vis) {
-                continue;
-            }
-            let (Some(a), Some(b)) = (
-                self.port_screen(rect, &geo, &e.from, Side::Out),
-                self.port_screen(rect, &geo, &e.to, Side::In),
-            ) else {
-                continue;
-            };
-            let dx = (b.x - a.x).abs() * 0.5 + 30.0;
-            if !Rect::from_two_pos(a, b)
-                .expand2(vec2(dx, 0.0))
-                .intersects(rect)
-            {
+        for (e, route) in self.routes.wires_of(&g.edges) {
+            if !in_view(route, vis) {
                 continue;
             }
             let kind = ops::port_kind(g, reg, &e.from, Side::Out).unwrap_or(PortKind::Height);
@@ -1759,12 +1732,12 @@ impl GraphPanel {
                 col = col.gamma_multiply(0.85);
             }
             painter.add(Shape::line(
-                view::wire_points(a, b, segs),
+                self.route_screen(rect, route),
                 Stroke::new(w, col),
             ));
             stats.wires += 1;
         }
-        self.paint_hidden_links(&painter, rect, &t, app, &geo);
+        self.paint_hidden_links(&painter, rect, &t, app);
         // cards
         let adapters = ops::adapters(g, reg);
         for c in cards.iter().filter(|c| c.visible) {
@@ -1899,29 +1872,15 @@ impl GraphPanel {
 
     /// The hidden links of Send and Receive nodes (HL14): a dashed line from a Send to each of
     /// its Receive nodes while either end is selected.
-    fn paint_hidden_links(
-        &self,
-        painter: &egui::Painter,
-        rect: Rect,
-        t: &Tokens,
-        app: &AppState,
-        geo: &Geometry<'_>,
-    ) {
-        let g = &app.doc.project.graph;
-        for e in links::hidden_edges(g) {
+    fn paint_hidden_links(&self, painter: &egui::Painter, rect: Rect, t: &Tokens, app: &AppState) {
+        let vis = self.view.visible(rect);
+        for (e, route) in self.routes.links() {
             let shown = app.selection.contains(e.from.node) || app.selection.contains(e.to.node);
-            let (Some(a), Some(b)) = (
-                self.port_screen(rect, geo, &e.from, Side::Out),
-                geo.rect_of(e.to.node)
-                    .map(|r| self.view.to_screen(rect, [r[0], (r[1] + r[3]) * 0.5])),
-            ) else {
-                continue;
-            };
-            if !shown || !Rect::from_two_pos(a, b).intersects(rect) {
+            if !shown || !in_view(route, vis) {
                 continue;
             }
             let stroke = Stroke::new(metrics::WIRE, model::kind_color(t, PortKind::Height));
-            let pts = view::wire_points(a, b, self.view.wire_segments());
+            let pts = self.route_screen(rect, route);
             painter.extend(Shape::dashed_line(
                 &pts,
                 stroke,
@@ -2519,6 +2478,7 @@ impl GraphPanel {
                 "wires": self.stats.wires,
                 "ports": self.stats.ports,
                 "text": self.stats.text,
+                "wires_under_cards": self.routes.wires_under_cards(),
             },
             "frames": frames::load(&cx.app.doc.project).len(),
             "viewed": cx.app.viewed.as_ref().map(|p| p.node.0),
@@ -2609,6 +2569,19 @@ impl Panel for GraphPanel {
             cx.requests.repaint = true;
         }
     }
+}
+
+/// Whether node `n` has a wire.
+fn is_wired(app: &AppState, n: NodeId) -> bool {
+    let edges = &app.doc.project.graph.edges;
+    edges.iter().any(|e| e.from.node == n || e.to.node == n)
+}
+
+/// Whether the wire `r` can be seen in the canvas rectangle `vis`.
+fn in_view(r: &Route, vis: [f32; 4]) -> bool {
+    let b = r.bounds();
+    // a level wire has no height
+    b[0] <= vis[2] && vis[0] <= b[2] && b[1] <= vis[3] && vis[1] <= b[3]
 }
 
 /// What the graph's context menu shows enabled or checked for its target.

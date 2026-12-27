@@ -14,6 +14,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use egui::{Context, Event, RawInput, Rect, pos2, vec2};
+use terrane_app_core::edits::{Edit, Transaction};
 use terrane_app_core::state::AppState;
 use terrane_app_core::state::document::Document;
 use terrane_core::graph::{Edge, NodeDoc, NodeId, PortRef};
@@ -66,7 +67,8 @@ struct Run {
     text: bool,
 }
 
-fn measure(name: &'static str, view: Option<View>) -> Run {
+/// `drag`: a card moves on every frame, so the paths of the wires are made again each time.
+fn measure(name: &'static str, view: Option<View>, drag: bool) -> Run {
     let mut reg = common::registry(true);
     terrane_pack_trial::register(&mut reg);
     let mut app = AppState::new(Arc::new(reg));
@@ -96,9 +98,20 @@ fn measure(name: &'static str, view: Option<View>) -> Run {
             100.0 + (f * 9 % 900) as f32,
             60.0 + (f * 7 % 300) as f32,
         )));
+        if drag {
+            let to = [
+                448.0 + (f % 40) as f32 * 16.0,
+                320.0 + (f % 7) as f32 * 16.0,
+            ];
+            let edit = Edit::MoveNodes(vec![(NodeId(42), to)]);
+            app.commit(Transaction::new("Move nodes").with(edit))
+                .expect("the card moves");
+        }
+        let built = panel.routes().built();
         let t0 = Instant::now();
         let out = ctx.run_ui(raw, |ui| panel.canvas_ui(ui, &mut app));
         let t1 = Instant::now();
+        assert_eq!(panel.routes().built() > built, drag || f == 0, "frame {f}");
         let mut out = out;
         let shapes = std::mem::take(&mut out.shapes);
         let _ = ctx.tessellate(shapes, out.pixels_per_point);
@@ -136,6 +149,7 @@ fn a_300_node_graph_stays_under_3_ms_of_ui_time_per_frame() {
                 pan: vec2(-200.0, -200.0),
                 zoom: 0.25,
             }),
+            false,
         ),
         measure(
             "zoom 50 %",
@@ -143,6 +157,7 @@ fn a_300_node_graph_stays_under_3_ms_of_ui_time_per_frame() {
                 pan: vec2(0.0, 0.0),
                 zoom: 0.5,
             }),
+            false,
         ),
         measure(
             "zoom 100 %",
@@ -150,6 +165,15 @@ fn a_300_node_graph_stays_under_3_ms_of_ui_time_per_frame() {
                 pan: vec2(0.0, 0.0),
                 zoom: 1.0,
             }),
+            false,
+        ),
+        measure(
+            "card moves, 50 %",
+            Some(View {
+                pan: vec2(0.0, 0.0),
+                zoom: 0.5,
+            }),
+            true,
         ),
     ];
     let build = if gated() { "release" } else { "debug" };
@@ -157,11 +181,11 @@ fn a_300_node_graph_stays_under_3_ms_of_ui_time_per_frame() {
         "graph canvas, 301 nodes, {build} build (budget {BUDGET_MS} ms, gated in release only)"
     );
     println!(
-        "view            drawn nodes  wires  text  canvas median  p90     egui pass  tessellate"
+        "view             drawn nodes  wires  text  canvas median  p90     egui pass  tessellate"
     );
     for r in &runs {
         println!(
-            "{:<15} {:>11}  {:>5}  {:<5} {:>9.3} ms  {:>6.3}  {:>6.3} ms  {:>7.3} ms",
+            "{:<16} {:>11}  {:>5}  {:<5} {:>9.3} ms  {:>6.3}  {:>6.3} ms  {:>7.3} ms",
             r.name, r.nodes, r.wires, r.text, r.panel_ms, r.panel_p90, r.pass_ms, r.tess_ms
         );
     }
