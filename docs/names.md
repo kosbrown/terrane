@@ -442,3 +442,15 @@ layout).
 | Map style guide tips (new) | Node guide tips of Value Lines: "Connect a height to Value for contour lines.", "Connect a water mask to Mask and set Source to Mask edge for a coastline.", "Connect Lines to a layer mask of Color Layers."; of Relief Shade: "Connect the final height, and a color map to Color.", "Connect Occlusion to darken the valleys.", "Connect a land mask to keep the sea flat." | approved |
 | Map style menu help texts (new) | help texts of the Terrain menu and command palette entries: "Save the color output as one image file." (Export color image), "Color the map with green land, relief shade, a dark sea and bright lakes." (Natural map style), "Color the map with sepia land on old paper and ink lines." (Old map style), "Color the map with dark grey land and light grey water." (Inverse grey map style) | approved |
 | Map style graph notes (new) | the node notes in the three style graphs that Apply map style adds: Natural 36 notes, Old map 13, Inverse grey 10 (for example "Strong relief shade with the light from the north-east.", "Sepia tones by height, from the coast to the top.", "Dark greys of the land.") | approved |
+
+## Proposed names (file dialogs of the desktop)
+
+The owner asked for the file dialogs of the desktop on 2026-12-27. These texts are new and wait
+for the owner's approval.
+
+| Name | Where | Status |
+|---|---|---|
+| "The file dialog is open." (new) | line of the small sheet in the app while the file dialog of the desktop is open; the sheet has the title of the dialog and the button Cancel | proposed |
+| Choose folder... (approved label, new place) | button under Output folder in the Build tab | proposed |
+| "Choose the folder for the build files." (new) | hover text of that button | proposed |
+| Build: choose a folder (new) | title of its dialog, like "Render: choose a folder" | proposed |

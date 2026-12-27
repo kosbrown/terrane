@@ -56,6 +56,12 @@ keymap stay stable); its label and help change:
 Reuse the in-app file browser, as Open does (no `rfd`: it is unused today, needs a portal or GTK
 at run time and cannot be driven by scripts or kittest).
 
+**Changed on 2026-12-27**: the same `FileBrowser` value now opens the file dialog of the desktop
+(`terrane_app_core::native_dialog`, `rfd` through the XDG portal). The browser below is shown when
+the desktop has no file dialog, and always in scripts, tests and `--offscreen`. The dialog of the
+desktop cannot show the extra button "Generate heightmap" or the confirm label "Import"; the
+command stays in the File menu, on the Welcome sheet and on an empty Import node.
+
 ```
 +- Import heightmap ------------------------------------------------+
 | [<] [Home]  / home / ana / maps                                   |

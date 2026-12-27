@@ -179,7 +179,7 @@ crates/packs/terrane-pack-{basic,landform,path,route,paint,surface,rock,compose,
 crates/terrane-nodes (feature trial-nodes)  terrane-view  terrane-gpu  terrane-gpu-kernels  terrane-testkit-gpu
 crates/terrane-ui-kit  terrane-app-core
 crates/panels/terrane-panel-{graph,stack,inspector,sidebar,viewport,colors,build,shell}
-crates/terrane-cli (bin `terrane`, default feature gpu)  terrane-app (bin `terrane-app`, feature native-dialogs)
+crates/terrane-cli (bin `terrane`, default feature gpu)  terrane-app (bin `terrane-app`)
 xtask/  tools/spikes/ (E0a spike programs)  tools/agent-env.sh  tools/names/deny.txt  requests/
 ```
 

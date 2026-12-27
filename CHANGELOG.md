@@ -4,6 +4,14 @@ All notable changes to Terrane are in this file. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version numbers follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+- **File dialogs of the desktop.** Open, save, import, export and every folder choice now use the
+  file dialog of your desktop (GNOME, KDE and others, through the desktop portal). The app keeps
+  working while the dialog is open. Without a desktop portal the app uses its own file browser;
+  `TERRANE_FILE_DIALOGS=builtin` always uses it.
+- **Choose folder... in the Build tab.** The output folder of a build can be chosen in a dialog.
+
 ## 1.0.0 - 2026-12-26
 
 Terrane 1.0 is the first release. Terrane is a native Linux desktop app for procedural terrain
