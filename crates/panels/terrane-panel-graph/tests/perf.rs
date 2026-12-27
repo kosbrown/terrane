@@ -14,12 +14,17 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use egui::{Context, Event, RawInput, Rect, pos2, vec2};
+use terrane_app_core::edits::{Edit, Transaction};
 use terrane_app_core::state::AppState;
 use terrane_app_core::state::document::Document;
 use terrane_core::graph::{Edge, NodeDoc, NodeId, PortRef};
 use terrane_core::project::format::Project;
+use terrane_core::registry::Registry;
 use terrane_panel_graph::GraphPanel;
+use terrane_panel_graph::card_preview::PreviewModes;
+use terrane_panel_graph::model::Geometry;
 use terrane_panel_graph::perf::{BUDGET_MS, gated, percentile};
+use terrane_panel_graph::tidy::tidy;
 use terrane_panel_graph::view::View;
 
 const TYPES: [&str; 4] = ["t.chain", "trial.blur", "trial.place", "t.chain"];
@@ -55,6 +60,42 @@ fn graph() -> Project {
     p
 }
 
+/// 300 nodes after Tidy layout: a chain along each of the 15 rows, and into every card from the
+/// 3rd column on a wire that comes from another row and skips 1 to 12 columns.
+fn skipping_graph(reg: &Registry) -> Project {
+    let mut p = Project::new("Perf, long wires");
+    let g = &mut p.graph;
+    for i in 0..300 {
+        let mut n = NodeDoc::new(TYPES[i % TYPES.len()]);
+        n.pos = [(i % 20) as f32 * 224.0, (i / 20) as f32 * 144.0];
+        g.add_node(n);
+    }
+    let mut link = |a: usize, b: usize, port: &str| {
+        g.connect(Edge {
+            from: PortRef::new(NodeId(a as u64), "height"),
+            to: PortRef::new(NodeId(b as u64), port),
+            slot: 0,
+        })
+        .expect("a wire");
+    };
+    for i in 0..300 {
+        let (row, col) = (i / 20, i % 20);
+        if col > 0 {
+            link(i - 1, i, "height");
+        }
+        if col >= 2 {
+            let back = 2 + (i * 7) % 12;
+            let from = (row * 4 + 3 + col) % 15 * 20 + col.saturating_sub(back);
+            link(from, i, "fx.mask");
+        }
+    }
+    let previews = PreviewModes::default();
+    for (id, pos) in tidy(&Geometry::new(g, reg, &previews), None) {
+        g.nodes.get_mut(&id).expect("node").pos = pos;
+    }
+    p
+}
+
 struct Run {
     name: &'static str,
     panel_ms: f64,
@@ -66,12 +107,18 @@ struct Run {
     text: bool,
 }
 
-fn measure(name: &'static str, view: Option<View>) -> Run {
+/// `drag`: a card moves on every frame, so the paths of the wires are made again each time.
+fn measure(name: &'static str, view: Option<View>, drag: bool, skips: bool) -> Run {
     let mut reg = common::registry(true);
     terrane_pack_trial::register(&mut reg);
     let mut app = AppState::new(Arc::new(reg));
-    app.doc = Document::from_project(graph(), None);
-    assert_eq!(app.doc.project.graph.nodes.len(), 301);
+    let project = if skips {
+        skipping_graph(app.registry())
+    } else {
+        graph()
+    };
+    app.doc = Document::from_project(project, None);
+    assert!(app.doc.project.graph.nodes.len() >= 300);
     let ctx = Context::default();
     terrane_ui_kit::theme::Theme::dark().apply(&ctx);
     let mut panel = GraphPanel::new();
@@ -96,9 +143,20 @@ fn measure(name: &'static str, view: Option<View>) -> Run {
             100.0 + (f * 9 % 900) as f32,
             60.0 + (f * 7 % 300) as f32,
         )));
+        if drag {
+            let to = [
+                448.0 + (f % 40) as f32 * 16.0,
+                320.0 + (f % 7) as f32 * 16.0,
+            ];
+            let edit = Edit::MoveNodes(vec![(NodeId(42), to)]);
+            app.commit(Transaction::new("Move nodes").with(edit))
+                .expect("the card moves");
+        }
+        let built = panel.routes().built();
         let t0 = Instant::now();
         let out = ctx.run_ui(raw, |ui| panel.canvas_ui(ui, &mut app));
         let t1 = Instant::now();
+        assert_eq!(panel.routes().built() > built, drag || f == 0, "frame {f}");
         let mut out = out;
         let shapes = std::mem::take(&mut out.shapes);
         let _ = ctx.tessellate(shapes, out.pixels_per_point);
@@ -111,6 +169,14 @@ fn measure(name: &'static str, view: Option<View>) -> Run {
                 panel_ms.push(ms);
             }
         }
+    }
+    if skips {
+        let g = &app.doc.project.graph;
+        let lanes = |r: &&terrane_panel_graph::route::Route| r.points().len() / 2 - 1;
+        let around = panel.routes().wires_of(&g.edges).map(|(_, r)| r);
+        let lanes: usize = around.filter(|r| r.has_lanes()).map(|r| lanes(&r)).sum();
+        println!("{name}: {} wires, {lanes} lanes", g.edges.len());
+        assert!(lanes > 800, "the wires need lanes: {lanes}");
     }
     let s = panel.stats();
     Run {
@@ -136,6 +202,8 @@ fn a_300_node_graph_stays_under_3_ms_of_ui_time_per_frame() {
                 pan: vec2(-200.0, -200.0),
                 zoom: 0.25,
             }),
+            false,
+            false,
         ),
         measure(
             "zoom 50 %",
@@ -143,6 +211,8 @@ fn a_300_node_graph_stays_under_3_ms_of_ui_time_per_frame() {
                 pan: vec2(0.0, 0.0),
                 zoom: 0.5,
             }),
+            false,
+            false,
         ),
         measure(
             "zoom 100 %",
@@ -150,6 +220,36 @@ fn a_300_node_graph_stays_under_3_ms_of_ui_time_per_frame() {
                 pan: vec2(0.0, 0.0),
                 zoom: 1.0,
             }),
+            false,
+            false,
+        ),
+        measure(
+            "card moves, 50 %",
+            Some(View {
+                pan: vec2(0.0, 0.0),
+                zoom: 0.5,
+            }),
+            true,
+            false,
+        ),
+        measure(
+            "long wires, still",
+            Some(View {
+                pan: vec2(0.0, 0.0),
+                zoom: 0.5,
+            }),
+            false,
+            true,
+        ),
+        // wires that go around cards: each one gets its lanes again on every frame
+        measure(
+            "long wires, moves",
+            Some(View {
+                pan: vec2(0.0, 0.0),
+                zoom: 0.5,
+            }),
+            true,
+            true,
         ),
     ];
     let build = if gated() { "release" } else { "debug" };
@@ -157,11 +257,11 @@ fn a_300_node_graph_stays_under_3_ms_of_ui_time_per_frame() {
         "graph canvas, 301 nodes, {build} build (budget {BUDGET_MS} ms, gated in release only)"
     );
     println!(
-        "view            drawn nodes  wires  text  canvas median  p90     egui pass  tessellate"
+        "view             drawn nodes  wires  text  canvas median  p90     egui pass  tessellate"
     );
     for r in &runs {
         println!(
-            "{:<15} {:>11}  {:>5}  {:<5} {:>9.3} ms  {:>6.3}  {:>6.3} ms  {:>7.3} ms",
+            "{:<16} {:>11}  {:>5}  {:<5} {:>9.3} ms  {:>6.3}  {:>6.3} ms  {:>7.3} ms",
             r.name, r.nodes, r.wires, r.text, r.panel_ms, r.panel_p90, r.pass_ms, r.tess_ms
         );
     }

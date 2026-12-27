@@ -1,0 +1,43 @@
+# Tidy layout keeps the wires clear of the cards: after Ctrl+L no wire goes under a card (or its
+# note line) that it is not attached to. The template Island with climate had such wires.
+# A card moved onto the wires pushes them away; the move and the tidy are one undo step each.
+# /panels/graph/drawn/wires_under_cards counts the wires under cards.
+# Runs in tier A and tier B through tests/ui/_harness/run.sh.
+{"caption": "Open Island with climate", "seconds": 2}
+{"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 20}
+{"wait": {"seconds": 1}, "comment": "the first frames of the real window are slow; the double-click needs quick ones"}
+{"click": {"label": "Island with climate", "role": "thumbnail"}, "count": 2}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 11}}, "timeout": 60}
+{"wait": {"until": {"label": "Not now"}}, "timeout": 10}
+{"click": {"label": "Not now"}}
+{"action": "view.maximize_graph"}
+{"wait": {"frames": 5}}
+{"assert": {"all": [{"state": "/doc/edges", "eq": 15}, {"state": "/history/can_undo", "eq": false}]}}
+{"caption": "Tidy with the keyboard: no wire under a card", "seconds": 2}
+{"key": "Ctrl+L"}
+{"wait": {"frames": 3}}
+{"assert": {"all": [{"state": "/history/undo_label", "eq": "Tidy layout"}, {"state": "/history/len", "eq": 1}, {"state": "/panels/graph/drawn/wires_under_cards", "eq": 0}]}}
+{"click": {"label": "Frame All", "role": "button"}}
+{"wait": {"frames": 3}}
+{"assert": {"all": [{"state": "/panels/graph/drawn/nodes", "eq": 11}, {"state": "/panels/graph/drawn/wires", "eq": 15}]}}
+{"screenshot": "graph_tidy_wires.png"}
+{"caption": "Tidy again changes nothing", "seconds": 2}
+{"click": {"label": "Tidy layout", "role": "button"}}
+{"wait": {"frames": 3}}
+{"assert": {"state": "/history/len", "eq": 1}}
+{"caption": "Move a card: the wires go around it", "seconds": 2}
+{"drag": {"from": {"node": 4}, "to": {"node": 4, "uv": [0.5, 1.4]}, "steps": 10}}
+{"wait": {"frames": 3}}
+{"assert": {"all": [{"state": "/history/undo_label", "eq": "Move nodes"}, {"state": "/history/len", "eq": 2}, {"state": "/panels/graph/drawn/wires_under_cards", "eq": 0}]}}
+{"screenshot": "graph_tidy_moved_card.png"}
+{"caption": "Undo the move, then the tidy", "seconds": 2}
+{"key": "Ctrl+Z"}
+{"wait": {"frames": 3}}
+{"assert": {"all": [{"state": "/history/undo_label", "eq": "Tidy layout"}, {"state": "/panels/graph/drawn/wires_under_cards", "eq": 0}]}}
+{"key": "Ctrl+Z"}
+{"wait": {"frames": 3}}
+{"assert": {"all": [{"state": "/history/can_undo", "eq": false}, {"state": "/doc/dirty", "eq": false}]}}
+{"caption": "Redo the tidy", "seconds": 2}
+{"key": "Ctrl+Shift+Z"}
+{"wait": {"frames": 3}}
+{"assert": {"all": [{"state": "/history/undo_label", "eq": "Tidy layout"}, {"state": "/panels/graph/drawn/wires_under_cards", "eq": 0}]}}
