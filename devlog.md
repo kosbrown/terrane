@@ -163,6 +163,10 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-27
 
+- **21:24** `6ad3f2a` About Terrane: a Check for updates button (6 files)
+  - It stands under the version and runs the same check as the item of the Help menu.
+- **19:04** `ca8b505` Merge pull request #33 from kosbrown/claude/native-dialogs (0 files)
+  - Use the file dialogs of the desktop
 - **18:03** `66fd654` Merge main into claude/native-dialogs; all file dialog words approved (11 files)
 - **19:00** `b294dbc` Merge pull request #34 from kosbrown/claude/update-check (0 files)
   - Update check: offer a newer version at start
