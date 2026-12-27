@@ -163,6 +163,7 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-27
 
+- **17:56** `bfda28e` Names: the update check reasons are approved (1 files)
 - **17:02** `091913a` Docs and UI script: the update offer by keyboard, the failure reasons (3 files)
   - The script checks that Enter does not reach the new offer, then goes to its buttons with Shift+Tab. The failure reasons are proposed names.
 - **17:02** `053d557` App: safer update offer, no second download, fewer failure reasons (6 files)
