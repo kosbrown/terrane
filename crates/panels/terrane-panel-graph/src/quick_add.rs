@@ -166,7 +166,7 @@ pub fn show(ui: &mut Ui, qa: &mut QuickAdd, reg: &Registry, g: &GraphDoc) -> Out
                 .show(ui, |ui| {
                     ui.set_width(WIDTH);
                     let title = match &qa.pending {
-                        Pending::None => "Add node",
+                        Pending::None | Pending::Node(_) => "Add node",
                         Pending::Wire(_) => "Insert node on wire",
                         Pending::Replace(_) => "Replace with",
                         _ => "Add and connect",

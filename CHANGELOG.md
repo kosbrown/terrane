@@ -6,6 +6,36 @@ All notable changes to Terrane are in this file. The format follows
 
 ## Unreleased
 
+- **File dialogs of the desktop.** Open, save, import, export and every folder choice now use the
+  file dialog of your desktop (GNOME, KDE and others, through the desktop portal). The app keeps
+  working while the dialog is open. When the desktop portal is missing or fails, the app uses its
+  own file browser; `TERRANE_FILE_DIALOGS=builtin` always uses it.
+- **Browse... in the Reference overlay.** The picture can be chosen in a dialog too.
+- **Choose folder... in the Build tab.** The output folder of a build can be chosen in a dialog.
+- **Update check.** When the app starts, it asks GitHub (at most once a day) whether a newer
+  version exists, and offers it. Nothing is downloaded before you press **Update**. Update
+  downloads the new version, checks its SHA-256 and installs it next to the present one; then
+  **Restart** starts it. "Skip this version" and "Later" are there too. A build from source and
+  an install in a read-only folder open the release page instead. Help > Check for updates and the
+  button in Help > About Terrane ask at any time. Settings > Appearance > Check for updates at start
+  turns the check off.
+
+### Changed
+
+- **A new node connects all its inputs that have one clear source.** Before, a new node got one
+  wire. Now Palette Map added after Water Bodies also gets the Flow of Hydraulic Erosion, and
+  Water Tint added after Palette Map also gets the water depth and the water type. This works for
+  every way to add a node: Tab, a wire dropped on an empty place, the Add next buttons, the node
+  library and the stack. The node and its wires are one undo step. A message names the connected
+  inputs, and the required inputs that you still have to connect.
+- Inputs that change the terrain, such as Hardness, Rain and Area, stay open, also when the
+  selected node makes a mask. Drag a wire or use an Add next button to connect them. If one of two
+  possible sources comes after the other, the later one is used. If not, the input stays open. No
+  wire that you made is replaced.
+- **Tab connects the new node to the selected node.** Click an empty place in the graph first to
+  add a node without wires.
+- A wire from Paint Mask to a new Hydraulic Erosion node goes to Area, not to Hardness.
+
 ### Added
 
 - **Why a node failed.** The properties of a failed node now say why it has no result and how to

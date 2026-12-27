@@ -306,3 +306,45 @@ fn chain_wires_lists_upstream_joins_and_consumers() {
     let wx = chain_wires(&g, &reg, &sx).expect("wires");
     assert_eq!(wx.upstream.map(|e| e.from.node), Some(NodeId(3)));
 }
+
+#[test]
+fn a_new_step_gets_its_side_inputs_from_the_steps_below() {
+    let mut reg = terrane_core::registry::Registry::new();
+    terrane_nodes::register_all(&mut reg);
+    let mut g = GraphDoc::new();
+    let water = add(&mut g, "water.water_bodies");
+    let palette = add(&mut g, "color.palette_map");
+    g.connect(Edge {
+        from: PortRef::new(water, "height"),
+        to: PortRef::new(palette, "value"),
+        slot: 0,
+    })
+    .expect("test wire");
+    let st = detect(&g, &reg);
+    let s = chain::find(&st, palette).expect("stack").1.clone();
+    let mut p =
+        plan_add(&g, &reg, &s, Place::Above(s.len() - 1), "color.water_tint").expect("fits");
+    let text = connect_inputs(&g, &reg, &mut p);
+    assert_eq!(
+        text.as_deref(),
+        Some("Connected: Color, Water Depth, Water Type.")
+    );
+    let h = apply(&g, &p).expect("applies");
+    let tint = p.select[0];
+    assert_eq!(h.incoming(tint).len(), 3);
+    // the side wires do not change the stack: the new step is still on top of its base
+    assert_eq!(order(&h, &reg, palette), vec![palette.0, tint.0]);
+    // without a step below, the user reads what is open
+    let mut g = GraphDoc::new();
+    let blur = add(&mut g, "basic.blur");
+    let s = detect(&g, &reg)[0].clone();
+    let mut p = plan_add(&g, &reg, &s, Place::Below(0), "basic.blur").expect("fits");
+    assert_eq!(
+        connect_inputs(&g, &reg, &mut p).as_deref(),
+        Some("Not connected: Height.")
+    );
+    assert_eq!(
+        order(&apply(&g, &p).expect("applies"), &reg, blur),
+        vec![1, 0]
+    );
+}

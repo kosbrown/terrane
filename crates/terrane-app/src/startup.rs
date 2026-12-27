@@ -116,15 +116,24 @@ pub fn find_template(name: &str, entries: &[TemplateEntry]) -> Result<TemplateEn
     }
 }
 
-/// The splash's minimum time for `args`: 0 under automation and with `--offscreen`.
-pub fn splash_min_s(args: &Args) -> f64 {
-    let automation = args.script.is_some()
+/// Whether a program drives this run: a script, a screenshot, a UI dump, a recording, a frame-time
+/// measurement or `--offscreen`.
+pub fn is_automation(args: &Args) -> bool {
+    args.script.is_some()
         || args.screenshot.is_some()
         || args.dump_ui.is_some()
         || args.record_frames.is_some()
         || args.measure_frame_time
-        || args.offscreen;
-    if automation { 0.0 } else { DEFAULT_MIN_S }
+        || args.offscreen
+}
+
+/// The splash's minimum time for `args`: 0 under automation and with `--offscreen`.
+pub fn splash_min_s(args: &Args) -> f64 {
+    if is_automation(args) {
+        0.0
+    } else {
+        DEFAULT_MIN_S
+    }
 }
 
 /// Check the start-up flags with the given template and fixture folders.

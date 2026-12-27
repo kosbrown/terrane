@@ -1,11 +1,12 @@
-//! The New from Image sheet: pick a picture (typed path or the in-app file browser), choose
+//! The New from Image sheet: pick a picture (typed path or the file dialog), choose
 //! K-means or Quantiles and the number of colours, see the colours, Create. The picture is read
 //! and the colours are taken on the IO threads; the UI never waits.
 
 use std::path::PathBuf;
 
 use egui::{Context, CornerRadius, Ui, vec2};
-use terrane_app_core::file_browser::{BrowserOutcome, FileBrowser, FileFilter, home_dir};
+use terrane_app_core::file_browser::{FileBrowser, FileFilter, home_dir};
+use terrane_app_core::panel::AppCtx;
 use terrane_color::Palette;
 use terrane_core::eval::threads::{IoThreads, IoTicket};
 use terrane_ui_kit::fonts::TextRole;
@@ -19,6 +20,9 @@ use crate::image_palette::{METHODS, extract, method};
 
 /// Title of the sheet (also its HitRegistry label).
 pub const TITLE: &str = "New from Image";
+
+/// The tag of the sheet's file question.
+const BROWSE_TAG: &str = "colors.image";
 
 /// The picture formats the browser lists.
 pub const IMAGE_EXTENSIONS: &[&str] = &[".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff", ".exr"];
@@ -47,7 +51,8 @@ pub struct ImageSheet {
     pub preview: Option<Palette>,
     pub message: Option<String>,
     job: Option<(Job, bool)>,
-    browser: Option<FileBrowser>,
+    /// The file dialog is open; the sheet waits behind it.
+    browsing: bool,
     /// The settings the preview was made with.
     made_with: Option<(String, usize, usize)>,
 }
@@ -122,21 +127,31 @@ impl ImageSheet {
         }
     }
 
-    /// Draw the sheet (or the file browser while it is open).
-    pub fn show(&mut self, ctx: &Context) -> ImageOutcome {
-        if let Some(b) = &mut self.browser {
-            match b.show(ctx) {
-                BrowserOutcome::Open => return ImageOutcome::Open,
-                BrowserOutcome::Chosen(c) => {
+    /// The answer of the file dialog, if it is there: the chosen picture is read.
+    fn take_choice(&mut self, cx: &mut AppCtx<'_>) -> ImageOutcome {
+        match cx.take_file_choice(BROWSE_TAG) {
+            Some(choice) => {
+                self.browsing = false;
+                if let Some(c) = choice {
                     self.path = c.path.display().to_string();
-                    self.browser = None;
                     return ImageOutcome::Read;
                 }
-                BrowserOutcome::Cancelled | BrowserOutcome::Alternative => {
-                    self.browser = None;
-                    return ImageOutcome::Open;
-                }
             }
+            // another question took its place
+            None if !cx.files.is_open() => self.browsing = false,
+            None => {}
+        }
+        ImageOutcome::Open
+    }
+
+    /// Draw the sheet (nothing while the file dialog is open).
+    pub fn show(&mut self, ctx: &Context, cx: &mut AppCtx<'_>) -> ImageOutcome {
+        if self.browsing {
+            let outcome = self.take_choice(cx);
+            if !self.browsing {
+                ctx.request_repaint();
+            }
+            return outcome;
         }
         let mut action = None;
         let r = Sheet::new("terrane-colors-image", TITLE)
@@ -144,7 +159,7 @@ impl ImageSheet {
             .width(440.0)
             .button("Cancel", SheetButtonRole::Cancel)
             .button("Create", SheetButtonRole::Default)
-            .show(ctx, |ui| action = self.body(ui));
+            .show(ctx, |ui| action = self.body(ui, cx));
         if r.cancelled {
             return ImageOutcome::Cancel;
         }
@@ -168,7 +183,7 @@ impl ImageSheet {
         ImageOutcome::Open
     }
 
-    fn body(&mut self, ui: &mut Ui) -> Option<ImageOutcome> {
+    fn body(&mut self, ui: &mut Ui, cx: &mut AppCtx<'_>) -> Option<ImageOutcome> {
         let t = tokens(ui.ctx());
         let mut out = None;
         ui.label(TextRole::Caption.rich("Picture").color(t.text_secondary));
@@ -184,11 +199,11 @@ impl ImageSheet {
                     .map(PathBuf::from)
                     .or_else(home_dir)
                     .unwrap_or_else(|| PathBuf::from("/"));
-                self.browser = Some(
-                    FileBrowser::open_file(dir)
-                        .with_title("Choose a picture")
-                        .with_filter(FileFilter::new("Pictures", IMAGE_EXTENSIONS)),
-                );
+                let browser = FileBrowser::open_file(dir)
+                    .with_title("Choose a picture")
+                    .with_filter(FileFilter::new("Pictures", IMAGE_EXTENSIONS));
+                cx.open_file_browser(BROWSE_TAG, browser);
+                self.browsing = true;
             }
         });
         ui.label(TextRole::Caption.rich("Name").color(t.text_secondary));

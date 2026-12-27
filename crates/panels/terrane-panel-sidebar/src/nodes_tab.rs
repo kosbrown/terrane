@@ -120,7 +120,12 @@ pub fn insert(app: &mut AppState, type_id: &str, pos: Option<[f32; 2]>) -> bool 
         spec,
         app.selection.primary(),
         pos,
+        // a lesson shows how to connect the other inputs
+        !app.ui.lesson_running,
     );
+    if let Some(text) = plan.message {
+        app.toast(Status::Info, text);
+    }
     app.history.seal();
     app.queue(Action::Apply(plan.tx));
     app.queue(Action::Select(vec![plan.id]));

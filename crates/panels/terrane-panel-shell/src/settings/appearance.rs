@@ -1,9 +1,10 @@
 //! Settings > Appearance (plan 4 "Theme"): Theme (Dark, Light, Match system), Accent (the six
 //! presets of the kit), UI scale (80-200 %), Reduce motion and Increase contrast. The values
-//! live in `Prefs.ui`; the app core turns them into the kit's `ThemeSettings` every frame.
+//! live in `Prefs.ui`; the app core turns them into the kit's `ThemeSettings` every frame. Below
+//! them, Check for updates at start (`Prefs.update`).
 
 use egui::Ui;
-use terrane_app_core::state::prefs::{UI_SCALE_RANGE, UiPrefs};
+use terrane_app_core::state::prefs::{UI_SCALE_RANGE, UiPrefs, UpdatePrefs};
 use terrane_ui_kit::fonts::TextRole;
 use terrane_ui_kit::theme::controls::{checkbox, section_header};
 use terrane_ui_kit::theme::{ThemeMode, tokens};
@@ -29,6 +30,17 @@ pub fn ui(ui: &mut Ui, prefs: &mut UiPrefs) {
     note(ui, "Turns animations off; the progress bar stands still.");
     checkbox(ui, &mut prefs.increase_contrast, "Increase contrast");
     note(ui, "Stronger borders and secondary text in both themes.");
+}
+
+/// The switch of the update check at start, with what it sends.
+pub fn update_row(ui: &mut Ui, prefs: &mut UpdatePrefs) {
+    ui.add_space(4.0);
+    ui.separator();
+    checkbox(ui, &mut prefs.at_start, "Check for updates at start");
+    note(
+        ui,
+        "Asks GitHub for the newest version. Nothing about your projects is sent.",
+    );
 }
 
 fn theme_row(ui: &mut Ui, prefs: &mut UiPrefs) {

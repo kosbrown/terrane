@@ -443,6 +443,45 @@ layout).
 | Map style menu help texts (new) | help texts of the Terrain menu and command palette entries: "Save the color output as one image file." (Export color image), "Color the map with green land, relief shade, a dark sea and bright lakes." (Natural map style), "Color the map with sepia land on old paper and ink lines." (Old map style), "Color the map with dark grey land and light grey water." (Inverse grey map style) | approved |
 | Map style graph notes (new) | the node notes in the three style graphs that Apply map style adds: Natural 36 notes, Old map 13, Inverse grey 10 (for example "Strong relief shade with the light from the north-east.", "Sepia tones by height, from the coast to the top.", "Dark greys of the land.") | approved |
 
+## File dialogs of the desktop
+
+The owner asked for the file dialogs of the desktop on 2026-12-27 and approved the words of the
+plan on the same day. The last row was approved after the test on the desktop ("bazzite test is
+done, approved").
+
+| Name | Where | Status |
+|---|---|---|
+| "The file dialog is open." (new) | line of the small sheet in the app while the file dialog of the desktop is open; the sheet has the title of the dialog and the button Cancel | approved |
+| Choose folder... (approved label, new place) | button under Output folder in the Build tab | approved |
+| "Choose the folder for the build files." (new) | hover text of that button | approved |
+| Build: choose a folder (new) | title of its dialog, like "Render: choose a folder" | approved |
+| Browse..., "Choose a picture", Pictures (texts of New from Image in 1.0, new place) | button beside Use in the Reference overlay card; title and file type of its dialog | approved |
+
+## Update check
+
+**Approved by the user on 2026-12-27** ("Approve update check"; the reasons in the last row: "Approve reasons").
+
+| Name | Where | Status |
+|---|---|---|
+| "Terrane <version> is available. You have <version>."; Update, What is new, Later, Skip this version | toast of a newer version; its buttons | approved |
+| "Downloading Terrane <version>: <n> %" | toast of the download (with the reused button Cancel) | approved |
+| "Terrane <version> is installed. Restart to use it."; Restart | toast after the update; its button | approved |
+| "The update failed: <reason>. Your version did not change." | toast | approved |
+| Check for updates; `help.check_updates`; `update` | Help menu and command palette; action id; panel id | approved |
+| "You have the newest version.", "Cannot check for updates: <reason>" | toasts of Help > Check for updates | approved |
+| Check for updates (approved label, new place) | button under the version in the About Terrane window (asked for by the owner on 2026-12-27) | approved |
+| Check for updates at start; "Asks GitHub for the newest version. Nothing about your projects is sent." | switch in Settings > Appearance; its line and the help text of the menu item | approved |
+| Reasons: "the connection to GitHub failed", "GitHub answered with an error", "curl is not installed", "the download is damaged", "the new version does not start on this computer", "the files cannot be written"; for a full disk the words of the system | the <reason> of "The update failed" and "Cannot check for updates" | approved |
+
+## Connect the inputs of a new node
+
+**Approved by the user on 2026-12-27** ("Approve words and plan").
+
+| Name | Where | Status |
+|---|---|---|
+| "Connected: <inputs>." (new) | message (toast and graph message) after an add that connects more than one input; <inputs> are the labels of the inputs, for example "Connected: Value, Flow." | approved |
+| "Not connected: <inputs>." (new) | the same message, for the required inputs without a source, for example "Connected: A, Mask. Not connected: B." | approved |
+
 ## Words for a failed node
 
 The user approved these words on 2026-12-27 ("Approve words and plan"). The texts are in

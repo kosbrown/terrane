@@ -6,6 +6,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use terrane_app_core::edits::{Edit, Transaction};
+use terrane_app_core::guide::chains::Chains;
+use terrane_app_core::wiring;
 use terrane_core::data::{Connect, PortKind};
 use terrane_core::graph::{Edge, GraphDoc, GraphOp, GraphPatch, NodeDoc, NodeId, PortRef};
 use terrane_core::registry::Registry;
@@ -300,7 +302,8 @@ fn primary_source(
 }
 
 /// The input of `spec` that takes `kind` without a Convert node: the primary input first, then
-/// an exact match, then the first that fits.
+/// an exact match, then the first that fits. This looks at the kind only; a new wire uses
+/// [`input_from`], which also knows the output.
 pub fn input_for(spec: &NodeSpec, kind: PortKind) -> Option<&'static str> {
     let ins = model::inputs(spec);
     if let Some((p, _)) = spec.primary
@@ -312,6 +315,18 @@ pub fn input_for(spec: &NodeSpec, kind: PortKind) -> Option<&'static str> {
         .find(|i| i.kind == kind)
         .or_else(|| ins.iter().find(|i| model::direct(kind, i.kind)))
         .map(|i| i.id)
+}
+
+/// The input of `spec` that takes a new wire from output `from`: the rule of
+/// [`wiring::first_input`].
+fn input_from(
+    g: &GraphDoc,
+    reg: &Registry,
+    from: &PortRef,
+    spec: &NodeSpec,
+) -> Option<&'static str> {
+    let source = spec_of(g, reg, from.node)?;
+    wiring::first_input(Chains::builtin(), source, source.output(&from.port)?, spec)
 }
 
 /// The output of `spec` that feeds `kind` without a Convert node: the primary output first.
@@ -343,11 +358,10 @@ pub fn plan_insert_on_wire(
         return Err("The wire is gone.".into());
     }
     let spec = spec_of(g, reg, node).ok_or("The node is not installed.")?;
-    let fk =
-        port_kind(g, reg, &wire.from, Side::Out).ok_or("The wire's source is not installed.")?;
+    port_kind(g, reg, &wire.from, Side::Out).ok_or("The wire's source is not installed.")?;
     let tk = port_kind(g, reg, &wire.to, Side::In).ok_or("The wire's target is not installed.")?;
     let fits = "The node does not fit on this wire.";
-    let pin = input_for(spec, fk).ok_or(fits)?;
+    let pin = input_from(g, reg, &wire.from, spec).ok_or(fits)?;
     let pout = output_for(spec, tk).ok_or(fits)?;
     if g.edges
         .iter()
@@ -378,6 +392,8 @@ pub fn plan_insert_on_wire(
 pub enum Pending {
     /// Nothing: just add the node.
     None,
+    /// Connect the node after this one, the selected node, when an input fits its main output.
+    Node(NodeId),
     /// A wire dragged from an output and dropped on the canvas.
     FromOutput(PortRef),
     /// A wire dragged from an input and dropped on the canvas.
@@ -412,10 +428,21 @@ pub fn plan_add(
     plan.select = vec![id];
     let wired = match pending {
         Pending::None => None,
+        Pending::Node(n) => {
+            match spec_of(g, reg, *n).and_then(|s| wiring::first_link(Chains::builtin(), s, spec)) {
+                Some((pout, pin)) => Some(plan_connect(
+                    &after,
+                    reg,
+                    &PortRef::new(*n, pout),
+                    &PortRef::new(id, pin),
+                )?),
+                None => None,
+            }
+        }
         Pending::FromOutput(from) => {
-            let k =
-                port_kind(g, reg, from, Side::Out).ok_or("The source node is not installed.")?;
-            let pin = input_for(spec, k).ok_or("The new node has no input for this wire.")?;
+            port_kind(g, reg, from, Side::Out).ok_or("The source node is not installed.")?;
+            let pin =
+                input_from(g, reg, from, spec).ok_or("The new node has no input for this wire.")?;
             Some(plan_connect(&after, reg, from, &PortRef::new(id, pin))?)
         }
         Pending::FromInput(to) => {
@@ -431,6 +458,35 @@ pub fn plan_add(
         plan.converted = w.converted;
     }
     Ok(plan)
+}
+
+/// The nodes that the other inputs of a new node start to look from ([`connect_inputs`]): the
+/// node before it, or the nodes above the input that it feeds. `None` for a loose node.
+pub fn start_nodes(g: &GraphDoc, pending: &Pending) -> Option<Vec<NodeId>> {
+    match pending {
+        Pending::None | Pending::Replace(_) => None,
+        Pending::Node(n) => Some(vec![*n]),
+        Pending::FromOutput(p) => Some(vec![p.node]),
+        Pending::FromInput(p) => Some(wiring::feeders(g, p.node)),
+        Pending::Wire(w) => Some(vec![w.from.node]),
+    }
+}
+
+/// Connect the other inputs of the node that `plan` adds (the first node it selects), by the
+/// rules of [`wiring`], in the same undo step. Returns the message for the user.
+pub fn connect_inputs(
+    g: &GraphDoc,
+    reg: &Registry,
+    plan: &mut Plan,
+    start: &[NodeId],
+) -> Option<String> {
+    let id = *plan.select.first()?;
+    let patch = GraphPatch {
+        ops: plan.ops.clone(),
+    };
+    let (wires, message) = wiring::complete(g, reg, &patch, id, start);
+    plan.ops.extend(wires.into_iter().map(GraphOp::Connect));
+    message
 }
 
 /// Add a node of `type_id` at `pos` (snapped) and wire `from` (an output) to its input
@@ -460,12 +516,13 @@ pub fn plan_add_to(
     Ok(plan)
 }
 
-/// The node types quick-add offers for `pending`: every installed node for [`Pending::None`],
+/// The node types quick-add offers for `pending`: every installed node for [`Pending::None`]
+/// and [`Pending::Node`] (a node that does not fit the selected one is added without a wire),
 /// every other type for [`Pending::Replace`], else those with a port that fits the wire without
 /// a Convert node. Sorted by label.
 pub fn addable(reg: &Registry, g: &GraphDoc, pending: &Pending) -> Vec<&'static NodeSpec> {
     let need: Option<(Side, PortKind, Option<PortKind>)> = match pending {
-        Pending::None => None,
+        Pending::None | Pending::Node(_) => None,
         Pending::Replace(id) => {
             let current = g.nodes.get(id).map(|n| n.type_id.as_str());
             let mut v: Vec<&'static NodeSpec> = reg

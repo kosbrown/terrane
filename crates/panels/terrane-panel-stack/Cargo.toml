@@ -21,6 +21,8 @@ serde_json.workspace = true
 
 [dev-dependencies]
 terrane-pack-trial.workspace = true
+# the side inputs of a new step need the real nodes and their chains
+terrane-nodes.workspace = true
 tempfile.workspace = true
 # Screenshots through kittest's renderer trait with K1's CPU renderer (no wgpu in this crate).
 egui_kittest = { version = "0.38.1", default-features = false, features = ["snapshot"] }

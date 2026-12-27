@@ -1,6 +1,6 @@
 //! The Help menu's windows (plan 4): the **Node guide** (Help > Node guide, F1 on a selected
 //! node, and the links "Open in Node Guide" of the inspector and the Nodes tab) and **About
-//! Terrane** (version and the licences of the bundled fonts and icons). Help > Keyboard shortcuts
+//! Terrane** (version, **Check for updates**, and the licences of the bundled fonts and icons). Help > Keyboard shortcuts
 //! opens Settings on its Shortcuts page.
 //!
 //! The Node guide (Guide 2, design `docs/dev/guide2/design.md` part D) has a searchable list of
@@ -42,6 +42,8 @@ pub const PANEL_ID: PanelId = PanelId("help");
 pub const REFERENCE_TITLE: &str = "Node guide";
 /// Title of the About window.
 pub const ABOUT_TITLE: &str = "About Terrane";
+/// Button of the About window; the same words and action as the item of the Help menu.
+pub const CHECK_UPDATES: &str = "Check for updates";
 /// HitRegistry label of the Node guide's search field.
 pub const SEARCH_LABEL: &str = "Find in the node guide";
 /// Label of the button that opens the example project of the shown node.
@@ -185,17 +187,20 @@ impl HelpPanel {
         asked
     }
 
-    fn about_window(&mut self, ctx: &Context) {
+    /// The About window; true when its Check for updates button was pressed.
+    fn about_window(&mut self, ctx: &Context) -> bool {
         let window = DialogWindow {
             title: ABOUT_TITLE,
             pane: "about",
             width: ABOUT_WIDTH,
             max_height: MAX_HEIGHT,
         };
-        let r = window.show(ctx, about_body);
+        let mut check = false;
+        let r = window.show(ctx, |ui| check = about_body(ui));
         if r.closed {
             self.about_open = false;
         }
+        check
     }
 }
 
@@ -220,8 +225,8 @@ impl Panel for HelpPanel {
                 cx.app.queue(a);
             }
         }
-        if self.about_open {
-            self.about_window(ctx);
+        if self.about_open && self.about_window(ctx) {
+            cx.app.queue(Action::CheckUpdates);
         }
         let example = self
             .current
@@ -541,13 +546,15 @@ fn body(ui: &mut Ui, text: &str) {
     ui.add(egui::Label::new(TextRole::Body.rich(text).color(t.text)).wrap());
 }
 
-fn about_body(ui: &mut Ui) {
+/// The body of the About window; true when Check for updates was pressed.
+fn about_body(ui: &mut Ui) -> bool {
     let t = tokens(ui.ctx());
     ui.label(
         TextRole::Body
             .rich(&format!("Version {}", env!("CARGO_PKG_VERSION")))
             .color(t.text),
     );
+    let check = ui.add(Button::new(CHECK_UPDATES)).clicked();
     body(
         ui,
         "Terrane designs terrain with a graph of nodes and builds it as height maps, masks and \
@@ -557,6 +564,7 @@ fn about_body(ui: &mut Ui) {
     for (what, licence) in BUNDLED {
         term(ui, what, licence);
     }
+    check
 }
 
 #[cfg(test)]

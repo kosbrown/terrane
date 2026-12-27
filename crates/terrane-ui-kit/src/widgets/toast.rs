@@ -1,8 +1,8 @@
 //! Toasts (K1): short notices stacked at the bottom right above the status bar. Each has a
-//! status icon and word, a message, an optional action and a close button, and disappears
-//! after its time (6 s by default; errors stay until closed).
+//! status icon and word, a message, optional actions and a close button, and disappears after its
+//! time (6 s by default; errors stay until closed).
 
-use egui::{Align2, Area, Context, CornerRadius, Frame, Id, Margin, Order, Stroke};
+use egui::{Align2, Area, Context, CornerRadius, Frame, Id, Margin, Order, Stroke, UiBuilder};
 
 use crate::fonts::{self, TextRole, Weight};
 use crate::hit::{HitEntry, HitRegistry, HitRole};
@@ -28,8 +28,8 @@ pub struct Toast {
     pub status: Status,
     /// Message.
     pub text: String,
-    /// Optional action label.
-    pub action: Option<String>,
+    /// Labels of the action buttons; of several, the first is the primary one.
+    pub actions: Vec<String>,
     /// Life in seconds; `None` stays until closed.
     pub seconds: Option<f64>,
     created: Option<f64>,
@@ -38,15 +38,17 @@ pub struct Toast {
 /// What the user did with toasts this pass.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ToastEvent {
-    /// The action of a toast was clicked (the toast closes).
-    Action(u64),
+    /// An action of a toast was clicked (the toast closes): the toast and the action's place.
+    Action(u64, usize),
     /// A toast was closed by its button.
     Closed(u64),
     /// A toast timed out.
     Expired(u64),
 }
 
-/// The toast queue of a window.
+/// The toast queue of a window. A new toast never takes the keyboard focus: the user can be in
+/// the middle of something else, and Space or Enter would press its button. Toasts are the
+/// last in the Tab order: without a focus anywhere, Shift+Tab goes to their last button.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Toasts {
     items: Vec<Toast>,
@@ -77,16 +79,38 @@ impl Toasts {
         action: Option<String>,
         seconds: Option<f64>,
     ) -> u64 {
+        self.push_actions(status, text, action.into_iter().collect(), seconds)
+    }
+
+    /// Add a toast with several actions.
+    pub fn push_actions(
+        &mut self,
+        status: Status,
+        text: impl Into<String>,
+        actions: Vec<String>,
+        seconds: Option<f64>,
+    ) -> u64 {
         self.next += 1;
         self.items.push(Toast {
             id: self.next,
             status,
             text: text.into(),
-            action,
+            actions,
             seconds,
             created: None,
         });
         self.next
+    }
+
+    /// Change the text of a toast (a progress line); false when the toast is gone.
+    pub fn set_text(&mut self, id: u64, text: impl Into<String>) -> bool {
+        match self.items.iter_mut().find(|t| t.id == id) {
+            Some(t) => {
+                t.text = text.into();
+                true
+            }
+            None => false,
+        }
     }
 
     /// Remove a toast.
@@ -148,12 +172,17 @@ impl Toasts {
             .show(ctx, |ui| {
                 ui.set_max_width(TOAST_WIDTH_PT);
                 for toast in self.items.iter().rev() {
-                    toast_card(ui, &t, toast, &mut remove);
+                    // Ids from the toast, not from its place: the keyboard focus must not pass
+                    // to a button of another toast that comes to the same place.
+                    let id = Id::unique(("terrane-ui-kit::toast", toast.id));
+                    ui.scope_builder(UiBuilder::new().scope_id(id), |ui| {
+                        toast_card(ui, &t, toast, &mut remove);
+                    });
                     ui.add_space(8.0);
                 }
             });
         for e in &remove {
-            if let ToastEvent::Action(id) | ToastEvent::Closed(id) = e {
+            if let ToastEvent::Action(id, _) | ToastEvent::Closed(id) = e {
                 self.dismiss(*id);
             }
         }
@@ -171,8 +200,8 @@ impl Toasts {
     }
 }
 
-/// One toast card: status icon and word, close button, text and action button. A click on
-/// Close or the action goes to `remove`.
+/// One toast card: status icon and word, close button, text and action buttons. A click on
+/// Close or an action goes to `remove`.
 fn toast_card(ui: &mut egui::Ui, t: &Tokens, toast: &Toast, remove: &mut Vec<ToastEvent>) {
     let frame = Frame::new()
         .fill(t.card)
@@ -207,11 +236,22 @@ fn toast_card(ui: &mut egui::Ui, t: &Tokens, toast: &Toast, remove: &mut Vec<Toa
                 });
             });
             ui.add(egui::Label::new(TextRole::Label.rich(&toast.text).color(t.text)).wrap());
-            if let Some(a) = &toast.action
-                && ui.add(Button::new(a.as_str()).dense(true)).clicked()
-            {
-                remove.push(ToastEvent::Action(toast.id));
+            if toast.actions.is_empty() {
+                return;
             }
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
+                for (i, a) in toast.actions.iter().enumerate() {
+                    let button = if i == 0 && toast.actions.len() > 1 {
+                        Button::primary(a.as_str())
+                    } else {
+                        Button::new(a.as_str())
+                    };
+                    if ui.add(button.dense(true)).clicked() {
+                        remove.push(ToastEvent::Action(toast.id, i));
+                    }
+                }
+            });
         })
         .response;
     HitRegistry::register(
@@ -238,7 +278,10 @@ mod tests {
         assert_eq!(q.items().len(), 1);
         assert_eq!(q.items()[0].id, b);
         assert!(q.expire(1e6).is_empty());
+        assert!(q.set_text(b, "Could not write"));
+        assert_eq!(q.items()[0].text, "Could not write");
         assert!(q.dismiss(b));
         assert!(!q.dismiss(b));
+        assert!(!q.set_text(b, "gone"));
     }
 }

@@ -898,7 +898,14 @@ impl StackPanel {
         }
         if let Some(type_id) = pick {
             match ops::plan_add(&app.doc.project.graph, reg, &s, place, type_id) {
-                Ok(plan) => {
+                Ok(mut plan) => {
+                    // a lesson shows how to connect the other inputs
+                    if !app.ui.lesson_running
+                        && let Some(text) =
+                            ops::connect_inputs(&app.doc.project.graph, reg, &mut plan)
+                    {
+                        app.toast(Status::Info, text);
+                    }
                     let sel = plan.select.clone();
                     app.history.seal();
                     app.queue(Action::Apply(plan.into_tx()));

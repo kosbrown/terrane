@@ -10,10 +10,12 @@ mod gpu;
 mod kittest_host;
 mod live_link;
 mod log;
+mod native_dialog;
 mod panels;
 mod record;
 mod render_bridge;
 mod startup;
+mod update;
 
 use std::process::ExitCode;
 
@@ -78,6 +80,12 @@ fn main() -> ExitCode {
         threads: plan.threads,
         compute,
         no_animations: args.no_animations,
+        native_dialogs: native_dialog::enabled(
+            &args,
+            std::env::var(native_dialog::FILE_DIALOGS_ENV)
+                .ok()
+                .as_deref(),
+        ),
     };
     let code = if args.offscreen {
         // The kittest device prefers software adapters; compute keeps its own ranking.
@@ -102,6 +110,12 @@ fn main() -> ExitCode {
         }
         code
     };
+    // Restart after an update: the new program takes this process over.
+    if let Some(next) = update::take_restart() {
+        use std::os::unix::process::CommandExt;
+        let e = next.command().exec();
+        log::error(&format!("cannot start {}: {e}", next.program.display()));
+    }
     ExitCode::from(code.clamp(0, 255) as u8)
 }
 

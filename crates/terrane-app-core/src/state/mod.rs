@@ -127,6 +127,9 @@ pub struct UiState {
     /// the ports of its step, its target and the ends of the wires it waits for (node and
     /// `in:<id>` / `out:<id>`).
     pub graph_ports: Vec<(NodeId, String)>,
+    /// A lesson of the tutorial is running: a new node then gets only its first wire, because
+    /// the lesson shows how to connect the others.
+    pub lesson_running: bool,
 }
 
 impl Default for UiState {
@@ -148,6 +151,7 @@ impl Default for UiState {
             layout: PanelLayout::default(),
             preview_limit: None,
             graph_ports: Vec::new(),
+            lesson_running: false,
         }
     }
 }

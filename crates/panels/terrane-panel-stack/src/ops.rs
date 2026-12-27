@@ -412,6 +412,22 @@ pub fn plan_add(
     Ok(p)
 }
 
+/// Connect the side inputs of the step that `plan` adds, by the rules of
+/// [`terrane_app_core::wiring`], in the same undo step. They look from the step below the new
+/// one. Returns the message for the user.
+pub fn connect_inputs(g: &GraphDoc, reg: &Registry, plan: &mut Plan) -> Option<String> {
+    let id = *plan.select.first()?;
+    let start: Vec<NodeId> = plan
+        .ops
+        .iter()
+        .filter_map(|op| match op {
+            GraphOp::Connect(e) if e.to.node == id => Some(e.from.node),
+            _ => None,
+        })
+        .collect();
+    gops::connect_inputs(g, reg, plan, &start)
+}
+
 /// A canvas position for a new step: right of the node below it, or left of the base.
 fn new_pos(g: &GraphDoc, stack: &Stack, at: usize) -> [f32; 2] {
     let pos = |id: NodeId| g.nodes.get(&id).map_or([0.0, 0.0], |n| n.pos);
