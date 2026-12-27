@@ -163,15 +163,19 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-27
 
+- **21:31** `1859e30` Merge claude/connect-inputs into claude/failure-reason (6 files)
 - **21:31** `1b8a80f` Merge main into claude/connect-inputs (8 files)
 - **22:24** `35e48ef` Merge pull request #35 from kosbrown/claude/about-update (0 files)
   - About Terrane: a Check for updates button
+- **21:24** `7b7eb42` Failure reason: no blocked node without a cause, one issue for one node (2 files)
+  - A blocked node whose wires or settings changed is stale, as a node that failed itself is. A node that fails in more than one preview rung gives one issue, that of the last rung, and none when a later rung has a result.
 - **21:24** `6ad3f2a` About Terrane: a Check for updates button (6 files)
   - It stands under the version and runs the same check as the item of the Help menu.
 - **21:05** `caaff98` Changelog: which source and which inputs a new node uses (1 files)
 - **21:05** `0a121a7` UI script autowire: Light Bake after Palette Map, Hydraulic Erosion after a mask (1 files)
 - **20:07** `4106f09` Quick-add sweep: check the first wire of a selected node and the open required inputs (1 files)
 - **20:06** `004183f` Wiring rules: the later of two near sources, and no control from a selected node (2 files)
+- **19:41** `8ae4a64` UI script: reach the section Why it failed with the keyboard (1 files)
 - **18:13** `2bf7bb7` UI script autowire: the full text of the message (1 files)
 - **18:13** `6baa9f2` Graph: a node added with Tab does not cover the selected card (2 files)
 - **19:04** `ca8b505` Merge pull request #33 from kosbrown/claude/native-dialogs (0 files)
@@ -180,6 +184,11 @@ What was built and when. This file is generated from the git history by `tools/d
 - **19:00** `b294dbc` Merge pull request #34 from kosbrown/claude/update-check (0 files)
   - Update check: offer a newer version at start
 - **17:56** `bfda28e` Names: the update check reasons are approved (1 files)
+- **17:48** `eefea7a` Docs: why a node failed (3 files)
+- **17:48** `054f22c` Say why a node failed: what, where, when, why and how to fix (12 files)
+  - One text builder (failure.rs) for the inspector banner, the section Why it failed, the Issues rows and the copied details. A blocked node names the first node that failed. One cause gives one issue. No node stays in Computing after a failed preview.
+- **17:47** `ff56b99` Core: keep the typed failure of each node in EvalReport (9 files)
+  - EvalReport.failures holds the first NodeError and the step region of each failed node, in the reference, parallel and tiled evaluation. A graph issue names the error the node gives; a Receive without a Send has one issue.
 - **17:02** `091913a` Docs and UI script: the update offer by keyboard, the failure reasons (3 files)
   - The script checks that Enter does not reach the new offer, then goes to its buttons with Shift+Tab. The failure reasons are proposed names.
 - **17:02** `053d557` App: safer update offer, no second download, fewer failure reasons (6 files)

@@ -20,12 +20,14 @@
 //! - [`convert`]: value conversions for the K2 editors, formats, the value clipboard.
 //! - [`presets_menu`]: the Presets menu of the Node tab: apply, save, delete, show folder (HL2).
 //! - [`thumbs`]: output thumbnails.
+//! - [`why_failed`]: the banner of a node with a problem and the section "Why it failed".
 //! - [`input_histogram`]: the input histogram above the Low and High sliders of Remap, Clamp and
 //!   Band Select, made off the UI thread from the preview (HL12).
 //!
 //! Scripts read `/panels/inspector/...`: `tab`, `mode` (`node`, `multi`, `document`), `node`,
 //! `type`, `rows` (id, label, group, kind, widget, visible), `values` (param id to the value's
-//! JSON), `mixed`, `resolution`, `sim`, `banner`, `fix`, `backend`, `backend_tooltip`,
+//! JSON), `mixed`, `resolution`, `sim`, `banner`, `fix`, `failure` (`open`,
+//! `rows`: What, Where, When, Why, How to fix), `backend`, `backend_tooltip`,
 //! `mask_inputs`, `adjust`, `actions`, `outputs`, `last_written`, `clipboard`, `gesture`,
 //! `histogram` (`null`, or `bins`, `counts`, `values`, `min`, `max`, `res` and `busy`),
 //! `presets` (`built_in`, `user`, `warnings`, `notice`, `sheet`, `folder`), and for an Import
@@ -48,5 +50,6 @@ pub mod panel;
 pub mod param_ui;
 pub mod presets_menu;
 pub mod thumbs;
+pub mod why_failed;
 
 pub use panel::{InspectorPanel, InspectorTabs, PANEL_ID, TabUi};

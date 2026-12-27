@@ -2090,7 +2090,7 @@ impl Engine {
             }
             Err(StepFail::Node(e)) => {
                 state.failed[i] = Some(st.node);
-                report.set_status(st.node, NodeStatus::Error(e.to_string()));
+                report.set_failed(st.node, e.clone(), st.region);
                 state.errors.entry(st.node).or_insert(e);
                 Ok(())
             }
@@ -3357,6 +3357,11 @@ mod tests {
         );
         assert_eq!(out.report.status_of(a), Some(&NodeStatus::Blocked(f)));
         assert_eq!(out.report.status_of(a2), Some(&NodeStatus::Blocked(f)));
+        // the typed failure is kept for the node that failed, not for the blocked ones
+        assert_eq!(out.report.failures.keys().collect::<Vec<_>>(), vec![&f]);
+        let failure = &out.report.failures[&f];
+        assert_eq!(failure.error, NodeError::Failed("broken on purpose".into()));
+        assert_eq!(failure.region, reg(1.0, 0, 0, 4, 4));
     }
 
     #[test]
@@ -3377,6 +3382,7 @@ mod tests {
             Some(NodeStatus::Error(m)) => assert!(m.contains("node bug")),
             s => panic!("{s:?}"),
         }
+        assert!(matches!(out.report.failures[&p].error, NodeError::Panic(_)));
     }
 
     #[test]
@@ -3399,6 +3405,10 @@ mod tests {
                 ..
             })
         ));
+        assert_eq!(
+            out.report.failures[&lone].error,
+            NodeError::MissingInput("a".into())
+        );
     }
 
     #[test]

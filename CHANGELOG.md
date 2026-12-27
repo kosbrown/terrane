@@ -36,6 +36,27 @@ All notable changes to Terrane are in this file. The format follows
   add a node without wires.
 - A wire from Paint Mask to a new Hydraulic Erosion node goes to Area, not to Hardness.
 
+### Added
+
+- **Why a node failed.** The properties of a failed node now say why it has no result and how to
+  fix it, in plain words. Open "Why it failed" to see what, where, when, why and how to fix.
+  "Copy details" copies this text for a problem report. A file name in the message is copied too.
+- A node that waits for a failed node now names the first node that failed, and why.
+
+### Changed
+
+- Each row in the Issues list starts with the name of the node and gives the same reason as the
+  properties.
+
+### Fixed
+
+- Nodes do not stay on "Computing" after a preview that failed.
+- One missing input gives one row in the Issues list, not two.
+- A node that you repair does not keep its old error, also when you view another node.
+- A node does not name a failed node any more when you remove the wire between them.
+- A node that fails at more than one preview resolution gives one row in the Issues list.
+- The message for a preview that cannot run does not show internal text any more.
+
 ## 1.0.0 - 2026-12-26
 
 Terrane 1.0 is the first release. Terrane is a native Linux desktop app for procedural terrain

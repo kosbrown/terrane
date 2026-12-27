@@ -2,6 +2,7 @@
 
 use super::*;
 use terrane_app_core::engine_bridge::Backend;
+use terrane_core::error::NodeError;
 use terrane_core::params::{Cond, CondValue};
 use terrane_core::paths::{Knot, PathCurve};
 
@@ -244,53 +245,53 @@ fn paint_mask_adds_wires_and_replaces() {
 #[test]
 fn banners_name_the_problem_and_a_fix() {
     let r = trial();
-    let spec = r.spec("trial.param_float").unwrap();
-    let ok = NodeDoc::new("trial.param_float");
-    let name = |n: NodeId| format!("N{}", n.0);
-    assert_eq!(banner_for(Some(spec), &ok, None, &[], name), None);
-    // unknown type
-    let b = banner_for(None, &ok, None, &[], name).unwrap();
+    let mut g = GraphDoc::new();
+    let id = g.add_node(NodeDoc::new("trial.param_float"));
+    let up = g.add_node(NodeDoc::new("trial.noise"));
+    let mut statuses = BTreeMap::new();
+    assert_eq!(banner_for(&g, &r, &statuses, &[], id), None);
+    // an issue of the graph check, with its cause and without one
+    let issue = |cause| Issue {
+        node: Some(id),
+        status: Status::Warning,
+        text: "a wire is odd".into(),
+        cause,
+    };
+    let b = banner_for(&g, &r, &statuses, &[issue(None)], id).unwrap();
+    assert_eq!(
+        (b.status, b.text.as_str()),
+        (Status::Warning, "A wire is odd.")
+    );
+    assert!(b.fix.is_none() && b.failure.is_none());
+    let cause = NodeError::bad_param("value", "too odd");
+    let b = banner_for(&g, &r, &statuses, &[issue(Some(cause))], id).unwrap();
+    assert_eq!(
+        b.text,
+        "The setting Value is not valid: too odd.\nChange Value, or reset the parameters."
+    );
+    // the node failed: the failure wins over the issue
+    let set = |state| NodeStatusInfo {
+        state,
+        ..Default::default()
+    };
+    statuses.insert(id, set(NodeState::Error("boom".into())));
+    let b = banner_for(&g, &r, &statuses, &[issue(None)], id).unwrap();
     assert_eq!(b.status, Status::Error);
-    assert!(b.fix.is_none());
-    // bad params
-    let mut bad = ok.clone();
-    bad.params.set("value", ParamValue::Text("x".into()));
-    let b = banner_for(Some(spec), &bad, None, &[], name).unwrap();
-    assert_eq!(b.fix.unwrap().1, Fix::ResetParams);
-    // evaluation error, blocked
-    let st = NodeStatusInfo {
-        state: NodeState::Error("boom".into()),
-        ..Default::default()
-    };
-    let b = banner_for(Some(spec), &ok, Some(&st), &[], name).unwrap();
-    assert_eq!(b.text, "Boom.");
-    assert_eq!(b.fix.unwrap().1, Fix::Retry);
-    let st = NodeStatusInfo {
-        state: NodeState::Error("missing input `color`".into()),
-        ..Default::default()
-    };
-    let b = banner_for(Some(spec), &ok, Some(&st), &[], name).unwrap();
-    assert_eq!(b.text, "Missing input `color`.");
-    assert!(b.fix.is_none(), "no retry for a missing input");
-    let st = NodeStatusInfo {
-        state: NodeState::Blocked(NodeId(4)),
-        ..Default::default()
-    };
-    let b = banner_for(Some(spec), &ok, Some(&st), &[], name).unwrap();
-    assert_eq!(b.fix, Some(("Select N4".into(), Fix::Select(NodeId(4)))));
-    // a graph issue
-    let b = banner_for(
-        Some(spec),
-        &ok,
-        None,
-        &["required input `height` is not connected".into()],
-        name,
-    )
-    .unwrap();
-    assert_eq!(b.text, "Required input `height` is not connected.");
+    assert_eq!(
+        b.text,
+        "Boom.\nChange the settings or the inputs, then try again."
+    );
+    assert_eq!(b.fix, Some(("Try again".into(), FixAction::Retry)));
+    assert!(b.failure.is_some());
+    // blocked
+    statuses.insert(id, set(NodeState::Blocked(up)));
+    let b = banner_for(&g, &r, &statuses, &[], id).unwrap();
     assert_eq!(b.status, Status::Warning);
-    assert_eq!(sentence(""), "");
-    assert_eq!(sentence("done!"), "Done!");
+    let name = failure::node_name(&g, &r, up);
+    assert_eq!(
+        b.fix,
+        Some((format!("Select {name}"), FixAction::Select(up)))
+    );
 }
 
 #[test]

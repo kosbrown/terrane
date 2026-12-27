@@ -3,10 +3,11 @@
 //! the error banner, and the mappings of layer lists, tables and path knots to the K2 editors.
 //! Owner: A5.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use terrane_app_core::edits::{Edit, Transaction};
-use terrane_app_core::engine_bridge::{NodeState, NodeStatusInfo};
+use terrane_app_core::engine_bridge::{Issue, NodeState, NodeStatusInfo};
+use terrane_app_core::failure::{self, Explanation, FixAction};
 use terrane_core::data::PortKind;
 use terrane_core::graph::{Edge, GraphDoc, NodeDoc, NodeId, PortRef};
 use terrane_core::params::{ParamKind, ParamSpec, ParamValue, Params, UiHint};
@@ -577,90 +578,41 @@ pub fn paint_mask_plan(
 // ---------------------------------------------------------------------------------------------
 // Banner
 
-/// What the fix button of the banner does.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Fix {
-    /// Reset the node's parameters (a stored value is invalid).
-    ResetParams,
-    /// Select the node that failed upstream.
-    Select(NodeId),
-    /// Run the preview again.
-    Retry,
-}
-
-/// The error banner of a node.
+/// The error or warning banner of a node.
 #[derive(Clone, Debug, PartialEq)]
 pub struct BannerInfo {
     pub status: Status,
+    /// Why, and how to fix it.
     pub text: String,
     /// Button label and what it does.
-    pub fix: Option<(String, Fix)>,
+    pub fix: Option<(String, FixAction)>,
+    /// All answers, when the node has no result (the section "Why it failed").
+    pub failure: Option<Explanation>,
 }
 
-/// The banner for a node: invalid parameters first, then the node's evaluation state, then the
-/// first graph issue of the node (a required input that is not connected ...).
+/// The banner for node `id`: why it has no result ([`failure::explain`]), else its first issue
+/// (a required input that is not connected ...). `issues` are the issues of this node.
 pub fn banner_for(
-    spec: Option<&NodeSpec>,
-    nd: &NodeDoc,
-    status: Option<&NodeStatusInfo>,
-    issues: &[String],
-    label_of: impl Fn(NodeId) -> String,
+    g: &GraphDoc,
+    reg: &Registry,
+    statuses: &BTreeMap<NodeId, NodeStatusInfo>,
+    issues: &[Issue],
+    id: NodeId,
 ) -> Option<BannerInfo> {
-    let Some(spec) = spec else {
+    if let Some(e) = failure::explain(g, reg, statuses, id) {
         return Some(BannerInfo {
-            status: Status::Error,
-            text: format!(
-                "The node type `{}` is not installed. The node is kept as it is.",
-                nd.type_id
-            ),
-            fix: None,
-        });
-    };
-    if let Err(e) = Params::normalize(spec.params, &nd.params) {
-        return Some(BannerInfo {
-            status: Status::Error,
-            text: e.to_string(),
-            fix: Some(("Reset parameters".into(), Fix::ResetParams)),
+            status: e.status,
+            text: e.summary(),
+            fix: e.action.clone(),
+            failure: Some(e),
         });
     }
-    match status.map(|s| &s.state) {
-        Some(NodeState::Error(msg)) => {
-            // a missing input is fixed in the graph, not by evaluating again
-            let retry = !msg.to_ascii_lowercase().contains("missing input");
-            return Some(BannerInfo {
-                status: Status::Error,
-                text: sentence(msg),
-                fix: retry.then(|| ("Try again".into(), Fix::Retry)),
-            });
-        }
-        Some(NodeState::Blocked(up)) => {
-            let name = label_of(*up);
-            return Some(BannerInfo {
-                status: Status::Warning,
-                text: format!("{name} failed, so this node has no result."),
-                fix: Some((format!("Select {name}"), Fix::Select(*up))),
-            });
-        }
-        _ => {}
-    }
-    issues.first().map(|t| BannerInfo {
+    issues.first().map(|i| BannerInfo {
         status: Status::Warning,
-        text: sentence(t),
+        text: failure::issue_summary(g, reg, i),
         fix: None,
+        failure: None,
     })
-}
-
-/// A message as a sentence: capital first letter, full stop.
-pub fn sentence(t: &str) -> String {
-    let mut c = t.trim().chars();
-    let mut s = match c.next() {
-        Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
-        None => return String::new(),
-    };
-    if !s.ends_with(['.', '!', '?']) {
-        s.push('.');
-    }
-    s
 }
 
 /// The status word of a node state and its colour (colour is never the only signal).

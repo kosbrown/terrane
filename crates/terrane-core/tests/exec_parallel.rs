@@ -18,7 +18,7 @@ use terrane_core::eval::budget::Budget;
 use terrane_core::eval::engine::{Engine, StepKind};
 use terrane_core::eval::exec::{ParallelExecutor, context_closure};
 use terrane_core::eval::mask_blend::{MASK_PORT, STRENGTH_PARAM};
-use terrane_core::eval::request::{CancelToken, EvalError, EvalOpts};
+use terrane_core::eval::request::{CancelToken, EvalError, EvalOpts, NodeStatus};
 use terrane_core::eval::sched::{JobCtx, JobGraph, JobSpec, Lane, NeverCancel};
 use terrane_core::field::{Field, FieldKind};
 use terrane_core::gpu::cost::StaticCost;
@@ -757,6 +757,18 @@ fn same_bits_as_the_reference_on_stub_graphs_at_1_2_4_7_threads() {
             assert_eq!(
                 out.report.status, reference.report.status,
                 "{} at {threads} threads",
+                c.name
+            );
+            assert_eq!(
+                out.report.failures, reference.report.failures,
+                "{}: failures",
+                c.name
+            );
+            let failed = |s: &NodeStatus| matches!(s, NodeStatus::Error(_));
+            assert_eq!(
+                out.report.failures.len(),
+                out.report.status.values().filter(|s| failed(s)).count(),
+                "{}: one failure per failed node",
                 c.name
             );
             assert_eq!(out.report.computed, reference.report.computed, "{}", c.name);

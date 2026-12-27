@@ -1,0 +1,79 @@
+# Why a node failed: the inspector's banner says why and how to fix, the section "Why it failed"
+# has all five answers and copies them, a node after it names the first node that failed, and the
+# Issues popover has one row for one cause. Keyboard and pointer; dark and light.
+# Fixture m2/N09: node 0 is an Import node; its file is set to one that does not exist.
+# Run: tests/ui/_harness/run.sh tests/ui/failure_reason.jsonl (tiers A and B).
+{"caption": "Open the import fixture", "seconds": 2}
+{"action": "file.open_path", "args": {"path": "${fixtures}/m2/N09.terrane"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 8}}, "timeout": 30}
+{"wait": {"until": {"state": "/panels/welcome/open", "eq": false}}, "timeout": 10}
+{"wait": {"idle": true}, "timeout": 90}
+{"caption": "The import before the blur has no file: the blur names it", "seconds": 2}
+{"action": "graph.set_param", "args": {"node": 3, "param": "file", "value": {"t": "FilePath", "v": "tests/fixtures/m2/N09-files/no-such-drawing.svg"}}}
+{"action": "graph.view_node", "args": {"node": 4}}
+{"action": "graph.select", "args": {"nodes": [4]}}
+{"wait": {"until": {"state": "/panels/inspector/banner", "contains": "Drawing SVG failed, so this node has no result. The file `"}}, "timeout": 60}
+{"wait": {"idle": true}, "timeout": 30}
+{"assert": {"all": [{"state": "/panels/inspector/banner", "contains": "Repair Drawing SVG first."}, {"state": "/panels/inspector/fix", "eq": "Select Drawing SVG"}, {"state": "/panels/inspector/failure/open", "eq": false}]}}
+{"click": {"label": "Why it failed", "role": "disclosure"}}
+{"wait": {"until": {"state": "/panels/inspector/failure/open", "eq": true}}, "timeout": 5}
+{"assert": {"all": [{"state": "/panels/inspector/failure/rows/What", "eq": "Drawing Soft has no result."}, {"state": "/panels/inspector/failure/rows/Where", "eq": "Drawing SVG, before this node"}, {"state": "/panels/inspector/failure/rows/When", "contains": "s ago, in the 256 px preview"}, {"state": "/panels/inspector/failure/rows/How to fix", "eq": "Repair Drawing SVG first."}]}}
+{"wait": {"frames": 5}}
+{"screenshot": "blocked_node.png"}
+{"caption": "One cause, one row in the Issues list", "seconds": 2}
+{"assert": {"state": "/panels/issues/count", "eq": 1}}
+{"click": {"label": "Issues", "role": "button"}}
+{"wait": {"until": {"state": "/panels/issues/open", "eq": true}}, "timeout": 5}
+{"assert": {"state": "/panels/issues/rows/0", "contains": "Drawing SVG: The file `"}}
+{"wait": {"frames": 5}}
+{"screenshot": "one_issue.png"}
+{"key": "Escape"}
+{"wait": {"until": {"state": "/panels/issues/open", "eq": false}}, "timeout": 5}
+{"caption": "The fix button selects the node that failed first", "seconds": 2}
+{"action": "graph.select", "args": {"nodes": [4]}}
+{"wait": {"until": {"state": "/panels/inspector/fix", "eq": "Select Drawing SVG"}}, "timeout": 5}
+{"click": {"label": "Select Drawing SVG", "role": "button"}}
+{"wait": {"until": {"state": "/selection/primary", "eq": 3}}, "timeout": 5}
+{"wait": {"until": {"state": "/panels/inspector/fix", "eq": "Try again"}}, "timeout": 5}
+{"assert": {"all": [{"state": "/panels/inspector/failure/rows/Where", "eq": "Drawing SVG"}, {"state": "/panels/inspector/failure/rows/How to fix", "eq": "Make sure that the file exists and that you can open it."}]}}
+{"wait": {"frames": 5}}
+{"screenshot": "failed_node.png"}
+{"caption": "Keyboard: close and open the section, then copy the details", "seconds": 2}
+{"click": {"label": "Why it failed", "role": "disclosure"}}
+{"wait": {"until": {"state": "/panels/inspector/failure/open", "eq": false}}, "timeout": 5}
+{"click": {"label": "File", "role": "text_field"}}
+{"key": "Shift+Tab"}
+{"key": "Shift+Tab"}
+{"key": "Shift+Tab"}
+{"key": "Shift+Tab"}
+{"key": "Shift+Tab"}
+{"wait": {"until": {"target": {"label": "Why it failed", "role": "disclosure"}, "focused": true}}, "timeout": 5}
+{"key": "Right"}
+{"wait": {"until": {"state": "/panels/inspector/failure/open", "eq": true}}, "timeout": 5}
+{"key": "Tab"}
+{"wait": {"until": {"target": {"label": "Copy details", "role": "button"}, "focused": true}}, "timeout": 5}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/toasts/0", "contains": "Details copied."}}, "timeout": 5}
+{"caption": "Light theme", "seconds": 1}
+{"action": "view.theme"}
+{"wait": {"frames": 5}}
+{"screenshot": "failed_node_light.png"}
+{"action": "view.theme"}
+{"caption": "A node without a wire: undo the file, delete the import", "seconds": 2}
+{"action": "edit.undo"}
+{"wait": {"until": {"state": "/panels/issues/count", "eq": 0}}, "timeout": 60}
+{"wait": {"until": {"state": "/panels/inspector/banner", "exists": false}}, "timeout": 30}
+{"action": "graph.select", "args": {"nodes": [3]}}
+{"action": "edit.delete"}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 7}}, "timeout": 5}
+{"action": "graph.view_node", "args": {"node": 4}}
+{"action": "graph.select", "args": {"nodes": [4]}}
+{"wait": {"until": {"state": "/panels/inspector/failure/rows/Why", "eq": "The input Height has no wire."}}, "timeout": 60}
+{"assert": {"all": [{"state": "/panels/inspector/failure/rows/Where", "eq": "Drawing Soft, input Height"}, {"state": "/panels/inspector/failure/rows/How to fix", "eq": "Connect a Height output to Height."}, {"state": "/panels/inspector/fix", "eq": null}]}}
+{"assert": {"all": [{"state": "/panels/issues/count", "eq": 1}, {"state": "/panels/issues/rows/0", "eq": "Drawing Soft: The input Height has no wire."}]}}
+{"wait": {"frames": 5}}
+{"screenshot": "missing_input.png"}
+{"caption": "Undo: the wire is back and no failure is left", "seconds": 2}
+{"action": "edit.undo"}
+{"wait": {"until": {"state": "/panels/issues/count", "eq": 0}}, "timeout": 60}
+{"wait": {"until": {"state": "/panels/inspector/banner", "exists": false}}, "timeout": 30}

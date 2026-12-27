@@ -20,6 +20,7 @@ use terrane_app_core::automation::ScriptProbes;
 use terrane_app_core::engine_bridge::NodeState;
 use terrane_app_core::panel::{AppCtx, Panel, PanelId, Slot};
 use terrane_app_core::state::AppState;
+use terrane_core::error::NodeError;
 use terrane_core::graph::{GraphDoc, NodeId};
 use terrane_core::registry::Registry;
 use terrane_core::spec::NodeSpec;
@@ -263,7 +264,7 @@ impl StackPanel {
         self.issues = g
             .check(reg)
             .into_iter()
-            .filter(|i| i.msg.contains("is not connected"))
+            .filter(|i| matches!(i.cause, Some(NodeError::MissingInput(_))))
             .map(|i| i.node)
             .collect();
         if let Some(p) = &self.picker

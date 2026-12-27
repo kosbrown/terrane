@@ -12,7 +12,7 @@ use egui::{Align, Layout, Ui, vec2};
 use serde_json::{Value, json};
 use terrane_app_core::action::{Action, Tool};
 use terrane_app_core::edits::{Edit, Transaction};
-use terrane_app_core::engine_bridge::NodeStatusInfo;
+use terrane_app_core::engine_bridge::{Issue, NodeStatusInfo};
 use terrane_app_core::file_browser::{FileBrowser, home_dir};
 use terrane_app_core::guide::pages::guide_label;
 use terrane_app_core::import::ImportHighlight;
@@ -30,7 +30,6 @@ use terrane_ui_kit::icons::Icon;
 use terrane_ui_kit::theme::controls::{self, Button, ButtonKind, IconButton, Link};
 use terrane_ui_kit::theme::tokens;
 use terrane_ui_kit::tokens::{Category, Status};
-use terrane_ui_kit::widgets::banner::Banner;
 use terrane_ui_kit::widgets::context_menu::context_menu;
 use terrane_ui_kit::widgets::disclosure::Disclosure;
 use terrane_ui_kit::widgets::popup_menu::{MenuItem, PopupMenu};
@@ -38,14 +37,15 @@ use terrane_ui_kit::widgets::thumbnail::Thumbnail;
 
 use crate::convert::{copy_value, time_text};
 use crate::model::{
-    BannerInfo, Fix, backend_tooltip, banner_for, common_type, effective_params, effective_value,
-    folded_value, groups, is_changed, is_visible, lead_sentences, mask_inputs, mask_strength,
-    mixed_params, paint_mask_plan, preview_sim_res, res_choices, res_label, rows, set_on_all,
+    backend_tooltip, common_type, effective_params, effective_value, folded_value, groups,
+    is_changed, is_visible, lead_sentences, mask_inputs, mask_strength, mixed_params,
+    paint_mask_plan, preview_sim_res, res_choices, res_label, rows, set_on_all,
     set_preview_sim_res, sim_choices, sim_label, state_tag, wires_into,
 };
 use crate::panel::{ACTION_TAG, InspectorPanel};
 use crate::param_ui::{Change, Env, PaintInfo, PaletteChoice, param_row};
 use crate::thumbs::{THUMB_PX, output_thumb_image, thumb_image};
+use crate::why_failed::banner_ui;
 
 /// The spec of the mask strength row of a maskable node (`fx.strength`).
 pub static MASK_STRENGTH: ParamSpec =
@@ -272,13 +272,12 @@ impl InspectorPanel {
         let reg: Arc<Registry> = cx.app.registry().clone();
         let spec = reg.spec(&nd.type_id);
         let status = cx.app.bridge.node_status(id).cloned();
-        let issues: Vec<String> = cx
+        let issues: Vec<Issue> = cx
             .app
             .bridge
             .issues()
             .into_iter()
             .filter(|i| i.node == Some(id))
-            .map(|i| i.text)
             .collect();
         let mut probe = json!({"mode": "node", "node": id.0, "type": nd.type_id});
 
@@ -287,10 +286,7 @@ impl InspectorPanel {
                 .queue(Action::NodeReference(Some(nd.type_id.clone())));
         }
         let Some(spec) = spec else {
-            if let Some(b) = banner_for(None, &nd, status.as_ref(), &issues, |n| n.0.to_string()) {
-                let _ = Banner::new(b.status, &b.text).show(ui);
-                probe["banner"] = json!(b.text);
-            }
+            banner_ui(ui, cx, &issues, id, &mut probe);
             return probe;
         };
         ui.horizontal(|ui| {
@@ -299,9 +295,7 @@ impl InspectorPanel {
         });
         ui.add_space(6.0);
         resolution_ui(ui, cx, spec, id, &nd, &mut probe);
-        if let Some(b) = banner_ui(ui, cx, spec, id, &nd, status.as_ref(), &issues) {
-            probe["banner"] = json!(b.text);
-            probe["fix"] = json!(b.fix.as_ref().map(|f| f.0.clone()));
+        if banner_ui(ui, cx, &issues, id, &mut probe) {
             ui.add_space(6.0);
         }
 
@@ -952,39 +946,6 @@ fn resolution_ui(
     ui.add_space(6.0);
 }
 
-/// The error or warning banner of the node, with its fix button; returns the banner shown.
-fn banner_ui(
-    ui: &mut Ui,
-    cx: &mut AppCtx<'_>,
-    spec: &NodeSpec,
-    id: NodeId,
-    nd: &NodeDoc,
-    status: Option<&NodeStatusInfo>,
-    issues: &[String],
-) -> Option<BannerInfo> {
-    let reg: Arc<Registry> = cx.app.registry().clone();
-    let label_of = |n: NodeId| label_of_node(cx, &reg, n);
-    let b = banner_for(Some(spec), nd, status, issues, label_of)?;
-    let mut banner = Banner::new(b.status, &b.text);
-    if let Some((l, _)) = &b.fix {
-        banner = banner.action(l, ButtonKind::Secondary);
-    }
-    let r = banner.show(ui);
-    if r.action
-        && let Some((_, fix)) = &b.fix
-    {
-        match fix {
-            Fix::ResetParams => {
-                cx.app.queue(Action::Select(vec![id]));
-                cx.app.queue(Action::ResetParams);
-            }
-            Fix::Select(n) => cx.app.queue(Action::Select(vec![*n])),
-            Fix::Retry => cx.app.schedule_preview(false),
-        }
-    }
-    Some(b)
-}
-
 /// The "Paint…" button of an unconnected mask input: adds a paint node wired into the port,
 /// selects it and switches to the paint tool.
 fn paint_mask_button(
@@ -1015,19 +976,7 @@ fn paint_mask_button(
 }
 
 fn label_of_node(cx: &AppCtx<'_>, reg: &Registry, n: NodeId) -> String {
-    cx.app
-        .doc
-        .project
-        .graph
-        .nodes
-        .get(&n)
-        .map(|d| {
-            d.label.clone().unwrap_or_else(|| {
-                reg.spec(&d.type_id)
-                    .map_or(d.type_id.clone(), |s| s.label.to_string())
-            })
-        })
-        .unwrap_or_else(|| format!("Node {}", n.0))
+    terrane_app_core::failure::node_name(&cx.app.doc.project.graph, reg, n)
 }
 
 fn rows_probe(spec: &NodeSpec, nd: &NodeDoc) -> Value {
@@ -1155,7 +1104,7 @@ pub fn category_label(cat: &str) -> String {
     {
         return c.label().to_string();
     }
-    crate::model::sentence(cat)
+    terrane_app_core::failure::sentence(cat)
         .trim_end_matches('.')
         .to_string()
 }
