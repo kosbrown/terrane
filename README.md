@@ -100,7 +100,7 @@ Shift+Tab goes to the buttons of the offer.
   version number, no identifier and nothing about you or your projects. As with every web request,
   GitHub sees your IP address. The app uses the `curl` command for it.
 - **How to turn it off:** Settings > Appearance > **Check for updates at start**. Help > **Check for
-  updates** still asks when you want it.
+  updates**, or the same button in Help > About Terrane, still asks when you want it.
 - **What Update does:** it downloads the new version and checks its SHA-256. A tar.gz package goes
   into a new folder next to the present one, which stays; if you used `install.sh`, the links and
   the menu entry change to the new version. A shortcut of your own to the old folder still starts

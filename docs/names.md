@@ -469,5 +469,6 @@ done, approved").
 | "The update failed: <reason>. Your version did not change." | toast | approved |
 | Check for updates; `help.check_updates`; `update` | Help menu and command palette; action id; panel id | approved |
 | "You have the newest version.", "Cannot check for updates: <reason>" | toasts of Help > Check for updates | approved |
+| Check for updates (approved label, new place) | button under the version in the About Terrane window (asked for by the owner on 2026-12-27) | approved |
 | Check for updates at start; "Asks GitHub for the newest version. Nothing about your projects is sent." | switch in Settings > Appearance; its line and the help text of the menu item | approved |
 | Reasons: "the connection to GitHub failed", "GitHub answered with an error", "curl is not installed", "the download is damaged", "the new version does not start on this computer", "the files cannot be written"; for a full disk the words of the system | the <reason> of "The update failed" and "Cannot check for updates" | approved |

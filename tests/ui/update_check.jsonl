@@ -1,4 +1,4 @@
-# The update check: Help > Check for updates offers a newer version in a toast; Later and Close
+# The update check: Help > Check for updates (and the button in About Terrane) offers a newer version in a toast; Later and Close
 # drop it, What is new opens the release page (only recorded here), Skip this version is
 # remembered, Update of a build from source opens the release page. By mouse and by keyboard, dark
 # and light; then the switch in Settings. The releases come from tests/fixtures/update (run.sh
@@ -23,6 +23,18 @@
 {"click": {"label": "Later", "role": "button"}}
 {"wait": {"until": {"state": "/panels/update/shown", "eq": null}}, "timeout": 5}
 {"assert": {"all": [{"state": "/panels/update/skip", "eq": null}, {"not": {"label": "Skip this version", "role": "button"}}]}}
+{"caption": "Help > About Terrane has the same check", "seconds": 2}
+{"action": "help.about"}
+{"wait": {"until": {"label": "Check for updates", "role": "button", "pane": "about"}}, "timeout": 5}
+{"wait": {"frames": 3}}
+{"click": {"label": "Check for updates", "role": "button", "pane": "about"}}
+{"wait": {"until": {"state": "/panels/update/shown", "eq": "offer"}}, "timeout": 10}
+{"wait": {"frames": 3}}
+{"screenshot": "about_offer.png"}
+{"click": {"label": "Later", "role": "button"}}
+{"wait": {"until": {"state": "/panels/update/shown", "eq": null}}, "timeout": 5}
+{"key": "Escape"}
+{"wait": {"until": {"state": "/panels/help/about", "eq": false}}, "timeout": 5}
 {"caption": "By keyboard: the palette, then Shift+Tab to What is new", "seconds": 2}
 {"action": "view.theme"}
 {"key": "Ctrl+K"}

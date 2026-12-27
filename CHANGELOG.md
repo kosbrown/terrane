@@ -16,8 +16,9 @@ All notable changes to Terrane are in this file. The format follows
   version exists, and offers it. Nothing is downloaded before you press **Update**. Update
   downloads the new version, checks its SHA-256 and installs it next to the present one; then
   **Restart** starts it. "Skip this version" and "Later" are there too. A build from source and
-  an install in a read-only folder open the release page instead. Help > Check for updates asks at
-  any time. Settings > Appearance > Check for updates at start turns the check off.
+  an install in a read-only folder open the release page instead. Help > Check for updates and the
+  button in Help > About Terrane ask at any time. Settings > Appearance > Check for updates at start
+  turns the check off.
 
 ## 1.0.0 - 2026-12-26
 

@@ -9,7 +9,8 @@ use egui::{Context, Event, PointerButton, RawInput, Rect, pos2, vec2};
 use terrane_app_core::action::Action;
 use terrane_app_core::core::{AppCore, shell_panels};
 use terrane_app_core::ctx::{GpuHandles, HostInfo};
-use terrane_app_core::panel::Panel;
+use terrane_app_core::dispatch::Forwarded;
+use terrane_app_core::panel::{Panel, PanelId, PlaceholderPanel, Slot};
 use terrane_core::eval::threads::ThreadSetting;
 use terrane_core::gpu::types::ComputePolicy;
 use terrane_ui_kit::hit::{HitEntry, HitRegistry};
@@ -28,7 +29,11 @@ struct Harness {
 
 impl Harness {
     fn new() -> Self {
-        let mut core = AppCore::new(panels(), HostInfo::default());
+        Self::with(panels())
+    }
+
+    fn with(panels: Vec<Box<dyn Panel>>) -> Self {
+        let mut core = AppCore::new(panels, HostInfo::default());
         core.app_mut().prefs.extra.insert(
             terrane_panel_sidebar::welcome::PREF_AT_START.into(),
             serde_json::Value::Bool(false),
@@ -213,6 +218,31 @@ fn help_actions_open_their_windows_and_shortcuts_opens_settings() {
     assert!(h.registry().pane("settings").is_some());
     let controls = h.controls_in("settings");
     assert_labelled_and_large_enough(&controls, "Shortcuts");
+}
+
+#[test]
+fn check_for_updates_in_the_about_window_asks_the_update_panel() {
+    let mut all = panels();
+    // stands in for the update panel of terrane-app
+    all.push(Box::new(PlaceholderPanel::new(
+        "update",
+        "Update",
+        Slot::StatusBar,
+    )));
+    let mut h = Harness::with(all);
+    h.frames(2);
+    h.act(Action::About);
+    h.frames(2);
+    let controls = h.controls_in("about");
+    assert_labelled_and_large_enough(&controls, "About");
+    h.click("Check for updates", "button", Some("about"));
+    h.frames(2);
+    let asked = h.core.app_mut().take_panel_actions(PanelId("update"));
+    assert_eq!(asked.len(), 1);
+    let asked = asked.into_iter().next().unwrap().into_any();
+    let asked = asked.downcast::<Forwarded>().expect("a forwarded action");
+    assert!(matches!(asked.action, Action::CheckUpdates));
+    assert!(h.registry().pane("about").is_some(), "About stays open");
 }
 
 #[test]
