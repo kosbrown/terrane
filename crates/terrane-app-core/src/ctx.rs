@@ -15,6 +15,8 @@ use terrane_core::gpu::cost::{CostModel, StaticCost};
 use terrane_core::gpu::registry::GpuRegistry;
 use terrane_core::gpu::types::{ComputePolicy, GpuExecutor, GpuSetup};
 
+use crate::native_dialog::NativeFileRequest;
+
 /// The text of the banner shown after the viewport device was lost (plan 2.10).
 pub const DEVICE_LOST_MESSAGE: &str = "The graphics device was reset. Restart Terrane to continue.";
 
@@ -161,6 +163,9 @@ pub struct HostInfo {
     pub compute: ComputePolicy,
     /// Animations are off (`--no-animations`).
     pub no_animations: bool,
+    /// The host can show the file dialog of the desktop. Off for scripts and tests, which use
+    /// the browser of the app.
+    pub native_dialogs: bool,
 }
 
 fn ser_policy<S: serde::Serializer>(p: &ComputePolicy, s: S) -> Result<S::Ok, S::Error> {
@@ -184,6 +189,7 @@ impl Default for HostInfo {
             threads: 1,
             compute: ComputePolicy::Auto,
             no_animations: false,
+            native_dialogs: false,
         }
     }
 }
@@ -196,6 +202,9 @@ pub struct HostRequests {
     pub viewport_size: Option<[u32; 2]>,
     /// Write a screenshot of the next frame to this file.
     pub screenshot: Option<PathBuf>,
+    /// Show the file dialog of the desktop; the answer goes to
+    /// [`crate::core::AppCore::file_dialog_answer`].
+    pub file_dialog: Option<NativeFileRequest>,
     /// Close the window / end the offscreen run.
     pub close: bool,
     /// Ask for another frame soon (animations, pending work).
@@ -210,6 +219,9 @@ impl HostRequests {
         }
         if later.screenshot.is_some() {
             self.screenshot = later.screenshot;
+        }
+        if later.file_dialog.is_some() {
+            self.file_dialog = later.file_dialog;
         }
         self.close |= later.close;
         self.repaint |= later.repaint;

@@ -3813,6 +3813,7 @@ dependencies = [
  "terrane-ui-kit",
  "terrane-view",
  "wgpu",
+ "zbus",
 ]
 
 [[package]]

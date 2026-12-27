@@ -10,6 +10,7 @@ mod gpu;
 mod kittest_host;
 mod live_link;
 mod log;
+mod native_dialog;
 mod panels;
 mod record;
 mod render_bridge;
@@ -78,6 +79,12 @@ fn main() -> ExitCode {
         threads: plan.threads,
         compute,
         no_animations: args.no_animations,
+        native_dialogs: native_dialog::enabled(
+            &args,
+            std::env::var(native_dialog::FILE_DIALOGS_ENV)
+                .ok()
+                .as_deref(),
+        ),
     };
     let code = if args.offscreen {
         // The kittest device prefers software adapters; compute keeps its own ranking.

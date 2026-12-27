@@ -15,6 +15,7 @@ use terrane_ui_kit::widgets::toast::Toasts;
 
 use crate::ctx::{GpuHandles, HostInfo, HostRequests};
 use crate::file_browser::{FileBrowser, FileChoice};
+use crate::native_dialog::DialogStage;
 
 /// Stable id of a panel (`"graph"`, `"stack"`, `"inspector"` ...). Also used by
 /// `Action::Panel(PanelId, ..)` (A1) and as the pane name in the `HitRegistry`.
@@ -217,9 +218,21 @@ pub struct FileDialogs {
     /// Tags whose browser closed with its extra button ([`FileBrowser::with_alternative`]);
     /// their result is "no file" as well.
     pub(crate) alternatives: HashSet<String>,
+    /// How the open browser is shown: by the app or by the desktop.
+    pub(crate) stage: DialogStage,
+    /// The number of the last request to the desktop's dialog.
+    pub(crate) last_request: u64,
+    /// The desktop has no file dialog: the browser of the app is used from now on.
+    pub(crate) native_failed: bool,
 }
 
 impl FileDialogs {
+    /// Open `browser` for `tag` in place of the one that is open.
+    pub(crate) fn show(&mut self, tag: String, browser: FileBrowser) {
+        self.open = Some((tag, browser));
+        self.stage = DialogStage::New;
+    }
+
     /// Whether a browser is open.
     pub fn is_open(&self) -> bool {
         self.open.is_some()
@@ -245,7 +258,7 @@ pub struct AppCtx<'a> {
     pub toasts: &'a mut Toasts,
     /// Shared state of panels.
     pub ext: &'a mut Extensions,
-    /// The in-app file browser.
+    /// The file browser that is open and the finished choices.
     pub files: &'a mut FileDialogs,
     /// The app state (A1): read the document and statuses, change things with
     /// `app.queue(Action::..)`.
@@ -253,10 +266,10 @@ pub struct AppCtx<'a> {
 }
 
 impl AppCtx<'_> {
-    /// Open the in-app file browser for `tag` (replaces a browser that is open). The choice is
-    /// returned later by [`AppCtx::take_file_choice`] with the same tag.
+    /// Ask for a file or folder for `tag` (replaces a browser that is open): with the file
+    /// dialog of the desktop, else with the browser of the app. The choice is returned later by [`AppCtx::take_file_choice`] with the same tag.
     pub fn open_file_browser(&mut self, tag: impl Into<String>, browser: FileBrowser) {
-        self.files.open = Some((tag.into(), browser));
+        self.files.show(tag.into(), browser);
     }
 
     /// The result for `tag` once the browser closed: `Some(Some(choice))` when a file was

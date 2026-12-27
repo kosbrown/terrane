@@ -4,7 +4,8 @@
 //! the C library and its runtime (glibc and the GCC unwinder `libgcc_s`, which Rust needs for
 //! panics), the X11 and Wayland client libraries, and the Vulkan loader. `ldd` lists what the
 //! dynamic loader resolves at start; libraries that winit and wgpu open later with `dlopen`
-//! (X11, Wayland, `libvulkan.so.1`) do not show up there, and that is allowed.
+//! (X11, Wayland, `libvulkan.so.1`, and `libdbus-1.so.3` for the file dialogs of the desktop) do
+//! not show up there, and that is allowed.
 //!
 //! The highest `GLIBC_x.y` symbol version the binary needs is read with `objdump -T`: it is the
 //! oldest glibc the package runs on, and the README states it.

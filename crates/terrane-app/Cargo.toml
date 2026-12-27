@@ -16,7 +16,6 @@ path = "src/main.rs"
 
 [features]
 default = []
-native-dialogs = ["dep:rfd"]
 trial-nodes = ["terrane-nodes/trial-nodes", "dep:terrane-pack-trial"]
 
 [dependencies]
@@ -53,7 +52,8 @@ bytemuck.workspace = true
 glam.workspace = true
 crossbeam-channel.workspace = true
 terrane-pack-trial = { workspace = true, optional = true }
-rfd = { workspace = true, optional = true }
+rfd.workspace = true
+zbus.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

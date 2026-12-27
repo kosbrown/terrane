@@ -1,4 +1,8 @@
-//! In-app file browser (plan 4: Linux conventions, recommendation 8). Owner: A0.
+//! In-app file browser (plan 4: Linux conventions). Owner: A0.
+//!
+//! The file dialog of the desktop is the default ([`crate::native_dialog`]). This browser
+//! describes the question in both cases; it shows itself when the desktop has no file dialog,
+//! and always in scripts, tests and `--offscreen`.
 //!
 //! A modal dialog drawn with egui and the ui-kit theme: Open, Save (with a name field and an
 //! overwrite sheet) and Choose Folder. It lists one directory at a time (folders first, then
@@ -583,26 +587,67 @@ impl FileBrowser {
         if !replace_open && outcome == BrowserOutcome::Open {
             outcome = self.keyboard(ctx);
         }
-        if let Some(path) = self.confirm_replace.clone() {
-            let name = path
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            let r = Sheet::new(
-                "file-browser-replace",
-                format!("Replace \u{201c}{name}\u{201d}?"),
-            )
-            .message("A file with this name already exists. Replacing it overwrites its contents.")
-            .button("Replace", SheetButtonRole::Destructive)
-            .button("Cancel", SheetButtonRole::Cancel)
-            .show(ctx, |_| {});
-            if r.pressed == Some(0) {
-                outcome = self.answer_replace(true);
-            } else if r.cancelled || r.pressed.is_some() {
-                let _ = self.answer_replace(false);
-            }
+        if self.confirm_replace.is_some()
+            && let o @ BrowserOutcome::Chosen(_) = self.replace_sheet(ctx)
+        {
+            outcome = o;
         }
         outcome
+    }
+
+    /// The "Replace?" sheet for the file of [`FileBrowser::pending_replace`]. Cancel clears it.
+    pub(crate) fn replace_sheet(&mut self, ctx: &Context) -> BrowserOutcome {
+        let Some(path) = &self.confirm_replace else {
+            return BrowserOutcome::Open;
+        };
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let r = Sheet::new(
+            "file-browser-replace",
+            format!("Replace \u{201c}{name}\u{201d}?"),
+        )
+        .message("A file with this name already exists. Replacing it overwrites its contents.")
+        .button("Replace", SheetButtonRole::Destructive)
+        .button("Cancel", SheetButtonRole::Cancel)
+        .show(ctx, |_| {});
+        if r.pressed == Some(0) {
+            self.answer_replace(true)
+        } else if r.cancelled || r.pressed.is_some() {
+            self.answer_replace(false)
+        } else {
+            BrowserOutcome::Open
+        }
+    }
+
+    /// Take the path that the desktop's dialog gave. In Save mode a name without an extension
+    /// of the first filter gets it. The desktop asked before it replaces the file it was given,
+    /// but not about the longer name: when that file exists, the path waits in
+    /// [`FileBrowser::pending_replace`] and this returns `None`.
+    pub(crate) fn accept(&mut self, path: PathBuf) -> Option<PathBuf> {
+        if self.mode != BrowserMode::Save {
+            return Some(path);
+        }
+        // A name that is not UTF-8 stays as it is.
+        let name = path.file_name().and_then(|n| n.to_str());
+        let (Some(filter), Some(name)) = (self.filters.first(), name) else {
+            return Some(path);
+        };
+        if filter.extensions.is_empty() || filter.matches(name) {
+            return Some(path);
+        }
+        let name = with_default_extension(name, filter);
+        let full = path.with_file_name(&name);
+        if !full.is_file() {
+            return Some(full);
+        }
+        if let Some(dir) = full.parent() {
+            self.dir = dir.to_path_buf();
+        }
+        self.name = name;
+        self.confirm_replace = Some(full);
+        None
     }
 
     fn keyboard(&mut self, ctx: &Context) -> BrowserOutcome {
@@ -1053,6 +1098,27 @@ mod tests {
         b.set_filter(1);
         assert_eq!(b.confirm(), BrowserOutcome::Open);
         assert_eq!(b.dir(), d.path().join("Alpha"));
+    }
+
+    #[test]
+    fn a_name_from_the_desktop_gets_its_extension_and_asks_about_the_new_name() {
+        let d = tree();
+        let png = FileFilter::new("PNG images", &["png"]);
+        let mut b = FileBrowser::save_file("/", "x.png").with_filter(png);
+        let p = |n: &str| d.path().join(n);
+        assert_eq!(b.accept(p("new.PNG")), Some(p("new.PNG")));
+        assert_eq!(b.accept(p("new")), Some(p("new.png")));
+        // the desktop asked about A.png already
+        assert_eq!(b.accept(p("A.png")), Some(p("A.png")));
+        assert_eq!(b.pending_replace(), None);
+        assert_eq!(b.accept(p("A")), None);
+        assert_eq!(b.pending_replace(), Some(p("A.png").as_path()));
+        assert_eq!((b.dir(), b.name()), (d.path(), "A.png"));
+        // open and folder answers, and a save without a file type, stay as they are
+        let mut open = FileBrowser::open_file("/").with_filter(FileFilter::new("x", &["png"]));
+        assert_eq!(open.accept(p("A")), Some(p("A")));
+        let mut any = FileBrowser::save_file("/", "x");
+        assert_eq!(any.accept(p("A")), Some(p("A")));
     }
 
     #[test]

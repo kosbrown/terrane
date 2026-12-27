@@ -122,7 +122,10 @@ egui-wgpu = { version = "0.38.1", default-features = false, features = ["x11", "
 egui_extras = { version = "0.38.1", default-features = false }
 egui_kittest = { version = "0.38.1", features = ["wgpu", "snapshot"] }
 pollster = "1.0"
-rfd = "0.18"
+# The file dialogs of the desktop (XDG portal; rfd opens libdbus with dlopen, so nothing is linked)
+# and the check that the desktop has them. accesskit_unix already brings zbus.
+rfd = { version = "0.18", default-features = false, features = ["xdg-portal", "wayland"] }
+zbus = { version = "5.19", default-features = false, features = ["async-io", "blocking-api"] }
 ab_glyph = "0.2.33"
 
 # Engine
