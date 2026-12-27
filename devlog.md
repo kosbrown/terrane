@@ -163,6 +163,14 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-27
 
+- **18:13** `2bf7bb7` UI script autowire: the full text of the message (1 files)
+- **18:13** `6baa9f2` Graph: a node added with Tab does not cover the selected card (2 files)
+- **16:59** `bbfcbfc` Docs: a new node connects its inputs (6 files)
+- **16:58** `8569982` UI script: a new node connects its inputs (1 files)
+- **16:58** `beb46d1` A new node connects all its inputs that have one clear source (15 files)
+- **16:58** `1b4ec74` Wiring rules: one ranking of the sources for an input (3 files)
+- **16:45** `7057dfe` Merge pull request #32 from kosbrown/claude/tidy-wires (0 files)
+  - Tidy layout: wires go around the node cards
 - **15:01** `2484890` Graph performance test: long wires around cards while a card moves (1 files)
   - 300 tidied nodes with 555 wires, about half of which skip columns, need about 1000 lanes. The test measures the still view and a card that moves on every frame, under the same 3 ms budget in a release build. Before the last change the moving card took 26 ms; now it takes 2.6 ms when the machine has free cores.
 - **14:47** `eafa316` Graph: a wire finds the way past a card beside its port, and dragging stays fast (6 files)
