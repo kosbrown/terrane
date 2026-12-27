@@ -23,6 +23,8 @@ All notable changes to Terrane are in this file. The format follows
 - Nodes do not stay on "Computing" after a preview that failed.
 - One missing input gives one row in the Issues list, not two.
 - A node that you repair does not keep its old error, also when you view another node.
+- A node does not name a failed node any more when you remove the wire between them.
+- A node that fails at more than one preview resolution gives one row in the Issues list.
 - The message for a preview that cannot run does not show internal text any more.
 
 ## 1.0.0 - 2026-12-26

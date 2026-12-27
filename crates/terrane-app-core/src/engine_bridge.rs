@@ -476,6 +476,9 @@ pub struct EngineBridge {
     request_view: Option<(PortRef, Option<ViewPair>)>,
     tiles: Vec<PreviewTile>,
     toasts: Vec<(Status, String)>,
+    /// [`node_signature`] of each blocked node when it was blocked (a node that failed itself
+    /// has it in its [`FailureInfo`]).
+    blocked: BTreeMap<NodeId, u64>,
     /// Problems the graph check finds before a run.
     graph_issues: Vec<Issue>,
     /// Errors and warnings of the current request's nodes.
@@ -543,6 +546,7 @@ impl EngineBridge {
             request_view: None,
             tiles: Vec::new(),
             toasts: Vec::new(),
+            blocked: BTreeMap::new(),
             graph_issues: Vec::new(),
             issues: Vec::new(),
             gpu_issues: Vec::new(),
@@ -867,6 +871,7 @@ impl EngineBridge {
         let snap = BackendSnapshot::take(opts.compute.as_ref(), JobSize::new(region.w, region.h));
         let g = &doc.project.graph;
         self.status.retain(|id, _| g.nodes.contains_key(id));
+        self.blocked.retain(|id, _| g.nodes.contains_key(id));
         self.types = g
             .nodes
             .iter()
@@ -894,12 +899,17 @@ impl EngineBridge {
     }
 
     /// Forget the failure of a node that changed since (its own settings, its wires or a node
-    /// before it): what it says is not true any more.
+    /// before it), and that it waits for a failed node: what it says is not true any more.
     fn drop_old_failures(&mut self, g: &GraphDoc) {
         for (id, s) in self.status.iter_mut() {
             let old = |f: &FailureInfo| node_signature(g, *id) != f.signature;
             if s.failure.as_ref().is_some_and(old) {
                 s.failure = None;
+                s.state = NodeState::Stale;
+            }
+            if matches!(s.state, NodeState::Blocked(_))
+                && self.blocked.get(id) != Some(&node_signature(g, *id))
+            {
                 s.state = NodeState::Stale;
             }
         }
@@ -1077,14 +1087,10 @@ impl EngineBridge {
     }
 
     /// Node `id` failed in the rung of `res` px: its state, what the UI can explain, and one
-    /// Issues entry.
+    /// Issues entry (the error of a lower rung can differ: it can hold sizes in pixels or bytes).
     fn set_failure(&mut self, id: NodeId, error: &NodeError, region: Option<Region>, res: u32) {
         let tile = region.and_then(|r| self.tile_start(&r, res));
-        let signature = self
-            .signatures
-            .get(&id)
-            .copied()
-            .unwrap_or_else(|| node_signature(self.request_graph.doc(), id));
+        let signature = self.request_signature(id);
         let s = self.status.entry(id).or_default();
         s.state = NodeState::Error(error.to_string());
         s.failure = Some(FailureInfo {
@@ -1102,9 +1108,19 @@ impl EngineBridge {
             text: error.to_string(),
             cause: Some(error.clone()),
         };
-        if !self.issues.contains(&issue) {
-            self.issues.push(issue);
-        }
+        self.drop_error_issue(id);
+        self.issues.push(issue);
+    }
+
+    fn drop_error_issue(&mut self, id: NodeId) {
+        self.issues
+            .retain(|i| i.status != Status::Error || i.node != Some(id));
+    }
+
+    /// The [`node_signature`] of `id` in the graph of the current request.
+    fn request_signature(&self, id: NodeId) -> u64 {
+        let known = self.signatures.get(&id).copied();
+        known.unwrap_or_else(|| node_signature(self.request_graph.doc(), id))
     }
 
     /// Where the failed tile `r` of a tiled rung starts, in pixels of the preview. `None` for a
@@ -1163,6 +1179,11 @@ impl EngineBridge {
 
     fn apply_report(&mut self, r: &EvalReport, res: u32) {
         for (id, st) in &r.status {
+            // The error of a lower rung; a node that failed again gets its entry back below.
+            self.drop_error_issue(*id);
+            if matches!(st, NodeStatus::Blocked(_)) {
+                self.blocked.insert(*id, self.request_signature(*id));
+            }
             let s = self.status.entry(*id).or_default();
             s.state = match st {
                 NodeStatus::Done => NodeState::Done,
@@ -1860,6 +1881,11 @@ mod tests {
                 Ok(())
             }
         }
+        /// The value for which [`Colorize`] fails with the region in its message, so the message
+        /// differs from rung to rung.
+        pub const FAIL_WITH_REGION: f32 = -2.0;
+        /// The value for which [`Colorize`] fails in the first preview rung only.
+        pub const FAIL_FIRST_RUNG: f32 = -3.0;
         /// A grey whose every channel is the value at the first cell; fails on a negative value.
         pub struct Colorize;
         impl Node for Colorize {
@@ -1872,7 +1898,12 @@ mod tests {
                     .field("value")
                     .and_then(|f| f.get(0, 0, 0))
                     .ok_or_else(|| NodeError::MissingInput("value".into()))?;
-                if v < 0.0 {
+                let r = ctx.region();
+                if v == FAIL_WITH_REGION {
+                    let msg = format!("crop: {r:?} is not inside {r:?}");
+                    return Err(NodeError::Contract(msg));
+                }
+                if v < 0.0 && (v != FAIL_FIRST_RUNG || r.w <= 256) {
                     return Err(NodeError::Failed("negative on purpose".into()));
                 }
                 ctx.set("color", Field::filled(FieldKind::Color, ctx.region(), v));
@@ -2244,6 +2275,89 @@ mod tests {
         assert!(p.bridge.wait_idle(WAIT));
         assert_eq!(state(&p.bridge, colorize), NodeState::Stale);
         assert_eq!(failure(&p.bridge, colorize), None);
+    }
+
+    #[test]
+    fn a_node_that_lost_its_failed_input_is_not_blocked_any_more() {
+        let blocked = || {
+            let mut p = failing();
+            let out = p.colour_out;
+            view(&mut p, out, "color");
+            assert!(p.bridge.wait_idle(WAIT));
+            assert_eq!(state(&p.bridge, out), NodeState::Blocked(p.colorize));
+            p
+        };
+        let view_other = |p: &mut Painted| {
+            let height_out = p.height_out;
+            view(p, height_out, "height");
+            assert!(p.bridge.wait_idle(WAIT));
+            // the first node did not change: it still failed
+            assert!(matches!(state(&p.bridge, p.colorize), NodeState::Error(_)));
+        };
+        let text = |p: &Painted| {
+            let g = &p.doc.project.graph;
+            failure::explain(g, &p.bridge.registry, p.bridge.statuses(), p.colour_out)
+        };
+        // nothing changed: another view keeps the reason
+        let mut p = blocked();
+        view_other(&mut p);
+        assert_eq!(
+            state(&p.bridge, p.colour_out),
+            NodeState::Blocked(p.colorize)
+        );
+        assert!(text(&p).is_some());
+        // the wire is deleted
+        let out = p.colour_out;
+        p.doc.project.graph.edges.retain(|e| e.to.node != out);
+        view_other(&mut p);
+        assert_eq!(state(&p.bridge, out), NodeState::Stale);
+        assert_eq!(text(&p), None);
+        drop(p);
+        // the wire comes from another node
+        let mut p = blocked();
+        let (source, out) = (p.source, p.colour_out);
+        for e in &mut p.doc.project.graph.edges {
+            if e.to.node == out {
+                *e = Edge {
+                    from: PortRef::new(source, "height"),
+                    to: PortRef::new(out, "height"),
+                    slot: 0,
+                };
+            }
+        }
+        view_other(&mut p);
+        assert_eq!(state(&p.bridge, out), NodeState::Stale);
+        assert_eq!(text(&p), None);
+    }
+
+    /// The colour fails next to a height that has a result, so the preview goes on to 512 px.
+    fn preview_with_failed_colour(v: f32) -> Painted {
+        let mut p = painted();
+        p.bridge.set_color_wanted(true, &p.doc);
+        p.set_v(f64::from(v));
+        assert_eq!(p.preview(None).res, 512);
+        p
+    }
+
+    #[test]
+    fn a_node_that_fails_in_two_rungs_gives_one_issue() {
+        let p = preview_with_failed_colour(paint::FAIL_WITH_REGION);
+        assert_eq!(p.bridge.node_status(p.colorize).map(|s| s.errors), Some(2));
+        let issues = p.bridge.issues();
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        // the entry and the inspector tell of the same rung
+        let f = failure(&p.bridge, p.colorize).expect("the node failed");
+        assert_eq!(f.res, 512);
+        assert_eq!(issues[0].node, Some(p.colorize));
+        assert_eq!(issues[0].cause, Some(f.error));
+    }
+
+    #[test]
+    fn a_node_with_a_result_in_a_later_rung_gives_no_issue() {
+        let p = preview_with_failed_colour(paint::FAIL_FIRST_RUNG);
+        assert_eq!(p.bridge.node_status(p.colorize).map(|s| s.errors), Some(1));
+        assert_eq!(state(&p.bridge, p.colorize), NodeState::Done);
+        assert!(p.bridge.issues().is_empty(), "{:?}", p.bridge.issues());
     }
 
     #[test]
