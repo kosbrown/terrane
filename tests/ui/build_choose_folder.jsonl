@@ -1,0 +1,36 @@
+# The Build tab's "Choose folder..." button, by keyboard: Tab from the Output folder field, Space
+# opens "Build: choose a folder" in the folder that holds the output folder. Escape changes
+# nothing. A chosen folder goes in front of the last part of the template, so {project}-{profile}
+# still names the output folder. Scripts use the browser of the app, never the desktop's dialog.
+# Run: tests/ui/_harness/run.sh --tier both tests/ui/build_choose_folder.jsonl
+{"caption": "Open the basic fixture and show the Build tab", "seconds": 2}
+{"action": "file.open_path", "args": {"path": "${fixtures}/m2/N01.terrane"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 14}}, "timeout": 60}
+{"action": "window.build_tab"}
+{"wait": {"until": {"state": "/ui/inspector_tab", "eq": "build"}}, "timeout": 5}
+{"wait": {"until": {"state": "/panels/build/profile", "eq": "Draft 1K"}}, "timeout": 10}
+{"assert": {"state": "/panels/build/out_dir_template", "eq": "{project}-{profile}"}}
+{"click": {"label": "Output folder", "role": "text_field"}}
+{"key": "Ctrl+A"}
+{"type": "${fixtures}/m2/{project}-{profile}"}
+{"wait": {"until": {"state": "/panels/build/out_dir_template", "contains": "/m2/{project}-{profile}"}}, "timeout": 5}
+{"caption": "Tab and Space open the folder dialog, Escape closes it", "seconds": 2}
+{"key": "Tab"}
+{"wait": {"until": {"target": {"label": "Choose folder...", "role": "button", "pane": "inspector"}, "focused": true}}, "timeout": 5}
+{"key": "Space"}
+{"wait": {"until": {"label": "Build: choose a folder", "role": "sheet"}}, "timeout": 10}
+{"wait": {"frames": 10}}
+{"screenshot": "build_choose_folder_dark.png"}
+{"key": "Escape"}
+{"wait": {"until": {"target": {"label": "Build: choose a folder", "role": "sheet"}, "exists": false}}, "timeout": 10}
+{"assert": {"state": "/panels/build/out_dir_template", "contains": "/m2/{project}-{profile}"}}
+{"caption": "The chosen folder keeps the last part of the template", "seconds": 2}
+{"click": {"label": "Choose folder...", "role": "button", "pane": "inspector"}}
+{"wait": {"until": {"label": "Build: choose a folder", "role": "sheet"}}, "timeout": 10}
+{"click": {"label": "Parent folder", "role": "button"}}
+{"wait": {"until": {"label": "m2", "role": "row"}}, "timeout": 5}
+{"click": {"label": "m4", "role": "row"}}
+{"click": {"label": "Choose", "role": "button"}}
+{"wait": {"until": {"state": "/panels/build/out_dir_template", "contains": "/m4/{project}-{profile}"}}, "timeout": 10}
+{"assert": {"all": [{"state": "/panels/build/edited", "eq": true}, {"not": {"label": "Build: choose a folder", "role": "sheet"}}]}}
+{"screenshot": "build_folder_chosen_dark.png"}

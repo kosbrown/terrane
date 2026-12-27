@@ -1,0 +1,41 @@
+# The Reference overlay card's "Browse..." button, by keyboard: Tab from the path field over Use,
+# Space opens "Choose a picture". Escape changes nothing; a chosen picture is shown at once. The
+# next question starts in the folder of the picture. Scripts use the browser of the app, never the
+# desktop's dialog.
+# Run: tests/ui/_harness/run.sh --tier both tests/ui/reference_browse.jsonl
+{"caption": "Open the basic fixture and the Reference overlay card", "seconds": 2}
+{"action": "file.open_path", "args": {"path": "${fixtures}/m2/N09.terrane"}}
+{"wait": {"until": {"state": "/doc/nodes", "ge": 1}}, "timeout": 60}
+{"wait": {"idle": true}, "timeout": 240}
+{"action": "terrain.reference"}
+{"wait": {"until": {"state": "/panels/viewport/tool/reference/open", "eq": true}}, "timeout": 5}
+{"caption": "Tab and Space open the file dialog, Escape closes it", "seconds": 2}
+{"click": {"label": "Reference image", "role": "text_field"}}
+{"key": "Tab"}
+{"key": "Tab"}
+{"wait": {"until": {"target": {"label": "Browse...", "role": "button", "pane": "viewport"}, "focused": true}}, "timeout": 5}
+{"screenshot": "reference_browse_card.png"}
+{"key": "Space"}
+{"wait": {"until": {"label": "Choose a picture", "role": "sheet"}}, "timeout": 10}
+{"wait": {"until": {"label": "N09-files", "role": "row"}}, "timeout": 5}
+{"key": "Escape"}
+{"wait": {"until": {"target": {"label": "Choose a picture", "role": "sheet"}, "exists": false}}, "timeout": 10}
+{"assert": {"state": "/panels/viewport/tool/reference/settings", "eq": null}}
+{"caption": "The chosen picture is shown on the terrain", "seconds": 2}
+{"click": {"label": "Browse...", "role": "button", "pane": "viewport"}}
+{"wait": {"until": {"label": "N09-files", "role": "row"}}, "timeout": 10}
+{"click": {"label": "N09-files", "role": "row"}}
+{"key": "Enter"}
+{"wait": {"until": {"label": "heightmap16.png", "role": "row"}}, "timeout": 5}
+{"screenshot": "reference_browse_dialog.png"}
+{"click": {"label": "heightmap16.png", "role": "row"}}
+{"click": {"label": "Open", "role": "button"}}
+{"wait": {"until": {"state": "/panels/viewport/tool/reference/settings/path", "contains": "N09-files/heightmap16.png"}}, "timeout": 10}
+{"wait": {"until": {"state": "/panels/viewport/tool/reference/drawn", "eq": true}}, "timeout": 60}
+{"assert": {"all": [{"state": "/panels/viewport/tool/reference/error", "eq": null}, {"state": "/history/undo_label", "eq": "Set reference"}, {"not": {"label": "Choose a picture", "role": "sheet"}}]}}
+{"caption": "The next question starts at the picture", "seconds": 2}
+{"click": {"label": "Browse...", "role": "button", "pane": "viewport"}}
+{"wait": {"until": {"label": "heightmap16.png", "role": "row"}}, "timeout": 10}
+{"key": "Escape"}
+{"wait": {"until": {"target": {"label": "Choose a picture", "role": "sheet"}, "exists": false}}, "timeout": 10}
+{"assert": {"state": "/panels/viewport/tool/reference/settings/path", "contains": "N09-files/heightmap16.png"}}

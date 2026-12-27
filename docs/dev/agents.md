@@ -58,6 +58,8 @@ and `LP_NUM_THREADS=2`. `VK_ICD_FILENAMES` is the lavapipe file that `tools/lava
 `/usr/share/vulkan/icd.d` or `/etc/vulkan/icd.d`. On a new checkout, run `cargo fetch` before the
 GPU tests: the placement test runs `cargo tree --offline` and fails when crates are not downloaded.
 Anything that opens a window runs under `xvfb-run -a`.
+The file dialog tests of `terrane-app` start their own `dbus-daemon` (Debian and Fedora: package
+`dbus-daemon`) and fail without it.
 
 Profiles (root `Cargo.toml`): dev `opt-level = 1`, `debug = "line-tables-only"`; all dependencies
 at `opt-level = 2`; terrane-core, terrane-light, terrane-color and every pack at `opt-level = 3`
@@ -179,7 +181,7 @@ crates/packs/terrane-pack-{basic,landform,path,route,paint,surface,rock,compose,
 crates/terrane-nodes (feature trial-nodes)  terrane-view  terrane-gpu  terrane-gpu-kernels  terrane-testkit-gpu
 crates/terrane-ui-kit  terrane-app-core
 crates/panels/terrane-panel-{graph,stack,inspector,sidebar,viewport,colors,build,shell}
-crates/terrane-cli (bin `terrane`, default feature gpu)  terrane-app (bin `terrane-app`, feature native-dialogs)
+crates/terrane-cli (bin `terrane`, default feature gpu)  terrane-app (bin `terrane-app`)
 xtask/  tools/spikes/ (E0a spike programs)  tools/agent-env.sh  tools/names/deny.txt  requests/
 ```
 

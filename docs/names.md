@@ -443,7 +443,21 @@ layout).
 | Map style menu help texts (new) | help texts of the Terrain menu and command palette entries: "Save the color output as one image file." (Export color image), "Color the map with green land, relief shade, a dark sea and bright lakes." (Natural map style), "Color the map with sepia land on old paper and ink lines." (Old map style), "Color the map with dark grey land and light grey water." (Inverse grey map style) | approved |
 | Map style graph notes (new) | the node notes in the three style graphs that Apply map style adds: Natural 36 notes, Old map 13, Inverse grey 10 (for example "Strong relief shade with the light from the north-east.", "Sepia tones by height, from the coast to the top.", "Dark greys of the land.") | approved |
 
-### Update check
+## File dialogs of the desktop
+
+The owner asked for the file dialogs of the desktop on 2026-12-27 and approved the words of the
+plan on the same day. The last row was approved after the test on the desktop ("bazzite test is
+done, approved").
+
+| Name | Where | Status |
+|---|---|---|
+| "The file dialog is open." (new) | line of the small sheet in the app while the file dialog of the desktop is open; the sheet has the title of the dialog and the button Cancel | approved |
+| Choose folder... (approved label, new place) | button under Output folder in the Build tab | approved |
+| "Choose the folder for the build files." (new) | hover text of that button | approved |
+| Build: choose a folder (new) | title of its dialog, like "Render: choose a folder" | approved |
+| Browse..., "Choose a picture", Pictures (texts of New from Image in 1.0, new place) | button beside Use in the Reference overlay card; title and file type of its dialog | approved |
+
+## Update check
 
 **Approved by the user on 2026-12-27** ("Approve update check"; the reasons in the last row: "Approve reasons").
 

@@ -1067,7 +1067,7 @@ impl ColorsTab {
         }
     }
 
-    fn sheets(&mut self, ctx: &egui::Context, app: &mut AppState) {
+    fn sheets(&mut self, ctx: &egui::Context, cx: &mut AppCtx<'_>) {
         if let Some(e) = &mut self.editor {
             match e.show(ctx) {
                 EditorOutcome::Open => {}
@@ -1075,18 +1075,18 @@ impl ColorsTab {
                 EditorOutcome::Save(p) => {
                     let label = format!("Save palette {}", p.name);
                     self.editor = None;
-                    self.put_new(app, *p, label);
+                    self.put_new(cx.app, *p, label);
                 }
             }
         }
         if let Some(s) = &mut self.image {
             let created = s.poll();
-            let out = s.show(ctx);
+            let out = s.show(ctx, cx);
             let done = match (created, out) {
                 (Some(p), _) => Some(p),
                 (None, ImageOutcome::Create(p)) => Some(*p),
                 (None, ImageOutcome::Read) => {
-                    if let (Some(io), Some(s)) = (app.io(), self.image.as_mut()) {
+                    if let (Some(io), Some(s)) = (cx.app.io(), self.image.as_mut()) {
                         s.start(io, false);
                     }
                     None
@@ -1100,7 +1100,7 @@ impl ColorsTab {
             if let Some(p) = done {
                 self.image = None;
                 let label = format!("New palette {}", p.name);
-                self.put_new(app, p, label);
+                self.put_new(cx.app, p, label);
             }
             if self.image.as_ref().is_some_and(ImageSheet::busy) {
                 ctx.request_repaint();
@@ -1233,7 +1233,7 @@ impl SidebarTab for ColorsTab {
         }
         self.drag_ui(ui, cx.app, &t);
         let ctx = ui.ctx().clone();
-        self.sheets(&ctx, cx.app);
+        self.sheets(&ctx, cx);
         self.frame_ms = t0.elapsed().as_secs_f32() * 1000.0;
     }
 }

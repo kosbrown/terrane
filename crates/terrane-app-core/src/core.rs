@@ -41,6 +41,7 @@ use crate::ctx::{DEVICE_LOST_MESSAGE, GpuHandles, HostInfo, HostRequests};
 use crate::file_browser::{BrowserOutcome, FileBrowser, FileChoice};
 use crate::keymap::{KeyContext, Keymap};
 use crate::layout::{self, LibraryShown};
+use crate::native_dialog::{self, DialogStage, NativeAnswer};
 use crate::panel::{
     AppCtx, Extensions, FileDialogs, Panel, PanelId, PlaceholderPanel, Slot, ToastEvents,
 };
@@ -828,7 +829,28 @@ impl AppCore {
         let Some((tag, mut browser)) = self.files.open.take() else {
             return;
         };
-        match browser.show(ctx) {
+        let outcome = match self.files.stage {
+            DialogStage::New if self.host.native_dialogs && !self.files.native_failed => {
+                self.files.last_request += 1;
+                let id = self.files.last_request;
+                self.requests.file_dialog = Some(native_dialog::request_for(id, &browser));
+                self.files.stage = DialogStage::Waiting { id, opened: false };
+                ctx.request_repaint();
+                BrowserOutcome::Open
+            }
+            DialogStage::New | DialogStage::BuiltIn => {
+                self.files.stage = DialogStage::BuiltIn;
+                browser.show(ctx)
+            }
+            DialogStage::Waiting { opened, .. } => {
+                match native_dialog::waiting_sheet(ctx, browser.title(), opened) {
+                    true => BrowserOutcome::Cancelled,
+                    false => BrowserOutcome::Open,
+                }
+            }
+            DialogStage::AskReplace => self.ask_replace(ctx, &mut browser),
+        };
+        match outcome {
             BrowserOutcome::Open => self.files.open = Some((tag, browser)),
             BrowserOutcome::Chosen(c) => {
                 self.files.results.insert(tag, Some(c));
@@ -839,6 +861,65 @@ impl AppCore {
             BrowserOutcome::Alternative => {
                 self.files.results.insert(tag.clone(), None::<FileChoice>);
                 self.files.alternatives.insert(tag);
+            }
+        }
+    }
+
+    /// The Replace sheet after the desktop's dialog. Cancel opens the dialog again with the
+    /// same folder and name.
+    fn ask_replace(&mut self, ctx: &egui::Context, browser: &mut FileBrowser) -> BrowserOutcome {
+        let outcome = browser.replace_sheet(ctx);
+        if outcome == BrowserOutcome::Open && browser.pending_replace().is_none() {
+            self.files.stage = DialogStage::New;
+            ctx.request_repaint();
+        }
+        outcome
+    }
+
+    /// The request that waits for the desktop's answer. The host closes every other dialog.
+    pub fn waiting_file_dialog(&self) -> Option<u64> {
+        match self.files.stage {
+            DialogStage::Waiting { id, .. } if self.files.is_open() => Some(id),
+            _ => None,
+        }
+    }
+
+    /// The desktop's dialog for request `id` is on its way to the screen.
+    pub fn file_dialog_opened(&mut self, id: u64) {
+        if self.waiting_file_dialog() == Some(id) {
+            self.files.stage = DialogStage::Waiting { id, opened: true };
+        }
+    }
+
+    /// The answer of the desktop's file dialog to request `id`. A choice for a question that is
+    /// no longer open (cancelled in the app) is ignored; that the desktop has no dialog counts
+    /// for the next question too.
+    pub fn file_dialog_answer(&mut self, id: u64, answer: NativeAnswer) {
+        if answer == NativeAnswer::Unavailable {
+            self.files.native_failed = true;
+        }
+        if self.waiting_file_dialog() != Some(id) {
+            return;
+        }
+        let Some((tag, mut browser)) = self.files.open.take() else {
+            return;
+        };
+        match answer {
+            NativeAnswer::Chosen(path) => match browser.accept(path) {
+                Some(path) => {
+                    self.files.results.insert(tag, Some(FileChoice { path }));
+                }
+                None => {
+                    self.files.stage = DialogStage::AskReplace;
+                    self.files.open = Some((tag, browser));
+                }
+            },
+            NativeAnswer::Cancelled => {
+                self.files.results.insert(tag, None);
+            }
+            NativeAnswer::Unavailable => {
+                self.files.stage = DialogStage::BuiltIn;
+                self.files.open = Some((tag, browser));
             }
         }
     }
@@ -974,7 +1055,7 @@ impl AppCore {
                 FileRequest::Open => TAG_OPEN,
                 FileRequest::SaveAs => TAG_SAVE_AS,
             };
-            self.files.open = Some((tag.to_string(), browser));
+            self.files.show(tag.to_string(), browser);
         }
         if let Some(Some(c)) = self.files.results.remove(TAG_OPEN) {
             self.app.queue(Action::Open(c.path));
@@ -1379,6 +1460,8 @@ fn is_plain_key(e: &Event) -> bool {
 mod tests {
     use super::*;
     use crate::file_browser::FileBrowser;
+    use crate::native_dialog::NativeFileRequest;
+    use std::path::Path;
 
     fn input(w: f32, h: f32) -> egui::RawInput {
         egui::RawInput {
@@ -2046,6 +2129,217 @@ mod tests {
         assert!(core.files.results.is_empty());
         let got = core.extensions().get::<Got>().map(|g| g.0.clone());
         assert_eq!(got, Some(Some(d.path().join("a.terrane"))));
+    }
+
+    /// A core on a host with a desktop dialog, after the frame in which the panel asks to save
+    /// `terrain.png` in `dir`, and the request of that frame.
+    fn native_core(ctx: &egui::Context, dir: &Path) -> (AppCore, NativeFileRequest) {
+        let host = HostInfo {
+            native_dialogs: true,
+            ..HostInfo::default()
+        };
+        let mut core = AppCore::new(vec![Box::new(Saver::new(dir))], host);
+        let _ = frame(ctx, &mut core, &GpuHandles::none());
+        let request = core.take_requests().file_dialog.unwrap();
+        let _ = frame(ctx, &mut core, &GpuHandles::none());
+        assert_eq!(core.take_requests().file_dialog, None, "asked once");
+        assert!(core.files.is_open());
+        (core, request)
+    }
+
+    /// A panel that asks for a file name whenever `ask` is set.
+    struct Saver {
+        ask: bool,
+        dir: PathBuf,
+    }
+    impl Saver {
+        fn new(dir: &Path) -> Self {
+            Self {
+                ask: true,
+                dir: dir.to_path_buf(),
+            }
+        }
+    }
+    impl Panel for Saver {
+        fn id(&self) -> PanelId {
+            PanelId("saver")
+        }
+        fn title(&self) -> &str {
+            "Saver"
+        }
+        fn slot(&self) -> Slot {
+            Slot::Inspector
+        }
+        fn ui(&mut self, _ui: &mut Ui, cx: &mut AppCtx<'_>) {
+            self.ask |= cx.ext.remove::<AskAgain>().is_some();
+            if std::mem::take(&mut self.ask) {
+                let png = crate::file_browser::FileFilter::new("PNG images", &["png"]);
+                let browser = FileBrowser::save_file(&self.dir, "terrain.png")
+                    .with_title("Save map")
+                    .with_filter(png);
+                cx.open_file_browser("saver", browser);
+            }
+            if let Some(c) = cx.take_file_choice("saver") {
+                cx.ext.insert(Got(c.map(|c| c.path)));
+            }
+        }
+    }
+    struct AskAgain;
+
+    fn press(ctx: &egui::Context, core: &mut AppCore, key: egui::Key) {
+        let mut i = input(1600.0, 1000.0);
+        i.events = vec![egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Default::default(),
+        }];
+        let _ = step(ctx, i, core, &GpuHandles::none());
+        let _ = frame(ctx, core, &GpuHandles::none());
+    }
+
+    fn got(core: &mut AppCore) -> Option<Option<PathBuf>> {
+        core.extensions().remove::<Got>().map(|g| g.0)
+    }
+
+    #[test]
+    fn the_desktop_dialog_gets_the_question_and_its_answer_reaches_the_panel() {
+        let d = tempfile::tempdir().unwrap();
+        let ctx = egui::Context::default();
+        let (mut core, request) = native_core(&ctx, d.path());
+        assert_eq!(request.mode, crate::file_browser::BrowserMode::Save);
+        assert_eq!(request.title, "Save map");
+        assert_eq!(request.dir, d.path());
+        assert_eq!(request.name, "terrain.png");
+        let filters: Vec<_> = request.filters.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(filters, ["PNG images", "All files"]);
+        // the sheet is on screen, the browser of the app is not
+        let hits = HitRegistry::frame(&ctx);
+        assert!(hits.by_label("Save map").is_some());
+        assert!(hits.by_label("Cancel").is_some());
+        assert!(hits.by_label("Show hidden files").is_none());
+        assert_eq!(core.waiting_file_dialog(), Some(request.id));
+        core.file_dialog_answer(request.id, NativeAnswer::Chosen(d.path().join("map")));
+        let _ = frame(&ctx, &mut core, &GpuHandles::none());
+        assert_eq!(got(&mut core), Some(Some(d.path().join("map.png"))));
+        assert!(!core.files.is_open());
+        // closed in the desktop's dialog
+        let (mut core, request) = native_core(&ctx, d.path());
+        core.file_dialog_answer(request.id, NativeAnswer::Cancelled);
+        let _ = frame(&ctx, &mut core, &GpuHandles::none());
+        assert_eq!(got(&mut core), Some(None));
+    }
+
+    #[test]
+    fn escape_on_the_waiting_sheet_cancels_and_a_late_answer_is_ignored() {
+        let ctx = egui::Context::default();
+        let (mut core, first) = native_core(&ctx, Path::new("/"));
+        press(&ctx, &mut core, egui::Key::Escape);
+        assert_eq!(got(&mut core), Some(None));
+        core.extensions().insert(AskAgain);
+        let _ = frame(&ctx, &mut core, &GpuHandles::none());
+        let second = core.take_requests().file_dialog.unwrap();
+        assert_ne!(first.id, second.id);
+        core.file_dialog_answer(first.id, NativeAnswer::Chosen("/late.png".into()));
+        let _ = frame(&ctx, &mut core, &GpuHandles::none());
+        assert_eq!(got(&mut core), None);
+        assert!(core.files.is_open());
+        core.file_dialog_answer(second.id, NativeAnswer::Chosen("/b.png".into()));
+        let _ = frame(&ctx, &mut core, &GpuHandles::none());
+        assert_eq!(got(&mut core), Some(Some("/b.png".into())));
+        // Enter on the focused Cancel button cancels too
+        core.extensions().insert(AskAgain);
+        for _ in 0..4 {
+            let _ = frame(&ctx, &mut core, &GpuHandles::none());
+        }
+        press(&ctx, &mut core, egui::Key::Enter);
+        assert_eq!(got(&mut core), Some(None));
+    }
+
+    #[test]
+    fn a_dialog_that_fails_after_a_cancel_is_not_asked_again() {
+        let ctx = egui::Context::default();
+        let (mut core, request) = native_core(&ctx, Path::new("/"));
+        press(&ctx, &mut core, egui::Key::Escape);
+        assert_eq!(got(&mut core), Some(None));
+        // the host closes the dialog of a question that no longer waits
+        assert_eq!(core.waiting_file_dialog(), None);
+        core.file_dialog_answer(request.id, NativeAnswer::Unavailable);
+        assert!(!core.files.is_open());
+        core.extensions().insert(AskAgain);
+        let _ = frame(&ctx, &mut core, &GpuHandles::none());
+        assert_eq!(core.take_requests().file_dialog, None);
+        let hits = HitRegistry::frame(&ctx);
+        assert!(hits.by_label("Show hidden files").is_some());
+    }
+
+    #[test]
+    fn the_waiting_sheet_says_open_only_when_the_dialog_is_open() {
+        /// Whether the line of the sheet is on screen.
+        fn says_open(ctx: &egui::Context, core: &mut AppCore) -> bool {
+            fn has(shape: &egui::Shape) -> bool {
+                match shape {
+                    egui::Shape::Text(t) => t.galley.text() == "The file dialog is open.",
+                    egui::Shape::Vec(v) => v.iter().any(has),
+                    _ => false,
+                }
+            }
+            let _ = frame(ctx, core, &GpuHandles::none());
+            let out = step(ctx, input(1600.0, 1000.0), core, &GpuHandles::none());
+            out.shapes.iter().any(|s| has(&s.shape))
+        }
+        let ctx = egui::Context::default();
+        let (mut core, request) = native_core(&ctx, Path::new("/"));
+        assert!(!says_open(&ctx, &mut core));
+        core.file_dialog_opened(request.id + 1);
+        assert!(!says_open(&ctx, &mut core));
+        core.file_dialog_opened(request.id);
+        assert!(says_open(&ctx, &mut core));
+        assert_eq!(core.waiting_file_dialog(), Some(request.id));
+    }
+
+    #[test]
+    fn without_a_desktop_dialog_the_browser_of_the_app_takes_over() {
+        let ctx = egui::Context::default();
+        let (mut core, request) = native_core(&ctx, Path::new("/"));
+        core.file_dialog_answer(request.id, NativeAnswer::Unavailable);
+        let _ = frame(&ctx, &mut core, &GpuHandles::none());
+        assert!(
+            HitRegistry::frame(&ctx)
+                .by_label("Show hidden files")
+                .is_some()
+        );
+        assert!(HitRegistry::frame(&ctx).by_label("Save map").is_some());
+        press(&ctx, &mut core, egui::Key::Escape);
+        assert_eq!(got(&mut core), Some(None));
+        // the next question goes to the browser at once
+        core.extensions().insert(AskAgain);
+        let _ = frame(&ctx, &mut core, &GpuHandles::none());
+        assert_eq!(core.take_requests().file_dialog, None);
+        assert!(
+            HitRegistry::frame(&ctx)
+                .by_label("Show hidden files")
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn a_name_that_got_an_extension_asks_before_it_replaces_a_file() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("map.png"), "x").unwrap();
+        let ctx = egui::Context::default();
+        let (mut core, request) = native_core(&ctx, d.path());
+        core.file_dialog_answer(request.id, NativeAnswer::Chosen(d.path().join("map")));
+        let _ = frame(&ctx, &mut core, &GpuHandles::none());
+        assert_eq!(got(&mut core), None);
+        assert!(HitRegistry::frame(&ctx).by_label("Replace").is_some());
+        // Cancel opens the desktop's dialog again with the name
+        press(&ctx, &mut core, egui::Key::Escape);
+        let again = core.take_requests().file_dialog.unwrap();
+        assert_eq!(again.name, "map.png");
+        assert_eq!(again.dir, d.path());
+        assert_eq!(got(&mut core), None);
     }
 
     /// A panel with one text field that takes the focus on its first frame.
