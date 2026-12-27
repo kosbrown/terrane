@@ -5,6 +5,7 @@
 # Runs in tier A and tier B through tests/ui/_harness/run.sh.
 {"caption": "Open Island with climate", "seconds": 2}
 {"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 20}
+{"wait": {"seconds": 1}, "comment": "the first frames of the real window are slow; the double-click needs quick ones"}
 {"click": {"label": "Island with climate", "role": "thumbnail"}, "count": 2}
 {"wait": {"until": {"state": "/doc/nodes", "eq": 11}}, "timeout": 60}
 {"wait": {"until": {"label": "Not now"}}, "timeout": 10}
