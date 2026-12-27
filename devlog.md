@@ -161,8 +161,21 @@ What was built and when. This file is generated from the git history by `tools/d
 ## Log
 
 
+### 2026-12-27
+
+- **13:18** `375c259` UI tests: card preview goldens with wires around the cards (5 files)
+  - The old goldens of card_preview.jsonl showed three wires under cards after Tidy layout. The new ones show them around the cards; nothing else in the pictures changed. graph_tidy_wires.jsonl waits a second before its double-click, which the first slow frames of the real window (tier B) can miss.
+- **12:40** `2987ec5` UI script: Tidy layout leaves no wire under a card (1 files)
+  - graph_tidy_wires.jsonl opens Island with climate, tidies with Ctrl+L, moves a card, and undoes and redoes both steps. After each step the count of wires under cards is 0.
+- **12:40** `3c27611` Graph: find the cards beside a wire by their x position (1 files)
+  - The router looked at every card for every wire. The cards are now sorted by x, so a wire looks only at the cards between its ports. With 301 nodes and a card that moves on every frame, the canvas takes 1.9 to 2.0 ms per frame in a release build (it was 2.8 ms; the budget is 3 ms).
+- **12:27** `fb0b791` Graph: wires go around the cards they are not attached to (11 files)
+  - After Tidy layout a wire that skips a column went under the cards of that column, because a wire was one curve from port to port whatever lay between, and Tidy knew only the nodes. route.rs finds the path of each wire: curves between the columns and level lanes past the cards, 8 pt clear of every card and its note line and 8 pt from the lanes of other output ports. A curve stays in the box between
+
 ### 2026-12-26
 
+- **22:00** `a825519` Merge pull request #30 from kosbrown/claude/ui-harness-cli (0 files)
+  - UI harness: find the terrane command without TERRANE_CLI
 - **20:48** `9847886` UI harness: find the terrane command without TERRANE_CLI (1 files)
   - Scripts that build (e2e_build_export, region_build, variants_build, the tutorial lessons) need the terrane command. The app looks for TERRANE_CLI, else a terrane next to terrane-app, and target-app/ has none. So a plain run.sh run failed these scripts with "The terrane command was not found". run.sh now does what tools/ui-golden.sh does: TERRANE_CLI when it is set, else target/release/terrane, bui
 - **19:22** `a1fbcc0` Merge pull request #29 from kosbrown/claude/release-1.0.0 (0 files)
