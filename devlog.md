@@ -161,8 +161,15 @@ What was built and when. This file is generated from the git history by `tools/d
 ## Log
 
 
+### 2026-12-27
+
+- **12:05** `499c2c9` Release pipeline: a version tag builds, tests and publishes the release (5 files)
+  - GitHub Actions makes the tar.gz, the AppImage and the Blender add-on zip with their checksums, tests the packages and attaches them to the GitHub release. The tag sets the version of the build.
+
 ### 2026-12-26
 
+- **22:00** `a825519` Merge pull request #30 from kosbrown/claude/ui-harness-cli (0 files)
+  - UI harness: find the terrane command without TERRANE_CLI
 - **20:48** `9847886` UI harness: find the terrane command without TERRANE_CLI (1 files)
   - Scripts that build (e2e_build_export, region_build, variants_build, the tutorial lessons) need the terrane command. The app looks for TERRANE_CLI, else a terrane next to terrane-app, and target-app/ has none. So a plain run.sh run failed these scripts with "The terrane command was not found". run.sh now does what tools/ui-golden.sh does: TERRANE_CLI when it is set, else target/release/terrane, bui
 - **19:22** `a1fbcc0` Merge pull request #29 from kosbrown/claude/release-1.0.0 (0 files)
