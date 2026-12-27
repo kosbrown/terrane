@@ -19,15 +19,22 @@
 //! 4. **The wires of the other inputs are safe.** A second sweep adds every node type after every
 //!    node of a finished terrain and connects its other inputs. Every such wire must go to a free
 //!    single input that is no control, must fit without a Convert node, and must add no
-//!    graph-check issue; no wire that was there is gone.
+//!    graph-check issue; no wire that was there is gone. After a selected node (Tab, the library)
+//!    this holds for the first wire too: only a wire that the user pulls goes to a control.
+//! 5. **No required input stays open when it has a clear source.** For each required input of the
+//!    new node the test looks for the source itself, by the written rule, and compares.
 //!
 //! The rules are stated here independently of `terrane_app_core::wiring` and `ops`, as a rank, so
 //! the test does not just repeat the code under test. The planted tests feed the checks a wrong
 //! offer and a wrong wire and require a failure, so the sweep cannot pass vacuously.
 
+use std::collections::BTreeMap;
+
 use terrane_app_core::guide::chains::Chains;
 use terrane_core::data::{Connect, PortKind};
-use terrane_core::graph::{Edge, GraphDoc, GraphIssue, GraphOp, GraphPatch, NodeDoc, NodeId};
+use terrane_core::graph::{
+    Edge, GraphDoc, GraphIssue, GraphOp, GraphPatch, NodeDoc, NodeId, PortRef, links,
+};
 use terrane_core::registry::Registry;
 use terrane_core::spec::NodeSpec;
 use terrane_panel_graph::model::{self, PortInfo, Side};
@@ -66,7 +73,7 @@ impl Drag {
         // a fresh document has no node with this id; insert_node only fails on a taken id
         let inserted = graph.insert_node(SOURCE_ID, NodeDoc::new(source.type_id));
         assert!(inserted.is_ok(), "cannot place {}", source.type_id);
-        let anchor = terrane_core::graph::PortRef::new(SOURCE_ID, port.id);
+        let anchor = PortRef::new(SOURCE_ID, port.id);
         let pending = match port.side {
             Side::Out => Pending::FromOutput(anchor),
             Side::In => Pending::FromInput(anchor),
@@ -205,8 +212,8 @@ fn check_offer(reg: &Registry, drag: &Drag, offered: &[&'static NodeSpec]) -> Ve
 
 /// The wire the plan must add between the dragged port and `port` of the new node `id`.
 fn expected_edge(drag: &Drag, id: NodeId, port: &str) -> Edge {
-    let new_port = terrane_core::graph::PortRef::new(id, port);
-    let anchor = terrane_core::graph::PortRef::new(SOURCE_ID, drag.port.id);
+    let new_port = PortRef::new(id, port);
+    let anchor = PortRef::new(SOURCE_ID, drag.port.id);
     let (from, to) = match drag.port.side {
         Side::Out => (anchor, new_port),
         Side::In => (new_port, anchor),
@@ -485,14 +492,205 @@ fn finished_terrain(reg: &Registry) -> GraphDoc {
     }
     for (a, ap, b, bp) in wires {
         let e = Edge {
-            from: terrane_core::graph::PortRef::new(NodeId(a), ap),
-            to: terrane_core::graph::PortRef::new(NodeId(b), bp),
+            from: PortRef::new(NodeId(a), ap),
+            to: PortRef::new(NodeId(b), bp),
             slot: 0,
         };
         g.connect(e).expect("test wire");
     }
     assert!(g.check(reg).is_empty(), "{:?}", g.check(reg));
     g
+}
+
+/// Nodes that hand their inputs on without a change: an optional input is no control there.
+const HANDS_ON: [&str; 4] = [
+    "basic.output",
+    "basic.convert",
+    "compose.placement",
+    "compose.seamless_tile",
+];
+
+/// Problems of the first wire of a node added after a selected node (`plan.ops[..first]`): the
+/// user named no input, so it may go to the primary input, but to no control and no mask input
+/// of the framework.
+fn check_selected_wire(reg: &Registry, g: &GraphDoc, first: usize, plan: &Plan) -> Vec<String> {
+    let new_id = NodeId(g.next_id);
+    let mut problems = Vec::new();
+    for op in &plan.ops[..first] {
+        let GraphOp::Connect(e) = op else { continue };
+        let Some(spec) = added_spec(reg, plan).filter(|_| e.to.node == new_id) else {
+            problems.push(format!("{e:?} is not a wire to the new node"));
+            continue;
+        };
+        let name = format!("{}: {:?} -> {}", spec.type_id, e.from, e.to.port);
+        let Some(input) = spec.input(&e.to.port) else {
+            problems.push(format!("{name} is a mask input that nobody asked for"));
+            continue;
+        };
+        let primary = spec.primary.is_some_and(|(i, _)| i == input.id);
+        let control = !input.required && makes_ground(spec);
+        if control && !primary && !HANDS_ON.contains(&spec.type_id) {
+            problems.push(format!("{name} is a control"));
+        }
+    }
+    problems
+}
+
+/// The type of the node that `plan` adds.
+fn added_spec(reg: &Registry, plan: &Plan) -> Option<&'static NodeSpec> {
+    plan.ops.iter().find_map(|op| match op {
+        GraphOp::AddNode { node, .. } => reg.spec(&node.type_id),
+        _ => None,
+    })
+}
+
+/// True for a node whose main output is a height, except the nodes that only show their inputs.
+fn makes_ground(spec: &NodeSpec) -> bool {
+    spec.category != "render"
+        && spec
+            .primary
+            .and_then(|(_, o)| spec.output(o))
+            .or(spec.outputs.first())
+            .is_some_and(|o| o.kind == PortKind::Height)
+}
+
+/// Wires from each node above the new node `id` down to it; the nodes of `start` are one away.
+fn wires_away(g: &GraphDoc, id: NodeId, start: &[NodeId]) -> BTreeMap<NodeId, usize> {
+    let mut away: BTreeMap<NodeId, usize> = start.iter().map(|s| (*s, 1)).collect();
+    away.insert(id, 0);
+    // as many rounds as nodes: every shortest way is found
+    for _ in 0..g.nodes.len() {
+        for e in &g.edges {
+            if let Some(d) = away.get(&e.to.node).map(|d| d + 1) {
+                let old = away.entry(e.from.node).or_insert(d);
+                *old = d.min(*old);
+            }
+        }
+    }
+    away.remove(&id);
+    away
+}
+
+/// The clear source of the required input `port` of the new node, by the written rule: of the
+/// outputs above the node, a Height for the first required height or number, else an output
+/// from the chains table, else one with the same label; the nearest; of two as near the one that
+/// is after the other. `None` when none or more than one is left.
+fn clear_source(
+    reg: &Registry,
+    g: &GraphDoc,
+    id: NodeId,
+    port: &str,
+    start: &[NodeId],
+) -> Option<PortRef> {
+    let spec = reg.spec(&g.nodes[&id].type_id)?;
+    let input = spec.input(port)?;
+    let away = wires_away(g, id, start);
+    let first_required = spec.inputs.iter().find(|i| i.required)?.id == port;
+    let reads_ground = first_required && matches!(input.kind, PortKind::Height | PortKind::Scalar);
+    let table = |t: &str, o: &str| {
+        Chains::builtin().chains.iter().any(|c| {
+            (c.from.type_id.as_str(), c.from.port.as_str()) == (t, o)
+                && (c.to.type_id.as_str(), c.to.port.as_str()) == (spec.type_id, port)
+        })
+    };
+    // (how well it fits, wires away, output)
+    let mut found: Vec<(u8, usize, PortRef)> = Vec::new();
+    for (n, d) in &away {
+        let from = reg.spec(&g.nodes[n].type_id)?;
+        for o in from.outputs {
+            let out = PortRef::new(*n, o.id);
+            // one output gives the same shape to two inputs of a kind: no use
+            let used = g.edges.iter().any(|e| {
+                e.to.node == id
+                    && e.from == out
+                    && spec.input(&e.to.port).is_some_and(|i| i.kind == input.kind)
+                    && e.to.port != port
+            });
+            if used || o.kind.connect_to(input.kind) == Connect::NeedsConvert {
+                continue;
+            }
+            let ground = o.kind == PortKind::Height && names_match(o.label, "Height");
+            let fit = if reads_ground && ground {
+                0
+            } else if table(from.type_id, o.id) {
+                1
+            } else if names_match(o.label, input.label) {
+                2
+            } else {
+                continue;
+            };
+            found.push((fit, *d, out));
+        }
+    }
+    let best = found.iter().map(|(f, d, _)| (*f, *d)).min()?;
+    let near: Vec<&PortRef> = found
+        .iter()
+        .filter(|(f, d, _)| (*f, *d) == best)
+        .map(|(_, _, p)| p)
+        .collect();
+    let mut last = near.iter().filter(|p| {
+        !near
+            .iter()
+            .any(|q| wires_away(g, q.node, &[]).contains_key(&p.node))
+    });
+    let one = last.next()?;
+    last.next().is_none().then(|| (**one).clone())
+}
+
+/// Required inputs of the new node that are open, or that `plan` wired after its first `first`
+/// operations to another output, although they have a [`clear_source`]. The inputs get their
+/// wires in the order of the card, so the source is looked for without the wires of this input
+/// and the ones after it. The input of Receive is not drawn and gets no wire.
+fn check_required(
+    reg: &Registry,
+    g: &GraphDoc,
+    first: usize,
+    plan: &Plan,
+    start: &[NodeId],
+) -> Vec<String> {
+    let id = NodeId(g.next_id);
+    let mut after = g.clone();
+    let patch = GraphPatch {
+        ops: plan.ops.clone(),
+    };
+    if let Err(e) = patch.apply(&mut after) {
+        return vec![format!("the plan does not apply: {e}")];
+    }
+    let Some(spec) = added_spec(reg, plan) else {
+        return vec!["the plan adds no node".into()];
+    };
+    let by_user = |port: &str| {
+        plan.ops[..first]
+            .iter()
+            .any(|op| matches!(op, GraphOp::Connect(e) if e.to == PortRef::new(id, port)))
+    };
+    spec.inputs
+        .iter()
+        .filter(|i| i.required && !i.variadic && i.kind != PortKind::Masks && !by_user(i.id))
+        .filter(|i| !links::is_hidden_input(spec.type_id, i.id))
+        .filter_map(|i| {
+            let to = PortRef::new(id, i.id);
+            let got = after.edges.iter().find(|e| e.to == to).map(|e| &e.from);
+            let mut without = after.clone();
+            let later: Vec<&str> = spec
+                .inputs
+                .iter()
+                .skip_while(|other| other.id != i.id)
+                .map(|other| other.id)
+                .filter(|port| !by_user(port))
+                .collect();
+            without
+                .edges
+                .retain(|e| e.to.node != id || !later.contains(&e.to.port.as_str()));
+            let want = clear_source(reg, &without, id, i.id, start)?;
+            (got != Some(&want)).then(|| {
+                format!(
+                    "{}: {} has {got:?}, the clear source is {want:?}",
+                    spec.type_id, i.id
+                )
+            })
+        })
+        .collect()
 }
 
 /// Problems of the wires that `plan` makes after its first `first` operations, in graph `g`.
@@ -510,11 +708,6 @@ fn check_extra_wires(reg: &Registry, g: &GraphDoc, first: usize, plan: &Plan) ->
     let before = after.clone();
     apply(&mut after, &plan.ops[first..]);
     let spec = reg.spec(&before.nodes[&new_id].type_id).expect("installed");
-    let makes_ground = spec
-        .primary
-        .and_then(|(_, o)| spec.output(o))
-        .or(spec.outputs.first())
-        .is_some_and(|o| o.kind == PortKind::Height);
     for op in &plan.ops[first..] {
         let GraphOp::Connect(e) = op else {
             problems.push(format!("{op:?} is not a new wire"));
@@ -528,7 +721,7 @@ fn check_extra_wires(reg: &Registry, g: &GraphDoc, first: usize, plan: &Plan) ->
         if input.variadic || input.kind == PortKind::Masks {
             problems.push(format!("{name} takes many wires or many masks"));
         }
-        if !input.required && makes_ground && spec.category != "render" {
+        if !input.required && makes_ground(spec) {
             problems.push(format!("{name} is a control"));
         }
         if before.edges.iter().any(|x| x.to == e.to) {
@@ -555,7 +748,7 @@ fn check_extra_wires(reg: &Registry, g: &GraphDoc, first: usize, plan: &Plan) ->
 
 /// Where a new node can go in `g`: after each node, on each wire and before each free input.
 fn places(reg: &Registry, g: &GraphDoc) -> Vec<Pending> {
-    let port = terrane_core::graph::PortRef::new;
+    let port = PortRef::new;
     let mut v: Vec<Pending> = g.edges.iter().cloned().map(Pending::Wire).collect();
     for (id, n) in &g.nodes {
         v.push(Pending::Node(*id));
@@ -587,11 +780,12 @@ fn the_other_inputs_of_every_node_get_safe_wires() {
             ops::connect_inputs(&g, &reg, &mut plan, &start);
             adds += 1;
             wires += plan.ops.len() - first;
-            problems.extend(
-                check_extra_wires(&reg, &g, first, &plan)
-                    .into_iter()
-                    .map(|p| format!("{pending:?}: {p}")),
-            );
+            let mut found = check_extra_wires(&reg, &g, first, &plan);
+            found.extend(check_required(&reg, &g, first, &plan, &start));
+            if matches!(pending, Pending::Node(_)) {
+                found.extend(check_selected_wire(&reg, &g, first, &plan));
+            }
+            problems.extend(found.into_iter().map(|p| format!("{pending:?}: {p}")));
         }
     }
     eprintln!("quick-add sweep: {adds} adds to a terrain, {wires} more wires");
@@ -610,11 +804,59 @@ fn a_planted_wire_to_a_control_fails_the_check() {
     ops::connect_inputs(&g, &reg, &mut plan, &[NodeId(2)]);
     assert_eq!(plan.ops.len(), first, "every other input is a control");
     plan.ops.push(GraphOp::Connect(Edge {
-        from: terrane_core::graph::PortRef::new(NodeId(9), "hardness"),
-        to: terrane_core::graph::PortRef::new(NodeId(g.next_id), "hardness"),
+        from: PortRef::new(NodeId(9), "hardness"),
+        to: PortRef::new(NodeId(g.next_id), "hardness"),
         slot: 0,
     }));
     let problems = check_extra_wires(&reg, &g, first, &plan);
     assert_eq!(problems.len(), 1, "{problems:?}");
     assert!(problems[0].contains("is a control"), "{problems:?}");
+}
+
+#[test]
+fn a_planted_control_after_a_selected_node_fails_the_check() {
+    let reg = shipping_registry();
+    let g = finished_terrain(&reg);
+    // Slope is selected; a wire pulled from its mask may go to Hardness, a selected node may not
+    let pull = Pending::FromOutput(PortRef::new(NodeId(7), "mask"));
+    for (new, input) in [
+        ("erosion.hydraulic_erosion", "hardness"),
+        ("basic.blur", "fx.mask"),
+    ] {
+        let plan = ops::plan_add(&g, &reg, new, DROP_POS, &pull).expect("a mask fits");
+        assert!(
+            matches!(&plan.ops[1], GraphOp::Connect(e) if e.to.port == input),
+            "{:?}",
+            plan.ops
+        );
+        let problems = check_selected_wire(&reg, &g, plan.ops.len(), &plan);
+        assert_eq!(problems.len(), 1, "{problems:?}");
+    }
+}
+
+#[test]
+fn a_planted_open_input_with_a_clear_source_fails_the_check() {
+    let reg = shipping_registry();
+    let g = finished_terrain(&reg);
+    // Palette Map (4) reads Water Bodies (3) and Hydraulic Erosion (1)
+    let start = [NodeId(4)];
+    let after = Pending::Node(start[0]);
+    let mut plan = ops::plan_add(&g, &reg, "render.light_bake", DROP_POS, &after)
+        .expect("Light Bake after Palette Map");
+    let first = plan.ops.len();
+    let open = check_required(&reg, &g, first, &plan, &start);
+    assert_eq!(open.len(), 1, "{open:?}");
+    assert!(open[0].contains("height has None"), "{open:?}");
+    let mut wrong = plan.clone();
+    wrong.ops.push(GraphOp::Connect(Edge {
+        from: PortRef::new(NodeId(1), "height"),
+        to: PortRef::new(NodeId(g.next_id), "height"),
+        slot: 0,
+    }));
+    assert_eq!(check_required(&reg, &g, first, &wrong, &start).len(), 1);
+    ops::connect_inputs(&g, &reg, &mut plan, &start);
+    assert_eq!(
+        check_required(&reg, &g, first, &plan, &start),
+        Vec::<String>::new()
+    );
 }
