@@ -163,6 +163,10 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-27
 
+- **21:05** `caaff98` Changelog: which source and which inputs a new node uses (1 files)
+- **21:05** `0a121a7` UI script autowire: Light Bake after Palette Map, Hydraulic Erosion after a mask (1 files)
+- **20:07** `4106f09` Quick-add sweep: check the first wire of a selected node and the open required inputs (1 files)
+- **20:06** `004183f` Wiring rules: the later of two near sources, and no control from a selected node (2 files)
 - **18:13** `2bf7bb7` UI script autowire: the full text of the message (1 files)
 - **18:13** `6baa9f2` Graph: a node added with Tab does not cover the selected card (2 files)
 - **16:59** `bbfcbfc` Docs: a new node connects its inputs (6 files)
