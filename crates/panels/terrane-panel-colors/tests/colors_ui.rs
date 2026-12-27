@@ -221,3 +221,37 @@ fn scrolling_every_palette_stays_under_the_frame_budget() {
         assert!(mean < 8.0, "mean {mean:.2} ms");
     }
 }
+
+/// Browse... asks through the shared file question of the app: the sheet waits behind it, comes
+/// back with the chosen picture read, and stays after a cancel.
+#[test]
+fn browse_goes_through_the_shared_file_question() {
+    let d = tempfile::tempdir().unwrap();
+    let ctx = Context::default();
+    let mut c = colors_core(d.path(), &ctx);
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let script = format!(
+        r#"{{"click": {{"label": "New from image...", "role": "button"}}}}
+{{"wait": {{"until": {{"label": "New from Image", "role": "sheet"}}}}, "timeout": 5}}
+{{"click": {{"label": "Image file", "role": "text_field"}}}}
+{{"type": "{}/none.png"}}
+{{"click": {{"label": "Browse...", "role": "button"}}}}
+{{"wait": {{"until": {{"label": "bands.png", "role": "row"}}}}, "timeout": 5}}
+{{"wait": {{"frames": 2}}}}
+{{"assert": {{"not": {{"label": "New from Image", "role": "sheet"}}}}}}
+{{"click": {{"label": "Cancel", "role": "button"}}}}
+{{"wait": {{"until": {{"label": "New from Image", "role": "sheet"}}}}, "timeout": 5}}
+{{"assert": {{"state": "/panels/sidebar/colors/image_colors", "eq": null}}}}
+{{"click": {{"label": "Browse...", "role": "button"}}}}
+{{"wait": {{"until": {{"label": "bands.png", "role": "row"}}}}, "timeout": 5}}
+{{"click": {{"label": "bands.png", "role": "row"}}}}
+{{"click": {{"label": "Open", "role": "button"}}}}
+{{"wait": {{"until": {{"state": "/panels/sidebar/colors/image_colors", "ge": 3}}}}, "timeout": 20}}
+{{"assert": {{"label": "New from Image", "role": "sheet"}}}}
+"#,
+        fixtures.display()
+    );
+    let mut r = runner(&script, d.path());
+    let (code, h) = drive(&ctx, &mut c, &mut r, 40_000);
+    assert_eq!(code, 0, "{:#?}\n{:?}", h.log, r.failure());
+}
