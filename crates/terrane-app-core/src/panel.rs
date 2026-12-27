@@ -11,7 +11,7 @@ use std::fmt;
 use std::path::PathBuf;
 
 use egui::Ui;
-use terrane_ui_kit::widgets::toast::Toasts;
+use terrane_ui_kit::widgets::toast::{ToastEvent, Toasts};
 
 use crate::ctx::{GpuHandles, HostInfo, HostRequests};
 use crate::file_browser::{FileBrowser, FileChoice};
@@ -169,6 +169,11 @@ impl fmt::Debug for Extensions {
             .finish()
     }
 }
+
+/// What the user did with toasts in the last pass, kept in [`Extensions`] for the panel that
+/// pushed the toast with actions. Each pass replaces it.
+#[derive(Clone, Debug, Default)]
+pub struct ToastEvents(pub Vec<ToastEvent>);
 
 /// Messages that panels post for the status bar (kept in [`Extensions`]), one per posting
 /// panel. A panel posts (or clears) its message each pass it draws; the status bar shows a

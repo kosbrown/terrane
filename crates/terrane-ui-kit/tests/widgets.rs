@@ -86,7 +86,7 @@ fn toast_close_and_action_events() {
     h.run_ok();
     assert_eq!(
         h.state().events.last(),
-        Some(&toast::ToastEvent::Action(build))
+        Some(&toast::ToastEvent::Action(build, 0))
     );
     assert!(h.state().toasts.is_empty());
 }
