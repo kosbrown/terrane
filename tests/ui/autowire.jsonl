@@ -80,6 +80,39 @@
 {"wait": {"until": {"state": "/doc/nodes", "eq": 7}}, "timeout": 5}
 {"assert": {"all": [{"state": "/doc/edges", "eq": 8}, {"state": "/history/undo_label", "eq": "Add Blur"}]}}
 {"key": "Ctrl+Z"}
+{"caption": "Light Bake after Palette Map reads the ground of Water Bodies, the later of two", "seconds": 2}
+{"click": {"node": 4, "uv": [0.5, 0.06]}}
+{"wait": {"until": {"state": "/selection/nodes", "eq": [4]}}, "timeout": 5}
+{"key": "Tab"}
+{"wait": {"until": {"state": "/panels/graph/quick_add", "eq": ""}}, "timeout": 5}
+{"type": "Light Bake"}
+{"wait": {"frames": 2}}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 7}}, "timeout": 5}
+{"assert": {"all": [{"state": "/doc/edges", "eq": 10}, {"state": "/history/undo_label", "eq": "Add Light Bake"}, {"state": "/panels/graph/message", "eq": "Connected: Height, Color."}]}}
+{"wait": {"frames": 5}}
+{"screenshot": "autowire_bake_dark.png"}
+{"key": "Ctrl+Z"}
+{"caption": "Hydraulic Erosion after a mask: Hardness stays open", "seconds": 2}
+{"click": {"node": 0, "uv": [0.5, 0.06]}}
+{"wait": {"until": {"state": "/selection/nodes", "eq": [0]}}, "timeout": 5}
+{"key": "Tab"}
+{"wait": {"until": {"state": "/panels/graph/quick_add", "eq": ""}}, "timeout": 5}
+{"type": "Slope"}
+{"wait": {"frames": 2}}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 7}}, "timeout": 5}
+{"assert": {"state": "/doc/edges", "eq": 9}}
+{"key": "Tab"}
+{"wait": {"until": {"state": "/panels/graph/quick_add", "eq": ""}}, "timeout": 5}
+{"type": "Hydraulic Erosion"}
+{"wait": {"frames": 2}}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 8}}, "timeout": 5}
+{"assert": {"all": [{"state": "/doc/edges", "eq": 10}, {"state": "/history/undo_label", "eq": "Add Hydraulic Erosion"}]}, "comment": "only Height, from Landform"}
+{"key": "Ctrl+Z"}
+{"key": "Ctrl+Z"}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 6}, {"state": "/doc/edges", "eq": 8}]}}
 {"caption": "Undo each add: its wires go with it", "seconds": 2}
 {"key": "Ctrl+Z"}
 {"assert": {"state": "/history/undo_label", "eq": "Add Water Tint"}}
