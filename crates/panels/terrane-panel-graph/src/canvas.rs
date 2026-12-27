@@ -1206,12 +1206,34 @@ impl GraphPanel {
             quick_add::Outcome::Pick(type_id) => {
                 let size = new_card_size(app, reg, type_id);
                 let g = &app.doc.project.graph;
-                let plan = ops::plan_add(g, reg, type_id, qa.pos, &qa.pending);
+                let pos = self.add_pos(app, reg, &qa, size);
+                let plan = ops::plan_add(g, reg, type_id, pos, &qa.pending);
                 let start = ops::start_nodes(g, &qa.pending);
                 if self.apply_add(app, reg, plan, type_id, start) {
-                    self.reveal_head(rect, size, model::snap(qa.pos));
+                    self.reveal_head(rect, size, model::snap(pos));
                 }
             }
+        }
+    }
+
+    /// Where a node from quick-add goes: the place where the list opened. A node after the
+    /// selected one goes to the right of it when its card would cover another card there (Tab
+    /// with the pointer still on the selected card).
+    fn add_pos(&self, app: &AppState, reg: &Registry, qa: &QuickAdd, size: [f32; 2]) -> [f32; 2] {
+        let Pending::Node(n) = qa.pending else {
+            return qa.pos;
+        };
+        let g = &app.doc.project.graph;
+        let geo = self.geo(app);
+        let p = model::snap(qa.pos);
+        let card = [p[0], p[1], p[0] + size[0], p[1] + size[1]];
+        let covers = |(id, o): (&NodeId, &terrane_core::graph::NodeDoc)| {
+            model::overlaps(geo.card_rect(*id, o), card)
+        };
+        if g.nodes.iter().any(covers) {
+            hints::next_pos(g, reg, self.previews.modes(), n)
+        } else {
+            qa.pos
         }
     }
 
