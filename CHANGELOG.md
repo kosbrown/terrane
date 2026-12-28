@@ -4,17 +4,10 @@ All notable changes to Terrane are in this file. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version numbers follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## 1.1.1 - 2026-12-28
+## 1.1.2 - 2026-12-28
 
 ### Added
 
-- **Update check.** When the app starts, it asks GitHub (at most once a day) whether a newer
-  version exists, and offers it. Nothing is downloaded before you press **Update**. Update
-  downloads the new version, checks its SHA-256 and installs it next to the present one; then
-  **Restart** starts it. "Skip this version" and "Later" are there too. A build from source and
-  an install in a read-only folder open the release page instead. Help > Check for updates and the
-  button in Help > About Terrane ask at any time. Settings > Appearance > Check for updates at start
-  turns the check off. Versions 1.0.0 and 1.0.1 do not have this check: install 1.1.1 by hand.
 - **Why a node failed.** The properties of a failed node now say why it has no result and how to
   fix it, in plain words. Open "Why it failed" to see what, where, when, why and how to fix.
   "Copy details" copies this text for a problem report. A file name in the message is copied too.
@@ -22,15 +15,10 @@ All notable changes to Terrane are in this file. The format follows
 - **Side view for the sea level.** With no node selected, the properties show the terrain from the
   side under **Sea level**. A line shows where the sea level is, with its height and the percentile
   of the terrain below it. Drag the line to set the sea level. The arrow keys move it too.
-- **Browse... in the Reference overlay.** The picture can be chosen in a dialog too.
-- **Choose folder... in the Build tab.** The output folder of a build can be chosen in a dialog.
+- **Check for updates in Help > About Terrane.** The button asks for a newer version at any time.
 
 ### Changed
 
-- **File dialogs of the desktop.** Open, save, import, export and every folder choice now use the
-  file dialog of your desktop (GNOME, KDE and others, through the desktop portal). The app keeps
-  working while the dialog is open. When the desktop portal is missing or fails, the app uses its
-  own file browser; `TERRANE_FILE_DIALOGS=builtin` always uses it.
 - **A new node connects all its inputs that have one clear source.** Before, a new node got one
   wire. Now Palette Map added after Water Bodies also gets the Flow of Hydraulic Erosion, and
   Water Tint added after Palette Map also gets the water depth and the water type. This works for
@@ -49,14 +37,38 @@ All notable changes to Terrane are in this file. The format follows
 
 ### Fixed
 
-- **Tidy layout** does not put wires under the node cards any more. The wires go around the cards,
-  also when you move a card.
 - Nodes do not stay on "Computing" after a preview that failed.
 - One missing input gives one row in the Issues list, not two.
 - A node that you repair does not keep its old error, also when you view another node.
 - A node does not name a failed node any more when you remove the wire between them.
 - A node that fails at more than one preview resolution gives one row in the Issues list.
 - The message for a preview that cannot run does not show internal text any more.
+
+## 1.1.1 - 2026-12-27
+
+### Added
+
+- **Update check.** When the app starts, it asks GitHub (at most once a day) whether a newer
+  version exists, and offers it. Nothing is downloaded before you press **Update**. Update
+  downloads the new version, checks its SHA-256 and installs it next to the present one; then
+  **Restart** starts it. "Skip this version" and "Later" are there too. A build from source and
+  an install in a read-only folder open the release page instead. Help > Check for updates asks at
+  any time. Settings > Appearance > Check for updates at start turns the check off. Versions 1.0.0
+  and 1.0.1 do not have this check: install a newer version by hand.
+- **Browse... in the Reference overlay.** The picture can be chosen in a dialog too.
+- **Choose folder... in the Build tab.** The output folder of a build can be chosen in a dialog.
+
+### Changed
+
+- **File dialogs of the desktop.** Open, save, import, export and every folder choice now use the
+  file dialog of your desktop (GNOME, KDE and others, through the desktop portal). The app keeps
+  working while the dialog is open. When the desktop portal is missing or fails, the app uses its
+  own file browser; `TERRANE_FILE_DIALOGS=builtin` always uses it.
+
+### Fixed
+
+- **Tidy layout** does not put wires under the node cards any more. The wires go around the cards,
+  also when you move a card.
 
 ## 1.0.1 - 2026-12-27
 
