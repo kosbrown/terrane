@@ -163,6 +163,8 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-28
 
+- **17:24** `3a1bc23` Suggestions under the selected node: buttons, dotted wires and menu entries (17 files)
+  - The area under the card has the groups Connect from, Add next, Connect to, or Open Build tab. Dotted wires show the suggested connections. The card menu has the same entries, also from the keyboard, where it opens at the card. A new node comes into view with its suggestions. A lesson shows only Add next.
 - **16:36** `3224ccc` Suggestions for a node: rules in the wiring module, defaults in the chains table (6 files)
   - Wiring::suggestions gives the groups Connect from, Add next, Connect to and Open Build tab for a node; connect_to and connect_from give them for one port. The chains table has a default next step for each kind of data, so that every node type has one. No user interface yet.
 - **07:38** `edf0135` Merge pull request #40 from kosbrown/claude/release-1.1.2 (0 files)
