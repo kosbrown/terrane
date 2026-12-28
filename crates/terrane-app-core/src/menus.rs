@@ -9,7 +9,7 @@
 
 use egui::Ui;
 use terrane_ui_kit::fonts::TextRole;
-use terrane_ui_kit::hit::{HitExt, HitRole};
+use terrane_ui_kit::hit::{HitExt, HitRegistry, HitRole};
 use terrane_ui_kit::widgets::sheet::{Sheet, SheetButtonRole};
 
 use crate::action::{Action, Menu, ViewLayer, info};
@@ -17,7 +17,23 @@ use crate::dispatch::{answer_confirm, is_enabled};
 use crate::keymap::Keymap;
 use crate::layout::Maximized;
 use crate::panel::{AppCtx, Panel, PanelId, Slot};
-use crate::state::AppState;
+use crate::state::{AppState, UiState};
+
+/// The pane that the context menu keys (Menu, Shift+F10) are for while no widget has the
+/// keyboard focus: the canvas under the pointer, else the one that was used last, else the pane
+/// chosen with F6. Both canvases ask here, so only one of them opens its menu. `None` while a
+/// sheet is open. It copies the hit registry, so ask only when a key was pressed.
+pub fn menu_pane(ctx: &egui::Context, ui: &UiState) -> Option<&'static str> {
+    if ctx.memory(|m| m.top_modal_layer().is_some()) {
+        return None;
+    }
+    let under = ctx.pointer_hover_pos().and_then(|p| {
+        let reg = HitRegistry::frame(ctx);
+        let is_under = |n: &&str| reg.pane(n).is_some_and(|e| e.rect.contains(p));
+        ["viewport", "editor"].into_iter().find(is_under)
+    });
+    Some(under.or(ui.used_canvas).unwrap_or(ui.pane_name()))
+}
 
 /// Project setting where the viewport saves its view options (its layers among them).
 pub const VIEWPORT_VIEW_KEY: &str = "viewport.view";
@@ -486,6 +502,51 @@ mod tests {
         {
             assert!(seen.contains(i.id), "{} is in no menu", i.id);
         }
+    }
+
+    #[test]
+    fn the_menu_keys_are_for_the_canvas_in_use() {
+        use egui::{Event, RawInput, Rect, pos2, vec2};
+        use terrane_ui_kit::hit::HitEntry;
+        let ctx = egui::Context::default();
+        let mut st = AppState::default();
+        let ask = |ui: &UiState, x: f32, sheet: bool| {
+            let mut found = None;
+            for _ in 0..2 {
+                let raw = RawInput {
+                    screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(900.0, 300.0))),
+                    events: vec![Event::PointerMoved(pos2(x, 100.0))],
+                    ..Default::default()
+                };
+                let mut out = ctx.run_ui(raw, |panel| {
+                    for (i, name) in ["viewport", "editor", "inspector"].into_iter().enumerate() {
+                        let at = pos2(300.0 * i as f32, 0.0);
+                        let rect = Rect::from_min_size(at, vec2(300.0, 300.0));
+                        let pane = HitEntry::new(name, HitRole::Pane, rect);
+                        HitRegistry::register(panel.ctx(), pane.with_pane(name));
+                    }
+                    if sheet {
+                        egui::Modal::new(egui::Id::unique("sheet"))
+                            .show(panel.ctx(), |ui| ui.label("Sheet"));
+                    }
+                    found = menu_pane(panel.ctx(), ui);
+                });
+                out.textures_delta.clear();
+            }
+            found
+        };
+        let (viewport, editor, inspector) = (100.0, 400.0, 700.0);
+        // the canvas under the pointer, else the pane of F6
+        assert_eq!(ask(&st.ui, inspector, false), Some("viewport"));
+        assert_eq!(ask(&st.ui, editor, false), Some("editor"));
+        // after a click in the graph
+        st.ui.used_canvas = Some("editor");
+        assert_eq!(ask(&st.ui, inspector, false), Some("editor"));
+        assert_eq!(ask(&st.ui, viewport, false), Some("viewport"));
+        // F6 wins over the click
+        st.ui.go_to_pane(1);
+        assert_eq!(ask(&st.ui, inspector, false), Some("viewport"));
+        assert_eq!(ask(&st.ui, editor, true), None, "a sheet is open");
     }
 
     #[test]

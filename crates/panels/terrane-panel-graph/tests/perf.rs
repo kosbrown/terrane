@@ -340,3 +340,59 @@ fn a_300_node_graph_stays_under_3_ms_of_ui_time_per_frame() {
         }
     }
 }
+
+/// The target of a menu that was closed asks for no suggestions while a card moves.
+#[test]
+fn a_closed_card_menu_makes_no_suggestions() {
+    let mut reg = common::registry(true);
+    terrane_pack_trial::register(&mut reg);
+    let mut app = AppState::new(Arc::new(reg));
+    app.doc = Document::from_project(graph(), None);
+    let ctx = Context::default();
+    let mut panel = GraphPanel::new();
+    let frame = |app: &mut AppState, panel: &mut GraphPanel, events: Vec<Event>| {
+        let raw = RawInput {
+            screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1280.0, 640.0))),
+            events,
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(raw, |ui| panel.canvas_ui(ui, app));
+        out.textures_delta.clear();
+    };
+    frame(&mut app, &mut panel, vec![]);
+    panel.set_view(View {
+        pan: vec2(0.0, 0.0),
+        zoom: 1.0,
+    });
+    let at = pos2(80.0, 10.0);
+    let button = |pressed| Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Secondary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    frame(&mut app, &mut panel, vec![Event::PointerMoved(at)]);
+    frame(&mut app, &mut panel, vec![button(true)]);
+    frame(&mut app, &mut panel, vec![button(false)]);
+    frame(&mut app, &mut panel, vec![]);
+    assert!(app.selection.primary().is_some(), "the menu of a card");
+    assert!(panel.suggestions_made() > 0);
+    let escape = Event::Key {
+        key: egui::Key::Escape,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    frame(&mut app, &mut panel, vec![escape]);
+    app.selection.clear();
+    frame(&mut app, &mut panel, vec![Event::PointerGone]);
+    let before = panel.suggestions_made();
+    for i in 0..10 {
+        let edit = Edit::MoveNodes(vec![(NodeId(42), [448.0 + 16.0 * i as f32, 320.0])]);
+        app.commit(Transaction::new("Move nodes").with(edit))
+            .expect("the card moves");
+        frame(&mut app, &mut panel, vec![]);
+    }
+    assert_eq!(panel.suggestions_made(), before);
+}

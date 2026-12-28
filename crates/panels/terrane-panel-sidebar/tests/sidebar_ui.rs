@@ -333,6 +333,7 @@ fn a_node_preset_is_found_and_inserted_from_the_keyboard() {
     let nodes = c.app().doc.project.graph.nodes.len();
     let undo = c.app().history.len();
     let text = r#"
+{"scroll": {"at": {"pane": "editor"}, "delta": [0, -3000]}, "comment": "the cards leave the view"}
 {"key": "Ctrl+F"}
 {"wait": {"until": {"target": {"label": "Find a node", "role": "search"}, "focused": true}}, "timeout": 5}
 {"type": "smooth twice"}
@@ -347,6 +348,12 @@ fn a_node_preset_is_found_and_inserted_from_the_keyboard() {
     for _ in 0..2 {
         frame(&ctx, &mut c, window_of(1600.0, 1000.0));
     }
+    // the new card came into the view of the graph
+    let last = c.app().selection.primary().expect("the last node");
+    let reg = HitRegistry::frame(&ctx);
+    let pane = reg.pane("editor").expect("graph pane").rect;
+    let card = reg.node(last.0).expect("the new card is drawn").rect;
+    assert!(pane.expand(0.5).contains_rect(card), "{card:?} in {pane:?}");
     let g = &c.app().doc.project.graph;
     assert_eq!(g.nodes.len(), nodes + 2);
     assert_eq!(c.app().history.len(), undo + 1, "one undo step");

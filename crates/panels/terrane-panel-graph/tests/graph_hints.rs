@@ -862,6 +862,135 @@ fn the_keyboard_reaches_the_suggestions_in_the_card_menu() {
     );
 }
 
+fn menu_items(ctx: &Context) -> Vec<String> {
+    let reg = HitRegistry::frame(ctx);
+    let items = reg.by_role(HitRole::MenuItem);
+    items.iter().map(|e| e.label.clone()).collect()
+}
+
+fn move_pointer(ctx: &Context, c: &mut AppCore, at: Pos2) {
+    let mut raw = window();
+    raw.events.push(egui::Event::PointerMoved(at));
+    frame(ctx, c, raw);
+    frames(ctx, c, 2);
+}
+
+#[test]
+fn the_menu_keys_work_with_the_pointer_on_a_chip_or_in_another_pane() {
+    let d = tempfile::tempdir().unwrap();
+    let ctx = Context::default();
+    let menu = r#"{"key": "Shift+F10"}
+{"wait": {"frames": 3}}
+"#;
+    let connect = |c: &AppCore| c.app().selection.primary().is_some();
+    // only a pointer that rests on a chip: nothing was pressed in the graph
+    let mut c = placed_core(d.path(), &ctx, &PAIR, Some(0));
+    let chip = chips(&ctx)[0].center();
+    move_pointer(&ctx, &mut c, chip);
+    run(&ctx, &mut c, d.path(), menu);
+    let items = menu_items(&ctx);
+    assert!(items.iter().any(|i| i == "Connect to"), "{items:?}");
+
+    // a node added from another pane, where the pointer stays
+    for (at, opens) in [("inspector", true), ("sidebar", true), ("viewport", false)] {
+        let ctx = Context::default();
+        let mut c = placed_core(d.path(), &ctx, &PAIR, None);
+        let other = HitRegistry::frame(&ctx).pane(at).expect(at).rect;
+        move_pointer(&ctx, &mut c, other.center());
+        c.app_mut().queue(Action::InsertNode {
+            type_id: "landform.plane".into(),
+            pos: Some([0.0, 400.0]),
+        });
+        frames(&ctx, &mut c, 4);
+        assert!(connect(&c));
+        run(&ctx, &mut c, d.path(), menu);
+        let items = menu_items(&ctx);
+        let open = items.iter().any(|i| i == "Add next");
+        assert_eq!(open, opens, "{at}: {items:?}");
+    }
+}
+
+#[test]
+fn the_menu_keys_without_a_selection_open_the_menu_of_the_graph() {
+    let d = tempfile::tempdir().unwrap();
+    let ctx = Context::default();
+    let mut c = placed_core(d.path(), &ctx, &PAIR, None);
+    run(
+        &ctx,
+        &mut c,
+        d.path(),
+        r#"{"click": {"node": 0, "uv": [0.5, 0.06]}, "button": "secondary"}
+{"wait": {"until": {"label": "Connect to", "role": "menu_item"}}, "timeout": 5}
+{"key": "Escape"}
+{"wait": {"frames": 3}}
+{"click": {"pane": "editor", "uv": [0.9, 0.94]}}
+{"assert": {"state": "/selection/nodes", "eq": []}}
+{"key": "Shift+F10"}
+{"wait": {"frames": 3}}
+"#,
+    );
+    let items = menu_items(&ctx);
+    assert!(items.iter().any(|i| i == "Frame All"), "{items:?}");
+    assert!(!items.iter().any(|i| i == "Connect to"), "{items:?}");
+}
+
+#[test]
+fn the_wheel_and_the_middle_button_move_the_graph_from_the_suggestions_too() {
+    let d = tempfile::tempdir().unwrap();
+    let ctx = Context::default();
+    let mut c = placed_core(d.path(), &ctx, &PAIR, Some(0));
+    let view = |c: &mut AppCore| {
+        let g = state_json(c, false)["panels"]["graph"].clone();
+        (g["pan"].clone(), g["zoom"].clone())
+    };
+    let chip = r#"{"label": "Connect to: Hydraulic Erosion, Height", "role": "button"}"#;
+    let start = view(&mut c);
+    let scroll = format!(r#"{{"scroll": {{"at": {chip}, "delta": [0, -20]}}}}"#);
+    run(&ctx, &mut c, d.path(), &scroll);
+    frames(&ctx, &mut c, 20);
+    let scrolled = view(&mut c);
+    assert_ne!(scrolled.0, start.0, "the wheel");
+    // the drag goes on after the area is hidden
+    let pan = |c: &AppCore| {
+        let r = HitRegistry::frame(&ctx).node(0).expect("card").rect;
+        assert_eq!(c.app().selection.primary(), Some(NodeId(0)));
+        r.min
+    };
+    let before = pan(&c);
+    let from = chips(&ctx)[0].center();
+    move_pointer(&ctx, &mut c, from);
+    let button = |at: Pos2, pressed: bool| egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Middle,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let send = |c: &mut AppCore, e: egui::Event| {
+        let mut raw = window();
+        raw.events.push(e);
+        frame(&ctx, c, raw);
+    };
+    send(&mut c, button(from, true));
+    for i in 1..=5 {
+        let at = from + egui::vec2(8.0, -4.0) * i as f32;
+        send(&mut c, egui::Event::PointerMoved(at));
+    }
+    send(&mut c, button(from + egui::vec2(40.0, -20.0), false));
+    frames(&ctx, &mut c, 3);
+    let moved = pan(&c) - before;
+    assert!(
+        (moved - egui::vec2(40.0, -20.0)).length() < 1.0,
+        "{moved:?}"
+    );
+    assert!(!chips(&ctx).is_empty(), "the suggestions are back");
+    // Ctrl + wheel
+    let zoom = view(&mut c).1;
+    let at = chips(&ctx)[0].center();
+    move_pointer(&ctx, &mut c, at);
+    send(&mut c, egui::Event::Zoom(1.2));
+    assert_ne!(view(&mut c).1, zoom, "the zoom");
+}
+
 #[test]
 fn every_connect_suggestion_is_one_plain_wire() {
     let reg = all_nodes();

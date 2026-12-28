@@ -18,7 +18,7 @@ use egui::{Align2, Color32, Pos2, Rect, RectAlign, Sense, Stroke, Ui, Vec2, pos2
 use terrane_app_core::wiring::{Group, Step, Suggestion};
 use terrane_ui_kit::fonts::TextRole;
 use terrane_ui_kit::theme::tokens;
-use terrane_ui_kit::tokens::metrics;
+use terrane_ui_kit::tokens::{Tokens, contrast_ratio, metrics, mix};
 
 use crate::hints::{CHIP_H, TARGET_H, button_at};
 
@@ -32,9 +32,15 @@ const MAX_TEXT_W: f32 = 220.0;
 const CAPTION_H: f32 = 24.0;
 /// The area keeps at least this much of its width under its card.
 const TOUCH: f32 = 24.0;
+/// The area can pass the top and the bottom of the graph by this much: a view that puts it
+/// exactly at the edge is a part of a point off after the zoom.
+const EDGE: f32 = 0.5;
 /// Dots of a ghost wire (screen points): much shorter than the dashes of a hidden Send link.
 const DOT: f32 = 2.0;
 const DOT_GAP: f32 = 5.0;
+
+/// The least contrast of a ghost wire on the canvas (WCAG, for graphics).
+const GHOST_CONTRAST: f32 = 3.0;
 
 /// How the chips stand.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -150,7 +156,8 @@ fn overlap(a: Rect, b: Rect) -> bool {
 /// (`can_move`) goes left past a card in its way.
 pub fn fit(canvas: Rect, card: Rect, size: Vec2, can_move: bool, others: &[Rect]) -> Option<Rect> {
     let top = card.bottom();
-    if size.x > canvas.width() || top < canvas.top() || top + size.y > canvas.bottom() {
+    if size.x > canvas.width() || top < canvas.top() - EDGE || top + size.y > canvas.bottom() + EDGE
+    {
         return None;
     }
     let mut x = card.left().clamp(canvas.left(), canvas.right() - size.x);
@@ -278,14 +285,36 @@ pub struct Picked {
     pub hovered: Option<Suggestion>,
 }
 
+/// The layer of the area.
+pub fn layer() -> egui::LayerId {
+    egui::LayerId::new(
+        egui::Order::Middle,
+        egui::Id::unique("terrane-graph-suggestions"),
+    )
+}
+
+/// The colour of a ghost wire on the canvas: the kind colour at `strength`, or as much darker
+/// (lighter in the dark theme) as [`GHOST_CONTRAST`] needs. The light kind colours are for
+/// whole wires; dots in them are lost between the dots of the grid.
+pub fn ghost_color(t: &Tokens, kind: Color32, strength: f32) -> Color32 {
+    let enough = |c: &Color32| contrast_ratio(*c, t.canvas) >= GHOST_CONTRAST;
+    let soft = mix(t.canvas, kind, strength);
+    let stronger = (0..=20).map(|i| mix(kind, t.text, i as f32 / 20.0));
+    std::iter::once(soft)
+        .chain(stronger)
+        .find(enough)
+        .unwrap_or(t.text)
+}
+
 /// Draw the chips of `groups` at `place`. Each chip is a button in the Tab order with the name of
 /// its suggestion ([`Suggestion::name`]).
 pub fn show(ui: &Ui, place: &Place, sizes: &[GroupSize], groups: &[Group]) -> Picked {
     let t = tokens(ui.ctx());
     let mut picked = Picked::default();
     let mut focused = None;
-    egui::Area::new(egui::Id::unique("terrane-graph-suggestions"))
-        .order(egui::Order::Middle)
+    let layer = layer();
+    egui::Area::new(layer.id)
+        .order(layer.order)
         .fixed_pos(place.rect.min)
         .constrain(false)
         .show(ui.ctx(), |ui| {
@@ -510,6 +539,43 @@ mod tests {
             }
         }
         assert!(found > 2000, "{found}");
+    }
+
+    #[test]
+    fn a_view_that_shows_the_area_at_its_edge_has_room_for_it() {
+        use crate::view::View;
+        // the graph is lower than the card with one row
+        let canvas = Rect::from_min_size(pos2(412.0, 610.0), vec2(700.0, 150.0));
+        let area = vec2(400.0, TARGET_H);
+        for zoom in [0.5, 0.64, 0.8, 1.0, 1.25, 1.5625, 1.953_125] {
+            for i in 0..500 {
+                let (x, y) = (i as f32 * 16.0 - 3000.0, i as f32 * 48.0 - 9000.0);
+                let card = [x, y, x + 168.0, y + 330.0];
+                let mut v = View {
+                    pan: vec2(0.3 * i as f32, 0.7),
+                    zoom,
+                };
+                v.reveal_low(canvas, [x, y, card[2], card[3] + area.y / zoom]);
+                let on_screen = v.rect_to_screen(canvas, card);
+                let place = fit(canvas, on_screen, area, true, &[]);
+                assert!(place.is_some(), "{on_screen:?} at zoom {zoom}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_ghost_wire_has_contrast_in_both_themes() {
+        use terrane_core::data::PortKind::*;
+        for t in [Tokens::dark(), Tokens::light()] {
+            for k in [Height, Mask, Scalar, Vector2, Color, Path, Points, Masks] {
+                let kind = crate::model::kind_color(&t, k);
+                for strength in [0.7, 1.0] {
+                    let c = ghost_color(&t, kind, strength);
+                    let ratio = contrast_ratio(c, t.canvas);
+                    assert!(ratio >= 3.0, "{k:?} at {strength}: {ratio}");
+                }
+            }
+        }
     }
 
     #[test]

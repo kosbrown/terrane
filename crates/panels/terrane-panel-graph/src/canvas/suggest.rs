@@ -8,7 +8,7 @@ use std::cell::OnceCell;
 use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
-use egui::{CornerRadius, Rect, Shape, Stroke, StrokeKind, Ui};
+use egui::{CornerRadius, Rect, Shape, Stroke, StrokeKind, Ui, vec2};
 use terrane_app_core::action::Action;
 use terrane_app_core::state::AppState;
 use terrane_app_core::wiring::{self, Group, GroupKind, Step, Suggestion, Wiring};
@@ -17,7 +17,7 @@ use terrane_core::graph::{Edge, GraphDoc, NodeDoc, NodeId, PortRef, links};
 use terrane_core::registry::Registry;
 use terrane_ui_kit::tokens::{Tokens, metrics};
 
-use super::{Gesture, GraphPanel, MIN_CHROME_ZOOM};
+use super::{Gesture, GraphPanel, MIN_CHROME_ZOOM, PORT_HIT};
 use crate::card_preview::PreviewModes;
 use crate::hints::{self, StartPick};
 use crate::model::{self, Geometry, Side};
@@ -29,10 +29,26 @@ use crate::{minimap, view};
 /// How strong a ghost wire is, against 1 for a wire, and how much wider: its dots must be easy
 /// to see beside the dots of the grid.
 const GHOST_ALPHA: f32 = 0.7;
-const GHOST_EXTRA_W: f32 = 1.5;
+const DOTS_W: f32 = metrics::WIRE + 1.5;
 /// The width of the ring around a suggested port, and its space around the port.
 const RING_W: f32 = 2.0;
 const RING_GAP: f32 = 2.0;
+
+/// The width of the solid ghost, where a wire is `wire` wide: at each zoom wider than the dots.
+fn solid_width(wire: f32) -> f32 {
+    (wire * 2.0).max(DOTS_W) + 1.0
+}
+
+/// The radius of a port on the screen at zoom `z`.
+fn port_radius(z: f32) -> f32 {
+    (metrics::PORT * 0.5 * z.max(MIN_CHROME_ZOOM)).max(3.0)
+}
+
+/// How far the ports of a card reach out of its sides on the screen: the target of a port, or
+/// the ring around it at a high zoom.
+fn port_reach(z: f32) -> f32 {
+    PORT_HIT.max(port_radius(z) + RING_GAP + RING_W)
+}
 
 /// A wire that is suggested, with the path that it would have.
 pub(super) struct Ghost {
@@ -254,6 +270,13 @@ impl GraphPanel {
             .update(app, built, &self.open, self.previews.modes());
     }
 
+    /// The pointer, while it is over the suggestions and nothing is above them.
+    pub(super) fn over_suggestions(&self, ui: &Ui, rect: Rect) -> Option<egui::Pos2> {
+        let ctx = ui.ctx();
+        let p = ctx.pointer_hover_pos().filter(|p| rect.contains(*p))?;
+        (ctx.layer_id_at(p) == Some(suggest_area::layer())).then_some(p)
+    }
+
     /// Whether suggestions can show: the hints are on, names can be read, and no gesture, pop-up
     /// or field is open.
     fn hints_ready(&self, app: &AppState) -> bool {
@@ -317,16 +340,16 @@ impl GraphPanel {
         width: f32,
     ) {
         for g in ghosts {
-            let color = model::kind_color(t, g.kind);
+            let kind = model::kind_color(t, g.kind);
             let pts = self.route_screen(rect, &g.route);
             if self.is_hovered(g) {
-                painter.add(Shape::line(pts, Stroke::new(width * 2.0, color)));
+                let color = suggest_area::ghost_color(t, kind, 1.0);
+                let stroke = Stroke::new(solid_width(width), color);
+                painter.add(Shape::line(pts, stroke));
                 continue;
             }
-            let stroke = Stroke::new(
-                metrics::WIRE + GHOST_EXTRA_W,
-                color.gamma_multiply(GHOST_ALPHA),
-            );
+            let color = suggest_area::ghost_color(t, kind, GHOST_ALPHA);
+            let stroke = Stroke::new(DOTS_W, color);
             let dots = suggest_area::dots(&pts, rect);
             painter.extend(dots.into_iter().map(|d| Shape::line_segment(d, stroke)));
         }
@@ -343,8 +366,7 @@ impl GraphPanel {
         geo: &Geometry<'_>,
         ghosts: &[Ghost],
     ) {
-        let z = self.view.zoom;
-        let port = (metrics::PORT * 0.5 * z.max(MIN_CHROME_ZOOM)).max(3.0);
+        let port = port_radius(self.view.zoom);
         let ring = Stroke::new(RING_W, t.accent);
         for g in ghosts {
             for (p, side) in [(&g.from, Side::Out), (&g.to, Side::In)] {
@@ -468,11 +490,18 @@ impl GraphPanel {
         let vis = view.visible(rect);
         let nodes = &app.doc.project.graph.nodes;
         // a cheap look at the place first: most cards of a large graph are out of view
+        let reach = port_reach(view.zoom);
+        let side = reach / view.zoom;
         let near = nodes.iter().filter(|(id, o)| {
-            **id != n && o.pos[0] < vis[2] && o.pos[1] < vis[3] && o.pos[0] + model::CARD_W > vis[0]
+            **id != n
+                && o.pos[0] - side < vis[2]
+                && o.pos[1] < vis[3]
+                && o.pos[0] + model::CARD_W + side > vis[0]
         });
         let blocks = near.filter_map(|(id, _)| geo.block_of(*id));
-        let mut others: Vec<Rect> = blocks.map(|b| view.rect_to_screen(rect, b)).collect();
+        // the area takes the clicks, so the ports at the sides of a card must be free too
+        let with_ports = |b| view.rect_to_screen(rect, b).expand2(vec2(reach, 0.0));
+        let mut others: Vec<Rect> = blocks.map(with_ports).collect();
         // the mini map is drawn on the canvas, and the area would cover it
         if app.ui.layout.minimap {
             others.extend(minimap::rect(rect));
@@ -621,5 +650,48 @@ impl GraphPanel {
             }
         }
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use egui::pos2;
+    use terrane_app_core::state::document::Document;
+    use terrane_core::project::format::Project;
+
+    use super::*;
+
+    #[test]
+    fn the_solid_ghost_is_wider_than_the_dots() {
+        for zoom in [0.5f32, 0.75, 1.0, 2.0] {
+            let wire = (metrics::WIRE * zoom.max(0.75)).max(1.0);
+            assert!(solid_width(wire) > DOTS_W, "zoom {zoom}");
+        }
+    }
+
+    #[test]
+    fn the_area_keeps_clear_of_the_ports_of_the_other_cards() {
+        let mut p = Project::new("Test");
+        let a = p.graph.add_node(NodeDoc::new("t.source"));
+        let mut other = NodeDoc::new("t.chain");
+        other.pos = [300.0, 60.0];
+        p.graph.add_node(other);
+        let mut app = AppState::new(Arc::new(crate::test_nodes::registry()));
+        app.replace_document(Document::from_project(p, None));
+        let panel = GraphPanel::new();
+        let rect = Rect::from_min_size(pos2(0.0, 0.0), egui::vec2(1600.0, 900.0));
+        for zoom in [0.5, 1.0, 2.0] {
+            let v = view::View {
+                pan: egui::Vec2::ZERO,
+                zoom,
+            };
+            let around = panel.around(rect, &app, a, v).expect("the card");
+            let side = around.others[0].left();
+            let ring = port_radius(zoom) + RING_GAP + RING_W;
+            assert!(side <= 300.0 * zoom - PORT_HIT, "{side} at zoom {zoom}");
+            assert!(side <= 300.0 * zoom - ring, "{side} at zoom {zoom}");
+        }
     }
 }

@@ -480,8 +480,8 @@ fn view_action(state: &mut AppState, action: Action) -> Routed {
             state.prefs.ui.graph_hints = !state.prefs.ui.graph_hints;
             save_prefs(state);
         }
-        NextPane => state.ui.pane = next_pane(&state.ui, 1),
-        PrevPane => state.ui.pane = next_pane(&state.ui, PANES.len() - 1),
+        NextPane => state.ui.go_to_pane(next_pane(&state.ui, 1)),
+        PrevPane => state.ui.go_to_pane(next_pane(&state.ui, PANES.len() - 1)),
         not_mine => return Routed::NotMine(not_mine),
     }
     Routed::Handled(Outcome::Done)

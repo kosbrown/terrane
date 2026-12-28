@@ -33,6 +33,7 @@ use terrane_app_core::automation::probes::ScriptProbes;
 use terrane_app_core::dispatch::Forwarded;
 use terrane_app_core::engine_bridge::NodeState;
 use terrane_app_core::keymap::Keymap;
+use terrane_app_core::menus::menu_pane;
 use terrane_app_core::panel::{AppCtx, Panel, PanelId, Slot};
 use terrane_app_core::state::{AppState, PANES};
 use terrane_app_core::view_pair;
@@ -612,12 +613,12 @@ fn keys_active(ui: &Ui, hovered: bool, app: &AppState) -> bool {
     (hovered || focused) && !ui.ctx().egui_wants_keyboard_input()
 }
 
-/// Whether the context-menu chord should open the viewport's menu: the viewport is the
-/// focused pane (F6, Next pane) and no widget has the keyboard focus.
+/// Whether the context-menu chord should open the viewport's menu: the chord is for the
+/// viewport ([`menu_pane`]) and no widget has the keyboard focus.
 fn keyboard_menu_wanted(ui: &Ui, app: &AppState) -> bool {
-    PANES.get(app.ui.pane) == Some(&"viewport")
+    menu_chord_pressed(ui)
         && ui.memory(|m| m.focused().is_none())
-        && menu_chord_pressed(ui)
+        && menu_pane(ui.ctx(), &app.ui) == Some("viewport")
 }
 
 const DIGITS: [(Key, u8); 10] = [
@@ -1126,6 +1127,9 @@ impl ViewportPanel {
         let mut picked = None;
         let modes = DisplayMode::available_modes();
         let has_selection = app.selection.primary().is_some();
+        if response.is_pointer_button_down_on() {
+            app.ui.used_canvas = Some("viewport");
+        }
         if keyboard_menu_wanted(ui, app) {
             // the canvas has no Tab stop: the focused pane takes the chord for it
             response.request_focus();

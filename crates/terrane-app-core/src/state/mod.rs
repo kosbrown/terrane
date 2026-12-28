@@ -107,6 +107,10 @@ pub struct UiState {
     pub palette_open: bool,
     /// Index into [`PANES`] of the focused pane.
     pub pane: usize,
+    /// The canvas ([`PANES`] name) of the last press or the last added node, until F6: the
+    /// context menu keys go there ([`crate::menus::menu_pane`]). It is not `pane`, because that
+    /// one also takes the camera keys, which work after a click in the graph too.
+    pub used_canvas: Option<&'static str>,
     /// The window should close (Quit, Close).
     pub quit: bool,
     /// A question that blocks an action ("Discard unsaved changes?").
@@ -144,6 +148,7 @@ impl Default for UiState {
             move_mode: MoveMode::Translate,
             palette_open: false,
             pane: 1,
+            used_canvas: None,
             quit: false,
             confirm: None,
             file_request: None,
@@ -160,6 +165,12 @@ impl UiState {
     /// The focused pane's name.
     pub fn pane_name(&self) -> &'static str {
         PANES[self.pane % PANES.len()]
+    }
+
+    /// Move the focus to pane `pane` (an index into [`PANES`]).
+    pub fn go_to_pane(&mut self, pane: usize) {
+        self.pane = pane;
+        self.used_canvas = None;
     }
 
     /// Whether a pane of [`PANES`] shows this frame (F6 skips the others): the library open

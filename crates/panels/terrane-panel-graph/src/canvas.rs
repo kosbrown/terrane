@@ -46,9 +46,10 @@ use terrane_app_core::edits::{FrameDoc, Transaction};
 use terrane_app_core::engine_bridge::NodeState;
 use terrane_app_core::guide::chains::Chains;
 use terrane_app_core::layout::Maximized;
+use terrane_app_core::menus::menu_pane;
 use terrane_app_core::new_node_previews;
 use terrane_app_core::panel::{AppCtx, Panel, PanelId, Slot, StatusNotices};
-use terrane_app_core::state::{AppState, PANES};
+use terrane_app_core::state::AppState;
 use terrane_app_core::wiring::{Group, GroupKind, Suggestion};
 use terrane_core::data::PortKind;
 use terrane_core::graph::{Edge, NodeId, PortRef, links};
@@ -396,6 +397,10 @@ impl GraphPanel {
             && app.doc.project.graph.nodes.contains_key(&id)
         {
             app.ui.graph_reveal = None;
+            if app.selection.contains(id) {
+                // a node was added, maybe from another pane: the menu keys are for its card
+                app.ui.used_canvas = Some("editor");
+            }
             self.reveal_new(ui, rect, app, &reg, id);
         }
         self.refresh_issues(app, &reg);
@@ -760,12 +765,23 @@ impl GraphPanel {
             )
         });
         // zoom (Ctrl + scroll, pinch) and pan (scroll) while the pointer is over the canvas
-        if let Some(hp) = resp.hover_pos() {
+        // or over the suggestions, which stand on it
+        let over_area = self.over_suggestions(ui, rect);
+        if let Some(hp) = resp.hover_pos().or(over_area) {
             if zoom != 1.0 {
                 self.view.zoom_about(rect, hp, zoom);
             } else if scroll != Vec2::ZERO && self.quick_add.is_none() {
                 self.view.pan_by(scroll);
             }
+        }
+        let pressed = |b| ui.input(|i| i.pointer.button_pressed(b));
+        let pan_press = pressed(PointerButton::Middle)
+            || pressed(PointerButton::Secondary)
+            || (pressed(PointerButton::Primary) && space);
+        if resp.is_pointer_button_down_on()
+            || (over_area.is_some() && ui.input(|i| i.pointer.any_pressed()))
+        {
+            app.ui.used_canvas = Some("editor");
         }
         let press = ui
             .input(|i| i.pointer.press_origin())
@@ -787,6 +803,7 @@ impl GraphPanel {
         } else if resp.drag_started_by(PointerButton::Middle)
             || resp.drag_started_by(PointerButton::Secondary)
             || (resp.drag_started_by(PointerButton::Primary) && space)
+            || (over_area.is_some() && pan_press && matches!(self.gesture, Gesture::None))
         {
             self.gesture = Gesture::Pan;
         } else if resp.drag_started_by(PointerButton::Primary) {
@@ -794,8 +811,10 @@ impl GraphPanel {
         }
         match &self.gesture {
             Gesture::Pan => {
-                self.view.pan_by(resp.drag_delta());
-                if !resp.dragged() {
+                // from the pointer, not from `resp`: a pan can start on the suggestions
+                let (delta, down) = ui.input(|i| (i.pointer.delta(), i.pointer.any_down()));
+                self.view.pan_by(delta);
+                if !down {
                     self.gesture = Gesture::None;
                 }
             }
@@ -1395,17 +1414,15 @@ impl GraphPanel {
         reg: &Registry,
     ) {
         // the Menu key or Shift+F10 opens the card menu of the selected node. The canvas has no
-        // Tab stop, so it takes the keys when no widget has the focus and the pointer is over it
-        // or it is the pane with the focus
-        let has_keys = PANES.get(app.ui.pane) == Some(&"editor") || resp.hovered();
-        if has_keys && menu_chord_pressed(ui) && ui.memory(|m| m.focused().is_none()) {
+        // Tab stop, so it takes the keys when no widget has the focus and the keys are for this
+        // pane
+        let has_keys = || menu_pane(ui.ctx(), &app.ui) == Some("editor") || resp.hovered();
+        if menu_chord_pressed(ui) && ui.memory(|m| m.focused().is_none()) && has_keys() {
             resp.request_focus();
             self.menu_focus = true;
         }
-        if keyboard_requested(ui, resp)
-            && let Some(n) = app.selection.primary()
-        {
-            self.menu = Some(Hit::Node(n));
+        if keyboard_requested(ui, resp) {
+            self.menu = Some(app.selection.primary().map_or(Hit::Canvas, Hit::Node));
         }
         let target = self.menu.clone().unwrap_or(Hit::Canvas);
         let state = self.menu_state(&target, app, reg);
@@ -1422,10 +1439,14 @@ impl GraphPanel {
         let clicked = context_menu_at(ui, resp, place, |m| {
             fill_menu(m, &target, &state, &mut suggested);
         });
-        // without the menu the focus would keep the plain keys (Tab, Delete) from the graph
-        if self.menu_focus && !context_menu::is_open(ui, resp) && resp.has_focus() {
-            resp.surrender_focus();
-            self.menu_focus = false;
+        if !context_menu::is_open(ui, resp) {
+            // a closed menu has no target: it would ask for suggestions after each change
+            self.menu = None;
+            // without the menu the focus would keep the plain keys (Tab, Delete) from the graph
+            if self.menu_focus && resp.has_focus() {
+                resp.surrender_focus();
+                self.menu_focus = false;
+            }
         }
         if let Some(s) = suggested
             && let Hit::Node(n) | Hit::Fold(n) | Hit::Port { node: n, .. } = target
