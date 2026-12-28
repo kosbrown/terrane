@@ -13,16 +13,19 @@ mod soft_render;
 use std::path::Path;
 
 use common::*;
-use egui::{Color32, Context, Pos2, RawInput};
+use egui::{Color32, Context, Pos2, RawInput, Rect};
 use egui_kittest::TestRenderer;
 use serde_json::{Value, json};
+use terrane_app_core::action::Action;
 use terrane_app_core::automation::state_json;
 use terrane_app_core::core::AppCore;
 use terrane_app_core::ctx::GpuHandles;
 use terrane_app_core::state::document::Document;
-use terrane_core::graph::NodeDoc;
+use terrane_app_core::wiring::Wiring;
+use terrane_core::graph::{Edge, GraphDoc, GraphOp, NodeDoc, NodeId, PortRef};
 use terrane_core::project::format::Project;
 use terrane_core::registry::Registry;
+use terrane_panel_graph::ops::plan_connect;
 use terrane_ui_kit::hit::{HitRegistry, HitRole};
 use terrane_ui_kit::theme::{ThemeMode, ThemeSettings};
 use terrane_ui_kit::tokens::Tokens;
@@ -127,7 +130,7 @@ fn a_chip_near_the_edge_pans_the_new_card_into_view() {
         "landform.landform",
     ];
     let mut c = hints_core(d.path(), &ctx, &types);
-    c.app_mut().selection.select(terrane_core::graph::NodeId(3));
+    c.app_mut().selection.select(NodeId(3));
     frame(&ctx, &mut c, window());
     run(
         &ctx,
@@ -202,13 +205,12 @@ fn hints_off_show_the_graph_as_before() {
     // a selected node shows no chips
     c.app_mut()
         .replace_document(Document::from_project(Project::new("Off"), None));
-    c.app_mut()
-        .queue(terrane_app_core::action::Action::InsertNode {
-            type_id: "basic.noise".into(),
-            pos: None,
-        });
+    c.app_mut().queue(Action::InsertNode {
+        type_id: "basic.noise".into(),
+        pos: None,
+    });
     frame(&ctx, &mut c, window());
-    c.app_mut().selection.select(terrane_core::graph::NodeId(0));
+    c.app_mut().selection.select(NodeId(0));
     for _ in 0..3 {
         frame(&ctx, &mut c, window());
     }
@@ -309,7 +311,7 @@ fn a_reveal_request_pans_a_card_out_of_view_into_view() {
         .rev()
         .find(|&i| !in_view(&mut c, i))
         .expect("a card out of view");
-    c.app_mut().ui.graph_reveal = Some(terrane_core::graph::NodeId(far));
+    c.app_mut().ui.graph_reveal = Some(NodeId(far));
     for _ in 0..2 {
         frame(&ctx, &mut c, window());
     }
@@ -398,7 +400,7 @@ fn pictures(mode: ThemeMode, t: &Tokens) {
     // the chips under a selected Landform, with the tooltip of its Height output
     let mut c = hints_doc(d.path(), &["landform.landform"]);
     c.set_theme(settings);
-    c.app_mut().selection.select(terrane_core::graph::NodeId(0));
+    c.app_mut().selection.select(NodeId(0));
     shot(&mut c, "", None);
     let port = HitRegistry::frame(&ctx)
         .port(0, "out:height")
@@ -478,7 +480,412 @@ fn tab_connects_to_the_selected_node_and_covers_no_card() {
 "#;
     run(&ctx, &mut c, d.path(), &format!("{click}{loose}"));
     c.app_mut().ui.lesson_running = true;
-    c.app_mut().selection.select(terrane_core::graph::NodeId(0));
+    c.app_mut().selection.select(NodeId(0));
     run(&ctx, &mut c, d.path(), loose);
     assert_eq!(c.app().doc.project.graph.nodes.len(), 5);
+}
+
+/// Nodes at given places without wires, node `selected` selected, after a few frames.
+fn placed_core(
+    dir: &Path,
+    ctx: &Context,
+    nodes: &[(&str, [f32; 2])],
+    selected: Option<u64>,
+) -> AppCore {
+    let mut c = core(dir, all_nodes());
+    let mut p = Project::new("Suggestions");
+    for (t, pos) in nodes {
+        let mut n = NodeDoc::new(t);
+        n.pos = *pos;
+        p.graph.add_node(n);
+    }
+    c.app_mut()
+        .replace_document(Document::from_project(p, None));
+    frames(ctx, &mut c, 3);
+    if let Some(n) = selected {
+        c.app_mut().selection.select(NodeId(n));
+    }
+    frames(ctx, &mut c, 3);
+    c
+}
+
+fn frames(ctx: &Context, c: &mut AppCore, n: usize) {
+    for _ in 0..n {
+        frame(ctx, c, window());
+    }
+}
+
+fn pane(ctx: &Context) -> Rect {
+    let reg = HitRegistry::frame(ctx);
+    reg.pane("editor").expect("graph pane").rect
+}
+
+/// The rectangles of the chips on the screen.
+fn chips(ctx: &Context) -> Vec<Rect> {
+    let reg = HitRegistry::frame(ctx);
+    let is_chip = |l: &str| {
+        [
+            "Add next: ",
+            "Connect to: ",
+            "Connect from: ",
+            "Open Build tab",
+        ]
+        .iter()
+        .any(|p| l.starts_with(p))
+    };
+    reg.by_role(HitRole::Button)
+        .iter()
+        .filter(|e| is_chip(&e.label))
+        .map(|e| e.rect)
+        .collect()
+}
+
+const PAIR: [(&str, [f32; 2]); 2] = [
+    ("landform.landform", [0.0, 0.0]),
+    ("erosion.hydraulic_erosion", [480.0, 0.0]),
+];
+
+#[test]
+fn a_connect_chip_makes_the_wire_in_one_undo_step() {
+    let d = tempfile::tempdir().unwrap();
+    let ctx = Context::default();
+    let mut c = placed_core(d.path(), &ctx, &PAIR, Some(0));
+    let h = hints(&mut c);
+    let key = json!(["0:out:height>1:in:height"]);
+    assert_eq!(h["connect"], key);
+    assert_eq!(h["connect_chips"], key);
+    assert_eq!(h["ghosts"], key);
+    assert_eq!(h["chips_place"], json!("row"));
+    run(
+        &ctx,
+        &mut c,
+        d.path(),
+        r#"{"click": {"label": "Connect to: Hydraulic Erosion, Height", "role": "button"}}
+{"wait": {"frames": 3}}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 2}, {"state": "/doc/edges", "eq": 1}, {"state": "/history/len", "eq": 1}, {"state": "/history/undo_label", "eq": "Connect"}, {"state": "/selection/nodes", "eq": [0]}]}}
+{"key": "Ctrl+Z"}
+{"wait": {"frames": 3}}
+{"assert": {"all": [{"state": "/doc/edges", "eq": 0}, {"state": "/panels/graph/hints/ghosts", "eq": ["0:out:height>1:in:height"]}]}}
+"#,
+    );
+}
+
+#[test]
+fn a_required_input_without_a_source_offers_new_nodes() {
+    let d = tempfile::tempdir().unwrap();
+    let ctx = Context::default();
+    let mut c = placed_core(d.path(), &ctx, &PAIR[1..], Some(0));
+    let h = hints(&mut c);
+    assert_eq!(
+        h["connect_chips"][0],
+        json!("+landform.landform:out:height>0:in:height")
+    );
+    assert_eq!((&h["connect"], &h["ghosts"]), (&json!([]), &json!([])));
+    run(
+        &ctx,
+        &mut c,
+        d.path(),
+        r#"{"click": {"label": "Connect from: Landform", "role": "button"}}
+{"wait": {"frames": 3}}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 2}, {"state": "/doc/edges", "eq": 1}, {"state": "/history/len", "eq": 1}, {"state": "/history/undo_label", "eq": "Add Landform"}, {"state": "/selection/nodes", "eq": [1]}]}}
+"#,
+    );
+    let g = &c.app().doc.project.graph;
+    let (new, old) = (&g.nodes[&NodeId(1)], &g.nodes[&NodeId(0)]);
+    assert!(new.pos[0] < old.pos[0], "the source is at the left");
+    assert_eq!(g.edges[0].from.node, NodeId(1));
+    // the new node has its output wired, and still says what it can do next
+    assert_ne!(hints(&mut c)["chips_place"], Value::Null);
+}
+
+#[test]
+fn an_output_with_a_wire_opens_the_build_tab() {
+    let d = tempfile::tempdir().unwrap();
+    let ctx = Context::default();
+    let nodes = [PAIR[0], ("basic.output", [480.0, 0.0])];
+    let mut c = placed_core(d.path(), &ctx, &nodes, Some(1));
+    let label = "Open Build tab";
+    assert!(HitRegistry::frame(&ctx).by_label(label).is_none());
+    let to = PortRef::new(NodeId(1), "height");
+    c.app_mut().queue(Action::Connect(Edge {
+        from: PortRef::new(NodeId(0), "height"),
+        to,
+        slot: 0,
+    }));
+    frames(&ctx, &mut c, 4);
+    assert_eq!(
+        hints(&mut c)["chips"],
+        json!([]),
+        "no Add next on an Output"
+    );
+    run(
+        &ctx,
+        &mut c,
+        d.path(),
+        r#"{"click": {"label": "Open Build tab", "role": "button"}}
+{"wait": {"frames": 3}}
+"#,
+    );
+    assert_eq!(c.app().ui.inspector_tab, "build");
+    assert_eq!(c.app().history.len(), 1, "it changes nothing");
+}
+
+#[test]
+fn a_port_under_the_pointer_shows_its_own_ghosts() {
+    let d = tempfile::tempdir().unwrap();
+    let ctx = Context::default();
+    let nodes = [PAIR[0], PAIR[1], ("color.palette_map", [960.0, 0.0])];
+    let mut c = placed_core(d.path(), &ctx, &nodes, None);
+    assert_eq!(hints(&mut c)["ghosts"], json!([]));
+    let port = |c: &mut AppCore, node: u64, id: &str| {
+        let reg = HitRegistry::frame(&ctx);
+        let at = reg.port(node, id).expect("port").center();
+        hover(&ctx, c, at);
+        hints(c)["ghosts"].clone()
+    };
+    let ghosts = port(&mut c, 1, "in:height");
+    assert_eq!(ghosts, json!(["0:out:height>1:in:height"]));
+    let ghosts = port(&mut c, 0, "out:height");
+    assert_eq!(ghosts.as_array().map(Vec::len), Some(2), "{ghosts}");
+    // nothing on an empty place, and nothing with the hints off
+    let empty = pane(&ctx).center_bottom() - egui::vec2(0.0, 20.0);
+    hover(&ctx, &mut c, empty);
+    assert_eq!(hints(&mut c)["ghosts"], json!([]));
+    run(&ctx, &mut c, d.path(), r#"{"action": "help.graph_hints"}"#);
+    assert_eq!(port(&mut c, 0, "out:height"), json!([]));
+}
+
+#[test]
+fn a_selection_does_not_change_a_card_and_a_lesson_shows_only_add_next() {
+    let d = tempfile::tempdir().unwrap();
+    let ctx = Context::default();
+    let nodes = [PAIR[1], ("color.palette_map", [480.0, 0.0])];
+    let mut c = placed_core(d.path(), &ctx, &nodes, None);
+    let sizes = || {
+        let reg = HitRegistry::frame(&ctx);
+        [0, 1].map(|n| reg.node(n).expect("card").rect)
+    };
+    let before = sizes();
+    c.app_mut().selection.select(NodeId(0));
+    frames(&ctx, &mut c, 3);
+    // Flow is folded away on both cards: its ghost ends on the folded rows
+    let h = hints(&mut c);
+    let flow = json!("0:out:flow>1:in:flow");
+    let ghosts = h["ghosts"].as_array().expect("a list");
+    assert!(ghosts.contains(&flow), "{ghosts:?}");
+    assert_eq!(sizes(), before);
+    c.app_mut().ui.lesson_running = true;
+    frames(&ctx, &mut c, 3);
+    let h = hints(&mut c);
+    assert_eq!(h["ghosts"], json!([]));
+    assert_eq!(h["connect_chips"], json!([]));
+    assert_eq!(h["chips"][0], json!("erosion.thermal_erosion"));
+}
+
+/// The new card's chips are directly under it and all of them are in the pane.
+fn assert_area_in_view(ctx: &Context, c: &mut AppCore, node: u64, what: &str) {
+    frames(ctx, c, 4);
+    let pane = pane(ctx).expand(0.5);
+    let reg = HitRegistry::frame(ctx);
+    let card = reg.node(node).expect(what).rect;
+    let chips = chips(ctx);
+    assert!(!chips.is_empty(), "{what}: no chips; {}", hints(c));
+    for r in &chips {
+        assert!(r.top() >= card.bottom() - 0.5, "{what}: {r:?} {card:?}");
+        assert!(pane.contains_rect(*r), "{what}: {r:?} in {pane:?}");
+    }
+}
+
+#[test]
+fn every_way_to_add_a_node_makes_room_for_its_suggestions() {
+    // the graph pane as it opens, and one that is shorter than a card with its chips
+    for graph_frac in [None, Some(0.2)] {
+        let d = tempfile::tempdir().unwrap();
+        let ctx = Context::default();
+        let start = |nodes: &[(&str, [f32; 2])], sel: Option<u64>| {
+            let mut c = placed_core(d.path(), &ctx, nodes, sel);
+            c.app_mut().ui.layout.graph_frac = graph_frac;
+            frames(&ctx, &mut c, 3);
+            // frame all in the new pane
+            run(
+                &ctx,
+                &mut c,
+                d.path(),
+                r#"{"scroll": {"at": {"pane": "editor"}, "delta": [0, 0]}}
+{"key": "F"}"#,
+            );
+            c
+        };
+        let what = |way: &str| format!("{way}, {graph_frac:?}");
+        // quick-add at the bottom edge
+        let mut c = start(&PAIR[..1], None);
+        run(
+            &ctx,
+            &mut c,
+            d.path(),
+            r#"{"drag": {"from": {"node": 0, "port": "out:height"}, "to": {"pane": "editor", "uv": [0.9, 0.93]}, "steps": 8}}
+{"wait": {"frames": 2}}
+{"key": "Enter"}
+{"wait": {"frames": 3}}
+"#,
+        );
+        assert_area_in_view(&ctx, &mut c, 1, &what("quick-add"));
+        // the node library asks for the pan in the same way as this action
+        let mut c = start(&PAIR[..1], None);
+        c.app_mut().queue(Action::InsertNode {
+            type_id: "landform.plane".into(),
+            pos: Some([2000.0, 1500.0]),
+        });
+        assert_area_in_view(&ctx, &mut c, 1, &what("insert"));
+        assert_eq!(
+            hints(&mut c)["chips"],
+            json!([
+                "erosion.hydraulic_erosion",
+                "color.palette_map",
+                "basic.output"
+            ])
+        );
+        if graph_frac.is_none() {
+            // the Start here card has no room in the short pane
+            let mut c = start(&[], None);
+            run(
+                &ctx,
+                &mut c,
+                d.path(),
+                r#"{"click": {"label": "Add Landform", "role": "button"}}"#,
+            );
+            assert_area_in_view(&ctx, &mut c, 0, &what("Start here"));
+        }
+    }
+}
+
+#[test]
+fn a_click_on_an_old_card_does_not_pan_and_a_step_with_ports_keeps_the_small_pan() {
+    let d = tempfile::tempdir().unwrap();
+    let ctx = Context::default();
+    let mut c = placed_core(d.path(), &ctx, &PAIR, None);
+    let pan = |c: &mut AppCore| state_json(c, false)["panels"]["graph"]["pan"].clone();
+    // the card near the bottom edge: no room for the area below it
+    c.app_mut().queue(Action::MoveNodes {
+        moves: vec![(NodeId(0), [0.0, 160.0])],
+        drag: None,
+    });
+    frames(&ctx, &mut c, 3);
+    let before = pan(&mut c);
+    run(
+        &ctx,
+        &mut c,
+        d.path(),
+        r#"{"click": {"node": 0, "uv": [0.5, 0.06]}}
+{"wait": {"frames": 5}}
+{"assert": {"state": "/selection/nodes", "eq": [0]}}
+"#,
+    );
+    assert_eq!(pan(&mut c), before);
+    // a lesson step that holds ports: only the head of the new card comes into view
+    c.app_mut().ui.lesson_running = true;
+    c.app_mut().ui.graph_ports = vec![(NodeId(0), "out:height".into())];
+    frames(&ctx, &mut c, 2);
+    run(
+        &ctx,
+        &mut c,
+        d.path(),
+        r#"{"drag": {"from": {"node": 0, "port": "out:height"}, "to": {"pane": "editor", "uv": [0.6, 0.85]}, "steps": 8}}
+{"wait": {"frames": 2}}
+{"key": "Enter"}
+{"wait": {"frames": 3}}
+{"assert": {"state": "/doc/nodes", "eq": 3}}
+"#,
+    );
+    assert_eq!(c.app().ui.graph_reveal, None);
+    let card = HitRegistry::frame(&ctx).node(2).expect("new card").rect;
+    let bottom = pane(&ctx).bottom();
+    assert!(
+        card.bottom() + 44.0 > bottom,
+        "no room below {card:?} at {bottom}"
+    );
+}
+
+#[test]
+fn the_keyboard_reaches_the_suggestions_in_the_card_menu() {
+    let d = tempfile::tempdir().unwrap();
+    let ctx = Context::default();
+    let mut c = placed_core(d.path(), &ctx, &PAIR, None);
+    run(
+        &ctx,
+        &mut c,
+        d.path(),
+        r#"{"click": {"node": 0, "uv": [0.5, 0.06]}}
+{"key": "Shift+F10"}
+{"wait": {"frames": 3}}
+"#,
+    );
+    let focused = || {
+        let reg = HitRegistry::frame(&ctx);
+        reg.focused().map(|e| e.label.clone())
+    };
+    assert_eq!(focused().as_deref(), Some("Connect to"), "the first item");
+    let reg = HitRegistry::frame(&ctx);
+    let (card, item) = (reg.node(0).unwrap().rect, reg.focused().unwrap().rect);
+    let gap = (item.left() - card.right()).max(card.left() - item.right());
+    assert!(gap < 20.0, "the menu {item:?} is at its card {card:?}");
+    run(
+        &ctx,
+        &mut c,
+        d.path(),
+        r#"{"key": "Enter"}
+{"wait": {"until": {"target": {"label": "Connect to: Hydraulic Erosion, Height", "role": "menu_item"}, "focused": true}}, "timeout": 5}
+{"key": "Enter"}
+{"wait": {"frames": 3}}
+{"assert": {"all": [{"state": "/doc/edges", "eq": 1}, {"state": "/history/len", "eq": 1}, {"state": "/history/undo_label", "eq": "Connect"}, {"state": "/selection/nodes", "eq": [0]}]}}
+"#,
+    );
+    assert!(focused().is_none(), "the graph has its plain keys again");
+    // the menu of a new Plane adds a node and its wire
+    c.app_mut().queue(Action::InsertNode {
+        type_id: "landform.plane".into(),
+        pos: Some([0.0, 400.0]),
+    });
+    frames(&ctx, &mut c, 4);
+    run(
+        &ctx,
+        &mut c,
+        d.path(),
+        r#"{"key": "Shift+F10"}
+{"wait": {"until": {"target": {"label": "Add next", "role": "menu_item"}, "focused": true}}, "timeout": 5}
+{"key": "Enter"}
+{"wait": {"until": {"target": {"label": "Add next: Hydraulic Erosion", "role": "menu_item"}, "focused": true}}, "timeout": 5}
+{"key": "Enter"}
+{"wait": {"frames": 3}}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 4}, {"state": "/doc/edges", "eq": 2}, {"state": "/history/len", "eq": 3}, {"state": "/history/undo_label", "eq": "Add Hydraulic Erosion"}]}}
+"#,
+    );
+}
+
+#[test]
+fn every_connect_suggestion_is_one_plain_wire() {
+    let reg = all_nodes();
+    let types: Vec<&str> = reg.iter().map(|n| n.spec().type_id).collect();
+    let mut count = 0;
+    for a in &types {
+        for b in &types {
+            let mut g = GraphDoc::new();
+            let ids = [*a, *b].map(|t| g.add_node(NodeDoc::new(t)));
+            for id in ids {
+                let groups = Wiring::new(&g, &reg).suggestions(id, false);
+                for s in groups.iter().flat_map(|g| &g.entries) {
+                    let Some((from, to)) = s.wire() else { continue };
+                    let plan = plan_connect(&g, &reg, from, to).expect("a wire");
+                    assert!(
+                        matches!(plan.ops[..], [GraphOp::Connect(_)]),
+                        "{a} and {b}: {:?}",
+                        plan.ops
+                    );
+                    assert!(plan.select.is_empty(), "the node stays selected");
+                    count += 1;
+                }
+            }
+        }
+    }
+    assert!(count > 1000, "{count}");
 }

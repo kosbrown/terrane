@@ -500,6 +500,34 @@ pub fn plan_add_to(
     from: &PortRef,
     to_port: &str,
 ) -> Result<Plan, String> {
+    plan_add_wired(g, reg, type_id, pos, |id| {
+        (from.clone(), PortRef::new(id, to_port))
+    })
+}
+
+/// Add a node of `type_id` at `pos` (snapped) and wire its output `from_port` to the input `to`:
+/// [`plan_add_to`] the other way round, for a source that the graph does not have.
+pub fn plan_add_before(
+    g: &GraphDoc,
+    reg: &Registry,
+    type_id: &str,
+    pos: [f32; 2],
+    from_port: &str,
+    to: &PortRef,
+) -> Result<Plan, String> {
+    plan_add_wired(g, reg, type_id, pos, |id| {
+        (PortRef::new(id, from_port), to.clone())
+    })
+}
+
+/// Add a node and the wire (output, input) that `wire` gives for its id.
+fn plan_add_wired(
+    g: &GraphDoc,
+    reg: &Registry,
+    type_id: &str,
+    pos: [f32; 2],
+    wire: impl FnOnce(NodeId) -> (PortRef, PortRef),
+) -> Result<Plan, String> {
     let mut plan = plan_add(g, reg, type_id, pos, &Pending::None)?;
     let id = plan.select[0];
     let mut after = g.clone();
@@ -510,7 +538,8 @@ pub fn plan_add_to(
                 .map_err(|e| e.to_string())?;
         }
     }
-    let wire = plan_connect(&after, reg, from, &PortRef::new(id, to_port))?;
+    let (from, to) = wire(id);
+    let wire = plan_connect(&after, reg, &from, &to)?;
     plan.ops.extend(wire.ops);
     plan.converted = wire.converted;
     Ok(plan)

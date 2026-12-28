@@ -4,6 +4,25 @@ All notable changes to Terrane are in this file. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version numbers follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Added
+
+- **Suggestions under the selected node.** Buttons under the card show the next steps: "Connect
+  from:" and "Connect to:" make a wire to a card that is already in the graph, and "Add next:" adds
+  a node with its wire. A dotted line shows each suggested wire. Hold the pointer over a button to
+  see its wire more clearly, or over a port to see the wires of that port only. Each click is one
+  undo step. The same entries are in the menu of the card.
+- Every node type now has a next step. Before, some node types had none, for example Plane. An
+  Output with a wire offers "Open Build tab".
+
+### Changed
+
+- **A new node comes into view with its suggestions.** The graph moves, if necessary, so that you
+  see the new card and the buttons under it.
+- The Menu key and Shift+F10 open the menu of the selected card also when the graph does not have
+  the keyboard focus, and the menu opens at the card.
+
 ## 1.1.2 - 2026-12-28
 
 ### Added

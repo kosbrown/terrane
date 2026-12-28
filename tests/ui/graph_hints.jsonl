@@ -1,6 +1,8 @@
 # Guide 2 graph hints: an empty graph shows the Start here card; its Add Landform button adds the
 # first node; the Add next chips under the selected card add the next node of a common chain and
-# its wire, one undo step each; Help > Graph hints turns the hints off. Dark and light.
+# its wire, one undo step each; Help > Graph hints turns the hints off. A node without an entry in
+# the chains table has general suggestions, and an Output with a wire offers the Build tab. The
+# suggestions for ports are in graph_connect_suggest.jsonl. Dark and light.
 # Headless tier A: cargo test -p terrane-panel-graph --test graph_hints.
 # Run: tests/ui/_harness/run.sh tests/ui/graph_hints.jsonl (tiers A and B).
 {"caption": "Open a terrain; the Welcome sheet closes", "seconds": 2}
@@ -37,6 +39,34 @@
 {"key": "Ctrl+Z"}
 {"key": "Ctrl+Z"}
 {"assert": {"all": [{"state": "/doc/nodes", "eq": 1}, {"state": "/doc/edges", "eq": 0}]}}
+{"caption": "Plane, with Tab: every node type has a next step", "seconds": 2}
+{"action": "graph.select", "args": {"nodes": []}}
+{"action": "graph.quick_add"}
+{"wait": {"until": {"state": "/panels/graph/quick_add", "eq": ""}}, "timeout": 5}
+{"type": "Plane"}
+{"wait": {"frames": 2}}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 2}}, "timeout": 5}
+{"wait": {"until": {"state": "/panels/graph/hints/chips", "eq": ["erosion.hydraulic_erosion", "color.palette_map", "basic.output"]}}, "timeout": 5}
+{"assert": {"not": {"state": "/panels/graph/hints/chips_place", "eq": null}}}
+{"wait": {"frames": 3}}
+{"screenshot": "plane_light.png"}
+{"action": "view.theme"}
+{"wait": {"frames": 5}}
+{"screenshot": "plane_dark.png"}
+{"caption": "The next step of an Output is the Build tab", "seconds": 2}
+{"click": {"label": "Add next: Output", "role": "button"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 3}}, "timeout": 5}
+{"wait": {"until": {"target": {"label": "Open Build tab", "role": "button"}}}, "timeout": 5}
+{"assert": {"state": "/panels/graph/hints/chips", "eq": []}}
+{"wait": {"frames": 3}}
+{"screenshot": "output_dark.png"}
+{"action": "view.theme"}
+{"wait": {"frames": 5}}
+{"screenshot": "output_light.png"}
+{"click": {"label": "Open Build tab", "role": "button"}}
+{"wait": {"until": {"state": "/ui/inspector_tab", "eq": "build"}}, "timeout": 5}
+{"action": "window.node_tab"}
 {"caption": "Help > Graph hints turns the hints off", "seconds": 2}
 {"action": "help.graph_hints"}
 {"wait": {"until": {"state": "/panels/graph/hints/on", "eq": false}}, "timeout": 5}

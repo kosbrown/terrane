@@ -350,6 +350,15 @@ The first line stays when hints are off (it is what the tooltip says today, in f
 
 ### C.3 "Add next" chips
 
+> Changed on 2026-12-28. The chips are now one of the groups of suggestions under the selected
+> card: "Connect from:", "Add next:", "Connect to:", or "Open Build tab" for an Output with a
+> wire. The rules are in `terrane_app_core::wiring` (`Wiring::suggestions`), the layout in
+> `suggest_area.rs` and the drawing in `canvas/suggest.rs` of the graph panel. The area is
+> directly under the card and covers no other card: a row, or a column when a row has no place,
+> or fewer groups and chips. Each node type has a next step (the defaults of the chains table).
+> Dotted wires show the "Connect" suggestions. While a lesson runs, only "Add next:" shows, as
+> written below.
+
 When hints are on, one node is selected, its first output has no wire, and the chains table has
 entries for that output, a row of chips is drawn under its card: "Add next:" then up to 3 chips
 with node labels ("Hydraulic Erosion", "Thermal Erosion", "Palette Map").
@@ -376,6 +385,9 @@ the ranking is as today. In the quick-add list, **F1** opens the Node guide on t
 node (D.3).
 
 ### C.5 Probe
+
+> Added on 2026-12-28: `chips_place`, `connect`, `connect_chips` and `ghosts`; see
+> `docs/names.md`, "Suggestions under the selected node".
 
 `/panels/graph/hints`: `{"on": bool, "start_card": bool, "chips": [type ids], "tooltip": text or null}`.
 

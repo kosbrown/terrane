@@ -41,6 +41,8 @@
 {"assert": {"all": [{"state": "/doc/nodes", "eq": 11}, {"state": "/doc/edges", "eq": 13}, {"state": "/history/undo_label", "eq": "Add Trial Masks"}, {"state": "/panels/graph/quick_add", "eq": null}]}}
 {"key": "Ctrl+Z"}
 {"assert": {"all": [{"state": "/doc/nodes", "eq": 10}, {"state": "/doc/edges", "eq": 12}]}}
+{"key": "F", "comment": "frame all: the new card moved the view"}
+{"wait": {"frames": 2}}
 {"caption": "Tab opens quick-add, Escape closes it", "seconds": 2}
 {"click": {"pane": "editor", "uv": [0.9, 0.8]}}
 {"key": "Tab"}

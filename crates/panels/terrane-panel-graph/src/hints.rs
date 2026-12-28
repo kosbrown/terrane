@@ -3,18 +3,21 @@
 //! - The **Start here** card on an empty graph: add a first node, or start the lesson.
 //! - The **port tooltip**: the port, its kind of data and, with hints on, "Connect to:" or
 //!   "Connect from:" with the common chains of [`Chains`].
-//! - The **Add next** chips under a selected node whose first output has no wire: a click adds
-//!   the next node of a common chain and its wire in one undo step.
+//! - The **suggestions** under a selected node ([`crate::suggest_area`]), and where a node that
+//!   they add goes.
 //! - The quick-add list of a dropped wire shows the common chains first.
 //!
 //! Help > Graph hints (pref `ui.graph_hints`) turns the hints off; the tooltip then keeps only
 //! its first line. The texts and the choices are pure functions here; the canvas calls them.
 
-use egui::{Align2, Color32, CornerRadius, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, vec2};
+use std::sync::Arc;
+
+use egui::{Color32, CornerRadius, Galley, Rect, Sense, Stroke, StrokeKind, Ui, vec2};
 use terrane_app_core::guide::chains::Chains;
 use terrane_app_core::tutorial::LESSON_FILES;
+use terrane_app_core::wiring::MAX_SUGGESTIONS;
 use terrane_core::data::PortKind;
-use terrane_core::graph::{GraphDoc, NodeId, PortRef};
+use terrane_core::graph::{GraphDoc, NodeId};
 use terrane_core::registry::Registry;
 use terrane_core::spec::NodeSpec;
 use terrane_ui_kit::fonts::TextRole;
@@ -40,17 +43,9 @@ pub const START_TYPES: [&str; 2] = ["landform.landform", "basic.noise"];
 pub const START_LESSON: &str = "from-scratch";
 /// The button that starts [`START_LESSON`].
 pub const START_LESSON_LABEL: &str = "Start the lesson";
-/// The caption before the chips.
-pub const ADD_NEXT: &str = "Add next:";
-/// The card menu submenu with the same entries as the chips.
-pub const ADD_NEXT_MENU: &str = "Add next";
-/// Width of the caption "Add next:" at the start of the chip row.
-const CAPTION_W: f32 = 64.0;
-/// At most this many suggestions in a tooltip line or a chip row.
-pub const MAX_SUGGESTIONS: usize = 3;
-/// A node added from a chip goes this far right of the selected node (canvas units).
+/// A node added from a chip goes this far beside the selected node (canvas units).
 pub const NEXT_DX: f32 = 240.0;
-/// The height of a hint button's target, and of the chip row (HIG: 44 pt).
+/// The height of a hint button's target, and of a line of chips (HIG: 44 pt).
 pub const TARGET_H: f32 = 44.0;
 /// The drawn height of a chip on its 44 pt row.
 pub const CHIP_H: f32 = 28.0;
@@ -157,67 +152,29 @@ pub fn port_tooltip(
     Some(text)
 }
 
-/// One "Add next" suggestion: a node of `type_id`, wired from `from` to its input `to_port`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct NextChip {
-    pub type_id: &'static str,
-    pub label: &'static str,
-    pub from: PortRef,
-    pub to_port: &'static str,
-}
-
-impl NextChip {
-    /// The accessible name and HitRegistry label of the chip: "Add next: <node>".
-    pub fn name(&self) -> String {
-        format!("{ADD_NEXT} {}", self.label)
-    }
-}
-
-/// The "Add next" suggestions for `node`: the chains-table entries of its first output when that
-/// output has no wire, installed nodes only, at most [`MAX_SUGGESTIONS`].
-pub fn next_chips(g: &GraphDoc, reg: &Registry, chains: &Chains, node: NodeId) -> Vec<NextChip> {
-    let Some(spec) = g.nodes.get(&node).and_then(|n| reg.spec(&n.type_id)) else {
-        return Vec::new();
-    };
-    let Some(out) = spec.outputs.first() else {
-        return Vec::new();
-    };
-    if g.edges
-        .iter()
-        .any(|e| e.from.node == node && e.from.port == out.id)
-    {
-        return Vec::new();
-    }
-    let mut chips: Vec<NextChip> = Vec::new();
-    for c in chains.from(spec.type_id, out.id) {
-        let Some(to) = reg.spec(&c.to.type_id) else {
-            continue;
-        };
-        let Some(input) = to.input(&c.to.port) else {
-            continue;
-        };
-        if chips.iter().any(|x| x.type_id == to.type_id) {
-            continue;
-        }
-        chips.push(NextChip {
-            type_id: to.type_id,
-            label: to.label,
-            from: PortRef::new(node, out.id),
-            to_port: input.id,
-        });
-    }
-    chips.truncate(MAX_SUGGESTIONS);
-    chips
-}
-
 /// Where a node added from a chip of `node` goes: [`NEXT_DX`] right of it, moved down past
 /// cards that are already there.
 pub fn next_pos(g: &GraphDoc, reg: &Registry, previews: &PreviewModes, node: NodeId) -> [f32; 2] {
+    free_pos(g, reg, previews, node, NEXT_DX)
+}
+
+/// Where a node that a chip adds before `node` goes: as [`next_pos`], but at its left.
+pub fn prev_pos(g: &GraphDoc, reg: &Registry, previews: &PreviewModes, node: NodeId) -> [f32; 2] {
+    free_pos(g, reg, previews, node, -NEXT_DX)
+}
+
+fn free_pos(
+    g: &GraphDoc,
+    reg: &Registry,
+    previews: &PreviewModes,
+    node: NodeId,
+    dx: f32,
+) -> [f32; 2] {
     let Some(n) = g.nodes.get(&node) else {
         return [0.0, 0.0];
     };
     let geo = model::Geometry::new(g, reg, previews);
-    let mut pos = [n.pos[0] + NEXT_DX, n.pos[1]];
+    let mut pos = [n.pos[0] + dx, n.pos[1]];
     for _ in 0..16 {
         let size = model::new_card_size(None, true);
         let r = [pos[0], pos[1], pos[0] + size[0], pos[1] + size[1]];
@@ -363,96 +320,6 @@ pub fn start_card(ui: &Ui, canvas: Rect, reg: &Registry) -> Option<StartPick> {
     pick
 }
 
-/// Where the chip row of a card at `card` (screen) goes: under the card when the row fits in
-/// `canvas` there, else above it (a tall card near the bottom); `None` when neither fits or the
-/// card's left edge is out of view. The row is `width` wide; a place where it would cover one
-/// of the `others` cards does not fit, so the chips never hide the ports of another card.
-pub fn chip_anchor(canvas: Rect, card: Rect, width: f32, others: &[Rect]) -> Option<Pos2> {
-    let fits = |top: f32| {
-        let row = Rect::from_min_size(Pos2::new(card.left(), top), vec2(width, TARGET_H));
-        canvas.x_range().contains(card.left())
-            && top >= canvas.top()
-            && top + TARGET_H <= canvas.bottom()
-            && !others.iter().any(|o| o.intersects(row))
-    };
-    let below = card.bottom();
-    let above = card.top() - TARGET_H;
-    [below, above]
-        .into_iter()
-        .find(|y| fits(*y))
-        .map(|y| Pos2::new(card.left(), y))
-}
-
-/// The width of the chip row of `chips` as [`chip_row`] draws it.
-pub fn chip_row_width(ui: &Ui, chips: &[NextChip]) -> f32 {
-    let font = TextRole::Button.font();
-    let buttons: f32 = chips
-        .iter()
-        .map(|c| {
-            let w = ui
-                .painter()
-                .layout_no_wrap(c.label.to_string(), font.clone(), Color32::WHITE)
-                .size()
-                .x;
-            GAP + (w + 24.0).max(TARGET_H)
-        })
-        .sum();
-    2.0 * GAP + CAPTION_W + buttons
-}
-
-/// Draw the chip row with its top-left corner at `at`, kept inside `canvas`; returns the index
-/// of the chip clicked this frame. Each chip is a button in the Tab order, named
-/// "Add next: <node>".
-pub fn chip_row(ui: &Ui, canvas: Rect, at: Pos2, chips: &[NextChip]) -> Option<usize> {
-    let t = tokens(ui.ctx());
-    let mut clicked = None;
-    egui::Area::new(egui::Id::unique("terrane-graph-add-next"))
-        .order(egui::Order::Middle)
-        .fixed_pos(at)
-        .constrain_to(canvas)
-        .show(ui.ctx(), |ui| {
-            // a backing, so the row reads well over the cards and the wires below it
-            egui::Frame::new()
-                .fill(t.panel)
-                .stroke(Stroke::new(metrics::BORDER, t.separator))
-                .corner_radius(metrics::RADIUS_SURFACE)
-                .inner_margin(egui::Margin::symmetric(GAP as i8, 0))
-                .show(ui, |ui| chips_in_row(ui, chips, &mut clicked));
-        });
-    clicked
-}
-
-/// The caption and the chips of [`chip_row`], left to right; a click sets `clicked`.
-fn chips_in_row(ui: &mut Ui, chips: &[NextChip], clicked: &mut Option<usize>) {
-    let t = tokens(ui.ctx());
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing = vec2(GAP, 0.0);
-        let (r, _) = ui.allocate_exact_size(vec2(CAPTION_W, TARGET_H), Sense::hover());
-        ui.painter().text(
-            r.left_center(),
-            Align2::LEFT_CENTER,
-            ADD_NEXT,
-            TextRole::Caption.font(),
-            t.text_secondary,
-        );
-        for (i, c) in chips.iter().enumerate() {
-            let resp = hint_button(
-                ui,
-                c.label,
-                &c.name(),
-                c.type_id,
-                ButtonKind::Secondary,
-                0.0,
-                TARGET_H,
-                CHIP_H,
-            );
-            if resp.clicked() {
-                *clicked = Some(i);
-            }
-        }
-    });
-}
-
 /// A theme button with a `hit_h` high target and a `paint_h` high drawn body, at least `width`
 /// wide; focus draws the focus ring. `name` is its accessible name and its HitRegistry label.
 #[allow(clippy::too_many_arguments)]
@@ -476,9 +343,45 @@ fn hint_button(
         .painter()
         .layout_no_wrap(label.to_string(), TextRole::Button.font(), text);
     let w = (galley.size().x + 24.0).max(width).max(TARGET_H);
-    let (rect, resp) = ui.allocate_exact_size(vec2(w, hit_h), Sense::click());
+    let (_, resp) = ui.allocate_exact_size(vec2(w, hit_h), Sense::click());
+    paint_button(ui, &resp, galley, name, value, kind, paint_h);
+    resp
+}
+
+/// A secondary button on the target `resp`, with a `paint_h` high drawn body and the text
+/// `galley`; the rest as [`hint_button`].
+pub(crate) fn button_at(
+    ui: &Ui,
+    resp: &egui::Response,
+    galley: Arc<Galley>,
+    name: &str,
+    value: &str,
+    paint_h: f32,
+) {
+    paint_button(
+        ui,
+        resp,
+        galley,
+        name,
+        value,
+        ButtonKind::Secondary,
+        paint_h,
+    );
+}
+
+fn paint_button(
+    ui: &Ui,
+    resp: &egui::Response,
+    galley: Arc<Galley>,
+    name: &str,
+    value: &str,
+    kind: ButtonKind,
+    paint_h: f32,
+) {
+    let t = tokens(ui.ctx());
+    let rect = resp.rect;
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
-    let body = Rect::from_center_size(rect.center(), vec2(w, paint_h));
+    let body = Rect::from_center_size(rect.center(), vec2(rect.width(), paint_h));
     let hovered = resp.hovered() || resp.has_focus();
     let (fill, border) = button_colors(&t, kind, hovered, resp.is_pointer_button_down_on(), false);
     let p = ui.painter();
@@ -504,17 +407,16 @@ fn hint_button(
     );
     HitRegistry::register(
         ui.ctx(),
-        HitEntry::from_response(name, HitRole::Button, &resp)
+        HitEntry::from_response(name, HitRole::Button, resp)
             .with_value(value)
             .with_pane(crate::canvas::PANE),
     );
-    resp
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use terrane_core::graph::{Edge, NodeDoc};
+    use terrane_core::graph::{NodeDoc, PortRef};
 
     fn chains() -> Chains {
         Chains::parse(
@@ -600,32 +502,6 @@ mod tests {
     }
 
     #[test]
-    fn chips_show_for_a_free_first_output_only() {
-        let r = reg();
-        let c = chains();
-        let mut g = GraphDoc::new();
-        let a = g.add_node(NodeDoc::new("t.source"));
-        let chips = next_chips(&g, &r, &c, a);
-        let types: Vec<&str> = chips.iter().map(|x| x.type_id).collect();
-        assert_eq!(types, ["t.chain", "t.var", "t.scalar"]);
-        assert_eq!(chips[1].to_port, "items");
-        assert_eq!(chips[0].from, PortRef::new(a, "height"));
-        assert_eq!(chips[0].name(), "Add next: Chain");
-        let b = g.add_node(NodeDoc::new("t.chain"));
-        g.connect(Edge {
-            from: PortRef::new(a, "height"),
-            to: PortRef::new(b, "height"),
-            slot: 0,
-        })
-        .expect("wire");
-        assert!(next_chips(&g, &r, &c, a).is_empty(), "the output is wired");
-        assert_eq!(next_chips(&g, &r, &c, b).len(), 1);
-        let d = g.add_node(NodeDoc::new("t.color"));
-        assert!(next_chips(&g, &r, &c, d).is_empty(), "no chain");
-        assert!(next_chips(&g, &r, &c, NodeId(99)).is_empty());
-    }
-
-    #[test]
     fn the_next_node_goes_right_and_past_other_cards() {
         let r = reg();
         let mut g = GraphDoc::new();
@@ -646,56 +522,10 @@ mod tests {
             next_pos(&g, &r, &PreviewModes::default(), NodeId(99)),
             [0.0, 0.0]
         );
-    }
-
-    #[test]
-    fn the_chip_row_goes_under_the_card_else_above_it() {
-        let canvas = Rect::from_min_size(Pos2::ZERO, vec2(800.0, 400.0));
-        let card = |y: f32, h: f32| Rect::from_min_size(Pos2::new(100.0, y), vec2(180.0, h));
-        let w = 300.0;
+        // a node before it goes left
         assert_eq!(
-            chip_anchor(canvas, card(100.0, 100.0), w, &[]),
-            Some(Pos2::new(100.0, 200.0))
-        );
-        assert_eq!(
-            chip_anchor(canvas, card(200.0, 300.0), w, &[]),
-            Some(Pos2::new(100.0, 200.0 - TARGET_H)),
-            "a tall card near the bottom: above it"
-        );
-        assert_eq!(
-            chip_anchor(canvas, card(10.0, 380.0), w, &[]),
-            None,
-            "no room"
-        );
-        let left = Rect::from_min_size(Pos2::new(-50.0, 100.0), vec2(180.0, 100.0));
-        assert_eq!(
-            chip_anchor(canvas, left, w, &[]),
-            None,
-            "left edge out of view"
-        );
-    }
-
-    #[test]
-    fn the_chip_row_does_not_cover_another_card() {
-        let canvas = Rect::from_min_size(Pos2::ZERO, vec2(800.0, 400.0));
-        let card = Rect::from_min_size(Pos2::new(100.0, 100.0), vec2(180.0, 100.0));
-        // a card right of the row's place under the selected card, within the row's width
-        let below = Rect::from_min_size(Pos2::new(350.0, 210.0), vec2(180.0, 100.0));
-        assert_eq!(
-            chip_anchor(canvas, card, 300.0, &[below]),
-            Some(Pos2::new(100.0, 100.0 - TARGET_H)),
-            "above the card"
-        );
-        let above = Rect::from_min_size(Pos2::new(120.0, 0.0), vec2(180.0, 80.0));
-        assert_eq!(
-            chip_anchor(canvas, card, 300.0, &[below, above]),
-            None,
-            "no free place: no chips"
-        );
-        assert_eq!(
-            chip_anchor(canvas, card, 200.0, &[below]),
-            Some(Pos2::new(100.0, 200.0)),
-            "a short row ends before the other card"
+            prev_pos(&g, &r, &PreviewModes::default(), a),
+            [-NEXT_DX, 0.0]
         );
     }
 
@@ -731,14 +561,10 @@ mod tests {
     }
 
     #[test]
-    fn the_built_in_chains_give_the_lesson_suggestions() {
+    fn the_built_in_chains_are_in_the_tooltip() {
         let mut all = Registry::new();
         terrane_nodes::register_all(&mut all);
         let c = Chains::builtin();
-        let mut g = GraphDoc::new();
-        let f = g.add_node(NodeDoc::new("basic.field_math"));
-        let chips: Vec<&str> = next_chips(&g, &all, c, f).iter().map(|x| x.label).collect();
-        assert_eq!(chips[0], "Hydraulic Erosion");
         let spec = all.spec("erosion.hydraulic_erosion").expect("installed");
         let tip = port_tooltip(&all, c, spec, Side::Out, "height", true).expect("port");
         assert!(tip.contains("Connect to: Thermal Erosion"), "{tip}");

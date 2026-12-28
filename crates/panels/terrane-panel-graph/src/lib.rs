@@ -10,7 +10,8 @@
 //! - [`card_preview`]: the picture of a node's output on its card and its background job (HL19).
 //! - [`replace`]: Replace with..., Copy parameters and Paste parameters (HL13); [`note`]: the
 //!   node note on the card and its editor (HL13).
-//! - [`hints`]: the graph hints of Guide 2 (Start here card, port tooltips, Add next chips).
+//! - [`hints`]: the graph hints of Guide 2 (Start here card, port tooltips); [`suggest_area`]: the
+//!   suggestions under the selected card and the ghost wires.
 //! - [`header`]: the graph header (legend, count and zoom, Tidy layout, Frame All, Mini map,
 //!   Maximize graph); [`minimap`]: the mini map of the canvas (workspace layout L6).
 //! - [`route`]: the paths of the wires, around the cards they are not attached to.
@@ -30,6 +31,7 @@ pub mod perf;
 pub mod quick_add;
 pub mod replace;
 pub mod route;
+pub mod suggest_area;
 #[cfg(test)]
 mod test_nodes;
 pub mod tidy;
