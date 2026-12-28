@@ -1,0 +1,97 @@
+# Suggestions for the ports of a selected node (Help > Graph hints): ghost wires, rings and chips
+# show where it can connect in the graph; a chip makes the wire in one undo step and the node stays
+# selected. A port under the pointer shows its own ghosts. The card menu has the same entries for
+# the keyboard. An Output with a wire offers the Build tab. Dark and light.
+# The rules: crates/terrane-app-core/src/wiring/suggest.rs.
+# Headless tier A: cargo test -p terrane-panel-graph --test graph_hints.
+# Run: tests/ui/_harness/run.sh tests/ui/graph_connect_suggest.jsonl (tiers A and B).
+{"caption": "Open a terrain; the Welcome sheet closes", "seconds": 2}
+{"action": "file.open_path", "args": {"path": "${fixtures}/trial-landscape.terrane"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 10}}, "timeout": 30}
+{"wait": {"until": {"state": "/panels/welcome/open", "eq": false}}, "timeout": 10}
+{"action": "file.new"}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 0}}, "timeout": 10}
+{"action": "view.maximize_graph"}
+{"caption": "Three nodes without wires", "seconds": 2}
+{"action": "graph.insert", "args": {"type_id": "landform.landform", "pos": [0, 0]}}
+{"action": "graph.insert", "args": {"type_id": "erosion.hydraulic_erosion", "pos": [320, 0]}}
+{"action": "graph.insert", "args": {"type_id": "color.palette_map", "pos": [640, 0]}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 3}}, "timeout": 5}
+{"click": {"label": "Frame All", "role": "button"}}
+{"wait": {"idle": true}, "timeout": 120}
+{"caption": "The selected node shows where it can connect", "seconds": 2}
+{"click": {"node": 0, "uv": [0.5, 0.06]}}
+{"wait": {"until": {"state": "/panels/graph/hints/connect", "eq": ["0:out:height>1:in:height", "0:out:height>2:in:value"]}}, "timeout": 5}
+{"assert": {"all": [{"state": "/panels/graph/hints/ghosts", "eq": ["0:out:height>1:in:height", "0:out:height>2:in:value"]}, {"state": "/panels/graph/hints/connect_chips", "eq": ["0:out:height>1:in:height", "0:out:height>2:in:value"]}, {"state": "/panels/graph/hints/chips_place", "eq": "row"}]}}
+{"wait": {"frames": 3}}
+{"screenshot": "source_dark.png"}
+{"caption": "A chip under the pointer shows its wire", "seconds": 2}
+{"scroll": {"at": {"label": "Connect to: Hydraulic Erosion, Height", "role": "button"}, "delta": [0, 0]}, "comment": "only moves the pointer"}
+{"wait": {"seconds": 1}}
+{"screenshot": "chip_hover_dark.png"}
+{"caption": "A click makes the wire; the node stays selected", "seconds": 2}
+{"click": {"label": "Connect to: Hydraulic Erosion, Height", "role": "button"}}
+{"wait": {"until": {"state": "/doc/edges", "eq": 1}}, "timeout": 5}
+{"assert": {"all": [{"state": "/selection/nodes", "eq": [0]}, {"state": "/history/undo_label", "eq": "Connect"}, {"state": "/history/len", "eq": 4}]}}
+{"key": "Ctrl+Z"}
+{"wait": {"until": {"state": "/doc/edges", "eq": 0}}, "timeout": 5}
+{"caption": "An open required input is the first suggestion", "seconds": 2}
+{"click": {"node": 1, "uv": [0.5, 0.06]}}
+{"wait": {"until": {"state": "/panels/graph/hints/connect/0", "eq": "0:out:height>1:in:height"}}, "timeout": 5}
+{"wait": {"idle": true}, "timeout": 120}
+{"screenshot": "middle_dark.png"}
+{"caption": "A port under the pointer shows its own wires", "seconds": 2}
+{"action": "graph.select", "args": {"nodes": []}}
+{"scroll": {"at": {"node": 0, "port": "out:height"}, "delta": [0, 0]}}
+{"wait": {"until": {"state": "/panels/graph/hints/ghosts", "eq": ["0:out:height>1:in:height", "0:out:height>2:in:value"]}}, "timeout": 5}
+{"wait": {"seconds": 1}}
+{"screenshot": "port_hover_dark.png"}
+{"caption": "From the keyboard: Shift+F10 opens the card menu", "seconds": 2}
+{"click": {"node": 1, "uv": [0.5, 0.06]}}
+{"key": "Shift+F10"}
+{"wait": {"until": {"target": {"label": "Connect to", "role": "menu_item"}, "focused": true}}, "timeout": 5}
+{"key": "ArrowDown"}
+{"wait": {"until": {"target": {"label": "Connect from", "role": "menu_item"}, "focused": true}}, "timeout": 5}
+{"key": "Enter"}
+{"wait": {"until": {"target": {"label": "Connect from: Landform, Height", "role": "menu_item"}, "focused": true}}, "timeout": 5}
+{"wait": {"seconds": 0.5}, "comment": "the menu fades in"}
+{"screenshot": "menu_dark.png"}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/doc/edges", "eq": 1}}, "timeout": 5}
+{"assert": {"all": [{"state": "/history/undo_label", "eq": "Connect"}, {"state": "/selection/nodes", "eq": [1]}]}}
+{"caption": "Cards close by: the chips stand in a column", "seconds": 2}
+{"action": "graph.insert", "args": {"type_id": "basic.noise", "pos": [96, 224]}}
+{"action": "graph.insert", "args": {"type_id": "erosion.thermal_erosion", "pos": [512, 224]}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 5}}, "timeout": 5}
+{"click": {"label": "Frame All", "role": "button"}}
+{"action": "graph.select", "args": {"nodes": [1]}}
+{"wait": {"until": {"state": "/panels/graph/hints/chips_place", "eq": "column"}}, "timeout": 5}
+{"wait": {"idle": true}, "timeout": 120}
+{"screenshot": "column_dark.png"}
+{"caption": "The same in the light theme", "seconds": 2}
+{"action": "view.theme"}
+{"wait": {"frames": 5}}
+{"screenshot": "column_light.png"}
+{"scroll": {"at": {"label": "Connect to: Thermal Erosion, Height", "role": "button"}, "delta": [0, 0]}}
+{"wait": {"seconds": 1}}
+{"screenshot": "column_hover_light.png"}
+{"key": "Ctrl+Z"}
+{"key": "Ctrl+Z"}
+{"key": "Ctrl+Z"}
+{"wait": {"until": {"all": [{"state": "/doc/nodes", "eq": 3}, {"state": "/doc/edges", "eq": 0}]}}, "timeout": 5}
+{"click": {"node": 1, "uv": [0.5, 0.06]}}
+{"wait": {"until": {"state": "/panels/graph/hints/chips_place", "eq": "row"}}, "timeout": 5}
+{"wait": {"idle": true}, "timeout": 120}
+{"screenshot": "middle_light.png"}
+{"caption": "Without a source in the graph the chips add one", "seconds": 2}
+{"action": "graph.delete_nodes", "args": {"nodes": [0]}}
+{"click": {"node": 1, "uv": [0.5, 0.06]}}
+{"wait": {"until": {"target": {"label": "Connect from: Landform", "role": "button"}}}, "timeout": 5}
+{"wait": {"frames": 3}}
+{"screenshot": "no_source_light.png"}
+{"click": {"label": "Connect from: Landform", "role": "button"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 3}}, "timeout": 5}
+{"assert": {"all": [{"state": "/doc/edges", "eq": 1}, {"state": "/history/undo_label", "eq": "Add Landform"}]}}
+{"wait": {"frames": 5}}
+{"screenshot": "source_added_light.png"}
+{"action": "view.theme"}

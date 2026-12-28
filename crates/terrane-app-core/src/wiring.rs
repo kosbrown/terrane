@@ -24,6 +24,8 @@
 //! - [`Wiring::extra_wires`]: the wires for the other inputs of a new node. Only inputs with one
 //!   clear source get a wire. [`complete`] does the same from a graph and a planned patch.
 //! - [`missing_inputs`] and [`message`]: what is still open, and the text for the user.
+//! - [`Wiring::suggestions`]: what the user can do next with a selected node, and
+//!   [`Wiring::connect_to`] and [`Wiring::connect_from`] for one port (see `suggest.rs`).
 //!
 //! # What gets no wire by itself
 //!
@@ -44,6 +46,10 @@ use terrane_core::spec::framework::FX_MASK;
 use terrane_core::spec::{InputSpec, NodeSpec, OutputSpec};
 
 use crate::guide::chains::Chains;
+
+mod suggest;
+
+pub use suggest::{Group, GroupKind, MAX_SUGGESTIONS, Step, Suggestion};
 
 /// How well an output fits an input, best first (see the module text).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -128,6 +134,14 @@ fn open_inputs(spec: &NodeSpec) -> impl Iterator<Item = &'static InputSpec> {
     spec.inputs
         .iter()
         .filter(move |i| !links::is_hidden_input(type_id, i.id))
+}
+
+/// The framework mask input, which is not in the list of a spec.
+static FRAME_MASK: InputSpec = InputSpec::new(FX_MASK, "Mask", PortKind::Mask).optional();
+
+/// [`open_inputs`] and, for a node that has it, the framework mask input after them.
+fn all_inputs(spec: &NodeSpec) -> impl Iterator<Item = &'static InputSpec> {
+    open_inputs(spec).chain(spec.maskable.then_some(&FRAME_MASK))
 }
 
 /// The input of a new `to` node that takes the wire from output `out` of a `from` node.
@@ -305,13 +319,18 @@ impl<'a> Wiring<'a> {
     /// (a node that only hands on an input without a wire). A wire that is in the input now does
     /// not matter here: the caller decides if it can be replaced.
     pub fn sources_for(&self, to: &PortRef, start: &[NodeId]) -> Vec<Source> {
+        self.sources_within(to, &self.reach(to.node, start), Match::Kind)
+    }
+
+    /// [`Wiring::sources_for`] with a known reach, for a caller that asks for many inputs of one
+    /// node, and without the matches that are worse than `worst`.
+    fn sources_within(&self, to: &PortRef, reach: &Reach, worst: Match) -> Vec<Source> {
         let Some(spec) = self.spec(to.node) else {
             return Vec::new();
         };
-        let Some(input) = open_inputs(spec).find(|i| i.id == to.port) else {
+        let Some(input) = all_inputs(spec).find(|i| i.id == to.port) else {
             return Vec::new();
         };
-        let reach = self.reach(to.node, start);
         let at = self.graph.nodes[&to.node].pos;
         let used: Vec<&PortRef> = self
             .graph
@@ -329,7 +348,8 @@ impl<'a> Wiring<'a> {
             };
             let main = main_output(from).map(|o| o.id);
             for out in from.outputs {
-                let Some(rank) = rank(self.chains, from, out, spec, input) else {
+                let rank = rank(self.chains, from, out, spec, input);
+                let Some(rank) = rank.filter(|r| *r <= worst) else {
                     continue;
                 };
                 let port = PortRef::new(id, out.id);

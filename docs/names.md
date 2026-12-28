@@ -482,6 +482,24 @@ done, approved").
 | "Connected: <inputs>." (new) | message (toast and graph message) after an add that connects more than one input; <inputs> are the labels of the inputs, for example "Connected: Value, Flow." | approved |
 | "Not connected: <inputs>." (new) | the same message, for the required inputs without a source, for example "Connected: A, Mask. Not connected: B." | approved |
 
+## Suggestions under the selected node
+
+**Approved by the user on 2026-12-27** ("Approve words and plan"). They use the switch
+**Help > Graph hints**.
+
+| Name | Where | Status |
+|---|---|---|
+| "Connect from:" (reused), "Add next:" (reused), "Connect to:" (reused) | captions of the rows of buttons under the card of the selected node | approved |
+| `<node>, <port>` (new) | button of a wire to a card that is in the graph, for example "Hydraulic Erosion, Height"; a button that adds a node has the node label only | approved |
+| `Connect to: <node>, <port>` / `Connect from: <node>, <port>` / `Connect from: <node>` (new) | accessible names and script labels of the buttons and menu items; "Add next: <node>" stays | approved |
+| Connect to, Connect from (new) | submenus of the card menu, before Add next; their items have the text of the buttons | approved |
+| Open Build tab (new) | button under an Output card with a wire, and item of its card menu; it opens the Build tab and starts no build | approved |
+
+New keys of the probe `/panels/graph/hints`: `chips_place` (`row`, `column` or null), `connect`
+(the wires that can be suggested for the node), `connect_chips` (the wires with a button) and
+`ghosts` (the dotted wires on the screen). A wire is written `<node>:out:<port>><node>:in:<port>`;
+a new node is written `+<type id>`. The key `chips` stays as it was: the type ids of Add next.
+
 ## Words for a failed node
 
 The user approved these words on 2026-12-27 ("Approve words and plan"). The texts are in

@@ -4,12 +4,15 @@
 //!
 //! The order of the file is meaningful: the first entries for a port are the first suggestions
 //! of the graph hints ("Connect to:", "Add next" and the quick-add list on a wire drop).
+//!
+//! `defaults` has the inputs that usually take an output of one kind. [`Chains::next`] uses them
+//! for a port without an entry of its own, so that every node type has a next step.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
 use serde::Deserialize;
-use terrane_core::data::Connect;
+use terrane_core::data::{Connect, PortKind};
 use terrane_core::registry::Registry;
 
 use crate::tutorial::lesson::MAX_SENTENCE_WORDS;
@@ -41,6 +44,17 @@ pub struct ChainLink {
 pub struct Chains {
     pub version: u32,
     pub chains: Vec<ChainLink>,
+    /// The usual inputs for an output of each kind, best first; a table can leave them out.
+    #[serde(default)]
+    pub defaults: BTreeMap<PortKind, Vec<End>>,
+}
+
+/// A usual next step after an output ([`Chains::next`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Next<'a> {
+    pub to: &'a End,
+    /// The sentence of the entry; `None` for a default, which is too general for a reason.
+    pub why: Option<&'a str>,
 }
 
 impl Chains {
@@ -85,9 +99,34 @@ impl Chains {
             .filter(move |c| c.to.type_id == type_id && c.to.port == port)
     }
 
+    /// The usual next steps after output `port` of `type_id`, which has the kind `kind`: the
+    /// entries of the table in file order, else the defaults of the kind. A default never names
+    /// `type_id` itself: a second node of the same type is seldom the next step.
+    pub fn next(&self, type_id: &str, port: &str, kind: PortKind) -> Vec<Next<'_>> {
+        let of_port = |c: &&ChainLink| c.from.type_id == type_id && c.from.port == port;
+        let table: Vec<Next<'_>> = self
+            .chains
+            .iter()
+            .filter(of_port)
+            .map(|c| Next {
+                to: &c.to,
+                why: Some(&c.why),
+            })
+            .collect();
+        if !table.is_empty() {
+            return table;
+        }
+        let defaults = self.defaults.get(&kind).into_iter().flatten();
+        defaults
+            .filter(|to| to.type_id != type_id)
+            .map(|to| Next { to, why: None })
+            .collect()
+    }
+
     /// The problems of the table against `reg`: an unknown type or port, an output used as an
     /// input (or the other way), kinds that need a Convert node, an entry that is there twice,
-    /// and a `why` that is not one short sentence. Empty when the table is good.
+    /// and a `why` that is not one short sentence. The defaults are checked in the same way.
+    /// Empty when the table is good.
     pub fn check(&self, reg: &Registry) -> Vec<String> {
         let mut errors = Vec::new();
         let mut seen = BTreeSet::new();
@@ -102,11 +141,10 @@ impl Chains {
             let out = reg
                 .spec(&c.from.type_id)
                 .and_then(|s| s.output(&c.from.port));
-            let inp = reg.spec(&c.to.type_id).and_then(|s| s.input(&c.to.port));
-            match (out, inp) {
+            match (out, input_kind(reg, &c.to)) {
                 (None, _) => errors.push(format!("{name}: no such output")),
                 (_, None) => errors.push(format!("{name}: no such input")),
-                (Some(o), Some(i)) if o.kind.connect_to(i.kind) == Connect::NeedsConvert => {
+                (Some(o), Some(i)) if o.kind.connect_to(i) == Connect::NeedsConvert => {
                     errors.push(format!("{name}: the kinds need a Convert node"));
                 }
                 _ => {}
@@ -117,8 +155,32 @@ impl Chains {
                     .map(|e| format!("{name}: {e}")),
             );
         }
+        for (kind, ends) in &self.defaults {
+            let mut seen = BTreeSet::new();
+            for to in ends {
+                let name = format!("default {kind:?} -> {}:{}", to.type_id, to.port);
+                if !seen.insert(to) {
+                    errors.push(format!("{name}: the entry is there twice"));
+                }
+                match input_kind(reg, to) {
+                    None => errors.push(format!("{name}: no such input")),
+                    Some(i) if kind.connect_to(i) == Connect::NeedsConvert => {
+                        errors.push(format!("{name}: the kinds need a Convert node"));
+                    }
+                    _ => {}
+                }
+            }
+        }
         errors
     }
+}
+
+/// The kind of the input `to`; an entry can also name the framework mask input.
+fn input_kind(reg: &Registry, to: &End) -> Option<PortKind> {
+    let spec = reg.spec(&to.type_id)?;
+    spec.input(&to.port)
+        .map(|i| i.kind)
+        .or_else(|| spec.framework_input(&to.port))
 }
 
 /// The ASD checks of a `why` text: one sentence, at most [`MAX_SENTENCE_WORDS`] words, a final
@@ -243,5 +305,90 @@ mod tests {
         assert!(e.contains("Convert node"), "{e}");
         assert!(e.contains("one sentence"), "{e}");
         assert!(Chains::parse(r#"{"version": 2, "chains": []}"#).is_err());
+    }
+
+    const ALL_KINDS: [PortKind; 8] = [
+        PortKind::Height,
+        PortKind::Mask,
+        PortKind::Scalar,
+        PortKind::Vector2,
+        PortKind::Color,
+        PortKind::Path,
+        PortKind::Points,
+        PortKind::Masks,
+    ];
+
+    #[test]
+    fn every_kind_has_defaults() {
+        let c = Chains::builtin();
+        for kind in ALL_KINDS {
+            assert!(!c.next("no.type", "o", kind).is_empty(), "{kind:?}");
+        }
+        assert_eq!(c.defaults.len(), ALL_KINDS.len());
+    }
+
+    #[test]
+    fn a_table_entry_wins_over_the_default() {
+        let c = Chains::builtin();
+        let types = |t: &str, p: &str, k| -> Vec<&str> {
+            let next = c.next(t, p, k);
+            next.iter().map(|n| n.to.type_id.as_str()).collect()
+        };
+        // the table: Plane has no entry, River Channel has one of its own
+        assert_eq!(
+            types("landform.plane", "height", PortKind::Height),
+            [
+                "erosion.hydraulic_erosion",
+                "color.palette_map",
+                "basic.output"
+            ]
+        );
+        let river = c.next("water.river_channel", "height", PortKind::Height);
+        assert_eq!(
+            types("water.river_channel", "height", PortKind::Height),
+            ["color.palette_map", "basic.output"]
+        );
+        assert_eq!(
+            river[0].why,
+            Some("Palette Map turns the heights into colors.")
+        );
+        // a default has no sentence and never names the node's own type
+        let own = c.next("basic.mask_morphology", "mask", PortKind::Mask);
+        assert!(own.iter().all(|n| n.why.is_none()));
+        assert_eq!(
+            types("basic.mask_morphology", "mask", PortKind::Mask),
+            ["basic.mask_blend", "basic.output"]
+        );
+    }
+
+    #[test]
+    fn a_table_without_defaults_still_parses() {
+        let c = Chains::parse(r#"{"version": 1, "chains": []}"#).expect("parses");
+        assert!(c.next("a", "o", PortKind::Height).is_empty());
+    }
+
+    #[test]
+    fn the_check_finds_bad_defaults() {
+        let c = Chains::parse(
+            r#"{"version": 1, "chains": [], "defaults": {
+                "Height": [
+                    {"type": "basic.blur", "port": "height"},
+                    {"type": "basic.blur", "port": "height"},
+                    {"type": "basic.blur", "port": "nope"},
+                    {"type": "no.type", "port": "height"},
+                    {"type": "basic.blur", "port": "fx.mask"}
+                ],
+                "Mask": [{"type": "basic.blur", "port": "fx.mask"}]
+            }}"#,
+        )
+        .expect("parses");
+        let e = c.check(&registry());
+        assert_eq!(e.len(), 4, "{e:?}");
+        assert!(e[0].contains("twice"), "{e:?}");
+        assert!(e[1].contains("no such input"), "{e:?}");
+        assert!(e[2].contains("no such input"), "{e:?}");
+        assert!(e[3].contains("Convert node"), "{e:?}");
+        let unknown = r#"{"version": 1, "chains": [], "defaults": {"Heat": []}}"#;
+        assert!(Chains::parse(unknown).is_err());
     }
 }

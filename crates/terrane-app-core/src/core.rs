@@ -457,6 +457,10 @@ impl AppCore {
         {
             self.app.ui.layout.library_sheet = true;
         }
+        // a pointer in use takes the menu keys back from the pane that F6 chose
+        if ui.input(|i| i.pointer.delta() != egui::Vec2::ZERO || i.pointer.any_pressed()) {
+            self.app.ui.pane_chosen = false;
+        }
         let ui_state = &self.app.ui;
         let plan = ui_state.layout.plan(
             ui_state.sidebar_visible,

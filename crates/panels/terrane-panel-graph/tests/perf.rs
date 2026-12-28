@@ -18,6 +18,7 @@ use terrane_app_core::edits::{Edit, Transaction};
 use terrane_app_core::state::AppState;
 use terrane_app_core::state::document::Document;
 use terrane_core::graph::{Edge, NodeDoc, NodeId, PortRef};
+use terrane_core::params::ParamValue;
 use terrane_core::project::format::Project;
 use terrane_core::registry::Registry;
 use terrane_panel_graph::GraphPanel;
@@ -96,6 +97,12 @@ fn skipping_graph(reg: &Registry) -> Project {
     p
 }
 
+/// The view of the nodes above the grid of cards.
+const ABOVE: View = View {
+    pan: vec2(0.0, -200.0),
+    zoom: 1.0,
+};
+
 struct Run {
     name: &'static str,
     panel_ms: f64,
@@ -109,6 +116,18 @@ struct Run {
 
 /// `drag`: a card moves on every frame, so the paths of the wires are made again each time.
 fn measure(name: &'static str, view: Option<View>, drag: bool, skips: bool) -> Run {
+    measure_with(name, view, drag, skips, None)
+}
+
+/// With `selected`, a source without wires is selected that can connect to three other cards.
+/// `Some(true)`: a value of it changes on every frame, as when the user drags its slider.
+fn measure_with(
+    name: &'static str,
+    view: Option<View>,
+    drag: bool,
+    skips: bool,
+    selected: Option<bool>,
+) -> Run {
     let mut reg = common::registry(true);
     terrane_pack_trial::register(&mut reg);
     let mut app = AppState::new(Arc::new(reg));
@@ -117,7 +136,23 @@ fn measure(name: &'static str, view: Option<View>, drag: bool, skips: bool) -> R
     } else {
         graph()
     };
+    let mut project = project;
+    let mut source = NodeId(0);
+    if selected.is_some() {
+        let mut add = |t: &str, x: f32, y: f32| {
+            let mut n = NodeDoc::new(t);
+            n.pos = [x, y];
+            project.graph.add_node(n)
+        };
+        source = add("t.source", 32.0, -170.0);
+        for i in 0..3 {
+            add("t.chain", 480.0 + 224.0 * i as f32, -170.0);
+        }
+    }
     app.doc = Document::from_project(project, None);
+    if selected.is_some() {
+        app.selection.select(source);
+    }
     assert!(app.doc.project.graph.nodes.len() >= 300);
     let ctx = Context::default();
     terrane_ui_kit::theme::Theme::dark().apply(&ctx);
@@ -152,11 +187,25 @@ fn measure(name: &'static str, view: Option<View>, drag: bool, skips: bool) -> R
             app.commit(Transaction::new("Move nodes").with(edit))
                 .expect("the card moves");
         }
+        let changes = selected == Some(true);
+        if changes {
+            let edit = Edit::SetParam {
+                node: source,
+                param: "amount".into(),
+                value: Some(ParamValue::Float(f as f64)),
+            };
+            app.commit(Transaction::new("Set").with(edit))
+                .expect("the value changes");
+        }
         let built = panel.routes().built();
         let t0 = Instant::now();
         let out = ctx.run_ui(raw, |ui| panel.canvas_ui(ui, &mut app));
         let t1 = Instant::now();
-        assert_eq!(panel.routes().built() > built, drag || f == 0, "frame {f}");
+        assert_eq!(
+            panel.routes().built() > built,
+            drag || changes || f == 0,
+            "frame {f}"
+        );
         let mut out = out;
         let shapes = std::mem::take(&mut out.shapes);
         let _ = ctx.tessellate(shapes, out.pixels_per_point);
@@ -177,6 +226,15 @@ fn measure(name: &'static str, view: Option<View>, drag: bool, skips: bool) -> R
         let lanes: usize = around.filter(|r| r.has_lanes()).map(|r| lanes(&r)).sum();
         println!("{name}: {} wires, {lanes} lanes", g.edges.len());
         assert!(lanes > 800, "the wires need lanes: {lanes}");
+    }
+    if selected.is_some() {
+        assert_eq!(panel.ghosts().len(), 3, "{:?}", panel.ghosts());
+        // the pointer passes over ports, and each of these is asked for once
+        println!(
+            "{name}: {} times suggestions made",
+            panel.suggestions_made()
+        );
+        assert!(panel.suggestions_made() < 30, "not on each frame");
     }
     let s = panel.stats();
     Run {
@@ -251,6 +309,9 @@ fn a_300_node_graph_stays_under_3_ms_of_ui_time_per_frame() {
             true,
             true,
         ),
+        // the suggestions of the selected node with their ghost wires
+        measure_with("selected, still", Some(ABOVE), false, false, Some(false)),
+        measure_with("selected, slider", Some(ABOVE), false, false, Some(true)),
     ];
     let build = if gated() { "release" } else { "debug" };
     println!(
@@ -278,4 +339,60 @@ fn a_300_node_graph_stays_under_3_ms_of_ui_time_per_frame() {
             );
         }
     }
+}
+
+/// The target of a menu that was closed asks for no suggestions while a card moves.
+#[test]
+fn a_closed_card_menu_makes_no_suggestions() {
+    let mut reg = common::registry(true);
+    terrane_pack_trial::register(&mut reg);
+    let mut app = AppState::new(Arc::new(reg));
+    app.doc = Document::from_project(graph(), None);
+    let ctx = Context::default();
+    let mut panel = GraphPanel::new();
+    let frame = |app: &mut AppState, panel: &mut GraphPanel, events: Vec<Event>| {
+        let raw = RawInput {
+            screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1280.0, 640.0))),
+            events,
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(raw, |ui| panel.canvas_ui(ui, app));
+        out.textures_delta.clear();
+    };
+    frame(&mut app, &mut panel, vec![]);
+    panel.set_view(View {
+        pan: vec2(0.0, 0.0),
+        zoom: 1.0,
+    });
+    let at = pos2(80.0, 10.0);
+    let button = |pressed| Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Secondary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    frame(&mut app, &mut panel, vec![Event::PointerMoved(at)]);
+    frame(&mut app, &mut panel, vec![button(true)]);
+    frame(&mut app, &mut panel, vec![button(false)]);
+    frame(&mut app, &mut panel, vec![]);
+    assert!(app.selection.primary().is_some(), "the menu of a card");
+    assert!(panel.suggestions_made() > 0);
+    let escape = Event::Key {
+        key: egui::Key::Escape,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    frame(&mut app, &mut panel, vec![escape]);
+    app.selection.clear();
+    frame(&mut app, &mut panel, vec![Event::PointerGone]);
+    let before = panel.suggestions_made();
+    for i in 0..10 {
+        let edit = Edit::MoveNodes(vec![(NodeId(42), [448.0 + 16.0 * i as f32, 320.0])]);
+        app.commit(Transaction::new("Move nodes").with(edit))
+            .expect("the card moves");
+        frame(&mut app, &mut panel, vec![]);
+    }
+    assert_eq!(panel.suggestions_made(), before);
 }

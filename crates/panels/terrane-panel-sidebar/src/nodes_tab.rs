@@ -156,6 +156,8 @@ pub fn insert_preset(app: &mut AppState, preset: &NodePreset, pos: Option<[f32; 
     app.history.seal();
     app.queue(Action::Apply(plan.tx));
     app.queue(Action::Select(vec![plan.id]));
+    // the last node of the chain pans into the graph's view, as a single node does
+    app.ui.graph_reveal = Some(plan.id);
     true
 }
 

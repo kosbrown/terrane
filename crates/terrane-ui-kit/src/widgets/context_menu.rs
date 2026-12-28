@@ -4,9 +4,13 @@
 //! or Shift+F10 on the focused widget) below the widget with focus on the first item. Items are
 //! [`MenuItem`] rows; Escape closes.
 
-use egui::{Id, Key, Popup, PopupAnchor, PopupKind, Response, SetOpenCommand, Ui};
+use egui::{Event, Id, Key, Popup, PopupKind, Rect, Response, SetOpenCommand, Ui};
 
 use crate::widgets::popup_menu::MenuItem;
+
+/// The width for a menu with short items. Without a limit a [`MenuItem`] fills the default width
+/// of an egui area (600), and a submenu then covers the panel beside it.
+pub const MENU_MAX_WIDTH: f32 = 280.0;
 
 /// The content builder passed to [`context_menu`].
 pub struct MenuUi<'a> {
@@ -59,6 +63,28 @@ impl MenuUi<'_> {
         r
     }
 
+    /// An item that opens a submenu with the content `add`; returns the response of the item.
+    pub fn submenu(&mut self, label: &str, add: impl FnOnce(&mut Ui)) -> Response {
+        let button = |ui: &mut Ui| {
+            // it looks as a `MenuItem`: the text starts at the same place, no frame at rest
+            ui.spacing_mut().button_padding.x = 8.0;
+            let rest = &mut ui.visuals_mut().widgets.inactive;
+            rest.weak_bg_fill = egui::Color32::TRANSPARENT;
+            rest.bg_stroke = egui::Stroke::NONE;
+            let content = |ui: &mut Ui| {
+                ui.set_max_width(MENU_MAX_WIDTH);
+                add(ui);
+            };
+            ui.menu_button(label, content).response
+        };
+        let r = self.ui.scope(button).inner;
+        if self.focus_first {
+            r.request_focus();
+            self.focus_first = false;
+        }
+        r
+    }
+
     /// A separator line.
     pub fn separator(&mut self) {
         crate::theme::controls::separator(self.ui);
@@ -70,9 +96,20 @@ impl MenuUi<'_> {
     }
 }
 
-/// Whether the context-menu chord (Menu key or Shift+F10) was pressed this pass.
+/// Whether the context-menu chord (Menu key or Shift+F10) was pressed this pass. The Shift of the
+/// key event counts, not the one at the end of the pass: a quick press can end in the same pass.
 pub fn menu_chord_pressed(ui: &Ui) -> bool {
-    ui.input(|i| i.key_pressed(Key::Menu) || (i.modifiers.shift && i.key_pressed(Key::F10)))
+    ui.input(|i| {
+        i.events.iter().any(|e| match e {
+            Event::Key {
+                key,
+                pressed: true,
+                modifiers,
+                ..
+            } => *key == Key::Menu || (*key == Key::F10 && modifiers.shift),
+            _ => false,
+        })
+    })
 }
 
 /// Whether `response` should open its context menu from the keyboard this pass.
@@ -84,6 +121,17 @@ pub fn keyboard_requested(ui: &Ui, response: &Response) -> bool {
 pub fn context_menu(
     ui: &Ui,
     response: &Response,
+    add: impl FnOnce(&mut MenuUi<'_>),
+) -> Option<String> {
+    context_menu_at(ui, response, response.rect, add)
+}
+
+/// As [`context_menu`], but the menu from the keyboard opens at `place`: the part of the widget
+/// that the menu is for (a card on a canvas).
+pub fn context_menu_at(
+    ui: &Ui,
+    response: &Response,
+    place: Rect,
     add: impl FnOnce(&mut MenuUi<'_>),
 ) -> Option<String> {
     let mut add = Some(add);
@@ -117,7 +165,7 @@ pub fn context_menu(
     let kb_popup = Popup::from_response(response)
         .id(kb_id)
         .kind(PopupKind::Menu)
-        .anchor(PopupAnchor::from(response))
+        .anchor(place)
         .layout(egui::Layout::top_down_justified(egui::Align::Min))
         .open_memory(open_kb.then_some(SetOpenCommand::Bool(true)));
     let kb_shown = kb_popup.show(|ui| {

@@ -170,6 +170,25 @@ impl View {
         self.pan += vec2(shift[0], shift[1]);
     }
 
+    /// As [`Self::reveal`], for a card with something under it: the margin gives way first, and
+    /// when `r` is taller than the view its bottom is shown, not its top.
+    pub fn reveal_low(&mut self, rect: Rect, r: [f32; 4]) {
+        let v = self.visible(rect);
+        let mut shift = [0.0f32; 2];
+        for (i, s) in shift.iter_mut().enumerate() {
+            let room = (v[i + 2] - v[i]) - (r[i + 2] - r[i]);
+            let m = (room / 2.0).clamp(0.0, FRAME_MARGIN / self.zoom);
+            let (to_start, to_end) = (r[i] - m - v[i], r[i + 2] + m - v[i + 2]);
+            *s = if room < 0.0 {
+                if i == 0 { to_start } else { to_end }
+            } else {
+                // already in view: no change
+                to_start.min(0.0) + to_end.max(0.0)
+            };
+        }
+        self.pan += vec2(shift[0], shift[1]);
+    }
+
     /// True if the canvas rectangle `r` is entirely inside the view of `rect`.
     pub fn contains(&self, rect: Rect, r: [f32; 4]) -> bool {
         let v = self.visible(rect);
@@ -421,5 +440,34 @@ mod tests {
         assert!(distance_to_polyline(pos2(0.0, 0.0), &pts) < 1e-3);
         assert!(distance_to_polyline(pos2(50.0, 200.0), &pts) > 100.0);
         assert_eq!(wire_points(pos2(0.0, 0.0), pos2(1.0, 1.0), 0).len(), 2);
+    }
+
+    #[test]
+    fn reveal_low_shows_the_bottom_of_a_tall_rectangle() {
+        let mut v = View {
+            pan: vec2(0.0, 0.0),
+            zoom: 1.0,
+        };
+        let h = rect().height();
+        let inside = [100.0, 100.0, 300.0, 200.0];
+        v.reveal_low(rect(), inside);
+        assert_eq!(v.pan, vec2(0.0, 0.0), "in view: no change");
+        // taller than the view: its bottom is at the bottom of the view
+        v.reveal_low(rect(), [100.0, 50.0, 300.0, h + 150.0]);
+        assert!((v.visible(rect())[3] - (h + 150.0)).abs() < 1e-3);
+        // as tall as the view: all of it, without a margin
+        let same = [100.0, 40.0, 300.0, h + 40.0];
+        v.reveal_low(rect(), same);
+        assert!(v.contains(rect(), same));
+        // with room, the margin of the other reveals
+        let mut a = View {
+            pan: vec2(0.0, 0.0),
+            zoom: 1.0,
+        };
+        let mut b = a;
+        let low = [700.0, 300.0, 900.0, 420.0];
+        a.reveal(rect(), low);
+        b.reveal_low(rect(), low);
+        assert_eq!(a.pan, b.pan);
     }
 }

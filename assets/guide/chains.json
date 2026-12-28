@@ -53,6 +53,54 @@
     {"from": {"type": "path.path", "port": "path"}, "to": {"type": "route.route_grade", "port": "route"}, "why": "Route Grade makes a flat road bed along the path."},
     {"from": {"type": "path.path", "port": "path"}, "to": {"type": "water.river_channel", "port": "guide"}, "why": "River Channel cuts a river along the path."},
     {"from": {"type": "path.region_mask", "port": "mask"}, "to": {"type": "basic.mask_blend", "port": "mask"}, "why": "The region selects where the second input shows."},
-    {"from": {"type": "life.plant_cover", "port": "points"}, "to": {"type": "basic.output", "port": "points"}, "why": "Output writes the plant points when you build."}
-  ]
+    {"from": {"type": "life.plant_cover", "port": "points"}, "to": {"type": "basic.output", "port": "points"}, "why": "Output writes the plant points when you build."},
+    {"from": {"type": "water.river_channel", "port": "height"}, "to": {"type": "color.palette_map", "port": "value"}, "why": "Palette Map turns the heights into colors."},
+    {"from": {"type": "water.river_channel", "port": "height"}, "to": {"type": "basic.output", "port": "height"}, "why": "Output writes the height when you build."},
+    {"from": {"type": "ice.ice_carve", "port": "height"}, "to": {"type": "color.palette_map", "port": "value"}, "why": "Palette Map turns the heights into colors."},
+    {"from": {"type": "ice.ice_carve", "port": "height"}, "to": {"type": "basic.output", "port": "height"}, "why": "Output writes the height when you build."},
+    {"from": {"type": "ice.ice_flow", "port": "height"}, "to": {"type": "color.palette_map", "port": "value"}, "why": "Palette Map turns the heights into colors."},
+    {"from": {"type": "ice.ice_flow", "port": "height"}, "to": {"type": "basic.output", "port": "height"}, "why": "Output writes the height when you build."},
+    {"from": {"type": "ice.pack_ice", "port": "height"}, "to": {"type": "color.palette_map", "port": "value"}, "why": "Palette Map turns the heights into colors."},
+    {"from": {"type": "ice.pack_ice", "port": "height"}, "to": {"type": "basic.output", "port": "height"}, "why": "Output writes the height when you build."},
+    {"from": {"type": "climate.climate", "port": "height"}, "to": {"type": "color.palette_map", "port": "value"}, "why": "Palette Map turns the heights into colors."},
+    {"from": {"type": "climate.climate", "port": "height"}, "to": {"type": "basic.output", "port": "height"}, "why": "Output writes the height when you build."},
+    {"from": {"type": "climate.weather_state", "port": "height"}, "to": {"type": "color.palette_map", "port": "value"}, "why": "Palette Map turns the heights into colors."},
+    {"from": {"type": "climate.weather_state", "port": "height"}, "to": {"type": "basic.output", "port": "height"}, "why": "Output writes the height when you build."},
+    {"from": {"type": "route.road_network", "port": "roads"}, "to": {"type": "route.route_grade", "port": "route"}, "why": "Route Grade makes a flat road bed along the path."}
+  ],
+  "defaults": {
+    "Height": [
+      {"type": "erosion.hydraulic_erosion", "port": "height"},
+      {"type": "color.palette_map", "port": "value"},
+      {"type": "basic.output", "port": "height"}
+    ],
+    "Mask": [
+      {"type": "basic.mask_blend", "port": "mask"},
+      {"type": "basic.mask_morphology", "port": "mask"},
+      {"type": "basic.output", "port": "mask"}
+    ],
+    "Scalar": [
+      {"type": "color.palette_map", "port": "value"},
+      {"type": "carto.value_lines", "port": "value"}
+    ],
+    "Color": [
+      {"type": "basic.output", "port": "color"},
+      {"type": "render.light_bake", "port": "color"}
+    ],
+    "Path": [
+      {"type": "path.region_mask", "port": "path"},
+      {"type": "route.route_grade", "port": "route"},
+      {"type": "water.river_channel", "port": "guide"}
+    ],
+    "Points": [
+      {"type": "basic.output", "port": "points"},
+      {"type": "compose.point_stamp", "port": "points"}
+    ],
+    "Masks": [
+      {"type": "life.mask_split", "port": "masks"}
+    ],
+    "Vector2": [
+      {"type": "datamaps.direction_hue", "port": "vector"}
+    ]
+  }
 }
