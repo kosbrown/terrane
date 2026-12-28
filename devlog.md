@@ -163,6 +163,10 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-28
 
+- **20:03** `09c4e8a` Version of a build from the source: 1.1.2, and a test that keeps it right (8 files)
+  - The release pipeline wrote the version of the tag into the packages only, so a program built from the source said 1.0.0 and offered an update that it had. packaging/set-version.sh writes all the places; release.sh uses it. A test in xtask compares them with the newest version of CHANGELOG.md.
+- **19:57** `b709bda` Merge pull request #41 from kosbrown/claude/next-nodes (0 files)
+  - Suggestions under the selected node
 - **18:52** `4d1c835` Menu keys: follow F6, and skip a canvas that is not drawn (7 files)
   - The pane chosen with F6 gets Shift+F10 and the Menu key until the pointer moves. A canvas that is hidden, maximized away or behind the Stack tab does not take the keys. The notes say that "Connect from:" can also add a missing source. verify_app_e2e frames the graph before its drag, because a new card now moves the view.
 - **18:13** `8351d32` Suggestions: menu keys, wheel, free ports and clearer dotted wires (11 files)
