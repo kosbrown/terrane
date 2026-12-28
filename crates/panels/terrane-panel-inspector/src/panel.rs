@@ -20,6 +20,7 @@ use terrane_ui_kit::widgets::segmented::Segmented;
 use crate::input_histogram::InputHistograms;
 use crate::param_ui::{PaintInfo, PaletteChoice, Request};
 use crate::presets_menu::PresetsMenu;
+use crate::sea_view::SeaView;
 use crate::thumbs::{OutputColors, ThumbCache};
 
 /// The panel id (the core's inspector slot).
@@ -67,6 +68,8 @@ pub struct InspectorPanel {
     pub(crate) builtin_palettes: Option<Vec<PaletteChoice>>,
     /// The input histogram of the selected range node (HL12).
     pub(crate) histograms: InputHistograms,
+    /// The side view under the Sea level field.
+    pub(crate) sea_view: SeaView,
     /// The preset menu and its sheets (HL2).
     pub(crate) presets: PresetsMenu,
     /// What the last frame showed, for scripts.
@@ -93,6 +96,7 @@ impl InspectorPanel {
             paint_cache: HashMap::new(),
             builtin_palettes: None,
             histograms: InputHistograms::default(),
+            sea_view: SeaView::default(),
             presets: PresetsMenu::new(),
             probe: Value::Null,
         }

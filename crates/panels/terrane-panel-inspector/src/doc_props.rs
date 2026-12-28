@@ -1,5 +1,6 @@
 //! Document properties, shown in the Node tab when no node is selected: name, world rectangle,
-//! height range, sea level and seed (one undo step each; a drag is one step). Owner: A5.
+//! height range, sea level (a field and a side view with a line to drag, [`crate::sea_view`]) and
+//! seed (one undo step each; a drag is one step). Owner: A5.
 
 use egui::{DragValue, Ui, vec2};
 use serde_json::{Value, json};
@@ -166,6 +167,15 @@ pub(crate) fn document_ui(p: &mut InspectorPanel, ui: &mut Ui, cx: &mut AppCtx<'
             world = Some((n, drag));
         }
     });
+    ui.add_space(4.0);
+    if p.sea_view
+        .ui(ui, cx.app, w.height_range, &mut sea)
+        .changed()
+    {
+        let mut n = w.clone();
+        n.sea_level = sea as f32;
+        world = Some((n, drag));
+    }
     ui.add_space(6.0);
 
     controls::section_header(ui, "Seed");
@@ -218,6 +228,7 @@ pub(crate) fn document_ui(p: &mut InspectorPanel, ui: &mut Ui, cx: &mut AppCtx<'
         "world": [w.rect.min.x, w.rect.min.y, w.rect.max.x, w.rect.max.y],
         "heights": [w.height_range.0, w.height_range.1],
         "sea_level": w.sea_level,
+        "sea_view": p.sea_view.probe(f64::from(w.sea_level)),
         "seed": w.seed,
     })
 }

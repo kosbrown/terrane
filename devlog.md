@@ -161,6 +161,16 @@ What was built and when. This file is generated from the git history by `tools/d
 ## Log
 
 
+### 2026-12-28
+
+- **00:01** `676a70f` Side view with a line to drag under the Sea level field (10 files)
+- **00:36** `a3f6695` Merge pull request #38 from kosbrown/claude/release-1.1.1 (0 files)
+  - Release notes for 1.1.1
+- **00:36** `991d9c1` Merge pull request #37 from kosbrown/claude/failure-reason (0 files)
+  - Say why a node failed, and how to fix it
+- **00:36** `7aaaf7d` Merge pull request #36 from kosbrown/claude/connect-inputs (0 files)
+  - A new node connects its inputs
+
 ### 2026-12-27
 
 - **21:31** `6f61eba` Changelog: version 1.1.1 (1 files)

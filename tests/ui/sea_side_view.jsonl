@@ -1,0 +1,30 @@
+# The side view under the Sea level field: with no node selected, the document properties show the
+# terrain from the side with a line at the sea level, its height and its percentile
+# (/panels/inspector/sea_view: terrain, percent, text). Dragging the line sets the sea level in
+# one undo step. Runs in tier A and tier B; screenshots in dark and light theme.
+{"caption": "Open the HL12 fixture and view the noise", "seconds": 2}
+{"action": "file.open_path", "args": {"path": "${fixtures}/m3/HL12.terrane"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 4}}, "timeout": 60}
+{"action": "graph.view_node", "args": {"node": 0}}
+{"action": "window.node_tab"}
+{"action": "graph.select", "args": {"nodes": []}}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"until": {"state": "/panels/inspector/sea_view/terrain", "eq": true}}, "timeout": 30}
+{"assert": {"target": {"label": "Sea level side view", "role": "slider", "pane": "inspector"}, "exists": true}}
+{"wait": {"frames": 3}}
+{"screenshot": "sea_side_view_start.png"}
+{"caption": "Drag the line up: the sea level follows", "seconds": 2}
+{"drag": {"from": {"label": "Sea level side view", "role": "slider", "pane": "inspector", "uv": [0.5, 0.7]}, "to": {"label": "Sea level side view", "role": "slider", "pane": "inspector", "uv": [0.5, 0.5]}, "steps": 8}}
+{"wait": {"idle": true}, "timeout": 900}
+{"assert": {"all": [{"state": "/panels/inspector/sea_level", "gt": 0}, {"state": "/panels/inspector/sea_view/percent", "gt": 1}, {"state": "/panels/inspector/sea_view/percent", "lt": 99}]}}
+{"wait": {"frames": 3}}
+{"screenshot": "sea_side_view_dark.png"}
+{"caption": "Light theme", "seconds": 2}
+{"action": "view.theme"}
+{"wait": {"frames": 5}}
+{"screenshot": "sea_side_view_light.png"}
+{"action": "view.theme"}
+{"caption": "One undo brings the old sea level back", "seconds": 2}
+{"action": "edit.undo"}
+{"wait": {"idle": true}, "timeout": 900}
+{"assert": {"state": "/panels/inspector/sea_level", "eq": 0.0}}
