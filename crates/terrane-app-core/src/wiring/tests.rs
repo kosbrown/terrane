@@ -9,9 +9,9 @@ fn registry() -> Registry {
 }
 
 /// A graph under test: nodes by type, wires as `type:port`.
-struct Graph {
-    reg: Registry,
-    g: GraphDoc,
+pub(in crate::wiring) struct Graph {
+    pub(in crate::wiring) reg: Registry,
+    pub(in crate::wiring) g: GraphDoc,
 }
 
 fn ends(wire: &str) -> [(&str, &str); 2] {
@@ -21,7 +21,7 @@ fn ends(wire: &str) -> [(&str, &str); 2] {
 
 impl Graph {
     /// One node of each type, in a row, and the wires between them.
-    fn new(types: &[&str], wires: &[&str]) -> Self {
+    pub(in crate::wiring) fn new(types: &[&str], wires: &[&str]) -> Self {
         let mut s = Self {
             reg: registry(),
             g: GraphDoc::new(),
@@ -40,7 +40,7 @@ impl Graph {
     }
 
     /// Landform, Hydraulic Erosion, Thermal Erosion, Water Bodies, Palette Map: lesson 4.
-    fn lesson_chain() -> Self {
+    pub(in crate::wiring) fn lesson_chain() -> Self {
         Self::new(
             &[LANDFORM, HYDRAULIC, THERMAL, WATER, PALETTE],
             &[
@@ -54,7 +54,7 @@ impl Graph {
     }
 
     /// The first node of a type.
-    fn id(&self, t: &str) -> NodeId {
+    pub(in crate::wiring) fn id(&self, t: &str) -> NodeId {
         *self
             .g
             .nodes
@@ -64,7 +64,7 @@ impl Graph {
             .0
     }
 
-    fn wire(&mut self, from: (NodeId, &str), to: (NodeId, &str)) {
+    pub(in crate::wiring) fn wire(&mut self, from: (NodeId, &str), to: (NodeId, &str)) {
         self.g
             .connect(Edge {
                 from: PortRef::new(from.0, from.1),
@@ -128,14 +128,14 @@ impl Graph {
     }
 }
 
-const LANDFORM: &str = "landform.landform";
-const HYDRAULIC: &str = "erosion.hydraulic_erosion";
-const THERMAL: &str = "erosion.thermal_erosion";
-const WATER: &str = "water.water_bodies";
-const PALETTE: &str = "color.palette_map";
-const TINT: &str = "color.water_tint";
-const BLEND: &str = "basic.mask_blend";
-const SLOPE: &str = "datamaps.slope";
+pub(in crate::wiring) const LANDFORM: &str = "landform.landform";
+pub(in crate::wiring) const HYDRAULIC: &str = "erosion.hydraulic_erosion";
+pub(in crate::wiring) const THERMAL: &str = "erosion.thermal_erosion";
+pub(in crate::wiring) const WATER: &str = "water.water_bodies";
+pub(in crate::wiring) const PALETTE: &str = "color.palette_map";
+pub(in crate::wiring) const TINT: &str = "color.water_tint";
+pub(in crate::wiring) const BLEND: &str = "basic.mask_blend";
+pub(in crate::wiring) const SLOPE: &str = "datamaps.slope";
 
 fn is(got: (Vec<String>, Option<String>), wires: &[&str], text: Option<&str>) {
     assert_eq!(got.0, wires);
