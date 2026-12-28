@@ -163,6 +163,10 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-28
 
+- **16:36** `3224ccc` Suggestions for a node: rules in the wiring module, defaults in the chains table (6 files)
+  - Wiring::suggestions gives the groups Connect from, Add next, Connect to and Open Build tab for a node; connect_to and connect_from give them for one port. The chains table has a default next step for each kind of data, so that every node type has one. No user interface yet.
+- **07:38** `edf0135` Merge pull request #40 from kosbrown/claude/release-1.1.2 (0 files)
+  - Release notes for 1.1.2
 - **06:37** `d948e3d` Release notes for 1.1.2; 1.1.1 lists only what it contains (1 files)
 - **01:44** `a157e9d` Merge pull request #39 from kosbrown/claude/sea-level-profile (0 files)
   - Side view with a line to drag for the sea level
