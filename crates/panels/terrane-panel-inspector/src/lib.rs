@@ -19,6 +19,7 @@
 //!   choices, multi-selection, "Paint...", banner, layer/table/knot mappings).
 //! - [`convert`]: value conversions for the K2 editors, formats, the value clipboard.
 //! - [`presets_menu`]: the Presets menu of the Node tab: apply, save, delete, show folder (HL2).
+//! - [`sea_view`]: the terrain from the side with the sea level line, under the Sea level field.
 //! - [`thumbs`]: output thumbnails.
 //! - [`why_failed`]: the banner of a node with a problem and the section "Why it failed".
 //! - [`input_histogram`]: the input histogram above the Low and High sliders of Remap, Clamp and
@@ -35,7 +36,8 @@
 //! `eight_bit`, `highlight`) and `refine` (`kind`, `label`, `added`, `node` per chip);
 //! `import_empty` (an Import node without a usable file) and, for a node of a generated chain,
 //! `generated` (`kind`, `seed`, `nodes`) and `refine`; `map_style` (`applied`, `available`,
-//! `chips` with `kind`, `label`, `applied`) where the Map style section shows.
+//! `chips` with `kind`, `label`, `applied`) where the Map style section shows. The document adds
+//! `sea_view` (`terrain`, `percent`, `text`).
 
 pub mod adjust_group;
 pub mod convert;
@@ -49,6 +51,7 @@ pub mod node_tab;
 pub mod panel;
 pub mod param_ui;
 pub mod presets_menu;
+pub mod sea_view;
 pub mod thumbs;
 pub mod why_failed;
 

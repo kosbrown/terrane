@@ -28,7 +28,7 @@ use terrane_ui_kit::widgets::toast::Toasts;
 use crate::action::{Action, MoveMode, PanelAction, Tool};
 use crate::dispatch::Outcome;
 use crate::edits::{EditError, Transaction};
-use crate::engine_bridge::{EngineBridge, default_target, output_of};
+use crate::engine_bridge::{EngineBridge, PreviewResult, default_target, output_of};
 use crate::layout::{LayoutPrefs, PanelLayout};
 use crate::node_actions::NodeActionJob;
 use crate::panel::PanelId;
@@ -284,6 +284,9 @@ pub struct AppState {
     epoch: Instant,
     /// How often the document was replaced (open, new, revert, recover).
     documents_replaced: u64,
+    /// The newest preview generation when the document was replaced: results up to it show the
+    /// document before.
+    foreign_previews: u64,
 }
 
 impl std::fmt::Debug for AppState {
@@ -344,6 +347,7 @@ impl AppState {
             clock: 0.0,
             epoch: Instant::now(),
             documents_replaced: 0,
+            foreign_previews: 0,
         }
     }
 
@@ -510,12 +514,24 @@ impl AppState {
     pub fn replace_document(&mut self, doc: Document) {
         self.doc = doc;
         self.documents_replaced += 1;
+        self.foreign_previews = self.bridge.generation_issued();
         self.history.clear();
         self.selection.clear();
         self.pinned = None;
         self.viewed = None;
         self.action_image = None;
         self.schedule_preview(false);
+    }
+
+    /// The latest preview result while it shows the open document: `None` after another document
+    /// was opened until its first rung, and when the document has nothing to preview. The
+    /// bridge's own `latest` keeps the last picture in both cases.
+    pub fn document_preview(&self) -> Option<&PreviewResult> {
+        self.preview_target()?;
+        self.bridge.latest().filter(|l| {
+            l.generation > self.foreign_previews
+                && self.doc.project.graph.nodes.contains_key(&l.target.node)
+        })
     }
 
     /// Changes whenever [`AppState::replace_document`] puts another document in place, also one

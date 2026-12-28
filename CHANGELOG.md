@@ -19,6 +19,9 @@ All notable changes to Terrane are in this file. The format follows
   fix it, in plain words. Open "Why it failed" to see what, where, when, why and how to fix.
   "Copy details" copies this text for a problem report. A file name in the message is copied too.
 - A node that waits for a failed node now names the first node that failed, and why.
+- **Side view for the sea level.** With no node selected, the properties show the terrain from the
+  side under **Sea level**. A line shows where the sea level is, with its height and the percentile
+  of the terrain below it. Drag the line to set the sea level. The arrow keys move it too.
 - **Browse... in the Reference overlay.** The picture can be chosen in a dialog too.
 - **Choose folder... in the Build tab.** The output folder of a build can be chosen in a dialog.
 

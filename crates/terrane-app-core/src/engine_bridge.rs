@@ -1340,6 +1340,11 @@ impl EngineBridge {
         &self.status
     }
 
+    /// The highest generation handed out: every result of a later request has a higher one.
+    pub fn generation_issued(&self) -> u64 {
+        self.gen_issued
+    }
+
     /// The latest preview result.
     pub fn latest(&self) -> Option<&PreviewResult> {
         self.latest.as_ref()

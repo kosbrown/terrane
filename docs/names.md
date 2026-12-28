@@ -519,3 +519,12 @@ The user approved these words on 2026-12-27 ("Approve words and plan"). The text
 | Copy details | Button in the pop-up and in the inspector | approved |
 | Details copied. | Toast | approved |
 | `The preview could not run: <reason>.` | Toast for an error that names no node | approved |
+
+## Sea level side view
+
+The user asked for the view and its line on 2026-12-28. It adds no visible words: the line shows
+only the height and the percentile, for example `120 m · 35%`.
+
+| Label | Where | Status |
+|---|---|---|
+| Sea level side view | Accessible name and script label of the view under Sea level | proposed |
