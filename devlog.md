@@ -163,6 +163,8 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-28
 
+- **18:52** `4d1c835` Menu keys: follow F6, and skip a canvas that is not drawn (7 files)
+  - The pane chosen with F6 gets Shift+F10 and the Menu key until the pointer moves. A canvas that is hidden, maximized away or behind the Stack tab does not take the keys. The notes say that "Connect from:" can also add a missing source. verify_app_e2e frames the graph before its drag, because a new card now moves the view.
 - **18:13** `8351d32` Suggestions: menu keys, wheel, free ports and clearer dotted wires (11 files)
   - The Menu key and Shift+F10 go to the canvas that is in use, also with the pointer on a chip or in another pane, and never open the menu of an old target. The wheel and the middle button move the graph from the suggestions too. The area keeps clear of the ports of other cards and allows for rounding at the edge of the view. Dotted wires have a contrast of 3:1 in both themes. A Library preset comes 
 - **17:24** `3a1bc23` Suggestions under the selected node: buttons, dotted wires and menu entries (17 files)
