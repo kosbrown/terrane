@@ -34,6 +34,8 @@
 {"wait": {"until": {"state": "/doc/nodes", "eq": 3}}, "timeout": 5}
 {"key": "Escape"}
 {"wait": {"until": {"target": {"node": 2, "port": "out:height"}}}, "timeout": 5}
+{"click": {"pane": "editor", "label": "Frame All"}, "comment": "the new card moved the view: the target port is at the edge, where a drag scrolls the graph"}
+{"wait": {"frames": 2}}
 {"drag": {"from": {"node": 2, "port": "out:height"}, "to": {"node": 1, "port": "in:height"}, "steps": 8}}
 {"wait": {"frames": 2}}
 {"assert": {"all": [{"state": "/doc/edges", "eq": 1}, {"state": "/history/undo_label", "eq": "Connect"}]}}

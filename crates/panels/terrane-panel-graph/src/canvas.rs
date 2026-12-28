@@ -1416,7 +1416,10 @@ impl GraphPanel {
         // the Menu key or Shift+F10 opens the card menu of the selected node. The canvas has no
         // Tab stop, so it takes the keys when no widget has the focus and the keys are for this
         // pane
-        let has_keys = || menu_pane(ui.ctx(), &app.ui) == Some("editor") || resp.hovered();
+        let has_keys = || {
+            menu_pane(ui.ctx(), &app.ui) == Some("editor")
+                || (resp.hovered() && app.ui.chosen_canvas().is_none())
+        };
         if menu_chord_pressed(ui) && ui.memory(|m| m.focused().is_none()) && has_keys() {
             resp.request_focus();
             self.menu_focus = true;

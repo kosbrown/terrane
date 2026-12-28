@@ -20,19 +20,30 @@ use crate::panel::{AppCtx, Panel, PanelId, Slot};
 use crate::state::{AppState, UiState};
 
 /// The pane that the context menu keys (Menu, Shift+F10) are for while no widget has the
-/// keyboard focus: the canvas under the pointer, else the one that was used last, else the pane
-/// chosen with F6. Both canvases ask here, so only one of them opens its menu. `None` while a
-/// sheet is open. It copies the hit registry, so ask only when a key was pressed.
+/// keyboard focus: the canvas just chosen with F6, else the one under the pointer, else the one
+/// that was used last, else the focused pane. A canvas that is not drawn never gets the keys:
+/// when the focused pane is such a canvas, they go to the other one. Both canvases ask here, so
+/// only one of them opens its menu. `None` while a sheet is open. It copies the hit registry, so
+/// ask only when a key was pressed.
 pub fn menu_pane(ctx: &egui::Context, ui: &UiState) -> Option<&'static str> {
     if ctx.memory(|m| m.top_modal_layer().is_some()) {
         return None;
     }
+    if let Some(chosen) = ui.chosen_canvas() {
+        return Some(chosen);
+    }
     let under = ctx.pointer_hover_pos().and_then(|p| {
         let reg = HitRegistry::frame(ctx);
-        let is_under = |n: &&str| reg.pane(n).is_some_and(|e| e.rect.contains(p));
+        let is_under =
+            |n: &&str| ui.canvas_drawn(n) && reg.pane(n).is_some_and(|e| e.rect.contains(p));
         ["viewport", "editor"].into_iter().find(is_under)
     });
-    Some(under.or(ui.used_canvas).unwrap_or(ui.pane_name()))
+    let used = ui.used_canvas.filter(|n| ui.canvas_drawn(n));
+    Some(under.or(used).unwrap_or_else(|| match ui.pane_name() {
+        "viewport" if !ui.canvas_drawn("viewport") => "editor",
+        "editor" if !ui.canvas_drawn("editor") => "viewport",
+        name => name,
+    }))
 }
 
 /// Project setting where the viewport saves its view options (its layers among them).
@@ -547,6 +558,32 @@ mod tests {
         st.ui.go_to_pane(1);
         assert_eq!(ask(&st.ui, inspector, false), Some("viewport"));
         assert_eq!(ask(&st.ui, editor, true), None, "a sheet is open");
+        // F6 also wins over a pointer that rests on the other canvas, until it moves
+        assert_eq!(ask(&st.ui, editor, false), Some("viewport"));
+        st.ui.go_to_pane(2);
+        assert_eq!(ask(&st.ui, viewport, false), Some("editor"));
+        st.ui.pane_chosen = false;
+        assert_eq!(ask(&st.ui, viewport, false), Some("viewport"));
+    }
+
+    /// A canvas that is hidden, maximized away or behind the Stack tab does not take the keys.
+    #[test]
+    fn the_menu_keys_skip_a_canvas_that_is_not_drawn() {
+        let ctx = egui::Context::default();
+        let mut st = AppState::default();
+        let mut ask = |viewport: bool, graph: bool, tab, used, pane| {
+            st.ui.layout.fit.viewport = viewport;
+            st.ui.layout.fit.graph = graph.then_some(300.0);
+            st.ui.editor_tab = tab;
+            st.ui.pane = pane;
+            st.ui.used_canvas = Some(used);
+            menu_pane(&ctx, &st.ui)
+        };
+        assert_eq!(ask(true, true, "graph", "editor", 1), Some("editor"));
+        assert_eq!(ask(true, false, "graph", "editor", 1), Some("viewport"));
+        assert_eq!(ask(true, true, "stack", "editor", 1), Some("viewport"));
+        assert_eq!(ask(true, true, "stack", "editor", 2), Some("viewport"));
+        assert_eq!(ask(false, true, "graph", "viewport", 1), Some("editor"));
     }
 
     #[test]

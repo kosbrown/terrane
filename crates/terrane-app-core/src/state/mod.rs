@@ -111,6 +111,10 @@ pub struct UiState {
     /// context menu keys go there ([`crate::menus::menu_pane`]). It is not `pane`, because that
     /// one also takes the camera keys, which work after a click in the graph too.
     pub used_canvas: Option<&'static str>,
+    /// `pane` was chosen with F6 and the pointer has rested since then. A resting pointer says
+    /// nothing about what the user wants, so the menu keys follow F6 until it moves
+    /// ([`UiState::chosen_canvas`]).
+    pub pane_chosen: bool,
     /// The window should close (Quit, Close).
     pub quit: bool,
     /// A question that blocks an action ("Discard unsaved changes?").
@@ -149,6 +153,7 @@ impl Default for UiState {
             palette_open: false,
             pane: 1,
             used_canvas: None,
+            pane_chosen: false,
             quit: false,
             confirm: None,
             file_request: None,
@@ -171,6 +176,26 @@ impl UiState {
     pub fn go_to_pane(&mut self, pane: usize) {
         self.pane = pane;
         self.used_canvas = None;
+        self.pane_chosen = true;
+    }
+
+    /// The canvas that F6 chose, until the pointer moves; `None` also when it is not drawn.
+    pub fn chosen_canvas(&self) -> Option<&'static str> {
+        let name = self.pane_name();
+        (self.pane_chosen && self.canvas_drawn(name)).then_some(name)
+    }
+
+    /// Whether `name` is a canvas (the 3D view or the graph) that is drawn: not hidden, not
+    /// maximized away, and for the graph not behind the Stack tab. Before the first layout plan
+    /// nothing is known, and both count as drawn.
+    pub fn canvas_drawn(&self, name: &str) -> bool {
+        let fit = &self.layout.fit;
+        let planned = fit.viewport || fit.graph.is_some();
+        match name {
+            "viewport" => fit.viewport || !planned,
+            "editor" => (fit.graph.is_some() || !planned) && self.editor_tab == "graph",
+            _ => false,
+        }
     }
 
     /// Whether a pane of [`PANES`] shows this frame (F6 skips the others): the library open
