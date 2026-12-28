@@ -6,9 +6,9 @@
 # <version> is the tag without its "v": 1.1.0, or 1.1.0-rc.1 for a pre-release.
 # .github/workflows/release.yml runs this when a tag is pushed; it also runs by hand.
 #
-# 1. Writes the version into Cargo.toml, Cargo.lock, the Blender add-on and the file names in
-#    README.md. The tag decides the version, so these files need no change before a tag.
-#    THIS CHANGES THE CHECKOUT: run it in a clean clone, not in your working copy.
+# 1. Writes the version into the source files with packaging/set-version.sh. The tag decides the
+#    version of the packages, also when the files still have another one.
+#    THIS CAN CHANGE THE CHECKOUT: run it in a clean clone, not in your working copy.
 # 2. Runs `cargo xtask package` and packaging/appimage.sh. appimagetool must be on PATH or named
 #    by $APPIMAGETOOL.
 # 3. Puts these into <out dir>, each with a .sha256 file next to it:
@@ -36,20 +36,7 @@ fi
 cd "$root"
 
 # 1. The version.
-old=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version = "\(.*\)"$/\1/p' Cargo.toml)
-[ -n "$old" ] || { echo "release: no version in [workspace.package] of Cargo.toml" >&2; exit 1; }
-if [ "$old" != "$version" ]; then
-    echo "release: Cargo.toml says $old; this build is $version"
-    sed -i "/^\[workspace\.package\]/,/^\[/s/^version = \".*\"$/version = \"$version\"/" Cargo.toml
-    sed -i -E "s/(terrane-|Terrane-|terrane_live_link-)${old//./\\.}(-linux|-x86_64|\.zip)/\1$version\2/g" README.md
-    # Updates the workspace members in Cargo.lock and leaves every dependency as it is.
-    cargo metadata --format-version 1 >/dev/null
-fi
-numbers=${version%%-*}
-addon=tools/blender-addon/terrane_live_link/__init__.py
-sed -i -E "s/^( *\"version\": )\([0-9, ]+\),$/\1(${numbers//./, }),/" "$addon"
-grep -qF "\"version\": (${numbers//./, })," "$addon" \
-    || { echo "release: cannot set the version in $addon" >&2; exit 1; }
+packaging/set-version.sh "$version"
 
 # 2. The packages.
 work=$(mktemp -d)

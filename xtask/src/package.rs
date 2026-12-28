@@ -249,6 +249,31 @@ mod tests {
         assert!(Opts::parse(&args(&["--fast"])).is_err());
     }
 
+    /// A program built from the source shows the version of Cargo.toml, so that must be the
+    /// newest one of CHANGELOG.md. `packaging/set-version.sh` writes all these places.
+    #[test]
+    fn the_source_has_the_newest_version_of_the_changelog() {
+        let root = crate::root();
+        let read = |p: &str| std::fs::read_to_string(root.join(p)).unwrap();
+        let log = read("CHANGELOG.md");
+        let newest = log
+            .lines()
+            .filter_map(|l| l.strip_prefix("## "))
+            .filter_map(|l| l.split_whitespace().next())
+            .find(|v| v.starts_with(|c: char| c.is_ascii_digit()))
+            .unwrap();
+        let fix = format!("run packaging/set-version.sh {newest}");
+        assert_eq!(env!("CARGO_PKG_VERSION"), newest, "{fix}");
+        let numbers = newest.split('-').next().unwrap().replace('.', ", ");
+        let addon = read("tools/blender-addon/terrane_live_link/__init__.py");
+        assert!(
+            addon.contains(&format!("\"version\": ({numbers}),")),
+            "{fix}"
+        );
+        let package = format!("terrane-{newest}-linux-x86_64.tar.gz");
+        assert!(read("README.md").contains(&package), "{fix}");
+    }
+
     #[test]
     fn the_version_comes_from_the_workspace_package_table() {
         let text = "[workspace]\nmembers = []\n\n[workspace.package]\nedition = \"2024\"\n\

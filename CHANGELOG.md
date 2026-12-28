@@ -25,6 +25,12 @@ All notable changes to Terrane are in this file. The format follows
   the keyboard focus, and the menu opens at the card. A pane that you choose with F6 gets these
   keys until you move the pointer.
 
+### Fixed
+
+- A program that you build from the source shows the correct version. It said 1.0.0 for each
+  version after 1.0.0, and then offered an update that it already had. The packages of the releases
+  were correct.
+
 ## 1.1.2 - 2026-12-28
 
 ### Added
