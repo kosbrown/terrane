@@ -163,6 +163,8 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-28
 
+- **18:13** `8351d32` Suggestions: menu keys, wheel, free ports and clearer dotted wires (11 files)
+  - The Menu key and Shift+F10 go to the canvas that is in use, also with the pointer on a chip or in another pane, and never open the menu of an old target. The wheel and the middle button move the graph from the suggestions too. The area keeps clear of the ports of other cards and allows for rounding at the edge of the view. Dotted wires have a contrast of 3:1 in both themes. A Library preset comes 
 - **17:24** `3a1bc23` Suggestions under the selected node: buttons, dotted wires and menu entries (17 files)
   - The area under the card has the groups Connect from, Add next, Connect to, or Open Build tab. Dotted wires show the suggested connections. The card menu has the same entries, also from the keyboard, where it opens at the card. A new node comes into view with its suggestions. A lesson shows only Add next.
 - **16:36** `3224ccc` Suggestions for a node: rules in the wiring module, defaults in the chains table (6 files)
