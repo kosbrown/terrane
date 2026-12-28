@@ -163,6 +163,9 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-28
 
+- **06:37** `d948e3d` Release notes for 1.1.2; 1.1.1 lists only what it contains (1 files)
+- **01:44** `a157e9d` Merge pull request #39 from kosbrown/claude/sea-level-profile (0 files)
+  - Side view with a line to drag for the sea level
 - **00:01** `676a70f` Side view with a line to drag under the Sea level field (10 files)
 - **00:36** `a3f6695` Merge pull request #38 from kosbrown/claude/release-1.1.1 (0 files)
   - Release notes for 1.1.1
