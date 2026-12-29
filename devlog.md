@@ -163,6 +163,8 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-29
 
+- **06:16** `7659fc3` Combine: a second wire on an input keeps both sources (72 files)
+  - A drop on an input that has a wire adds the node that combines the two: Layer Stack for ground, Color Layers for colors, Combine Masks (new node) for masks, Field Math for depths. Each input says its rule in the new field InputSpec::combine. A third wire is one more layer; the same ground once more, or a later step of the same chain, replaces as before. - Text at the pointer, the bar "Combine | Re
 - **02:50** `64d01b9` Missing nodes: the line under the card, Ask, Always and Never (46 files)
   - A selected node that needs other nodes says so under its card, with a button that adds and connects them. The pointer on the button shows the new cards and wires. Two equal sources are a choice. A file, a path, strokes or towns get their own button. Without a place for the line, the message has the button. Settings > Appearance > Graph chooses Ask, Always or Never. The card menu has the command to
 - **01:05** `c5d2099` Missing nodes: table keys, planner and the command Add missing nodes (15 files)
