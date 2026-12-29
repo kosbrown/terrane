@@ -227,3 +227,37 @@ fn an_edit_cancels_the_running_job_and_removing_the_previews_clears_them() {
     assert!(previews.modes().is_empty());
     assert!(previews.shown(ids[0]).is_none() && !previews.busy());
 }
+
+#[test]
+fn a_very_long_world_has_small_previews() {
+    let world = |w: f64, h: f64| {
+        let mut world = WorldInfo::default();
+        world.rect.max.x = world.rect.min.x + w;
+        world.rect.max.y = world.rect.min.y + h;
+        world
+    };
+    let pixels = |world: &WorldInfo, res: u32| {
+        let r = preview_region(world, res);
+        u64::from(r.w) * u64::from(r.h)
+    };
+    // the image size 16 x 262,144: 256 px across would be 4 million rows
+    let long = world(1000.0, 16_384_000.0);
+    assert!(pixels(&long, PREVIEW_RES) <= 4 * 256 * 256);
+    assert!(pixels(&long, 4096) <= 4 * 4096 * 4096);
+    // a usual world keeps the resolution of the preview, so its results come from the cache
+    let usual = world(16_384.0, 32_768.0);
+    let r = preview_region(&usual, PREVIEW_RES);
+    assert_eq!((r.w, r.h), (256, 512));
+
+    let (mut app, ids) = trial_app();
+    app.commit(Transaction::new("World").with(Edit::SetWorld(long)))
+        .expect("a world inside the limits");
+    let mut previews = CardPreviews::default();
+    run_until_ready(
+        &mut previews,
+        &Context::default(),
+        &mut app,
+        &BTreeMap::new(),
+    );
+    assert!(previews.shown(ids[1]).is_some());
+}
