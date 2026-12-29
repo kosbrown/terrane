@@ -273,7 +273,7 @@ pub type CompanionOutcome = (
 // Planner
 // ---------------------------------------------------------------------------------------------
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 struct Flags {
     skip_override: bool,
     skip_fallback: bool,
@@ -328,6 +328,38 @@ struct Planner<'a> {
     target_nodes: Vec<(NodeId, Region, StepId)>,
     /// True while the companions are planned ([`Planner::mirrored_target_step`]).
     planning_companions: bool,
+    /// The steps that [`Planner::node_at`] has planned already.
+    planned: HashMap<WalkKey, StepId>,
+    /// How often `node_at` walked into a node.
+    #[cfg(test)]
+    walks: usize,
+    /// Walk a node again for each wire that leads to it, to compare the plans.
+    #[cfg(test)]
+    forget: bool,
+}
+
+/// All that the step of a node depends on inside one plan. The graph, the options and the
+/// backends are the same for the whole plan. The loop check needs no part here: a node from
+/// which a loop can be reached always fails, and only a planned step is kept.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct WalkKey {
+    node: NodeId,
+    /// Origin and pixel size as bits.
+    region: ([u64; 3], [u32; 2]),
+    flags: Flags,
+    companion: bool,
+}
+
+impl WalkKey {
+    fn new(node: NodeId, r: &Region, flags: Flags, companion: bool) -> Self {
+        let bits = [r.origin.x, r.origin.y, r.px].map(f64::to_bits);
+        WalkKey {
+            node,
+            region: (bits, [r.w, r.h]),
+            flags,
+            companion,
+        }
+    }
 }
 
 const CPU: BackendDecision = BackendDecision {
@@ -488,12 +520,29 @@ impl<'a> Planner<'a> {
         {
             return Ok(step);
         }
+        // A node that many wires leave is planned once: without this, the work doubles with each
+        // place where two ways through the graph meet again.
+        let key = WalkKey::new(id, &r, f, self.planning_companions);
+        if let Some(step) = self.planned.get(&key) {
+            return Ok(*step);
+        }
         if self.visiting.contains(&id) {
             return Err(EvalError::Cycle);
+        }
+        #[cfg(test)]
+        {
+            self.walks += 1;
         }
         self.visiting.push(id);
         let out = self.node_inner(id, r, f);
         self.visiting.pop();
+        if let Ok(step) = out {
+            self.planned.insert(key, step);
+        }
+        #[cfg(test)]
+        if self.forget {
+            self.planned.clear();
+        }
         if !self.planning_companions
             && let Ok(step) = out
         {
@@ -1735,11 +1784,17 @@ impl Engine {
         opts: &EvalOpts,
         snap: &BackendSnapshot,
     ) -> Result<(Plan, Vec<Result<usize, EvalError>>), EvalError> {
-        if region.is_empty() {
-            return Err(EvalError::BadRegion(region));
-        }
-        self.check_output(g, target)?;
-        let mut p = Planner {
+        let mut p = self.planner(g, opts, snap);
+        self.plan_roots(&mut p, target, companions, region)
+    }
+
+    fn planner<'a>(
+        &'a self,
+        g: &'a GraphSnapshot,
+        opts: &'a EvalOpts,
+        snap: &'a BackendSnapshot,
+    ) -> Planner<'a> {
+        Planner {
             reg: &self.reg,
             g,
             opts,
@@ -1752,7 +1807,26 @@ impl Engine {
             budget_limit: self.budget().limit(),
             target_nodes: Vec::new(),
             planning_companions: false,
-        };
+            planned: HashMap::new(),
+            #[cfg(test)]
+            walks: 0,
+            #[cfg(test)]
+            forget: false,
+        }
+    }
+
+    fn plan_roots(
+        &self,
+        p: &mut Planner<'_>,
+        target: &PortRef,
+        companions: &[PortRef],
+        region: Region,
+    ) -> Result<(Plan, Vec<Result<usize, EvalError>>), EvalError> {
+        let (g, opts) = (p.g, p.opts);
+        if region.is_empty() {
+            return Err(EvalError::BadRegion(region));
+        }
+        self.check_output(g, target)?;
         let t = p.node_at(target.node, region, Flags::NORMAL)?;
         p.planning_companions = true;
         let mut roots = Vec::new();
@@ -1767,11 +1841,11 @@ impl Engine {
             }));
         }
         let mut plan = Plan {
-            steps: p.steps,
+            steps: std::mem::take(&mut p.steps),
             target: t,
             port: target.port.clone(),
             region,
-            notices: p.notices,
+            notices: std::mem::take(&mut p.notices),
             fused: Vec::new(),
             roots,
         };
@@ -3843,6 +3917,120 @@ mod tests {
             )
             .unwrap();
         assert!(name.is_some_and(|n| n.starts_with("terrane-eval-")));
+    }
+
+    // ---- a node that many wires leave is planned once ------------------------------------------
+
+    /// `n` diamonds: each Add reads the height and, as its mask, the aux of the node before.
+    fn diamonds(n: usize) -> (GraphDoc, Vec<NodeId>) {
+        let mut g = GraphDoc::new();
+        let first = g.add_node(node("t.konst", &[("v", ParamValue::Float(5.0))]));
+        let mut ids = vec![g.add_node(node("t.add", &[]))];
+        wire(&mut g, first, "height", ids[0], "a");
+        for _ in 0..n {
+            let (last, next) = (ids[ids.len() - 1], g.add_node(node("t.add", &[])));
+            wire(&mut g, last, "height", next, "a");
+            wire(&mut g, last, "aux", next, MASK_PORT);
+            ids.push(next);
+        }
+        (g, ids)
+    }
+
+    /// The plan with its companions, and how many nodes the planner walked into. `forget`: walk
+    /// into a node again for each wire that leads to it.
+    #[allow(clippy::type_complexity)]
+    fn plan_counted(
+        r: &Rig,
+        g: &GraphDoc,
+        roots: &[PortRef],
+        region: Region,
+        forget: bool,
+    ) -> (
+        Result<(Plan, Vec<Result<usize, EvalError>>), EvalError>,
+        usize,
+    ) {
+        let (g, opts) = (snap(g), EvalOpts::default());
+        let backends = Engine::snapshot(&opts, region);
+        let mut p = r.engine.planner(&g, &opts, &backends);
+        p.forget = forget;
+        let mut out = r.engine.plan_roots(&mut p, &roots[0], &roots[1..], region);
+        if let Ok((plan, _)) = &mut out {
+            // a node that is walked into twice says its notice twice; the report shows it once
+            let mut seen = BTreeSet::new();
+            plan.notices.retain(|n| seen.insert(n.clone()));
+        }
+        (out, p.walks)
+    }
+
+    #[test]
+    fn the_walks_of_the_planner_grow_with_the_nodes_not_with_the_ways() {
+        let r = rig(GB);
+        let region = EvalOpts::default().world.grid_region(64);
+        let walks = |n: usize, forget: bool| {
+            let (g, ids) = diamonds(n);
+            let target = PortRef::new(ids[n], "height");
+            let (plan, walks) = plan_counted(&r, &g, &[target], region, forget);
+            assert_eq!(plan.unwrap().0.len(), n + 2);
+            walks
+        };
+        // the source and n + 1 Adds
+        for n in [1, 10, 20, 60] {
+            assert_eq!(walks(n, false), n + 2, "{n} diamonds");
+        }
+        // each diamond doubles the walks: w(0) = 2, w(n) = 2 w(n - 1) + 1
+        assert_eq!(walks(10, true), 3 * (1 << 10) - 1);
+    }
+
+    #[test]
+    fn the_plan_is_the_same_as_with_a_walk_for_each_wire() {
+        let r = rig(GB);
+        let (mut g, ids) = diamonds(6);
+        // a Global node, a halo, a halo above the cap and a pull, each on the way of a diamond
+        for (i, (ty, params)) in [
+            ("t.sim", vec![]),
+            ("t.blur", vec![("r", ParamValue::Float(40.0))]),
+            ("t.blur", vec![("r", ParamValue::Float(9000.0))]),
+            ("t.dsim", vec![]),
+        ]
+        .iter()
+        .enumerate()
+        {
+            let between = g.add_node(node(ty, params));
+            let next = PortRef::new(ids[i + 1], "a");
+            g.edges.retain(|e| e.to != next);
+            wire(&mut g, ids[i], "height", between, "a");
+            wire(&mut g, between, "height", ids[i + 1], "a");
+        }
+        let port = |i: usize| PortRef::new(ids[i], "height");
+        let mut graphs = vec![g.clone()];
+        for i in [2, 4] {
+            let mut o = g.clone();
+            o.nodes.get_mut(&ids[i]).unwrap().override_res = Some(64);
+            graphs.push(o.clone());
+            o.nodes.get_mut(&ids[i - 1]).unwrap().bypass = true;
+            graphs.push(o);
+        }
+        let mut ring = g.clone();
+        ring.edges.retain(|e| e.to != PortRef::new(ids[0], "a"));
+        ring.edges.push(Edge {
+            from: port(3),
+            to: PortRef::new(ids[0], "a"),
+            slot: 0,
+        });
+        graphs.push(ring);
+        let world = EvalOpts::default().world;
+        let whole = world.grid_region(256);
+        let tile = Region::on_grid(world.px_for_res(512), 96, 128, 200, 120);
+        for (n, g) in graphs.iter().enumerate() {
+            for region in [whole, tile] {
+                let roots = [port(6), port(3), port(5)];
+                let (new, walks) = plan_counted(&r, g, &roots, region, false);
+                let (old, old_walks) = plan_counted(&r, g, &roots, region, true);
+                assert_eq!(new, old, "graph {n}, {region:?}");
+                assert_eq!(new.is_ok(), n != graphs.len() - 1, "only the ring fails");
+                assert!(walks < old_walks || new.is_err(), "{walks} {old_walks}");
+            }
+        }
     }
 
     // ---- companions: one plan with several roots ----------------------------------------------
