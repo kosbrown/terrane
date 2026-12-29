@@ -883,7 +883,8 @@ pub static COVER_SPEC: NodeSpec = NodeSpec {
     outputs: &[
         OutputSpec::new("density", "Density", PortKind::Mask),
         OutputSpec::new("biome", "Biome", PortKind::Scalar).upsample(Upsample::Nearest),
-        OutputSpec::new("canopy_height", "Canopy height", PortKind::Scalar),
+        OutputSpec::new("canopy_height", "Canopy height", PortKind::Scalar)
+            .upsample(Upsample::SmoothFromZero),
         OutputSpec::new("color", "Colour", PortKind::Color),
         OutputSpec::new("points", "Points", PortKind::Points),
         OutputSpec::new("masks", "Masks", PortKind::Masks),

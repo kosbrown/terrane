@@ -38,7 +38,7 @@ use crate::gpu::types::{ComputePolicy, GpuSetup};
 use crate::graph::{GraphSnapshot, NodeId, PortRef};
 use crate::params::Params;
 use crate::region::Region;
-use crate::spec::{Locality, NodeSpec};
+use crate::spec::{Locality, NodeSpec, OutputSpec, Upsample};
 use crate::world::WorldInfo;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -244,16 +244,11 @@ impl BuildPlan {
             Region::on_grid(region.px, 0, 0, largest.w, largest.h),
         );
         let reference = reference_tile(&tiles);
-        let (nodes, enlarges_mask) =
+        let (nodes, mut marks) =
             plan_nodes(input, &outputs, &opts, &snap, reference, &mut notices)?;
         let device = device_info(input.compute.as_ref());
         let estimate = estimate_build(input, &region, &tiles, tile_px, &outputs, &nodes);
-        let marks = KeyMarks {
-            enlarges_mask,
-            climate: nodes
-                .values()
-                .any(|n| CLIMATE_NODES.contains(&n.type_id.as_str())),
-        };
+        marks.climate = (nodes.values()).any(|n| CLIMATE_NODES.contains(&n.type_id.as_str()));
         let key = build_key(input, &world, &region, marks);
         Ok(Self {
             profile: p.clone(),
@@ -552,8 +547,7 @@ fn points_region(region: &Region, outputs: &[PlannedOutput], notices: &mut Vec<S
 }
 
 /// Collects node facts from the plans of one reference tile per raster layer (and the points
-/// region for point outputs). The second value is true when a node enlarges a mask
-/// ([`enlarges_a_mask`]).
+/// region for point outputs). The second value says what the nodes enlarge ([`enlarges`]).
 fn plan_nodes(
     input: &BuildInput<'_>,
     outputs: &[PlannedOutput],
@@ -561,9 +555,9 @@ fn plan_nodes(
     snap: &BackendSnapshot,
     reference: Region,
     notices: &mut Vec<String>,
-) -> Result<(BTreeMap<NodeId, NodePlan>, bool), PlanError> {
+) -> Result<(BTreeMap<NodeId, NodePlan>, KeyMarks), PlanError> {
     let mut nodes = BTreeMap::new();
-    let mut enlarges_mask = false;
+    let mut marks = KeyMarks::default();
     let mut seen_notices = BTreeSet::new();
     for out in outputs {
         let targets: Vec<(PortRef, Region)> = if out.is_points() {
@@ -589,31 +583,30 @@ fn plan_nodes(
                     notices.push(n.clone());
                 }
             }
-            enlarges_mask |= enlarges_a_mask(input, &plan);
+            marks.enlarges_mask |= enlarges(input, &plan, |o| {
+                matches!(o.kind, PortKind::Mask | PortKind::Masks)
+            });
+            marks.enlarges_from_zero |=
+                enlarges(input, &plan, |o| o.upsample == Upsample::SmoothFromZero);
             merge_plan(input, &plan, &reference, &mut nodes);
         }
     }
     mark_materialised(input, outputs, &mut nodes);
-    Ok((nodes, enlarges_mask))
+    Ok((nodes, marks))
 }
 
-/// True when a step of the plan brings a mask from larger to smaller pixels: a node with a
+/// True when a step of the plan brings an output that `which` names from larger to smaller pixels: a node with a
 /// resolution of its own, or a node whose halo is too wide for the build resolution. A refine
 /// level of a Global node does not count: it can read the enlarged height of the level below, but
 /// no node of the package reads a mask of it, so its result is the one of version 1.1.2.
-fn enlarges_a_mask(input: &BuildInput<'_>, plan: &Plan) -> bool {
+fn enlarges(input: &BuildInput<'_>, plan: &Plan, which: fn(&OutputSpec) -> bool) -> bool {
     let reg = input.engine.registry();
     plan.steps.iter().any(|step| {
         let StepKind::Resample { source, .. } = &step.kind else {
             return false;
         };
         let enlarges = (plan.steps.get(*source)).is_some_and(|s| s.region.px > step.region.px);
-        enlarges
-            && reg.spec(&step.type_id).is_some_and(|spec| {
-                spec.outputs
-                    .iter()
-                    .any(|o| matches!(o.kind, PortKind::Mask | PortKind::Masks))
-            })
+        enlarges && (reg.spec(&step.type_id)).is_some_and(|spec| spec.outputs.iter().any(which))
     })
 }
 
@@ -940,6 +933,9 @@ const CLIMATE_NODES: [&str; 2] = ["climate.climate", "climate.weather_state"];
 pub(crate) struct KeyMarks {
     /// A node of the build enlarges a mask.
     pub enlarges_mask: bool,
+    /// A node of the build enlarges an output that cannot go below 0
+    /// ([`Upsample::SmoothFromZero`]).
+    pub enlarges_from_zero: bool,
     /// The build has a climate node.
     pub climate: bool,
 }
@@ -974,6 +970,10 @@ pub(crate) fn build_key(
     // Up to version 1.1.2 an enlarged mask could go outside 0 to 1. Same reason.
     if marks.enlarges_mask {
         put(b"enlarged masks stay between 0 and 1");
+    }
+    // Up to version 1.1.3 an enlarged canopy height could go below 0. Same reason.
+    if marks.enlarges_from_zero {
+        put(b"enlarged heights stay above 0");
     }
     // Up to version 1.1.3 high mountains got far too much rain. Same reason.
     if marks.climate {
