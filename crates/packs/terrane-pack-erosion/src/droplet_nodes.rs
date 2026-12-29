@@ -209,7 +209,7 @@ fn check_region(ctx: &EvalCtx, w: &terrane_core::region::Region) -> Result<(), N
 }
 
 /// Droplets have no meaning on pixels above [`DETAIL_MAX_PX`]: the node then changes nothing and
-/// says so.
+/// says so, but not when another node only reads it on large pixels and the result is finer.
 fn too_coarse(ctx: &mut EvalCtx) -> bool {
     let px = ctx.region().px;
     if px <= DETAIL_MAX_PX {
@@ -217,9 +217,12 @@ fn too_coarse(ctx: &mut EvalCtx) -> bool {
     }
     // Rounded up to 0.1 m, so that the text never shows the limit itself.
     let shown = (px * 10.0).ceil() / 10.0;
-    ctx.warn(format!(
-        "No effect: one pixel is {shown} m wide, and this node needs {DETAIL_MAX_PX} m or less."
-    ));
+    ctx.warn_unless_finer(
+        DETAIL_MAX_PX,
+        format!(
+            "No effect: one pixel is {shown} m wide, and this node needs {DETAIL_MAX_PX} m or less."
+        ),
+    );
     true
 }
 

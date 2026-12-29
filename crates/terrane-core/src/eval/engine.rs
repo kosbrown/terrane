@@ -1046,6 +1046,8 @@ struct StepBackend<'a> {
     outputs: Outputs,
     stats: Vec<(&'static str, f64)>,
     warnings: Vec<String>,
+    /// (largest pixels without the warning, text): see `EvalCtx::warn_unless_finer`.
+    coarse_warnings: Vec<(f64, String)>,
     cancel: &'a CancelToken,
     cache: &'a Cache,
     charged: Cell<u64>,
@@ -1147,6 +1149,9 @@ impl CtxBackend for StepBackend<'_> {
     fn warn(&mut self, msg: String) {
         self.warnings.push(msg);
     }
+    fn warn_unless_finer(&mut self, limit_px: f64, msg: String) {
+        self.coarse_warnings.push((limit_px, msg));
+    }
     fn is_cancelled(&self) -> bool {
         self.cancel.is_cancelled()
     }
@@ -1197,6 +1202,7 @@ impl<'a> StepBackend<'a> {
             outputs: Outputs::new(),
             stats: Vec::new(),
             warnings: Vec::new(),
+            coarse_warnings: Vec::new(),
             cancel: run.cancel,
             cache,
             charged: Cell::new(0),
@@ -2092,6 +2098,11 @@ impl Engine {
         report: &mut EvalReport,
     ) -> Option<RootOutputs> {
         report.notices.extend(plan.notices.iter().cloned());
+        for st in &plan.steps {
+            if matches!(st.kind, StepKind::Eval) {
+                report.note_px(st.node, st.region.px);
+            }
+        }
         let n = plan.steps.len();
         let consumers = plan.consumers();
         let run = RunCtx { opts, cancel, snap };
@@ -2398,6 +2409,9 @@ impl Engine {
     fn collect(&self, node: NodeId, b: &mut StepBackend, report: &mut EvalReport) {
         for w in b.warnings.drain(..) {
             report.warnings.push((node, w));
+        }
+        for (limit_px, w) in b.coarse_warnings.drain(..) {
+            report.warn_unless_finer(node, limit_px, w);
         }
         for (k, v) in b.stats.drain(..) {
             report.stats.push((node, k, v));

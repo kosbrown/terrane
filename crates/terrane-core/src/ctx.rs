@@ -111,6 +111,11 @@ pub trait CtxBackend: Send {
     fn set_output(&mut self, id: &str, d: Data);
     fn stat(&mut self, key: &'static str, v: f64);
     fn warn(&mut self, msg: String);
+    /// [`EvalBackend::warn`] for a problem of large pixels: the report leaves it out when the
+    /// request also has this node on pixels of `limit_px` metres or less.
+    fn warn_unless_finer(&mut self, _limit_px: f64, msg: String) {
+        self.warn(msg);
+    }
     fn is_cancelled(&self) -> bool;
     fn progress(&self, f: f32);
     /// Drop every output set so far (used after a failed GPU attempt or a failed eval).
@@ -213,6 +218,13 @@ macro_rules! read_api {
         }
         pub fn warn(&mut self, msg: String) {
             self.backend.warn(msg)
+        }
+        /// A warning that the pixels are too large, for a node that needs `limit_px` metres or
+        /// less. A node can run on large pixels only as the source of another node (the ground
+        /// that a landform or an erosion reads as a whole), while the result has fine pixels:
+        /// the report then leaves the warning out.
+        pub fn warn_unless_finer(&mut self, limit_px: f64, msg: String) {
+            self.backend.warn_unless_finer(limit_px, msg)
         }
         /// `Err(Cancelled)` once the request is cancelled; check at least once per band, chunk or
         /// iteration.

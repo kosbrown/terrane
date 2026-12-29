@@ -6,8 +6,10 @@
 use std::sync::Arc;
 use terrane_core::eval::budget::Budget;
 use terrane_core::eval::engine::Engine;
+use terrane_core::eval::exec::ParallelExecutor;
 use terrane_core::eval::mask_blend::MASK_PORT;
 use terrane_core::eval::request::{CancelToken, EvalOpts};
+use terrane_core::eval::tiled::{self, TiledOpts};
 use terrane_core::graph::{Edge, GraphDoc, GraphSnapshot, NodeDoc, NodeId, PortRef};
 use terrane_core::params::ParamValue;
 use terrane_core::registry::Registry;
@@ -84,6 +86,73 @@ fn droplet_nodes_say_that_the_pixels_are_too_large() {
             ["No effect: one pixel is 64.3 m wide, and this node needs 64 m or less."]
         );
         assert_eq!(at(256), [""; 0]);
+    }
+}
+
+/// An erosion and a landform that follows the ground read the ground as a whole on large pixels.
+/// The droplets run on the fine pixels of the view, so there is nothing to say.
+#[test]
+fn droplet_nodes_say_nothing_when_only_another_node_reads_them_on_large_pixels() {
+    let engine = Arc::new(engine());
+    let parallel = ParallelExecutor::new(engine.clone());
+    let sim = [("sim_res", ParamValue::Int(64))];
+    let conform = [("conform", ParamValue::Float(0.5))];
+    let readers: [(&str, &[(&str, ParamValue)], &str); 2] = [
+        ("erosion.thermal_erosion", &sim, "height"),
+        ("landform.landform", &conform, "base"),
+    ];
+    for (reader, settings, input) in readers {
+        let (mut g, node) = graph("erosion.rill_lines", &[], &[("height", "height")]);
+        let mut n = NodeDoc::new(reader);
+        for (k, v) in settings {
+            n.params.set(*k, v.clone());
+        }
+        let last = g.add_node(n);
+        g.connect(Edge {
+            from: PortRef::new(node, "height"),
+            to: PortRef::new(last, input),
+            slot: 0,
+        })
+        .unwrap();
+        let g = GraphSnapshot::new(g, 0);
+        let target = PortRef::new(last, "height");
+        let opts = EvalOpts {
+            context_res: 128,
+            preview_sim_res: Some(128),
+            ..EvalOpts::default()
+        };
+        for (res, says) in [(512, false), (128, true)] {
+            let region = opts.world.grid_region(res);
+            let cancel = CancelToken::new();
+            let run = |way: usize| match way {
+                0 => (engine.evaluate_full(&g, &target, region, &opts, &cancel)).report,
+                1 => (parallel.evaluate(&g, &target, region, &opts, &cancel)).report,
+                _ => {
+                    let tiles = TiledOpts::default();
+                    let out =
+                        tiled::evaluate(&parallel, &g, &target, region, &opts, &tiles, &cancel);
+                    out.report
+                }
+            };
+            for way in 0..3 {
+                engine.cache().clear();
+                let report = run(way);
+                let of_node = report.warnings.iter().filter(|w| w.0 == node).count();
+                assert_eq!(
+                    of_node > 0,
+                    says,
+                    "{reader} {res} way {way}: {:?}",
+                    report.warnings
+                );
+                let coarse = |t: &&terrane_core::eval::request::StepTiming| {
+                    t.node == node && t.region.px > 64.0
+                };
+                assert!(
+                    report.timings.iter().any(|t| coarse(&t)),
+                    "{reader} {res} {way}"
+                );
+            }
+        }
     }
 }
 
