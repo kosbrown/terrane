@@ -582,17 +582,23 @@ impl PathTool {
         }
     }
 
+    /// The place of the segment card in the viewport `rect`, while it is shown.
+    pub fn card_rect(&self, rect: Rect) -> Option<Rect> {
+        let s = self.segment.as_ref()?;
+        let over = s.limit.is_some_and(|l| s.grade > l);
+        Some(Rect::from_min_size(
+            rect.max - vec2(212.0, 150.0),
+            vec2(200.0, if over { 96.0 } else { 84.0 }),
+        ))
+    }
+
     /// The segment card at the bottom right of the viewport.
     pub fn card(&self, ui: &mut Ui, rect: Rect) {
-        let Some(s) = &self.segment else {
+        let (Some(s), Some(r)) = (&self.segment, self.card_rect(rect)) else {
             return;
         };
         let t = tokens(ui.ctx());
         let over = s.limit.is_some_and(|l| s.grade > l);
-        let r = Rect::from_min_size(
-            rect.max - vec2(212.0, 150.0),
-            vec2(200.0, if over { 96.0 } else { 84.0 }),
-        );
         let painter = ui.painter_at(rect);
         painter.rect(
             r,
@@ -822,6 +828,37 @@ mod tests {
             knots: pts.iter().map(|p| Knot::at(DVec2::new(p.0, p.1))).collect(),
             closed,
             kind: Default::default(),
+        }
+    }
+
+    #[test]
+    fn the_squares_of_a_preview_go_aside_for_the_segment_card() {
+        use terrane_ui_kit::widgets::node_squares::over_view;
+        let info = |grade: f64| SegmentInfo {
+            from: 0,
+            to: 1,
+            length: 100.0,
+            rise: grade,
+            grade,
+            limit: Some(8.0),
+        };
+        let mut tool = PathTool::default();
+        // 3D views of a small window
+        for size in [vec2(720.0, 500.0), vec2(480.0, 300.0)] {
+            let view = Rect::from_min_size(Pos2::new(230.0, 60.0), size);
+            tool.segment = None;
+            assert_eq!(tool.card_rect(view), None);
+            for grade in [5.0, 20.0] {
+                tool.segment = Some(info(grade));
+                let card = tool.card_rect(view).unwrap();
+                assert!(view.contains_rect(card));
+                let bottom = crate::options_bar::bar_rect(view, 0.0).top() - 8.0;
+                let place = |others: &[Rect]| {
+                    over_view(view, bottom, others, 131, vec2(96.0, 14.0), 1.0).unwrap()
+                };
+                assert!(place(&[]).rect().intersects(card), "the plate is wide");
+                assert!(!place(&[card]).rect().intersects(card));
+            }
         }
     }
 

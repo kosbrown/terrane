@@ -35,7 +35,8 @@ on 2026-12-24 ("Approve layout"). The text uses ASD-STE100 Simplified Technical 
 7. **Viewport toolbar.** One strip on top of the 3D view: Viewing, the display mode menu (for
    example "Lit"), Layers, a warning when a height has no colour, Sun, then Ortho / Persp,
    Frame All and Render... A thin accent line at the bottom of the 3D view shows a running
-   preview or build.
+   build of files. A running preview shows one square for each node in the graph header, beside
+   the Stack tab. When the header has no space, the squares are at the bottom of the 3D view.
 8. **Camera gizmo.** A round gizmo replaces the grid of compass buttons. It keeps the nine
    labels (N, NE, E, SE, S, SW, W, NW, Top). It stays dark in the light theme.
 9. **Node cards.** The preview picture is at the top. Then the ports. Ports without a wire

@@ -610,6 +610,13 @@ for a dragged wire and for the debug mode have their own sections.
 | "The button adds a new Path node and connects it to Route." | Node Guide: Assist route of Route Grade | approved |
 | The lines of the debug report, the log and the crash file, for example "Memory: 733 MB now" | `crates/terrane-app-core/src/debug/` | approved |
 
+The text of the progress squares of a preview (`crates/terrane-app-core/src/squares.rs`) was
+approved with the final sketch of the squares:
+
+| Text | Where | Status |
+|---|---|---|
+| "`<n>` of `<m>` nodes" (always "nodes") | Beside the squares while a preview calculates: finished nodes and all nodes that this preview runs | approved |
+
 ## Missing nodes
 
 The user approved these words on 2026-12-28 ("Approve all for v1.1.3"). The rules are in

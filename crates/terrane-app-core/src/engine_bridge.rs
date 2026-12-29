@@ -60,6 +60,7 @@ use terrane_ui_kit::tokens::Status;
 
 use crate::ctx::ComputeHandles;
 use crate::failure::{self, FailureInfo};
+use crate::squares::{NodeSquare, PreviewSquares};
 use crate::state::document::Document;
 use crate::state::prefs::{PerfPrefs, PreviewPrefs};
 use crate::view_pair::{self, ViewPair};
@@ -504,6 +505,7 @@ pub struct EngineBridge {
     revisions: ResourceRevisions,
     engine_builds: u32,
     preview_ms: Option<f64>,
+    squares: PreviewSquares,
 }
 
 impl std::fmt::Debug for EngineBridge {
@@ -570,6 +572,7 @@ impl EngineBridge {
             revisions: ResourceRevisions::default(),
             engine_builds: 0,
             preview_ms: None,
+            squares: PreviewSquares::default(),
         }
     }
 
@@ -736,6 +739,7 @@ impl EngineBridge {
         self.engine_threads = t;
         self.engine_builds += 1;
         self.in_flight = None;
+        self.squares.cancel();
     }
 
     fn ensure_session(&mut self) -> bool {
@@ -832,7 +836,9 @@ impl EngineBridge {
         self.in_flight = Some(generation);
         let generation = self.gen_base + generation;
         self.gen_issued = self.gen_issued.max(generation);
-        self.started = Some(Instant::now());
+        let now = Instant::now();
+        self.started = Some(now);
+        self.squares.request(now);
         self.last_target = Some(target);
         self.request_revision = doc.revision();
         Some(generation)
@@ -1037,6 +1043,9 @@ impl EngineBridge {
                 self.apply_request_error(&error, res);
                 self.settle();
             }
+            PreviewEvent::Progress { res, progress, .. } => {
+                self.squares.rung(Instant::now(), res, progress);
+            }
             PreviewEvent::Notice { text, .. } => self.toasts.push((Status::Info, text)),
             PreviewEvent::Finished { .. } => {
                 self.settle();
@@ -1047,6 +1056,7 @@ impl EngineBridge {
     /// The request ended, with or without a failure: no node computes any more.
     fn settle(&mut self) {
         self.in_flight = None;
+        self.squares.end(Instant::now());
         // Upstream nodes the plan did not need (a skipped Wire Point, Send or Receive, an
         // input a Switch does not pick; HL14) never report, and a request that failed as a
         // whole reports no node.
@@ -1507,6 +1517,26 @@ impl EngineBridge {
         self.in_flight.is_none()
     }
 
+    /// The nodes that the running preview calculates, for the squares: `None` when there is
+    /// nothing to show (see [`crate::squares`]) and while a build runs (its line at the edge of
+    /// the 3D view shows the build). `linger`: see [`PreviewSquares::at`].
+    pub fn node_squares(&mut self, now: Instant, linger: bool) -> Option<Vec<NodeSquare>> {
+        if self.build_running {
+            return None;
+        }
+        let (registry, types) = (&self.registry, &self.types);
+        let category = |id: &NodeId| {
+            let spec = registry.spec(types.get(id)?)?;
+            Some(spec.category)
+        };
+        let nodes = self.squares.at(now, linger)?.states();
+        Some(
+            nodes
+                .map(|(id, run)| (run, category(&id).unwrap_or_default()))
+                .collect(),
+        )
+    }
+
     /// Milliseconds from the request to its latest rung (the status bar's preview time).
     pub fn preview_ms(&self) -> Option<f64> {
         self.preview_ms
@@ -1556,6 +1586,7 @@ impl EngineBridge {
             s.cancel();
         }
         self.in_flight = None;
+        self.squares.cancel();
         // The cancelled request's nodes will not report: they are no longer computing.
         for s in self.status.values_mut() {
             if s.state == NodeState::Computing {

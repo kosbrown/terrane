@@ -530,6 +530,25 @@ pub enum Category {
 }
 
 impl Category {
+    /// The category of a pack's category string (`None` for others, such as the trial pack's
+    /// `trial`).
+    pub fn of_pack(cat: &str) -> Option<Category> {
+        // case-insensitive: packs write "Weather", "Compose", ...
+        Some(match cat.trim().to_ascii_lowercase().as_str() {
+            "landform" => Category::Landform,
+            "erosion" => Category::Erosion,
+            "water" => Category::Water,
+            "snow" | "sand" | "aeolian" | "ice" | "weather" | "snow_sand" => Category::SnowSand,
+            "rock" => Category::Rock,
+            "route" | "path" => Category::RoutePath,
+            "color" | "colour" => Category::Color,
+            "life" => Category::Life,
+            "mask" => Category::Mask,
+            "output" => Category::Output,
+            _ => return None,
+        })
+    }
+
     /// All categories.
     pub const ALL: [Category; 10] = [
         Category::Landform,
