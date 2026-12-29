@@ -121,7 +121,7 @@ static PARAMS: &[ParamSpec] = &[
             default: 0,
         },
     )
-    .help("Grid size across the world on which the areas are found. 0 uses the project setting. Areas smaller than one pixel of this grid are decided at this grid."),
+    .help("Grid size across the world on which the areas are found. 0 uses the build setting. Areas smaller than one pixel of this grid are decided at this grid."),
 ];
 
 pub static SPEC: NodeSpec = NodeSpec {

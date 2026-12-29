@@ -55,6 +55,8 @@ All notable changes to Terrane are in this file. The format follows
 - More nodes say when a setting or a wire has no effect: Point Stamp without a wire on Shape, Debris
   Settle and Rill Lines on pixels above 64 m, Talus Apron with a Talus angle above its Cliff angle,
   and a mask on a node that has no ground.
+- The help texts and the node pages say what the nodes really do. Many said too much about heights,
+  limits or inputs.
 - A mask stays between 0 and 1 when a node has a resolution of its own. Before, it went a little
   below 0 and above 1 at hard edges. A build of such a project that an older version started must
   start again.

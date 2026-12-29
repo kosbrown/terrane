@@ -58,7 +58,7 @@
         "bypass": false,
         "id": 1,
         "label": null,
-        "note": "Steep slopes crumble to the talus angle of 33 degrees.",
+        "note": "Steep slopes crumble towards the talus angle of 33 degrees.",
         "override_res": null,
         "params": {},
         "pos": [

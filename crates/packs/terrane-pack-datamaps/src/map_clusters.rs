@@ -87,7 +87,7 @@ static PARAMS: &[ParamSpec] = &[
             default: 0,
         },
     )
-    .help("Grid size across the world on which the class centres are found. 0 uses the project setting. The class edges always come from the full-resolution maps."),
+    .help("Grid size across the world on which the class centres are found. 0 uses the build setting. The class edges always come from the full-resolution maps."),
 ];
 
 pub static SPEC: NodeSpec = NodeSpec {

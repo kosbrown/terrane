@@ -66,7 +66,8 @@ Per layer:
 - **Name**: only a label.
 - **Visible**: off skips the layer. **Solo**: when any layer is solo, only solo layers are used.
 - **Blend mode**: **Add** raises, **Subtract** cuts, **Max** keeps the higher, **Min** the lower,
-  **Replace** puts the layer on top, **Multiply** scales the height below by the layer value.
+  **Replace** puts the layer on top, **Multiply** scales the height below by the layer value
+  (it uses the metres of the layer as a factor, so use a very small Z scale).
   **Smooth max** and **Smooth min** round the seam over **Smoothness** metres.
 - **Opacity**: how much of the layer is used.
 - **Transform**, **Edge**: where the layer and its mask go (see above). The mask moves with its
@@ -91,7 +92,7 @@ Tips:
 - Connect one wire to Layers for each layer, from the bottom layer up.
 - Use Layer Stack to combine many inputs, and Field Math for exactly two.
 - Connect a mask for each layer to Layer masks to limit where it is used.
-- Use the Coverage outputs to color each layer.
+- Use the Coverage outputs to color each layer that has a mask.
 <!-- /guide-tips -->
 
 ## Placement
@@ -202,7 +203,8 @@ Parameters:
   stamps meet in a crease. **Add** sums the stamps, so overlapping hills grow together smoothly;
   they are added in a fixed order (by a hash of the stamp centre), so the order of the points
   does not matter here either.
-- **Radius**: radius of a stamp of scale 1, in metres.
+- **Radius**: radius of a stamp of scale 1, in metres. The size of each point multiplies Radius and
+  Height. Points from Plant Cover have sizes in metres, so use very small values with them.
 - **Height**: top of a hill, or the depth from the rim crest to the floor of a crater, for scale
   1 (not shown for Input). Negative values turn the shape upside down (a crater becomes a
   ring-walled mound, a cone a pit).
@@ -267,7 +269,7 @@ edge continues exactly into the result at the left edge, and the middle is uncha
   Wider bands hide the join better but change more of the field.
 - **Feather (%)** (Best cut only): half the width of the soft join across the cut, in per cent
   of the border width.
-- **Simulation resolution**: grid on which the cut is found (0: the project setting).
+- **Simulation resolution**: grid on which the cut is found (0: the build setting).
 
 The outer 5 % of every band uses the moved field alone, so the pixels at an edge carry nothing
 of the unmoved field, whose values jump across the edge. The output depends only on the world
@@ -302,7 +304,7 @@ and with the same slope. A plain Mask Blend of two terrains of different height 
 the mask edge; Gradient Blend leaves none. Use it to set a mountain from one terrain into the
 valleys of another, or to join two scans.
 
-- **Simulation resolution**: grid on which the slopes are joined (0: the project setting).
+- **Simulation resolution**: grid on which the slopes are joined (0: the build setting).
 
 How it works. Poisson image editing (Perez, Gangnet and Blake 2003, "Poisson Image Editing",
 SIGGRAPH): the result is the surface whose slopes come closest to the slopes of A where the mask

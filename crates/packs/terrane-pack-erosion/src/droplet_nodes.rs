@@ -56,7 +56,7 @@ static SETTLE_PARAMS: &[ParamSpec] = &[
 
 static RILL_PARAMS: &[ParamSpec] = &[
     number("strength", "Strength", (0.0, 4.0), (0.1, 2.0), 1.0)
-        .help("How deep the rills cut.")
+        .help("How deep the rills cut. Above 1, only the largest possible depth grows, so gentle ground changes little.")
         .mutation(0.3),
     number("spacing", "Spacing", (1.0, 16.0), (1.5, 6.0), 2.0)
         .help("Mean distance between droplet starts in pixels. Smaller is denser."),
@@ -94,7 +94,8 @@ pub static SETTLE_SPEC: NodeSpec = NodeSpec {
 };
 
 pub static RILL_SPEC: NodeSpec = NodeSpec {
-    help: "Water droplets cut thin rills down the slopes. Nothing is deposited.",
+    help: "Water droplets cut thin rills down the slopes. Nothing is deposited. Large pixels \
+           give deeper rills, so a preview and a build can differ.",
     params: RILL_PARAMS,
     inputs: &[InputSpec::new("height", "Height", PortKind::Height)],
     outputs: &[

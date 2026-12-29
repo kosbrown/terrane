@@ -155,7 +155,9 @@ pub static PARAMS: &[ParamSpec] = &[
         .group("Stamp")
         .help(
             "Radius of a stamp of scale 1, in metres. A point's scale multiplies it. A crater's \
-             rim lies at half this radius; its ejecta reaches the full radius.",
+             rim lies at half this radius; its ejecta reaches the full radius. The size of \
+             each point multiplies Radius and Height. Points from Plant Cover have sizes in \
+             metres, so use very small values with them.",
         )
         .mutation(0.2),
     metres(

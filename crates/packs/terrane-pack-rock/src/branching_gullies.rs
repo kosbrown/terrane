@@ -137,7 +137,7 @@ static PARAMS: &[ParamSpec] = &[
         300.0,
     )
     .group("Slope")
-    .help("Size of the smoothing used to find the downslope direction of the largest gullies. Larger values give straighter gullies."),
+    .help("Size of the smoothing used to find the downslope direction of the largest gullies. Larger values give straighter gullies. A very large value can remove gullies, because the smoothed slope is then below Min slope."),
     ParamSpec::new("seed", "Seed", ParamKind::Seed)
         .group("Gullies")
         .help("Picks another random gully pattern."),

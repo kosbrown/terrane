@@ -56,7 +56,7 @@ Tips:
 
 - Select the node, then draw curves in the 3D view.
 - Connect it to Region Mask, Distance Field, Profile Sweep, Contour Surface or Flatten Area.
-- Turn on Closed to make closed areas.
+- Set Closed to All closed to make closed areas.
 <!-- /guide-tips -->
 
 ## Path Resample
@@ -276,7 +276,7 @@ pit).
 - **Base level**, **Interval**: curves without any knot elevation get `Base level + Interval x n`,
   where `n` counts those curves in order (0, 1, 2 ...).
 - **Iterations**: smoothing steps per level. More steps give a smoother result and take longer.
-- **Simulation resolution**: the grid of the solve across the world (0: the project setting).
+- **Simulation resolution**: the grid of the solve across the world (0: the build setting).
 
 How it works: the surface between the curves solves the Laplace equation. The solve runs once on
 the whole world (plus 5 %) at the simulation resolution S, on a pyramid of grids (each half the

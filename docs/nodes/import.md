@@ -49,7 +49,8 @@ Tips:
   Outside the world (the margin that simulations such as Hydraulic Erosion read around the
   world), Cut reads the nearest point on the world border, so an image that fills the world
   continues into the margin instead of ending in a cliff down to Low.
-- **Filter**: Bicubic (default, smooth), Bilinear, Nearest (hard pixel steps).
+- **Filter**: Bicubic (default, smooth), Bilinear, Nearest (hard pixel steps). Bicubic can go a
+  little below Low and above High.
 - **Coarse views**: when one output pixel covers two or more image pixels, the image is read from
   a box-averaged level (`2^n` pixels per level pixel), so a small preview of a large image does
   not flicker.
@@ -99,6 +100,7 @@ shape, **Width** in metres). All are centred on the world centre. Then **Transfo
 turns (counter-clockwise, degrees) and moves (metres) about the world centre, like Placement
 (compose) and the Move tool: a fitted point `q` lands at `p = c + t + R(a) S (q - c)`. Every
 output pixel reads the source at the inverse of that, from its integer world index.
+With Stretch to world, a mesh is fitted again, so Move and the vertical Scale have no effect.
 
 ## Make paths from SVG
 

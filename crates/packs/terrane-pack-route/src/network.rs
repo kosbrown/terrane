@@ -158,7 +158,8 @@ static PARAMS: &[ParamSpec] = &[
 pub static SPEC: NodeSpec = NodeSpec {
     help: "Grows a road network that links towns. Big towns are linked first; a new road is not \
            built when the roads already give a short enough way, and new roads join and follow \
-           old ones. The roads avoid steep ground and water. Connect the Roads to Route Grade.",
+           old ones. The roads avoid steep ground and water. Connect the Roads to Route Grade. \
+           More towns can give shorter roads, because other links are then built first.",
     params: PARAMS,
     inputs: &[
         InputSpec::new("towns", "Towns", PortKind::Points).optional(),

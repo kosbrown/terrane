@@ -12,9 +12,8 @@ that may be made of the Copernicus information or data it contains.
 
 **Limits.** This is a worldbuilding model on a coarse grid, not a forecast and not a full
 climate model. Ocean currents and tides are not in it yet (package N21c). A terrain under
-200 km wide has almost one climate: both nodes then give a notice, and the model reads such a
-world as a map 200 km wide (the smallest Tempestarium map, as the Tempestarium export does). The
-model is made for maps of 200 to 5000 km; on much smaller cells steep terrain made its slope
+200 km wide is read as 200 km wide (the smallest Tempestarium map, as the Tempestarium export
+does). Near high mountains, the rain can be much too high. The model is made for maps of 200 to 5000 km; on much smaller cells steep terrain made its slope
 terms run away (seasonal means of 30 to 135 degC on rough worlds of 2 to 16 km). The default
 Terrane world is 16.4 km wide; make the world larger (Project settings) for a climate that
 changes across the map.
@@ -87,7 +86,8 @@ windward half gets about 10 % more than the lee half (400 km world, island 260 k
 - **Wind from** (Wind, shown with Set direction): direction the wind comes from, degrees
   clockwise from north (default 270, a west wind).
 - **Prevailing wind** (Wind): strength of the prevailing wind, 0.3 to 1.8 (default 1).
-- **Seed** (Wind): changes the series of lows and highs that cross the map.
+- **Seed** (Wind): changes the series of lows and highs that cross the map, and with it the amount
+  of rain in the year.
 - **Full rain** (Masks): precipitation in a year, in mm, that gives a full rain mask (default
   2000 mm). A season counts four times (a year of that season).
 - **Full snowfall** (Masks): snowfall in a year, in mm of water, that gives a full snowfall mask

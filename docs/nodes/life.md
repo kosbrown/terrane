@@ -22,6 +22,8 @@ world needs a spacing of at least 4 m.
 
 **Masks.** Every node with a masks input passes the set through and adds its own masks. Masks
 with the same key take the larger value. Depths (keys that end in `_depth`) are added.
+Plant Cover and Habitat Layers only pass on snow, sand and water in Masks. Connect them to their own
+inputs to remove plants.
 
 ## Fragment Scatter
 

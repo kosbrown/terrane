@@ -87,7 +87,7 @@ static PARAMS: &[ParamSpec] = &[
     metres("height", "Height", (0.0, 1000.0), (5.0, 300.0), 60.0)
         .group("Shape")
         .mutation(0.2)
-        .help("Height of the rock masses above the ground, in metres."),
+        .help("Largest height of the rock masses above the ground, in metres. Narrow rocks stay lower."),
     number(
         "height_variation",
         "Height variation",

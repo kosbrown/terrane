@@ -136,7 +136,7 @@ static PARAMS: &[ParamSpec] = &[
         },
     )
     .help(
-        "Grid size across the world on which the cut is found. 0 uses the project setting. \
+        "Grid size across the world on which the cut is found. 0 uses the build setting. \
          The blend itself works at full resolution.",
     ),
 ];

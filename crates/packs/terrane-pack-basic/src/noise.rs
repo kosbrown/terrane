@@ -209,7 +209,7 @@ static PARAMS: &[ParamSpec] = &[
         },
     )
     .visible_when(HAS_BASIS)
-    .help("The noise inside each octave. Gradient is smooth. Value is blockier. Simplex has fewer grid lines."),
+    .help("The noise inside each octave. Gradient is smooth. Value is blockier. Simplex has fewer grid lines, and smaller and steeper hills."),
     ParamSpec::new(
         "period",
         "Period",
@@ -281,7 +281,7 @@ static PARAMS: &[ParamSpec] = &[
         },
     )
     .visible_when(CELLULAR)
-    .help("Nearest gives cones that rise away from each point. Second nearest gives domes. Edge gives ridges along the cell borders. Exact edge gives the true distance to the nearest border: valleys along the borders with straight, even flanks (CPU only)."),
+    .help("Nearest gives cones that rise away from each point. Second nearest gives broad, low hills with folds. Edge gives valleys along the cell borders. Exact edge gives the true distance to the nearest border: valleys along the borders with straight, even flanks (CPU only)."),
     ParamSpec::float("jitter", "Jitter", 0.0, 1.0, 1.0)
         .visible_when(CELLULAR)
         .help("How far the points move from a regular grid. 0 gives a grid."),
@@ -302,7 +302,7 @@ static PARAMS: &[ParamSpec] = &[
         1500.0,
     )
     .mutation(0.2)
-    .help("Height from the lowest to the highest point of the noise, in metres."),
+    .help("The largest possible height of the noise, in metres. The real height difference is usually smaller."),
     number(
         "base",
         "Base",

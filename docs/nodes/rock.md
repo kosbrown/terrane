@@ -46,7 +46,8 @@ Settings:
 - **Density**: share of the cells that hold a rock mass (0..1, default 0.5). The mask scales
   it.
 - **Size**: radius of a rock mass as a part of the spacing (default 0.4).
-- **Height**: height of the rock masses above the ground (default 60 m).
+- **Height**: largest height of the rock masses above the ground (default 60 m). Narrow rocks stay
+  lower.
 - **Height variation**: how much the heights differ (0..1, default 0.5).
 - **Facets**: number of flat sides (4..12, default 7).
 - **Wall angle**: steepness of the sides (default 65°; each wall is up to 20° less steep).
@@ -116,7 +117,8 @@ Settings:
 - **Min slope** and **Slope feather**: gullies start above this slope and grow to full depth
   over the feather (defaults 8° and 8°).
 - **Flow scale**: smoothing used to find the downslope direction (default 150 m). Larger
-  values give straighter gullies.
+  values give straighter gullies. A very large value can remove gullies, because the smoothed slope
+  is then below Min slope.
 - **Seed**: picks another random pattern.
 - **Strength** (Volume): how much of the change is applied (0..2, default 1).
 - **Keep scale** (Volume): the removed material is put back over areas of about this size
@@ -181,7 +183,8 @@ Settings:
   spacing (1..6, default 3).
 - **Sharpness**: shape of the cut (1..4, default 1.5).
 - **Min slope** and **Slope feather**: defaults 4° and 8°.
-- **Flow scale**: smoothing used to find the downslope direction (default 300 m).
+- **Flow scale**: smoothing used to find the downslope direction (default 300 m). A very large
+  value can remove gullies, because the smoothed slope is then below Min slope.
 - **Seed**: picks another random pattern.
 
 Outputs: **height**, and **gullies** (how deep the cut is below the average, 0..1 of the

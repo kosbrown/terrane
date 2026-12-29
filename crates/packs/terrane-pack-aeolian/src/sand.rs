@@ -118,7 +118,7 @@ static PARAMS: &[ParamSpec] = &[
 pub static SPEC: NodeSpec = NodeSpec {
     help: "Wind moves sand over the ground and builds dunes across the wind. Sand jumps \
            downwind, settles behind crests and slides down the steep lee side. The amount of \
-           sand stays the same.",
+           sand stays about the same.",
     params: PARAMS,
     inputs: &[
         InputSpec::new("height", "Height", PortKind::Height),

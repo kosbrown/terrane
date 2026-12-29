@@ -58,7 +58,7 @@
         "bypass": false,
         "id": 1,
         "label": null,
-        "note": "Curvature: convex ridges bright, concave valleys dark.",
+        "note": "Curvature: concave valleys bright, convex ridges dark.",
         "override_res": null,
         "params": {
           "scale": {

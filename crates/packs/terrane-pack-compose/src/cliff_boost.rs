@@ -111,7 +111,7 @@ static PARAMS: &[ParamSpec] = &[
     )
     .help(
         "Grid size across the world on which the slopes are measured and the terrain is \
-         rebuilt. 0 uses the project setting. Finer detail is kept as it is.",
+         rebuilt. 0 uses the build setting. Finer detail is kept as it is.",
     ),
 ];
 

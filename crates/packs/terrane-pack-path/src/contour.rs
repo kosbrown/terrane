@@ -90,7 +90,7 @@ static PARAMS: &[ParamSpec] = &[
             default: 0,
         },
     )
-    .help("Grid size of the solve across the world. 0 uses the project setting."),
+    .help("Grid size of the solve across the world. 0 uses the build setting."),
 ];
 
 pub static SPEC: NodeSpec = NodeSpec {

@@ -37,7 +37,7 @@ static PARAMS: &[ParamSpec] = &[
             default: 12,
         },
     )
-    .help("How many sun positions over the day are added up. More samples are smoother and slower."),
+    .help("How many sun positions over the day are added up. More samples are smoother and slower. Very few samples give too much light."),
     ParamSpec::new("shadows", "Shadows", ParamKind::Bool { default: true })
         .help("Lets hills shade each other. Off counts only which way each slope faces, which is much faster."),
     softness_param(),

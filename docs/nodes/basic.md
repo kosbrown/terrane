@@ -67,7 +67,8 @@ world positions, so it does not move when you change the resolution or build in 
     octaves do not blur into each other and fine detail stays crisp.
 - **Basis** (not for Cellular, Exponential, Dendritic, Gabor, Phasor and Wavelet): the noise
   inside each octave.
-  Gradient is smooth, Value is blockier, Simplex has fewer grid lines.
+  Gradient is smooth, Value is blockier, Simplex has fewer grid lines, and smaller and
+  steeper hills.
 - **Period**: size of the largest features in metres. For Dendritic: the spacing of the main
   valleys. For Gabor and Phasor: the distance between stripes (the wavelength); for Wavelet,
   the features of the first octave are one to two Periods across.
@@ -91,13 +92,13 @@ world positions, so it does not move when you change the resolution or build in 
   depends on the pixel size of the request (as intended), so a coarse preview has less fine
   detail than the final build.
 - **Cell Value**, **Jitter** (Cellular only): Nearest gives pits that rise away from each point,
-  Second nearest gives domes, Edge gives ridges along the cell borders. **Exact edge** (M2.5,
+  Second nearest gives broad, low hills with folds, Edge gives valleys along the cell borders. **Exact edge** (M2.5,
   HR12, CPU only) is the true distance to the nearest cell border: valleys along the borders
   with straight, even flanks, like pyramids on each cell (Edge, F2 - F1, bends its flanks).
   Jitter 0 gives a grid.
 - **Warp**: bends the pattern by up to this many metres. 0 is off.
-- **Amplitude**, **Base**: the height from the lowest to the highest point, and the height of
-  the lowest point. The result lies between Base and Base + Amplitude.
+- **Amplitude**, **Base**: the largest possible height of the noise (the real height difference
+  is usually smaller), and the height of the lowest point. The result lies between Base and Base + Amplitude.
 
 How it is computed (the reference for the GPU kernel): the world position of each pixel centre
 in fixed point (`terrane_core::noise`), optionally warped (`noise::warp`, 4 gradient octaves at
@@ -678,7 +679,7 @@ its area.
 | Threshold | `threshold` | 0 to 1 (default 0.5) | mask values at or above it are inside an area |
 | Minimum Area (km²) | `min_area` | 0 to 1,000,000 km² (default 1); Remove small areas | areas smaller than this are removed |
 | Areas to Keep | `keep_count` | 1 to 10,000 (default 1); Keep largest areas | how many of the largest areas stay |
-| Simulation resolution | `sim_res` | 0 to 2048 (0 = the project setting) | S, the grid on which the areas are found |
+| Simulation resolution | `sim_res` | 0 to 2048 (0 = the build setting) | S, the grid on which the areas are found |
 
 Input: **Mask**. Output: **Mask**. Bypass passes the input mask through.
 
@@ -819,7 +820,8 @@ the Splat RGBA layout reads them; the slot is the number of the material, also w
 it is empty, and a file with only empty slots is not written) and **Curves** (any number of paths, one per slot; only the USD
 scene layout reads them).
 
-Combinations that cannot be written are shown as notices (and the build refuses them): WebP and
+Combinations that cannot be written are shown as notices. The build refuses the ones that it
+cannot write. It still writes a height as WebP and a name with a space. The combinations: WebP and
 CSV/PLY points for heights, meshes for anything but heights, points only as CSV or PLY points,
 colours only as PNG, WebP, TIFF (8-bit) or OpenEXR, depths a format cannot hold (PNG 8/16-bit,
 TIFF 8/16/32-bit float, OpenEXR 16/32-bit float, RAW 16-bit or 32-bit float), tiles of meshes or

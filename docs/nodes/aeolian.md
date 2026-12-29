@@ -24,7 +24,8 @@ tile phase that adds detail above S.
 <!-- /example -->
 
 Wind moves sand over the ground and builds dunes across the wind. Sand jumps downwind, settles
-behind crests and slides down the steep lee side. The amount of sand stays the same.
+behind crests and slides down the steep lee side. The amount of sand stays about
+the same.
 
 - **Wind from** (Wind): direction the wind comes from, degrees clockwise from north. 270 is a
   west wind; the dunes then face east.

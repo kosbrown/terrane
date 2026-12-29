@@ -89,7 +89,7 @@ Tips:
 <!-- example: datamaps.curvature -->
 ![Curvature example](examples/datamaps.curvature.png)
 
-*Example (`assets/examples/datamaps.curvature.terrane`): Curvature: convex ridges bright, concave valleys dark.*
+*Example (`assets/examples/datamaps.curvature.terrane`): Curvature: concave valleys bright, convex ridges dark.*
 <!-- /example -->
 
 Shows how the ground bends. Hollows and valleys are concave. Crests and ridges are convex.
@@ -158,7 +158,7 @@ cannot take the job, the node runs on the CPU and the app shows one notice.
 Tips:
 
 - Use the mask to make valleys and the feet of cliffs darker in a color map.
-- Use it to put moss or soil in hollows.
+- Use it after Invert to put moss or soil in hollows.
 - Increase Radius to find larger hollows.
 <!-- /guide-tips -->
 
@@ -202,7 +202,8 @@ Tips:
 Shows how much direct sun each place gets in one day.
 
 - **Latitude**, **Day of Year**: the place and the day of the year.
-- **Samples**: how many sun positions over the day. More is smoother and slower.
+- **Samples**: how many sun positions over the day. More is smoother and slower. Very few samples
+  give too much light.
 - **Shadows**: when on, other hills cast shadows. Off is much faster.
 - **Softness**: the sun disc size, as in Sun Shadow.
 
@@ -232,18 +233,19 @@ rock and sharp crests stay bare.
 - **Scale**: blurs the height before measuring, in metres.
 - **Base Cover**: the cover on flat, plain ground.
 - **Hollows**: how much hollows add (and crests take away).
-- **Bend Radius**: the bend that counts as a full hollow, in metres.
+- **Bend Radius**: the bend that counts as a full hollow, in metres. Larger values make the effect
+  stronger.
 - **Flow**: how much a wired flow mask adds along water courses.
 - **Full Value**: a wired flow, sediment or soil flow value this large counts as full.
 
 Inputs: **Height**, and optional **Flow**, **Sediment** and **Soil Flow** masks. A wired
-Sediment or Soil Flow map replaces the estimate (the larger of the two is used); the slope
-limit still applies. Bypassed, the node passes the Sediment input through.
+Sediment or Soil Flow map replaces the estimate (the larger of the two is used); the
+settings for slope and hollows then have no effect. Bypassed, the node passes the Sediment input through.
 
 <!-- guide-tips -->
 Tips:
 
-- Connect Sediment of Hydraulic Erosion to Sediment for a better result.
+- Connect Sediment of Hydraulic Erosion to Sediment.
 - Without these wires, the node estimates the soil from the shape of the ground.
 - Use the mask to color soil and plants.
 <!-- /guide-tips -->
@@ -446,9 +448,9 @@ resolution S (the project's context resolution, at most 2048 px across the world
 - **Depth**: the valley width is measured this many metres above the valley floor (default
   30 m).
 - **Max Width**: the widest valley that is measured, in metres (default 3000 m). Where no higher
-  ground is found within half of it (peaks, plateaus, wide plains) the width is this value.
+  ground is found within half of it (the highest tops, wide plains), the width is this value.
 - **Simulation resolution**: grid size across the world for the flow and the widths (0 = the
-  project setting).
+  build setting).
 - **Flow spread**: how water divides among the lower neighbours (it changes only the Wetness
   index).
   - *Adaptive* (default, HR8): the exponent of the multiple-flow split follows the steepest
@@ -472,8 +474,8 @@ Input: **Height**. Outputs:
   ridges and steep slopes. Typical values 2 to 20.
 - **Valley width**: twice the distance from the pixel to the nearest ground that is higher by
   the Depth, searched in 16 directions, in metres. On a valley floor it is the width of the
-  valley at that depth; on a hillside it is small, since the slope above is close; on peaks and
-  plains it is the Max Width.
+  valley at that depth; on a hillside it is small, since the slope above is close; on the
+  highest tops and on wide plains it is the Max Width.
 
 Method: at S the depressions of the height are filled (priority flood, water leaves at the
 world edges), the flow is routed with multiple flow directions (Freeman 1991; Flow spread
@@ -513,7 +515,7 @@ alike in all of them fall in one class: for example height and slope into "low a
 - **Classes**: how many classes, 2 to 8 (default 4).
 - **Seed**: another start of the grouping; the classes can then differ a little.
 - **Simulation resolution**: grid size across the world on which the class centres are found
-  (0 = the project setting, at most 2048 px across the world).
+  (0 = the build setting, at most 2048 px across the world).
 
 Inputs: **Map A**, **Map B** and optional **Map C** (any scalar maps: heights, masks, slope in
 degrees...). Outputs: **Class** (1 to k; class 1 has the lowest Map A, then by Map B and Map C;

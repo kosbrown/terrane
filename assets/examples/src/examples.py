@@ -384,7 +384,7 @@ EXAMPLES = {
         [island(), n("fetch", "datamaps.coastal_fetch", max_fetch=6000.0)],
         ["ground.height -> fetch.height"], ("fetch", "fetch"), world=WORLD_COAST),
     "datamaps.curvature": ex(
-        "Curvature: convex ridges bright, concave valleys dark.",
+        "Curvature: concave valleys bright, convex ridges dark.",
         [ridges(), n("curvature", "datamaps.curvature", scale=80.0)],
         ["ground.height -> curvature.height"], ("curvature", "curvature")),
     "datamaps.direction_hue": ex(
@@ -459,7 +459,7 @@ EXAMPLES = {
          n("apron", "erosion.talus_apron")],
         ["ground.height -> apron.height"], ("apron", "height"), world=WORLD_2K),
     "erosion.thermal_erosion": ex(
-        "Steep slopes crumble to the talus angle of 33 degrees.",
+        "Steep slopes crumble towards the talus angle of 33 degrees.",
         [ridges(amplitude=1300.0), n("thermal", "erosion.thermal_erosion")],
         ["ground.height -> thermal.height"], ("thermal", "height")),
 
@@ -482,7 +482,7 @@ EXAMPLES = {
         [ridges(), n("variant", "form3d.variant", seed=4, shift=600.0)],
         ["ground.height -> variant.height"], ("variant", "height")),
     "form3d.volume_displace": ex(
-        "Pushes a scarp's wall sideways so it bulges and overhangs.",
+        "Pushes a scarp's wall sideways so it bulges.",
         [peak(kind="scarp", size=1200.0, height=300.0),
          n("displace", "form3d.volume_displace", amplitude=25.0, scale=60.0, steep_only=1.0)],
         ["ground.height -> displace.height"], ("displace", "height"), world=WORLD_2K),
