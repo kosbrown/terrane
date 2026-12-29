@@ -15,7 +15,7 @@ use terrane_app_core::native_dialog::NativeAnswer;
 use terrane_app_core::state::AppState;
 use terrane_core::graph::NodeDoc;
 use terrane_core::registry::Registry;
-use terrane_panel_shell::debug::{COPY, PANE, SAVE};
+use terrane_panel_shell::debug::{COPY, DebugPanel, FOLDER, PANE, SAVE};
 use terrane_ui_kit::hit::HitRegistry;
 
 struct Harness {
@@ -44,6 +44,8 @@ impl Harness {
         };
         let mut panels = terrane_panel_sidebar::with_shell(shell_panels());
         panels.extend(terrane_panel_shell::panels());
+        panels.retain(|p| p.id().as_str() != PANE);
+        panels.push(Box::new(DebugPanel::with_opener(opener(dir))));
         let mut core = AppCore::new(panels, host).with_state(state);
         core.app_mut().prefs.extra.insert(
             terrane_panel_sidebar::welcome::PREF_AT_START.into(),
@@ -113,6 +115,34 @@ impl Harness {
         }
         panic!("no message");
     }
+}
+
+/// A program in place of the file manager: it writes down the folder that it gets.
+fn opener(dir: &Path) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let program = dir.join("opener");
+    let script = format!("#!/bin/sh\necho \"$@\" >> '{}/opened'\n", dir.display());
+    std::fs::write(&program, script).unwrap();
+    std::fs::set_permissions(&program, PermissionsExt::from_mode(0o700)).unwrap();
+    program
+}
+
+#[test]
+fn show_log_folder_opens_the_folder_of_the_log() {
+    let d = tempfile::tempdir().unwrap();
+    let mut h = Harness::new(d.path());
+    h.click(FOLDER);
+    let mut opened = String::new();
+    for _ in 0..500 {
+        opened = std::fs::read_to_string(d.path().join("opened")).unwrap_or_default();
+        if opened.ends_with('\n') {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let logs = d.path().join("logs");
+    assert_eq!(opened, format!("{}\n", logs.display()), "once");
+    assert!(logs.join("terrane.log").exists());
 }
 
 fn assert_report(text: &str) {

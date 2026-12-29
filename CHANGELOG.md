@@ -21,11 +21,13 @@ All notable changes to Terrane are in this file. The format follows
 - **Debug mode** (Help > Debug mode, or `--debug` for one run). A window shows the frame time, the
   slowest nodes, the cache, the memory, the GPU and the last errors, also after you repaired them.
   Terrane also writes a log file. Copy report and Save report... make a text that you can read and
-  then send with a problem report. Names, folders and file names are removed from the report and
-  the log. Terrane sends nothing by itself.
+  then send with a problem report. Terrane removes names, folders and file names from the
+  report and the log, but a private name that it does not know can remain, so read the report
+  first. Terrane sends nothing by itself.
 - **A crash leaves a record.** When Terrane stops because of a mistake in the program, it writes
-  `crash.log` in `~/.local/state/terrane/logs/`. The file stays on your computer. It has no
-  names, folders or file names.
+  `crash.log` in `~/.local/state/terrane/logs/`. The file stays on your computer. Names,
+  folders and file names are removed from it. When the system stops Terrane at once, for example
+  because the memory is full, there is no file.
 
 ## 1.1.3 - 2026-12-29
 

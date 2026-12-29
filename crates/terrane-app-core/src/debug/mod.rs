@@ -330,28 +330,26 @@ fn failure_of(app: &AppState, id: NodeId) -> Option<&FailureInfo> {
     app.failure_source(id)?.get(&id)?.failure.as_ref()
 }
 
-/// Use of the cache for results.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct CacheUse {
-    pub bytes: u64,
-    pub entries: usize,
-    pub hits: u64,
-    pub misses: u64,
-    pub removed: u64,
+/// The time of day where the user is, "10:11:12"; the clock of the desktop says the same. The
+/// report has UTC, because another person reads it.
+pub fn local_clock(t: SystemTime) -> String {
+    let since = t.duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default();
+    let secs = libc::time_t::try_from(since.as_secs()).unwrap_or_default();
+    match local_time(secs) {
+        Some(tm) => format!("{:02}:{:02}:{:02}", tm.tm_hour, tm.tm_min, tm.tm_sec),
+        // no known time zone: the full text, which says that it is UTC
+        None => failure::utc(t),
+    }
 }
 
-impl CacheUse {
-    pub fn of(app: &AppState) -> Self {
-        let s = app.bridge.engine().cache().stats();
-        Self {
-            bytes: s.bytes,
-            entries: s.entries,
-            hits: s.hits,
-            // The engine asks the cache only for what its plan found there, so the cache's own
-            // count of misses stays 0. What was not there is calculated and stored.
-            misses: s.misses.max(s.inserts),
-            removed: s.evictions,
-        }
+#[allow(unsafe_code)]
+fn local_time(secs: libc::time_t) -> Option<libc::tm> {
+    let mut tm = std::mem::MaybeUninit::<libc::tm>::uninit();
+    // SAFETY: both pointers are valid for the call, and `localtime_r` is the version for many
+    // threads. It writes the whole `tm` when it does not return null, and only then is it read.
+    unsafe {
+        let done = libc::localtime_r(&raw const secs, tm.as_mut_ptr());
+        (!done.is_null()).then(|| tm.assume_init())
     }
 }
 

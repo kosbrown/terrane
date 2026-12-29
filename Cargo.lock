@@ -3868,6 +3868,7 @@ dependencies = [
  "crossbeam-channel",
  "egui",
  "glam",
+ "libc",
  "png",
  "proptest",
  "serde",

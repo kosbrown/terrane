@@ -422,7 +422,7 @@ video: [`docs/dev/layout`](docs/dev/layout/README.md).
 | GPU results differ a little from CPU results | Expected within the tolerances above. For bit-exact files use Compute **CPU only** (`--compute cpu`). |
 | The templates are missing in the Welcome sheet | The app reads them from `assets/templates` next to its `bin/` folder. Keep the package folder together, or set `TERRANE_ASSETS` to the `assets` folder. |
 | A build was stopped | Run the same command again with `--resume`; finished tiles are kept. |
-| Where are the logs, caches and settings? | Logs go to stderr (`--log-json` for JSON); with debug mode on also to `~/.local/state/terrane/logs/terrane.log`. A crash writes `crash.log` there. Settings: `~/.config/terrane`. GPU calibration: `~/.cache/terrane/gpu`. Build scratch: `terrane cache info`, `terrane cache clear`. |
+| Where are the logs, caches and settings? | Logs go to stderr (`--log-json` for JSON); with debug mode on also to `~/.local/state/terrane/logs/terrane.log`. A crash writes `crash.log` there, but not when the system stops the program at once (for example, when the memory is full). Settings: `~/.config/terrane`. GPU calibration: `~/.cache/terrane/gpu`. Build scratch: `terrane cache info`, `terrane cache clear`. |
 
 ## Status
 

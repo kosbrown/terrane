@@ -664,7 +664,7 @@ The user approved these words with the plan of version 1.1.4. The texts are in
 | "Open the Debug window." | Tooltip of the button in the status bar | approved |
 | Frame time: Last, Median, Slowest 10 % | Section and its rows | approved |
 | Slowest nodes: Last preview, "No node has run yet." | Section, its row, its text without data | approved |
-| Cache: Size, Entries, Hits, Misses, Removed | Section and its rows | approved |
+| Cache: Size, Entries, Hits, Removed (Misses is approved too, but has no use: nothing counts them) | Section and its rows | approved |
 | Memory: Now, Highest, Limit for nodes | Section and its rows | approved |
 | GPU: Display adapter, Compute adapter, Driver, GPU memory, Jobs, Device losses | Section and its rows | approved |
 | Last errors, "No errors." | Section, its text without errors | approved |
@@ -673,6 +673,7 @@ The user approved these words with the plan of version 1.1.4. The texts are in
 | "Report copied.", "Saved <file>.", "Cannot save the report: <reason>", "Cannot write the log file: <reason>" | Toasts; the last one one time for each run | approved |
 | Save report, Text files, Save | Title, file type and button of the file dialog | approved |
 | "Turn debug mode on for this run."; `--debug`; `TERRANE_DEBUG=1` | Help of the flag; the flag; the variable | approved |
+| "Read this report before you send it: Terrane removes the private names that it knows, but one can remain." | First line of the report | proposed |
 | `<path>`, `<removed>` | In place of personal data in the log and the report | approved |
 | `terrane.log`, `terrane.1.log`, `crash.log`, `terrane-debug-report.txt` | File names | approved |
 

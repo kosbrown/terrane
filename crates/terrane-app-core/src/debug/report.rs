@@ -11,7 +11,7 @@ use std::time::{Duration, UNIX_EPOCH};
 use terrane_core::graph::NodeId;
 
 use super::log::RECENT;
-use super::{CacheUse, crash, entry_text, issue_line, private, run_text};
+use super::{crash, entry_text, issue_line, private, run_text};
 use crate::ctx::{GpuHandles, HostInfo, policy_name};
 use crate::engine_bridge::NodeState;
 use crate::failure::utc;
@@ -19,6 +19,10 @@ use crate::state::AppState;
 
 /// File name that Save report suggests.
 pub const FILE_NAME: &str = "terrane-debug-report.txt";
+
+/// The first line of the report. Nothing can know every private name, so the user must look.
+pub const READ_FIRST: &str = "Read this report before you send it: Terrane removes the private \
+                              names that it knows, but one can remain.";
 
 /// Facts about the window.
 #[derive(Clone, Copy, Debug, Default)]
@@ -89,6 +93,8 @@ pub fn text(app: &mut AppState, gpu: &GpuHandles, host: &HostInfo, window: Windo
         out += line;
         out.push('\n');
     };
+    add(READ_FIRST);
+    add("");
     for fact in program_facts() {
         add(&fact);
     }
@@ -117,14 +123,13 @@ pub fn text(app: &mut AppState, gpu: &GpuHandles, host: &HostInfo, window: Windo
             mb(app.bridge.memory_limit())
         ));
     }
-    let c = CacheUse::of(app);
+    let c = app.bridge.engine().cache().stats();
     add(&format!(
-        "Cache: {}, entries {}, hits {}, misses {}, removed {}",
+        "Cache: {}, entries {}, hits {}, removed {}",
         mb(c.bytes),
         c.entries,
         c.hits,
-        c.misses,
-        c.removed
+        c.evictions
     ));
     if let Some(f) = app.debug.as_ref().map(|d| &d.frames) {
         let ms = |v: Option<f64>| v.map_or("-".into(), |v| format!("{v:.1} ms"));

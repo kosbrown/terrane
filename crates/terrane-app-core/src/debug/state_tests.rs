@@ -100,6 +100,11 @@ fn the_report_and_the_log_have_the_cause_and_no_private_name() {
 
     let text = report_of(&mut s);
     assert_clean(&text);
+    assert!(text.starts_with(report::READ_FIRST), "{text}");
+    assert!(
+        !text.contains("isses"),
+        "no number that is not true\n{text}"
+    );
     assert!(text.contains(env!("CARGO_PKG_VERSION")), "{text}");
     assert!(text.contains(&format!("{t} (node 0): error")), "{text}");
     assert!(text.contains("Display adapter"), "{text}");
@@ -211,8 +216,6 @@ fn the_slowest_nodes_are_sorted_and_exist() {
     s.viewed = s.output_port(a);
     s.schedule_preview(false);
     assert!(s.run_until_idle(WAIT));
-    let c = CacheUse::of(&s);
-    assert!(c.misses > 0 && c.entries > 0 && c.bytes > 0, "{c:?}");
     let slow = slowest(&s);
     assert!(slow.iter().any(|(id, _)| *id == a));
     let times: Vec<f64> = slow.iter().filter_map(|(_, s)| s.time_ms).collect();
@@ -232,4 +235,28 @@ fn memory_is_read_in_bytes() {
         })
     );
     assert_eq!(Memory::parse("Name: x\n"), None);
+}
+
+/// The time zone belongs to the process, so another process shows it.
+#[test]
+fn the_clock_is_the_local_one() {
+    let at = Duration::from_secs(1_798_534_800);
+    if std::env::var_os("TERRANE_TEST_CLOCK").is_some() {
+        println!("clock={}", local_clock(SystemTime::UNIX_EPOCH + at));
+        return;
+    }
+    for (zone, want) in [("UTC0", "09:00:00"), ("XYZ-3:30", "12:30:00")] {
+        let out = std::process::Command::new(std::env::current_exe().expect("this test"))
+            .args([
+                "debug::tests::the_clock_is_the_local_one",
+                "--exact",
+                "--nocapture",
+            ])
+            .env("TERRANE_TEST_CLOCK", "1")
+            .env("TZ", zone)
+            .output()
+            .expect("it runs");
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(text.contains(&format!("clock={want}")), "{zone}: {text}");
+    }
 }
