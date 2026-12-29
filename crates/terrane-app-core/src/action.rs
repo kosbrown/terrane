@@ -351,6 +351,12 @@ pub const ACTIONS: &[ActionInfo] = &[
         "Put a frame around the selection.",
     ),
     a(
+        "graph.add_missing",
+        "Add missing nodes",
+        G,
+        "Adds and connects the nodes that the selected node needs.",
+    ),
+    a(
         "graph.bypass",
         "Bypass",
         G,
@@ -890,6 +896,9 @@ pub enum Action {
         pos: Option<[f32; 2]>,
     },
     QuickAdd,
+    /// Add and connect the nodes that the selected node needs, in one undo step
+    /// ([`crate::wiring::Wiring::missing_plan`]).
+    AddMissing,
     Tidy,
     AddFrame,
     ToggleBypass,
@@ -1036,6 +1045,7 @@ impl Action {
             AddNodeDialog => "graph.add_node",
             InsertNode { .. } => "graph.insert",
             QuickAdd => "graph.quick_add",
+            AddMissing => "graph.add_missing",
             Tidy => "graph.tidy",
             AddFrame => "graph.add_frame",
             ToggleBypass => "graph.bypass",
@@ -1226,6 +1236,7 @@ impl Action {
                 },
             },
             "graph.quick_add" => QuickAdd,
+            "graph.add_missing" => AddMissing,
             "graph.tidy" => Tidy,
             "graph.add_frame" => AddFrame,
             "graph.bypass" => ToggleBypass,

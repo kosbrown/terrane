@@ -27,6 +27,8 @@
 //! - [`missing_inputs`] and [`message`]: what is still open, and the text for the user.
 //! - [`Wiring::suggestions`]: what the user can do next with a selected node, and
 //!   [`Wiring::connect_to`] and [`Wiring::connect_from`] for one port (see `suggest.rs`).
+//! - [`Wiring::missing_plan`]: the nodes and wires that a node still needs to give a result (see
+//!   `missing.rs`).
 //!
 //! # What gets no wire by itself
 //!
@@ -36,6 +38,8 @@
 //!   A selected node may connect to one of the last two: a bundle goes to Mask Split.
 //! - An input with two equal sources: the same match, as many wires away, and neither of them
 //!   upstream of the other (else the later one is the clear source).
+//! - A second ground input, from the ground that the node reads already: Mask Blend of a
+//!   terrain with an earlier stage of the same terrain shows almost nothing.
 //! - An input that has a wire. No function here replaces a wire or makes a loop.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -50,8 +54,10 @@ use terrane_core::spec::{InputSpec, NodeSpec, OutputSpec};
 use crate::guide::chains::Chains;
 use crate::import::OUTPUT_TYPE;
 
+mod missing;
 mod suggest;
 
+pub use missing::{MissingPlan, card_height, missing_message, place_missing};
 pub use suggest::{Group, GroupKind, MAX_SUGGESTIONS, Step, Suggestion};
 
 /// How well an output fits an input, best first (see the module text).
@@ -91,6 +97,11 @@ pub fn fits(from: PortKind, to: PortKind) -> bool {
 /// Same words, without regard to case or to the spelling of "color". The label "Mask" says only
 /// the kind of a port, not what it is for, so two ports with it are not the same.
 fn same_label(a: &str, b: &str) -> bool {
+    // most pairs differ in the first letter; this is called for each output of the graph
+    let first = |s: &str| s.bytes().next().map(|b| b.to_ascii_lowercase());
+    if first(a) != first(b) {
+        return false;
+    }
     let plain = |s: &str| s.to_lowercase().replace("colour", "color");
     let a = plain(a);
     a == plain(b) && a != "mask"
@@ -255,6 +266,70 @@ struct Reach {
     down: BTreeSet<NodeId>,
 }
 
+/// The nodes before and after each node, with the hidden links of Send and Receive.
+struct Links {
+    before: BTreeMap<NodeId, Vec<NodeId>>,
+    after: BTreeMap<NodeId, Vec<NodeId>>,
+}
+
+impl Links {
+    fn of(graph: &GraphDoc) -> Self {
+        let mut all = Self {
+            before: BTreeMap::new(),
+            after: BTreeMap::new(),
+        };
+        for e in graph.edges.iter().chain(&links::hidden_edges(graph)) {
+            let (from, to) = (e.from.node, e.to.node);
+            all.before.entry(to).or_default().push(from);
+            all.after.entry(from).or_default().push(to);
+        }
+        all
+    }
+
+    /// How far each node is from `node`; `start` as in [`Wiring::sources_for`].
+    fn reach(&self, node: NodeId, start: &[NodeId]) -> Reach {
+        let of = |m: &BTreeMap<NodeId, Vec<NodeId>>, n| m.get(&n).cloned().unwrap_or_default();
+        let seeds = || {
+            let near = start.iter().filter(|s| **s != node).map(|s| (*s, 1));
+            std::iter::once((node, 0)).chain(near)
+        };
+        Reach {
+            up: distances(seeds(), |n| of(&self.before, n)),
+            any: distances(seeds(), |n| {
+                let mut v = of(&self.before, n);
+                v.extend(of(&self.after, n));
+                v
+            }),
+            down: self.all_after(node),
+        }
+    }
+
+    /// `node` and all nodes before it.
+    fn all_before(&self, node: NodeId) -> BTreeSet<NodeId> {
+        walk(&self.before, [node])
+    }
+
+    /// `node` and all nodes after it.
+    fn all_after(&self, node: NodeId) -> BTreeSet<NodeId> {
+        walk(&self.after, [node])
+    }
+}
+
+/// `from` and every node that `next` leads to from there.
+fn walk(
+    next: &BTreeMap<NodeId, Vec<NodeId>>,
+    from: impl IntoIterator<Item = NodeId>,
+) -> BTreeSet<NodeId> {
+    let mut seen = BTreeSet::new();
+    let mut todo: Vec<NodeId> = from.into_iter().collect();
+    while let Some(n) = todo.pop() {
+        if seen.insert(n) {
+            todo.extend(next.get(&n).into_iter().flatten());
+        }
+    }
+    seen
+}
+
 /// Breadth-first distances from `seeds` along `next`.
 fn distances(
     seeds: impl IntoIterator<Item = (NodeId, usize)>,
@@ -290,28 +365,7 @@ impl<'a> Wiring<'a> {
     }
 
     fn reach(&self, node: NodeId, start: &[NodeId]) -> Reach {
-        let mut before: BTreeMap<NodeId, Vec<NodeId>> = BTreeMap::new();
-        let mut after: BTreeMap<NodeId, Vec<NodeId>> = BTreeMap::new();
-        for e in self.graph.edges_with_links() {
-            before.entry(e.to.node).or_default().push(e.from.node);
-            after.entry(e.from.node).or_default().push(e.to.node);
-        }
-        let of = |m: &BTreeMap<NodeId, Vec<NodeId>>, n| m.get(&n).cloned().unwrap_or_default();
-        let seeds = || {
-            let near = start.iter().filter(|s| **s != node).map(|s| (*s, 1));
-            std::iter::once((node, 0)).chain(near)
-        };
-        Reach {
-            up: distances(seeds(), |n| of(&before, n)),
-            any: distances(seeds(), |n| {
-                let mut v = of(&before, n);
-                v.extend(of(&after, n));
-                v
-            }),
-            down: distances([(node, 0)], |n| of(&after, n))
-                .into_keys()
-                .collect(),
-        }
+        Links::of(self.graph).reach(node, start)
     }
 
     /// Every output of the graph that can feed input `to`, best first (see the module text).
@@ -398,6 +452,30 @@ impl<'a> Wiring<'a> {
         last.next().is_none().then(|| first.from.clone())
     }
 
+    /// True for an output with the ground itself, not a height of something else (Debris).
+    fn is_ground(&self, p: &PortRef) -> bool {
+        self.spec(p.node)
+            .and_then(|s| s.output(&p.port))
+            .is_some_and(|o| o.kind == PortKind::Height && same_label(o.label, "Height"))
+    }
+
+    /// The nodes of the terrain that another input of `node` reads already, at each of its
+    /// stages: the source of that wire and all nodes before and after it. Empty when `input`
+    /// reads no height or number.
+    fn same_ground(&self, links: &Links, node: NodeId, input: &InputSpec) -> BTreeSet<NodeId> {
+        let mut line = BTreeSet::new();
+        if !matches!(input.kind, PortKind::Height | PortKind::Scalar) {
+            return line;
+        }
+        for e in &self.graph.edges {
+            if e.to.node == node && e.to.port != input.id && self.is_ground(&e.from) {
+                line.extend(links.all_before(e.from.node));
+                line.extend(links.all_after(e.from.node));
+            }
+        }
+        line
+    }
+
     /// The one clear source of `input` of `node`, or `None`.
     ///
     /// The best source upstream wins, when it is from the chains table or has the same label. The
@@ -415,12 +493,10 @@ impl<'a> Wiring<'a> {
             && open_inputs(spec)
                 .find(|i| i.required)
                 .is_some_and(|i| i.id == input.id);
-        let is_ground = |p: &PortRef| {
-            self.spec(p.node)
-                .and_then(|s| s.output(&p.port))
-                .is_some_and(|o| o.kind == PortKind::Height && same_label(o.label, "Height"))
-        };
+        let is_ground = |p: &PortRef| self.is_ground(p);
         let mut list = self.sources_for(&PortRef::new(node, input.id), start);
+        let same = self.same_ground(&Links::of(self.graph), node, input);
+        list.retain(|s| !(same.contains(&s.from.node) && is_ground(&s.from)));
         if let Some(of) = self.chains.follows(spec.type_id, input.id) {
             // the mask belongs to the shape in the other input, so no other node can give it
             let leader = self
@@ -470,6 +546,11 @@ impl<'a> Wiring<'a> {
     /// `start` as in [`Wiring::sources_for`]. The wires fit together: none
     /// replaces a wire, needs a Convert node or makes a loop.
     pub fn extra_wires(&self, node: NodeId, start: &[NodeId]) -> Vec<Edge> {
+        self.extra_wires_but(node, start, &[])
+    }
+
+    /// [`Wiring::extra_wires`] without the inputs `skip`.
+    fn extra_wires_but(&self, node: NodeId, start: &[NodeId], skip: &[&str]) -> Vec<Edge> {
         let Some(spec) = self.spec(node) else {
             return Vec::new();
         };
@@ -477,6 +558,9 @@ impl<'a> Wiring<'a> {
         let mut wires = Vec::new();
         for input in open_inputs(spec) {
             if input.variadic || input.kind == PortKind::Masks || is_control(spec, input) {
+                continue;
+            }
+            if skip.contains(&input.id) {
                 continue;
             }
             let to = PortRef::new(node, input.id);

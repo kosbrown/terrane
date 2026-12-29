@@ -1,0 +1,35 @@
+# "Add missing nodes" for the selected node: the nodes that Water Tint needs, their wires and the
+# new cards on the left, in one undo step. The rules:
+# crates/terrane-app-core/src/wiring/missing.rs.
+# Runs in tier A and tier B through tests/ui/_harness/run.sh.
+{"action": "file.open_path", "args": {"path": "${fixtures}/trial-landscape.terrane"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 10}}, "timeout": 30}
+{"wait": {"until": {"state": "/panels/welcome/open", "eq": false}}, "timeout": 10}
+{"action": "file.new"}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 0}}, "timeout": 10}
+{"caption": "A Water Tint node alone has no result", "seconds": 2}
+{"action": "graph.insert", "args": {"type_id": "color.water_tint", "pos": [960.0, 320.0]}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 1}}, "timeout": 5}
+{"caption": "Add missing nodes from the command palette, with the keyboard", "seconds": 2}
+{"key": "Ctrl+K"}
+{"wait": {"frames": 5}}
+{"type": "Add missing nodes"}
+{"wait": {"frames": 5}}
+{"screenshot": "add_missing_palette_dark.png"}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 4}}, "timeout": 5}
+{"assert": {"all": [{"state": "/doc/edges", "eq": 6}, {"state": "/history/undo_label", "eq": "Add missing nodes"}, {"state": "/history/len", "eq": 2}, {"state": "/selection/nodes", "eq": [0]}, {"state": "/toasts", "contains": "Added: Landform, Water Bodies, Palette Map."}]}}
+{"action": "view.maximize_graph"}
+{"wait": {"frames": 5}}
+{"click": {"label": "Frame All", "role": "button"}}
+{"wait": {"frames": 5}}
+{"screenshot": "add_missing_dark.png"}
+{"caption": "One undo takes all of it away", "seconds": 2}
+{"key": "Ctrl+Z"}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 1}, {"state": "/doc/edges", "eq": 0}]}}
+{"action": "view.theme"}
+{"key": "Ctrl+Shift+Z"}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 4}, {"state": "/doc/edges", "eq": 6}]}}
+{"wait": {"frames": 5}}
+{"screenshot": "add_missing_light.png"}
+{"action": "view.theme"}

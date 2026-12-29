@@ -26,7 +26,7 @@ use crate::panel::PanelId;
 use crate::state::document::Document;
 use crate::state::prefs::{PREVIEW_RES_RANGE, UI_SCALE_STEP, clamp_scale};
 use crate::state::{AppState, Confirm, ConfirmThen, FileRequest, IoJob, PANES};
-use crate::wiring;
+use crate::wiring::{self, Wiring};
 
 /// Clipboard format id of copied nodes.
 pub const CLIPBOARD_FORMAT: &str = "terrane.nodes";
@@ -138,6 +138,10 @@ pub fn is_enabled(state: &AppState, id: &str) -> bool {
         "edit.paste" => state.clipboard.is_some(),
         "edit.select_all" => !state.doc.project.graph.nodes.is_empty(),
         "graph.pin" => has_sel || state.pinned.is_some(),
+        "graph.add_missing" => state.selection.primary().is_some_and(|n| {
+            let w = Wiring::new(&state.doc.project.graph, state.registry());
+            !w.needs(n).is_empty()
+        }),
         "file.revert" => state.doc.path.is_some() && state.doc.is_dirty(),
         "build.cancel" => state.bridge.build_running(),
         // The Globe view does not wrap the Flat 2D map (the viewport says why).
@@ -493,6 +497,7 @@ fn graph_action(state: &mut AppState, action: Action) -> Routed {
     Routed::Handled(match action {
         InsertNode { type_id, pos } => insert_node(state, &type_id, pos),
         ConnectTypes { from, to, add_to } => connect_types(state, &from, &to, add_to),
+        AddMissing => add_missing(state),
         ToggleBypass => edit_selected_nodes(state, "Bypass", |id, n| {
             vec![Edit::SetBypass {
                 node: id,
@@ -1077,6 +1082,51 @@ fn connect_types(state: &mut AppState, from: &TypePort, to: &TypePort, add_to: b
     outcome
 }
 
+/// `graph.add_missing`: the nodes and wires of [`Wiring::missing_plan`] for the selected node, in
+/// one undo step. The node stays selected.
+fn add_missing(state: &mut AppState) -> Outcome {
+    let reg = state.registry().clone();
+    let Some(node) = state.selection.primary() else {
+        return Outcome::Refused("Select a node in the graph first.".into());
+    };
+    let g = &state.doc.project.graph;
+    let world = state.doc.project.world.rect;
+    let Some(plan) = Wiring::new(g, &reg).missing_plan(node, &[], world) else {
+        return Outcome::Done;
+    };
+    if plan.is_empty() && plan.unclear.is_empty() {
+        return Outcome::Refused("No node can supply this input. Connect it yourself.".into());
+    }
+    let places = wiring::place_missing(g, &reg, node, &plan);
+    let mut tx = Transaction::new("Add missing nodes");
+    let mut after = g.clone();
+    for (id, doc) in &plan.nodes {
+        let mut doc = doc.clone();
+        doc.pos = places.get(id).copied().unwrap_or(doc.pos);
+        after.nodes.insert(*id, doc.clone());
+        tx.push(Edit::AddNode { id: *id, node: doc });
+    }
+    for e in &plan.wires {
+        after.edges.push(e.clone());
+        tx.push(Edit::Connect(e.clone()));
+    }
+    let message = wiring::missing_message(&after, &reg, node, &plan);
+    let outcome = if tx.is_empty() {
+        Outcome::Done
+    } else {
+        state.history.seal();
+        tx_outcome(state, tx)
+    };
+    if outcome == Outcome::Done {
+        // the card that feeds the node is the last one of its line
+        state.ui.graph_reveal = plan.nodes.last().map(|(id, _)| *id);
+        if let Some(text) = message {
+            state.toast(Status::Info, text);
+        }
+    }
+    outcome
+}
+
 fn delete_nodes(state: &mut AppState, ids: Vec<NodeId>, label: &str) -> Outcome {
     let mut tx = Transaction::new(label);
     for id in ids {
@@ -1347,6 +1397,58 @@ mod tests {
                 "{added} at {p:?} is clear of the other cards"
             );
         }
+    }
+
+    #[test]
+    fn add_missing_makes_the_selected_node_complete_in_one_undo_step() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let mut r = Registry::new();
+        terrane_nodes::register_all(&mut r);
+        let mut s = AppState::new(Arc::new(r)).with_config_dir(Some(dir.path().join("config")));
+        assert!(!is_enabled(&s, "graph.add_missing"), "no node");
+        let tint = insert(&mut s, "color.water_tint");
+        assert!(is_enabled(&s, "graph.add_missing"));
+        let before = s.doc.project.clone();
+
+        assert_eq!(dispatch(&mut s, Action::AddMissing), Outcome::Done);
+        let g = &s.doc.project.graph;
+        let types: Vec<&str> = g.nodes.values().map(|n| n.type_id.as_str()).collect();
+        for t in [
+            "color.palette_map",
+            "water.water_bodies",
+            "landform.landform",
+        ] {
+            assert!(types.contains(&t), "{types:?}");
+        }
+        assert_eq!(g.check(s.registry()), [], "a complete graph");
+        assert_eq!(s.selection.primary(), Some(tint));
+        assert!(!is_enabled(&s, "graph.add_missing"), "it needs nothing");
+        let toast = s.pending_toasts().last().expect("a message").1.clone();
+        assert!(toast.starts_with("Added: Landform"), "{toast}");
+
+        assert_eq!(dispatch(&mut s, Action::Undo), Outcome::Done);
+        assert_eq!(s.doc.project.graph.nodes, before.graph.nodes);
+        assert_eq!(s.doc.project.graph.edges, before.graph.edges);
+    }
+
+    #[test]
+    fn add_missing_says_which_input_the_user_must_connect() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let mut r = Registry::new();
+        terrane_nodes::register_all(&mut r);
+        let mut s = AppState::new(Arc::new(r)).with_config_dir(Some(dir.path().join("config")));
+        assert_eq!(
+            dispatch(&mut s, Action::AddMissing),
+            Outcome::Refused("Select a node in the graph first.".into())
+        );
+        insert(&mut s, "path.path");
+        insert(&mut s, "path.path");
+        insert(&mut s, "path.region_mask");
+        let (undo, revision) = (s.history.can_undo(), s.doc.revision());
+        assert_eq!(dispatch(&mut s, Action::AddMissing), Outcome::Done);
+        assert_eq!((s.history.can_undo(), s.doc.revision()), (undo, revision));
+        let toast = s.pending_toasts().last().expect("a message").1.clone();
+        assert_eq!(toast, "Not connected: Path.");
     }
 
     /// Lesson 4 wires Landform and Noise into the one Layers input of Layer Stack.

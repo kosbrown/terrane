@@ -16,6 +16,10 @@ All notable changes to Terrane are in this file. The format follows
   undo step. The same entries are in the menu of the card.
 - Every node type now has a next step. Before, some node types had none, for example Plane. An
   Output with a wire offers "Open Build tab".
+- **Add missing nodes** in the Graph menu and in the command palette. It adds the nodes that the
+  selected node needs, connects them and gives them good start values, in one undo step. A node
+  that is in the graph is used before a new one is added. When two nodes are equally good for an
+  input, the message names the input and you choose.
 
 ### Changed
 

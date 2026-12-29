@@ -881,6 +881,17 @@ mod tests {
         );
     }
 
+    /// The planner of missing nodes keeps this much place for a new card.
+    #[test]
+    fn the_planner_knows_the_height_of_a_card() {
+        for spec in [None, Some(&WIDE)] {
+            assert_eq!(
+                terrane_app_core::wiring::card_height(spec),
+                max_height(spec, true)
+            );
+        }
+    }
+
     #[test]
     fn snapping_bounds_and_overlap() {
         assert_eq!(snap([7.0, 9.0]), [0.0, 16.0]);
