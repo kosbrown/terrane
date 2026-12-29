@@ -163,6 +163,15 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-29
 
+- **10:02** `de73ec8` Merge the corrections of the debug mode for 1.1.4 (2 files)
+- **10:02** `fc974af` Merge narrow worlds and the notice of a stretched image for 1.1.4 (8 files)
+  - The button of the notice is now in AppState::run_fix, beside the other fixes.
+- **09:44** `b4405f5` Debug: local time, a first line in the report, no count of misses (12 files)
+  - The window shows the time of the computer and the report UTC. The report says first that a private name can remain. The line Misses is gone: nothing counts them. Tests press Show log folder with a program in place of the file manager. The docs say that an abort leaves no crash file. libc was in the lock file already; app-core uses it for the local time.
+- **09:40** `ee1c616` UI script and changelog for narrow worlds and stretched images (2 files)
+- **09:40** `7fde761` Import: a notice when the world stretches the image, with Fit inside world (its words wait for approval) (9 files)
+- **09:40** `6e43abe` Very narrow worlds show in the 3D view: a preview keeps two pixels on the short side (7 files)
+- **09:38** `f757206` Merge the last test change of the 1.1.3 repairs (1 files)
 - **09:38** `a7b1785` Merge the import range and the depth choice of Rill Lines for 1.1.4 (1 files)
 - **09:38** `ffeee5e` Rill Lines: choose the depth by pixel or in metres (4 files)
   - By pixel is the old rule and the default, so old projects keep their bits.
@@ -170,6 +179,7 @@ What was built and when. This file is generated from the git history by `tools/d
   - Bicubic went past both sides of a hard edge. The value is now cut to the lowest and highest value of the image. A build with a Bicubic import gets a new key.
 - **09:24** `fbd538a` Merge the repairs of climate, plants, masks and roads for 1.1.4 (1 files)
 - **09:24** `fe55984` Merge dragged wires, failure on the card and debug mode for 1.1.4 (0 files)
+- **09:24** `e25363b` Merge main (cb7a708, version 1.1.3) into claude/v114-graph (0 files)
 - **09:23** `69777a0` Debug mode: the switch, the Debug window and the report (33 files)
   - Help > Debug mode, --debug and TERRANE_DEBUG=1 show frame time, slowest nodes, cache, memory, GPU and the last errors, and write the log file. Copy report and Save report make one text without personal data. Errors come from the failure record of the node card and stay after the repair. FrameTimer moves to the UI kit; the graph crate exports it again.
 - **10:14** `cb7a708` Merge pull request #44 from kosbrown/claude/release-fetch (0 files)
@@ -184,6 +194,7 @@ What was built and when. This file is generated from the git history by `tools/d
 - **08:49** `d13801e` UI script verify_app_e2e: Shift replaces the wire, as a plain drop combines now (1 files)
 - **08:44** `15b8ca8` Merge claude/v1.1.3 (6135b0c) into claude/v114-graph (10 files)
   - The marks of a held wire use the new rules of the second wire. The pop-up "Why it failed" uses the Escape rule: one press closes it and keeps the selection.
+- **08:42** `68dfc5e` Test of the freed memory: no unwrap in a helper (1 files)
 - **08:39** `5c611e8` Build: a Mask Split with a wrong Key is refused before the start (F5) (5 files)
 - **08:39** `f116bba` UI script of the road: Assist route makes the wire itself (1 files)
 - **08:39** `9a26345` Climate: the comment of the climb gives its reason only (1 files)
