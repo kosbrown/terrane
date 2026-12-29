@@ -11,6 +11,8 @@ use std::sync::Arc;
 
 use common::*;
 use egui::Context;
+use std::time::Instant;
+
 use terrane_app_core::action::Action;
 use terrane_app_core::core::AppCore;
 use terrane_app_core::ctx::HostInfo;
@@ -133,7 +135,10 @@ fn the_keyboard_starts_the_tour_and_goes_through_every_node() {
         let (id, _) = tour::node_of(graph, type_id).expect("node");
         let output = tour.output_of(graph, rig.app().registry(), id);
         let input = tour::before(graph, rig.app().registry(), id);
-        assert_eq!(viewed, output.or(input), "{type_id}");
+        let port = output.or(input).expect("a view");
+        // lines come on their ground when it is on the screen (see the test of the lines)
+        let ground = tour.ground_of(graph, rig.app().registry(), id, &port);
+        assert_eq!(viewed, Some(ground.unwrap_or(port)), "{type_id}");
         assert_eq!(rig.place().seen_of(tour.nodes()), i + 1);
         let last = i + 1 == total;
         let label = if last { "Finish" } else { "Next" };
@@ -141,6 +146,36 @@ fn the_keyboard_starts_the_tour_and_goes_through_every_node() {
     }
     assert!(rig.place().is_done(tour));
     rig.run(r#"{"assert": {"state": "/panels/tutorial/open", "eq": false}}"#);
+}
+
+/// A Path has no height of its own: the view shows a ground first, and then the lines on it.
+/// The ground has no color from another node.
+#[test]
+fn the_lines_of_a_path_come_on_their_ground() {
+    let mut rig = Rig::new();
+    let tour = Tour::builtin();
+    for type_id in ["path.path", "route.road_network"] {
+        rig.run(&format!(
+            "{{\"action\": \"help.tour\", \"args\": {{\"type_id\": \"{type_id}\"}}}}\n{SHOWN}\n{{\"wait\": {{\"until\": {{\"state\": \"/panels/tutorial/step_id\", \"eq\": \"{type_id}\"}}}}, \"timeout\": 30}}"
+        ));
+        let graph = &rig.app().doc.project.graph;
+        let (id, _) = tour::node_of(graph, type_id).expect("node");
+        let lines = tour
+            .output_of(graph, rig.app().registry(), id)
+            .expect("lines");
+        let ground = tour.ground_of(graph, rig.app().registry(), id, &lines);
+        assert!(ground.is_some());
+        assert_eq!(rig.app().ui.plain_height, ground, "{type_id}");
+        let start = Instant::now();
+        while rig.shown().1.as_ref() != Some(&lines) {
+            assert_eq!(rig.shown().1, ground, "{type_id}");
+            assert!(start.elapsed().as_secs() < 60, "{type_id}: no lines");
+            rig.run("{\"wait\": {\"frames\": 2}}");
+        }
+    }
+    // the tour ends: heights have their color again
+    rig.run("{\"key\": \"F6\"}\n{\"click\": {\"label\": \"Close tutorial\", \"role\": \"button\"}}\n{\"wait\": {\"until\": {\"state\": \"/panels/tutorial/open\", \"eq\": false}}, \"timeout\": 5}");
+    assert_eq!(rig.app().ui.plain_height, None);
 }
 
 #[test]

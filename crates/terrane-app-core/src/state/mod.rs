@@ -129,6 +129,10 @@ pub struct UiState {
     /// The 3D view should go to this place near the ground; the viewport takes it. "Go closer"
     /// of the tour asks for it.
     pub view_close: Option<Closer>,
+    /// The view shows this height without a color, although the Color layer is on. The tour
+    /// asks for it: in a large graph nearly each height has some color or mask after it, and
+    /// that color would hide what the node does. Another viewed output has its color again.
+    pub plain_height: Option<PortRef>,
     /// The work layout: sizes, the library rail, the graph, maximize, mini map. With
     /// `sidebar_visible` and `inspector_visible` it is saved as `ui.layout` in the prefs.
     pub layout: PanelLayout,
@@ -163,6 +167,7 @@ impl Default for UiState {
             file_request: None,
             graph_reveal: None,
             view_close: None,
+            plain_height: None,
             layout: PanelLayout::default(),
             preview_limit: None,
             graph_ports: Vec::new(),

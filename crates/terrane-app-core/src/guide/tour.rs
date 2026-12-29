@@ -17,6 +17,7 @@ use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use terrane_core::data::PortKind;
 use terrane_core::graph::{GraphDoc, NodeDoc, NodeId, PortRef};
 use terrane_core::registry::Registry;
 
@@ -69,6 +70,9 @@ pub struct Tour {
     /// The output that the view shows, for a node whose main output looks the same before and
     /// after it: Climate passes the height on, and its map has the rain.
     pub show: BTreeMap<String, String>,
+    /// The node whose ground the view shows under the lines or points of a node. Without an
+    /// entry it is the height that comes into the node.
+    pub ground: BTreeMap<String, String>,
 }
 
 impl Tour {
@@ -87,6 +91,7 @@ impl Tour {
                 chapters: Vec::new(),
                 closer: BTreeMap::new(),
                 show: BTreeMap::new(),
+                ground: BTreeMap::new(),
             })
         })
     }
@@ -130,6 +135,29 @@ impl Tour {
         let own = self.show.get(type_id).map(String::as_str);
         let port = own.or_else(|| crate::engine_bridge::output_of(graph, reg, id))?;
         Some(PortRef::new(id, port))
+    }
+
+    /// The height to draw the output `port` of the node `id` on. `None` for an output that is no
+    /// line and no point, because the view shows it alone.
+    pub fn ground_of(
+        &self,
+        graph: &GraphDoc,
+        reg: &Registry,
+        id: NodeId,
+        port: &PortRef,
+    ) -> Option<PortRef> {
+        if !matches!(
+            kind_of(graph, reg, port)?,
+            PortKind::Path | PortKind::Points
+        ) {
+            return None;
+        }
+        let own = self.ground.get(&graph.nodes.get(&id)?.type_id);
+        let ground = match own.and_then(|t| node_of(graph, t)) {
+            Some((g, _)) => self.output_of(graph, reg, g),
+            None => before(graph, reg, id),
+        };
+        ground.filter(|g| kind_of(graph, reg, g) == Some(PortKind::Height))
     }
 
     /// The step of the first node of a chapter.
@@ -306,6 +334,21 @@ pub fn before(graph: &GraphDoc, reg: &Registry, node: NodeId) -> Option<PortRef>
     main.or_else(|| spec.inputs.iter().find_map(|i| from(i.id)))
 }
 
+/// The kind of an output of the graph.
+fn kind_of(graph: &GraphDoc, reg: &Registry, port: &PortRef) -> Option<PortKind> {
+    let spec = reg.spec(&graph.nodes.get(&port.node)?.type_id)?;
+    spec.outputs
+        .iter()
+        .find(|o| o.id == port.port)
+        .map(|o| o.kind)
+}
+
+/// Whether the view shows `port` without a color: each height, because the color of another node
+/// would hide what this node does.
+pub fn is_plain(graph: &GraphDoc, reg: &Registry, port: &PortRef) -> bool {
+    kind_of(graph, reg, port) == Some(PortKind::Height)
+}
+
 /// The folder of the tour: `$TERRANE_ASSETS/tour`, else the first `assets/tour` above the
 /// program or the working folder.
 pub fn find_dir() -> Option<PathBuf> {
@@ -338,7 +381,7 @@ mod tests {
 
     fn small() -> Tour {
         Tour::parse(
-            r#"{"version": 1, "project": "p", "closer": {}, "show": {}, "chapters": [
+            r#"{"version": 1, "project": "p", "closer": {}, "show": {}, "ground": {}, "chapters": [
                 {"title": "One", "nodes": ["basic.noise", "basic.blur"]},
                 {"title": "Two", "nodes": ["basic.clamp"]},
                 {"title": "Three", "nodes": ["basic.output", "basic.switch"]}]}"#,

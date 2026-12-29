@@ -40,8 +40,8 @@ const WIDTH: f32 = 440.0;
 /// Where the window first opens (below the menu bar and toolbar).
 const FIRST_POSITION: egui::Pos2 = egui::pos2(260.0, 96.0);
 /// Height of the program window that the list leaves free, in points: the title row, the
-/// margins and a part of the main window around it.
-const FREE_HEIGHT: f32 = 160.0;
+/// margins, the space above the window and the status bar.
+const FREE_HEIGHT: f32 = 208.0;
 /// The list is at least this high.
 const MIN_HEIGHT: f32 = 160.0;
 

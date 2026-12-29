@@ -172,15 +172,29 @@
     }
   ],
   "closer": {
-    "life.fragment_scatter": { "at": [11936, 6288, 828], "height": 700 },
-    "life.rock_scatter": { "at": [11408, 6368, 1182], "height": 700 },
-    "surface.fine_detail": { "at": [12176, 7744, 604], "height": 700 },
-    "surface.rock_joints": { "at": [12384, 2448, 514], "height": 900 }
+    "life.fragment_scatter": { "at": [1664, 2896, 789], "height": 700 },
+    "life.rock_scatter": { "at": [10608, 11664, 667], "height": 700 },
+    "path.contour_surface": { "at": [13300, 2884, 130], "height": 5000 },
+    "path.path": { "at": [13300, 2884, 130], "height": 5000 },
+    "route.route_grade": { "at": [6976, 8128, 1431], "height": 1500 },
+    "surface.fine_detail": { "at": [3392, 6512, 443], "height": 700 },
+    "surface.rock_joints": { "at": [7744, 10864, 729], "height": 900 }
+  },
+  "ground": {
+    "path.path": "path.contour_surface",
+    "path.path_offset": "path.profile_sweep",
+    "path.path_resample": "paint.sketch_height",
+    "path.path_roughen": "paint.sketch_height"
   },
   "show": {
+    "aeolian.snow_cover": "snow",
     "basic.convert": "mask",
     "climate.climate": "map",
     "climate.weather_state": "map",
+    "life.fragment_scatter": "color",
+    "life.plant_cover": "color",
+    "life.rock_scatter": "color",
+    "path.distance_field": "falloff",
     "render.camera_view": "color",
     "water.water_bodies": "water",
     "water.water_flow": "water"

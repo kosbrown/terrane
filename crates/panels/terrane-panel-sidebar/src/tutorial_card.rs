@@ -383,7 +383,7 @@ impl Tutorial {
 
     /// Follow the project of the tour, and show the node of its step. True when there is no card
     /// to draw: the project is not open yet.
-    fn follow_tour(&mut self, app: &mut AppState, opener: &Opener) -> bool {
+    fn follow_tour(&mut self, ctx: &egui::Context, app: &mut AppState, opener: &Opener) -> bool {
         if !self.tour.is_running() {
             return false;
         }
@@ -391,7 +391,7 @@ impl Tutorial {
             TourState::Opening => return true,
             TourState::Shown => {
                 if let Some(e) = &self.engine {
-                    self.tour.show_step(app, e.index());
+                    self.tour.show_step(ctx, app, e.index());
                 }
             }
             TourState::Ended => {
@@ -408,7 +408,7 @@ impl Tutorial {
         self.opened_template = opened_template;
         let reg = HitRegistry::frame(ctx);
         let opener = cx.ext.get_or_default::<Opener>();
-        let hidden = self.follow_tour(cx.app, opener);
+        let hidden = self.follow_tour(ctx, cx.app, opener);
         if self.is_lesson() {
             let probes = cx.ext.get_or_default::<ScriptProbes>();
             self.feed_facts(cx.app, probes, &reg);

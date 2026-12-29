@@ -22,7 +22,7 @@ use std::time::Instant;
 use terrane_app_core::guide::chains::Chains;
 use terrane_app_core::guide::pages::{self, NodeDocs};
 use terrane_app_core::guide::tour::{self, Tour};
-use terrane_core::data::Data;
+use terrane_core::data::{Data, PortKind};
 use terrane_core::eval::budget::Budget;
 use terrane_core::eval::engine::Engine;
 use terrane_core::eval::exec::ParallelExecutor;
@@ -281,9 +281,41 @@ fn the_project_fits_the_program_and_has_every_node_of_the_tour() {
             errors.push(format!("{t}: node {} has no note", id.0));
         }
     }
-    for t in tour.closer.keys().chain(tour.show.keys()) {
+    for t in tour
+        .closer
+        .keys()
+        .chain(tour.show.keys())
+        .chain(tour.ground.keys())
+    {
         if tour.index_of(t).is_none() {
-            errors.push(format!("closer or show: {t} is not in the tour"));
+            errors.push(format!("closer, show or ground: {t} is not in the tour"));
+        }
+    }
+    // a page that says "Go closer" has the button
+    for t in tour.nodes() {
+        let look = NodeDocs::builtin().section(t);
+        let look = look.and_then(|d| d.text.as_ref()?.look.as_deref());
+        if look.is_some_and(|l| l.starts_with("Go closer")) && !tour.closer.contains_key(t) {
+            errors.push(format!("closer: {t} says \"Go closer\" and has no place"));
+        }
+    }
+    // lines and points have a ground below them
+    for t in tour.nodes() {
+        let node = tour::node_of(&doc.graph, t);
+        let Some((id, out)) =
+            node.and_then(|(id, _)| Some((id, tour.output_of(&doc.graph, &reg, id)?)))
+        else {
+            continue;
+        };
+        let kind = reg
+            .spec(t)
+            .unwrap()
+            .outputs
+            .iter()
+            .find(|o| o.id == out.port);
+        let lines = kind.is_some_and(|o| matches!(o.kind, PortKind::Path | PortKind::Points));
+        if lines && tour.ground_of(&doc.graph, &reg, id, &out).is_none() {
+            errors.push(format!("ground: {t} has lines and no height below them"));
         }
     }
     for (t, o) in &tour.show {

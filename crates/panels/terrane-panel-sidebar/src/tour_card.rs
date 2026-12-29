@@ -44,8 +44,9 @@ pub const GO_CLOSER: &str = "Go closer";
 pub const OPEN_FULL_PAGE: &str = "Open full page";
 pub const SKIP_CHAPTER: &str = "Skip chapter";
 
-/// Height of the card without its page, in points: the header, the buttons and the margins.
-const CARD_REST: f32 = 176.0;
+/// Height of the card without its page, in points: the header, Before and After, the buttons,
+/// the margins, and the toolbar of the 3D view above the card.
+const CARD_REST: f32 = 212.0;
 /// The page is at most this high.
 const PAGE_MAX: f32 = 420.0;
 /// The page is at least this high, also when the 3D view is lower. The card then goes over the
@@ -62,6 +63,9 @@ pub fn page_height(pane: f32, reserve: f32, window: f32) -> f32 {
     free.clamp(PAGE_MIN, PAGE_MAX).min(most)
 }
 
+/// Frames that the view gets to draw the ground before the lines come on it.
+const GROUND_FRAMES: u32 = 3;
+
 /// The running tour.
 #[derive(Debug, Default)]
 struct Run {
@@ -75,6 +79,11 @@ struct Run {
     before: bool,
     /// The camera is near the ground.
     close: bool,
+    /// The lines or points that come on the ground of [`Run::ground`] when it is on the screen.
+    lines: Option<PortRef>,
+    ground: Option<PortRef>,
+    /// Frames since the ground is ready.
+    settled: u32,
 }
 
 /// The tour: its order, its place and its run.
@@ -83,6 +92,8 @@ pub struct TourHost {
     tour: Option<Tour>,
     place: Option<TourPlace>,
     run: Option<Run>,
+    /// How many steps were shown: the page of a new step starts at its top.
+    visits: u64,
     /// The graph of the tour as it comes with the program: the values of "Use default".
     base: Option<GraphDoc>,
 }
@@ -212,21 +223,24 @@ impl TourHost {
     pub fn stop(&mut self, app: &mut AppState) {
         if let Some(run) = self.run.take() {
             leave_ground(app, &run);
+            app.ui.plain_height = None;
         }
     }
 
     /// Show the step `index`: select its node, view it, pan the graph to it and note it as
     /// seen. Once for each step, so the user can look at other nodes too.
-    pub fn show_step(&mut self, app: &mut AppState, index: usize) {
+    pub fn show_step(&mut self, ctx: &egui::Context, app: &mut AppState, index: usize) {
         let now = (app.document_generation(), index);
         let type_id = self.tour.as_ref().and_then(|t| t.nodes().nth(index));
         let (Some(run), Some(type_id)) = (self.run.as_mut(), type_id) else {
             return;
         };
         if run.shown == Some(now) {
+            draw_lines(ctx, app, run);
             return;
         }
         leave_ground(app, run);
+        self.visits += 1;
         *run = Run {
             shown: Some(now),
             ..Run::default()
@@ -235,7 +249,7 @@ impl TourHost {
             app.queue(Action::Select(vec![id]));
             app.ui.graph_reveal = Some(id);
             let output = tour_output(self.tour.as_ref(), app, id);
-            view(app, id, output, false);
+            view(app, self.tour.as_ref(), run, id, output);
         }
         let type_id = type_id.to_string();
         if self.place.as_mut().is_some_and(|p| p.show(&type_id)) {
@@ -306,7 +320,7 @@ impl TourHost {
         let scroll = page_keys(ui, card_focus, page_height);
         let mut open = None;
         let r = egui::ScrollArea::vertical()
-            .id_salt(("terrane-tour-page", spec.type_id))
+            .id_salt(("terrane-tour-page", self.visits))
             .max_height(page_height)
             .min_scrolled_height(page_height)
             .auto_shrink([false, true])
@@ -365,7 +379,7 @@ impl TourHost {
                 let r = ui.add(Segmented::new(BEFORE_AFTER, &mut at, &[BEFORE, AFTER]));
                 if r.changed() {
                     run.before = at == 0;
-                    view(app, id, output, run.before);
+                    view(app, self.tour.as_ref(), run, id, output);
                 }
             }
             if let Some(c) = closer
@@ -392,20 +406,59 @@ fn tour_output(tour: Option<&Tour>, app: &AppState, id: NodeId) -> Option<PortRe
 }
 
 /// Show the `output` of the node `id` in the 3D view, or what comes into the node. A node
-/// without an output shows what comes in.
-fn view(app: &mut AppState, id: NodeId, output: Option<PortRef>, before: bool) {
-    let input = tour::before(&app.doc.project.graph, app.registry(), id);
-    let port = if before {
+/// without an output shows what comes in. Lines and points need a ground below them: the view
+/// shows the ground first, and [`draw_lines`] adds them.
+fn view(
+    app: &mut AppState,
+    tour: Option<&Tour>,
+    run: &mut Run,
+    id: NodeId,
+    output: Option<PortRef>,
+) {
+    let graph = &app.doc.project.graph;
+    let input = tour::before(graph, app.registry(), id);
+    let port = if run.before {
         input.or(output)
     } else {
         output.or(input)
     };
-    if port.is_some() {
-        // a pinned view would hide the step
-        app.pinned = None;
-        app.viewed = port;
-        app.schedule_preview(false);
+    let Some(port) = port else {
+        return;
+    };
+    let ground = tour.and_then(|t| t.ground_of(graph, app.registry(), id, &port));
+    let first = ground.clone().unwrap_or_else(|| port.clone());
+    app.ui.plain_height = tour::is_plain(graph, app.registry(), &first).then(|| first.clone());
+    run.lines = ground.is_some().then_some(port);
+    run.ground = ground;
+    run.settled = 0;
+    show(app, first);
+}
+
+fn show(app: &mut AppState, port: PortRef) {
+    // a pinned view would hide the step
+    app.pinned = None;
+    app.viewed = Some(port);
+    app.schedule_preview(false);
+}
+
+/// View the lines of the step when their ground is on the screen. The user can view another
+/// output in the meantime: then the lines do not come.
+fn draw_lines(ctx: &egui::Context, app: &mut AppState, run: &mut Run) {
+    if run.lines.is_none() {
+        return;
     }
+    if app.viewed != run.ground {
+        run.lines = None;
+        return;
+    }
+    let ready = app.bridge.is_idle() && app.bridge.last_viewed() == run.ground.as_ref();
+    run.settled = if ready { run.settled + 1 } else { 0 };
+    if run.settled > GROUND_FRAMES
+        && let Some(lines) = run.lines.take()
+    {
+        show(app, lines);
+    }
+    ctx.request_repaint();
 }
 
 /// The name of the node with the colour of its category.
@@ -452,7 +505,7 @@ mod tests {
     #[test]
     fn the_page_fits_a_small_view_and_a_small_window() {
         assert_eq!(page_height(900.0, 86.0, 1200.0), PAGE_MAX);
-        assert_eq!(page_height(600.0, 86.0, 1000.0), 338.0);
+        assert_eq!(page_height(600.0, 86.0, 1000.0), 302.0);
         // a low 3D view: the card goes over the graph, but the buttons stay in the window
         assert_eq!(page_height(200.0, 86.0, 700.0), PAGE_MIN);
         let h = page_height(200.0, 86.0, 480.0);
@@ -461,8 +514,10 @@ mod tests {
 
     #[test]
     fn the_header_names_the_chapter_and_the_number() {
-        let mut host = TourHost::default();
-        host.tour = Some(Tour::builtin().clone());
+        let host = TourHost {
+            tour: Some(Tour::builtin().clone()),
+            ..TourHost::default()
+        };
         assert_eq!(host.header(0), "Make the first shape. Node 1 of 103");
         assert_eq!(host.header(102), "Maps, light and files. Node 103 of 103");
     }
