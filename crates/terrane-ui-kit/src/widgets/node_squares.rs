@@ -3,7 +3,8 @@
 //! Flat design: sharp corners, one solid colour with a 1 pt line inside the edge, no gradient,
 //! no shadow. The line is the colour of the state (grey: not calculated yet, blue: calculating
 //! now, the node's category colour: finished, red: failed or waiting for a failed node); the
-//! fill is a darker tone of it. The words beside the squares say how many nodes are finished, so
+//! fill is a darker tone of it. In the dark theme a failed square is full red with a white line,
+//! because dark red is too near the finished Color nodes. The words beside the squares say how many nodes are finished, so
 //! colour is not the only signal.
 //!
 //! The place is a pure function of the free space ([`in_bar`], [`over_view`]). Every edge is on
@@ -86,6 +87,11 @@ pub fn colors(t: &Tokens, s: Square, pulse: Option<f32>) -> SquareColors {
             line: AccentPreset::Blue.colors(t.dark).accent,
         },
         Square::Done(c) => darker(c),
+        // dark red would look like a finished Color node
+        Square::Failed if t.dark => SquareColors {
+            fill: t.error,
+            line: Color32::WHITE,
+        },
         Square::Failed => darker(t.error),
     }
 }
@@ -504,7 +510,8 @@ mod tests {
                 assert_eq!(got.line, t.category_color(c));
                 assert_eq!(got.fill, mix(Color32::BLACK, got.line, 0.7));
             }
-            assert_eq!(colors(&t, Square::Failed, None).line, t.error);
+            let failed = colors(&t, Square::Failed, None);
+            assert_eq!(if t.dark { failed.fill } else { failed.line }, t.error);
             assert_eq!(
                 colors(&t, Square::Running, Some(0.0)).fill,
                 Color32::from_rgb(0x1F, 0x5F, 0xC0)
@@ -541,6 +548,12 @@ mod tests {
         let t = Tokens::dark();
         let wait = colors(&t, Square::Waiting, None);
         assert!(wait.line.r() < t.category_color(Category::Output).r() / 2);
+        // a failed square is brighter than a finished Color node, with a white line
+        let failed = colors(&t, Square::Failed, None);
+        assert_eq!(failed.line, Color32::WHITE);
+        let color = colors(&t, Square::Done(t.category_color(Category::Color)), None);
+        assert!(contrast_ratio(failed.fill, color.fill) >= 1.5);
+        assert!(contrast_ratio(failed.line, color.line) >= 2.5);
     }
 
     #[test]
