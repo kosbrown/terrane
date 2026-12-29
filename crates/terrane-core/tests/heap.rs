@@ -1,6 +1,7 @@
 //! The memory setting of a build (`eval/heap.rs`). A test program of its own, because the setting
 //! holds for the whole process and other tests would change the memory at the same time.
 #![cfg(all(target_os = "linux", target_env = "gnu"))]
+#![allow(clippy::unwrap_used)] // test helpers
 
 use terrane_core::eval::heap::give_back_large_blocks;
 
