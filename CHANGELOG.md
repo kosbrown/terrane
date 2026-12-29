@@ -115,6 +115,9 @@ All notable changes to Terrane are in this file. The format follows
 - **The estimate of a build counts the real pixels.** Before, it counted a square of the longer side
   for a simulation, a mesh or a texture. A long world then showed too much time, memory and disk,
   and the build used fewer cores than possible.
+- **A build stays in its memory budget.** Before, a large build could use much more memory than the
+  budget, because freed memory did not go back to the system. The estimated peak now also counts
+  the results that a build keeps.
 - **A color TIFF is always a color file.** With 16-bit or 32-bit float, Output wrote only the red
   channel. A color TIFF now has 8 bits for each channel, like a color PNG.
 - The build refuses a color as RAW, and a color or a mask as a mesh. Before, it wrote only one
