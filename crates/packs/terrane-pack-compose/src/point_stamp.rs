@@ -435,7 +435,11 @@ pub fn eval_with(ctx: &mut EvalCtx, p: &Params) -> Result<(), NodeError> {
     let shape = match s.shape {
         Shape::Input => {
             let (_, r) = s.shape_window(out.px, ctx.world());
-            fetch_opt(ctx, "shape", r)?
+            let shape = fetch_opt(ctx, "shape", r)?;
+            if shape.is_none() {
+                ctx.warn("Shape is Input, but nothing is connected to Shape.".into());
+            }
+            shape
         }
         _ => None,
     };

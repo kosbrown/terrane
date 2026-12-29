@@ -298,6 +298,9 @@ pub fn halo_px(detail: u32) -> u32 {
 
 fn prepare_impl(ctx: &mut PrepareCtx, v: Variant) -> Result<GlobalState, NodeError> {
     let s = settings(ctx.p(), v)?;
+    if v == Variant::TalusApron && ctx.p().angle_deg("talus")? > ctx.p().angle_deg("cliff_angle")? {
+        ctx.warn("Talus angle is above Cliff angle, so it is used for both.".into());
+    }
     let h = ctx
         .field("height")
         .ok_or_else(|| NodeError::MissingInput("height".into()))?;

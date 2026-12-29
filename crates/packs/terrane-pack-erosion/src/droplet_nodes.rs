@@ -207,6 +207,21 @@ fn check_region(ctx: &EvalCtx, w: &terrane_core::region::Region) -> Result<(), N
     Ok(())
 }
 
+/// Droplets have no meaning on pixels above [`DETAIL_MAX_PX`]: the node then changes nothing and
+/// says so.
+fn too_coarse(ctx: &mut EvalCtx) -> bool {
+    let px = ctx.region().px;
+    if px <= DETAIL_MAX_PX {
+        return false;
+    }
+    // Rounded up to 0.1 m, so that the text never shows the limit itself.
+    let shown = (px * 10.0).ceil() / 10.0;
+    ctx.warn(format!(
+        "No effect: one pixel is {shown} m wide, and this node needs {DETAIL_MAX_PX} m or less."
+    ));
+    true
+}
+
 /// Debris Settle.
 pub struct DebrisSettle;
 
@@ -226,6 +241,7 @@ impl Node for DebrisSettle {
     }
     fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError> {
         ctx.cancelled()?;
+        let coarse = too_coarse(ctx);
         let r = ctx.region();
         let cfg = settle_cfg(ctx.p(), ctx.seed())?;
         let hin = input(ctx, "height")?;
@@ -236,7 +252,7 @@ impl Node for DebrisSettle {
             Some(f) => depth_on(Some(f), w),
             None => vec![ctx.p().float32("depth")?.max(0.0); h.len()],
         };
-        let out = if r.px > DETAIL_MAX_PX {
+        let out = if coarse {
             droplets::DropOut {
                 density: vec![0.0; h.len()],
                 h,
@@ -279,13 +295,14 @@ impl Node for RillLines {
     }
     fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError> {
         ctx.cancelled()?;
+        let coarse = too_coarse(ctx);
         let r = ctx.region();
         let cfg = rill_cfg(ctx.p(), ctx.seed())?;
         let hin = input(ctx, "height")?;
         let w = hin.region;
         check_region(ctx, &w)?;
         let h = finite_copy(hin);
-        let out = if r.px > DETAIL_MAX_PX {
+        let out = if coarse {
             droplets::DropOut {
                 density: vec![0.0; h.len()],
                 dir: vec![[0.0; 2]; h.len()],

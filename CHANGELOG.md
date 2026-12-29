@@ -52,6 +52,9 @@ All notable changes to Terrane are in this file. The format follows
 - **Two Outputs no longer write over each other's files.** When two Outputs give the same file name,
   the build stops before it starts and names the file. Before, one of the files was lost.
 - The build gives a notice when an Output writes an input that has no wire.
+- More nodes say when a setting or a wire has no effect: Point Stamp without a wire on Shape, Debris
+  Settle and Rill Lines on pixels above 64 m, Talus Apron with a Talus angle above its Cliff angle,
+  and a mask on a node that has no ground.
 - A mask stays between 0 and 1 when a node has a resolution of its own. Before, it went a little
   below 0 and above 1 at hard edges. A build of such a project that an older version started must
   start again.
