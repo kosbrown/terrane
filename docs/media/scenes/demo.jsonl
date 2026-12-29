@@ -5,6 +5,7 @@
 # Template: Dune Field (nodes 0 Noise, 1 Wind Sand, 2 Palette Map, 3 and 4 Output).
 #
 # Scene 1: start from a template
+{"action": "help.welcome"}
 {"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 30}
 {"wait": {"idle": true}, "timeout": 60}
 {"caption": "1 of 6. Start from a template. The Welcome sheet shows the templates.", "seconds": 5}

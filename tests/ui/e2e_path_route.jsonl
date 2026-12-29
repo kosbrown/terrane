@@ -6,6 +6,7 @@
 # without issues. Light and dark screenshots.
 # Run: tools/ui-golden.sh tests/ui/e2e_path_route.jsonl (tiers A and B).
 {"caption": "River Valley, seen from the top", "seconds": 2}
+{"action": "help.welcome"}
 {"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 10}
 {"wait": {"frames": 10}, "comment": "the sheet settles (it animates in) before a click"}
 {"wait": {"idle": true}, "timeout": 30}

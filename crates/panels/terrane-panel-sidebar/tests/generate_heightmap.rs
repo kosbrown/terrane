@@ -101,8 +101,9 @@ fn key(ctx: &Context, c: &mut AppCore, key: Key) {
     step(ctx, c, window());
 }
 
-/// Frames until the Welcome sheet is up.
+/// Help > Welcome, and frames until the sheet is up.
 fn welcome_up(ctx: &Context, c: &mut AppCore) {
+    c.app_mut().queue(Action::Welcome);
     for _ in 0..50 {
         step(ctx, c, window());
         if find(ctx, "Welcome to Terrane", HitRole::Sheet).is_some() {

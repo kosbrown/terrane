@@ -6,7 +6,7 @@
 {"caption": "Open the render fixture and save it into the run's folder", "seconds": 2}
 {"action": "file.open_path", "args": {"path": "${fixtures}/m3/N20.terrane"}}
 {"wait": {"until": {"state": "/doc/nodes", "ge": 10}}, "timeout": 30}
-{"wait": {"until": {"state": "/panels/welcome/open", "eq": false}}, "timeout": 10}
+{"wait": {"until": {"state": "/panels/help/about", "eq": false}}, "timeout": 10}
 {"action": "file.save_to", "args": {"path": "${out}/render-sheet.terrane"}}
 {"wait": {"idle": true}, "timeout": 120}
 {"caption": "Terrain > Render... opens the Render sheet", "seconds": 2}

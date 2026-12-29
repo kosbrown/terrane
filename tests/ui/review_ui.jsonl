@@ -3,6 +3,7 @@
 # sheet with the templates, Mountain Range with the graph, the 3D preview and the inspector of
 # Hydraulic Erosion, the colour library, the Build tab and the Settings window.
 # Run: TERRANE_PACKAGE=R1 tests/ui/_harness/run.sh --tier b --out DIR tests/ui/review_ui.jsonl
+{"action": "help.welcome"}
 {"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 10}
 {"wait": {"frames": 10}, "comment": "the sheet settles (it animates in)"}
 {"wait": {"idle": true}, "timeout": 30}

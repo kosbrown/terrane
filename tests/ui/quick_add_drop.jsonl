@@ -6,7 +6,7 @@
 {"caption": "Open the landscape fixture", "seconds": 2}
 {"action": "file.open_path", "args": {"path": "${fixtures}/trial-landscape.terrane"}}
 {"wait": {"until": {"state": "/doc/nodes", "eq": 10}}, "timeout": 30}
-{"wait": {"until": {"state": "/panels/welcome/open", "eq": false}}, "timeout": 10}
+{"wait": {"until": {"state": "/panels/help/about", "eq": false}}, "timeout": 10}
 {"wait": {"idle": true}, "timeout": 120}
 {"wait": {"until": {"target": {"node": 9}}}, "timeout": 5}
 {"caption": "Drop a Path wire on the canvas: only nodes that take a path are offered", "seconds": 2}

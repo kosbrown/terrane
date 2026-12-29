@@ -5,6 +5,7 @@
 mod common;
 
 use common::*;
+use terrane_panel_sidebar::about_start::AboutStart;
 
 fn run_script(name: &str, size: (f32, f32)) -> HostLog {
     let d = tempfile::tempdir().expect("temp dir");
@@ -203,22 +204,19 @@ fn a_dropped_document_opens_and_the_title_marks_unsaved_changes() {
     assert_eq!(c.window_title(), "Trial landscape - Terrane");
     c.app_mut().doc.mark_dirty();
     assert_eq!(c.window_title(), "\u{2022} Trial landscape - Terrane");
-    // the Welcome sheet that was open at start has closed by itself
+    // the About window that was open at start has closed by itself
     frame(&ctx, &mut c, window());
-    assert!(
-        HitRegistry::frame(&ctx)
-            .by_label("Welcome to Terrane")
-            .is_none()
-    );
+    let start = c.extensions().get::<AboutStart>().copied();
+    assert!(!start.expect("the start").is_open());
     let reg = HitRegistry::frame(&ctx);
     assert!(reg.by_role(HitRole::Tab).len() >= 4);
 }
 
-/// Plan 4: "The app opens with a plain splash screen (name, load steps, progress line), then the
-/// Welcome sheet." The app puts a `Splash` into the extensions; the overlay host draws it and
-/// holds the Welcome sheet back until it closes.
+/// Plan 4: "The app opens with a plain splash screen (name, load steps, progress line)",
+/// then the About window. The app puts a `Splash` into the extensions; the overlay host draws it
+/// and holds the About window back until it closes.
 #[test]
-fn the_splash_comes_before_the_welcome_sheet() {
+fn the_splash_comes_before_the_about_window() {
     use terrane_panel_sidebar::splash::Splash;
     use terrane_ui_kit::hit::HitRegistry;
     let welcome = |c: &mut terrane_app_core::core::AppCore| {
@@ -227,9 +225,9 @@ fn the_splash_comes_before_the_welcome_sheet() {
             .and_then(|p| p.get("welcome").cloned())
             .expect("welcome probe")
     };
-    for (splash, want_welcome) in [
+    for (splash, want_about) in [
         (Splash::new(0.8), true),
-        (Splash::new(0.8).without_welcome(), false),
+        (Splash::new(0.8).without_about(), false),
     ] {
         let d = tempfile::tempdir().expect("temp dir");
         let ctx = egui::Context::default();
@@ -245,7 +243,7 @@ fn the_splash_comes_before_the_welcome_sheet() {
         step(&mut c, 0.1);
         let p = welcome(&mut c);
         assert_eq!(p["splash"], true, "{p}");
-        assert_eq!(p["open"], false, "{p}");
+        assert_eq!(p["about"], false, "{p}");
         let reg = HitRegistry::frame(&ctx);
         assert!(reg.by_label("Splash").is_some());
         for _ in 0..10 {
@@ -253,7 +251,8 @@ fn the_splash_comes_before_the_welcome_sheet() {
         }
         let p = welcome(&mut c);
         assert_eq!(p["splash"], false, "{p}");
-        assert_eq!(p["open"], want_welcome, "{p}");
+        assert_eq!(p["about"], want_about, "{p}");
+        assert_eq!(p["open"], false, "the Welcome sheet: {p}");
         assert!(HitRegistry::frame(&ctx).by_label("Splash").is_none());
         let s = c.extensions().get::<Splash>().cloned().expect("splash");
         assert!(s.is_done());

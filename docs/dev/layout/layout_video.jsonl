@@ -1,7 +1,7 @@
-{"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 20}
+{"wait": {"until": {"label": "About Terrane", "role": "popover"}}, "timeout": 20}
 {"action": "file.open_path", "args": {"path": "${fixtures}/trial-landscape.terrane"}}
 {"wait": {"until": {"state": "/doc/nodes", "eq": 10}}, "timeout": 30}
-{"wait": {"until": {"state": "/panels/welcome/open", "eq": false}}, "timeout": 5}
+{"wait": {"until": {"state": "/panels/help/about", "eq": false}}, "timeout": 5}
 {"action": "graph.select", "args": {"nodes": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]}}
 {"click": {"node": 0}, "button": "secondary"}
 {"wait": {"until": {"label": "Card preview", "role": "menu_item"}}, "timeout": 5}

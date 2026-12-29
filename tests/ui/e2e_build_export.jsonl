@@ -7,6 +7,7 @@
 # Needs the terrane command: TERRANE_CLI=<path> (tools/ui-golden.sh sets it).
 # Run: tools/ui-golden.sh tests/ui/e2e_build_export.jsonl (tiers A and B).
 {"caption": "Dune Field, then the Build tab", "seconds": 2}
+{"action": "help.welcome"}
 {"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 10}
 {"wait": {"frames": 10}, "comment": "the sheet settles (it animates in) before a click"}
 {"wait": {"idle": true}, "timeout": 30}

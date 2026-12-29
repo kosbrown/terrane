@@ -5,11 +5,11 @@
 # evaluates without issues. Light and dark screenshots.
 # Run: tools/ui-golden.sh tests/ui/e2e_save_reopen.jsonl (tiers A and B).
 {"caption": "Dune Field from the Templates tab", "seconds": 2}
-{"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 10}
+{"wait": {"until": {"label": "About Terrane", "role": "popover"}}, "timeout": 10}
 {"wait": {"frames": 10}, "comment": "the sheet settles (it animates in) before a click"}
 {"wait": {"idle": true}, "timeout": 30}
 {"key": "Escape"}
-{"wait": {"until": {"state": "/panels/welcome/open", "eq": false}}, "timeout": 5}
+{"wait": {"until": {"state": "/panels/help/about", "eq": false}}, "timeout": 5}
 {"action": "window.templates"}
 {"wait": {"until": {"state": "/ui/sidebar_tab", "eq": "templates"}}, "timeout": 5}
 {"click": {"label": "Dune Field", "role": "thumbnail"}, "count": 2}

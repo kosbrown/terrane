@@ -192,9 +192,9 @@ mod tests {
         let mut core = AppCore::new(crate::render_bridge::panels(), HostInfo::default());
         install_tabs(core.extensions());
         core.app_mut().ui.inspector_tab = "view";
-        // no Welcome sheet over the window
+        // no About window at start over the panels
         core.app_mut().prefs.extra.insert(
-            terrane_panel_sidebar::welcome::PREF_AT_START.into(),
+            terrane_panel_sidebar::about_start::PREF_AT_START.into(),
             serde_json::Value::Bool(false),
         );
         let ctx = Context::default();

@@ -6,7 +6,7 @@
 # Run: tests/ui/_harness/run.sh tests/ui/graph_combine.jsonl (tiers A and B).
 {"action": "file.open_path", "args": {"path": "${fixtures}/trial-landscape.terrane"}}
 {"wait": {"until": {"state": "/doc/nodes", "eq": 10}}, "timeout": 30}
-{"wait": {"until": {"state": "/panels/welcome/open", "eq": false}}, "timeout": 10}
+{"wait": {"until": {"state": "/panels/help/about", "eq": false}}, "timeout": 10}
 {"action": "file.new"}
 {"wait": {"until": {"state": "/doc/nodes", "eq": 0}}, "timeout": 10}
 {"action": "view.maximize_graph"}

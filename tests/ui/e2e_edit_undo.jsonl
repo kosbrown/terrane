@@ -5,6 +5,7 @@
 # undoing everything returns to the opened state (no unsaved mark). Light and dark screenshots.
 # Run: tools/ui-golden.sh tests/ui/e2e_edit_undo.jsonl (tiers A and B).
 {"caption": "Open Layered Construction from the Welcome sheet", "seconds": 2}
+{"action": "help.welcome"}
 {"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 10}
 {"wait": {"frames": 10}, "comment": "the sheet settles (it animates in) before a click"}
 {"wait": {"idle": true}, "timeout": 30}

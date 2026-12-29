@@ -6,6 +6,7 @@
 # from above (orthographic). Last, a Continent with New seed. Light and dark screenshots.
 # Runs in tier A and tier B through tests/ui/_harness/run.sh.
 {"caption": "Generate heightmap has a grid of kinds", "seconds": 2}
+{"action": "help.welcome"}
 {"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 10}
 {"wait": {"frames": 10}}
 {"click": {"label": "Generate heightmap", "role": "button"}}

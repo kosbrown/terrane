@@ -16,8 +16,9 @@ Simplified Technical English.
 3. Find the lesson in the list.
 4. Click Start, Resume or Start again.
 
-You can also start a tutorial from the Welcome sheet. Click Start on the card "Take the
-tutorial". At the first start, the card "New to Terrane?" also opens. Click Start tutorial.
+You can also start a tutorial from the Welcome sheet (Help > Welcome). Click Start on the card
+"Take the tutorial". At the first start, the card "New to Terrane?" also opens when you close
+About Terrane. Click Start tutorial.
 
 The tutorial card shows one step at a time. Do the step in the app. The card goes to the next
 step when the step is complete. An accent outline and an arrow show the control to use. The

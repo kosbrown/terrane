@@ -3,10 +3,14 @@
 # Node guide, About and the Issues popover are shown in both themes. The Settings window is
 # checked against goldens per tier in tests/ui/golden/theme_light_dark/<a|b>/ (dark and light).
 # Run: tests/ui/_harness/run.sh tests/ui/theme_light_dark.jsonl (tiers A and B).
-{"caption": "Open a terrain; the Welcome sheet closes", "seconds": 2}
+{"caption": "Open a terrain", "seconds": 2}
+{"wait": {"until": {"label": "About Terrane", "role": "popover"}}, "timeout": 10}
+{"key": "Escape", "comment": "About closes, the tutorial offer comes"}
+{"wait": {"until": {"state": "/panels/welcome/coach", "eq": 0}}, "timeout": 5}
+{"key": "Escape", "comment": "not now: the picture stays free"}
+{"wait": {"until": {"state": "/panels/welcome/coach", "eq": null}}, "timeout": 5}
 {"action": "file.open_path", "args": {"path": "${fixtures}/trial-landscape.terrane"}}
 {"wait": {"until": {"state": "/doc/nodes", "eq": 10}}, "timeout": 30}
-{"wait": {"until": {"state": "/panels/welcome/open", "eq": false}}, "timeout": 10}
 {"wait": {"idle": true}, "timeout": 60}
 {"caption": "Ctrl+, opens Settings on Appearance", "seconds": 2}
 {"key": "Ctrl+,"}
@@ -74,7 +78,6 @@
 {"wait": {"frames": 3}}
 {"screenshot": "about_light.png"}
 {"key": "Escape"}
-{"wait": {"until": {"state": "/panels/help/about", "eq": false}}, "timeout": 5}
 {"caption": "Back to Dark through Settings", "seconds": 2}
 {"action": "edit.settings"}
 {"wait": {"until": {"state": "/panels/settings/open", "eq": true}}, "timeout": 5}

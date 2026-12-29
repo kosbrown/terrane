@@ -48,7 +48,7 @@ impl Harness {
         panels.push(Box::new(DebugPanel::with_opener(opener(dir))));
         let mut core = AppCore::new(panels, host).with_state(state);
         core.app_mut().prefs.extra.insert(
-            terrane_panel_sidebar::welcome::PREF_AT_START.into(),
+            terrane_panel_sidebar::about_start::PREF_AT_START.into(),
             serde_json::Value::Bool(false),
         );
         let mut h = Self {

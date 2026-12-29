@@ -38,7 +38,7 @@ impl Rig {
         let core = Self::core(dir.path());
         let ctx = Context::default();
         let mut rig = Rig { ctx, core, dir };
-        rig.run("{\"wait\": {\"until\": {\"label\": \"Welcome to Terrane\", \"role\": \"sheet\"}}, \"timeout\": 10}\n{\"key\": \"Escape\"}\n{\"wait\": {\"until\": {\"label\": \"Not now\", \"role\": \"button\"}}, \"timeout\": 10}\n{\"click\": {\"label\": \"Not now\", \"role\": \"button\"}}\n{\"wait\": {\"frames\": 3}}");
+        rig.run("{\"action\": \"help.welcome\"}\n{\"wait\": {\"until\": {\"label\": \"Welcome to Terrane\", \"role\": \"sheet\"}}, \"timeout\": 10}\n{\"key\": \"Escape\"}\n{\"wait\": {\"until\": {\"label\": \"Not now\", \"role\": \"button\"}}, \"timeout\": 10}\n{\"click\": {\"label\": \"Not now\", \"role\": \"button\"}}\n{\"wait\": {\"frames\": 3}}");
         rig
     }
 

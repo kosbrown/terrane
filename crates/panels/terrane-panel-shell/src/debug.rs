@@ -211,6 +211,7 @@ fn window(ctx: &Context, cx: &mut AppCtx<'_>) -> Option<Ask> {
         width: WIDTH,
         max_height: MAX_HEIGHT,
         close_on_escape: false,
+        centred: false,
     };
     let has_log = cx.app.debug.as_ref().is_some_and(|d| d.has_log_file());
     let r = window.show_with_footer(

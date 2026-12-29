@@ -4,7 +4,7 @@ User request: "if heightmap not imported, have a button to generate one".
 
 ## What the user sees
 
-- **Welcome sheet**: "Generate heightmap" next to "Import heightmap".
+- **Welcome sheet** (Help > Welcome): "Generate heightmap" next to "Import heightmap".
 - **Import heightmap browser**: an extra button "Generate heightmap" left of Cancel. It closes the
   browser and opens the Generate heightmap sheet (additive `BrowserOutcome::Alternative`).
 - **File menu**: "Generate heightmap..." (`file.generate`) after "Import heightmap...".
@@ -22,7 +22,7 @@ User request: "if heightmap not imported, have a button to generate one".
   and High with the unit in the field (the Import defaults: 8192 m x 8192 m, 800 m; High is the
   label of Import settings), Seed and "New seed". The focus starts on Generate, so Enter and
   Space generate; Escape is Cancel. In its first frames a sheet takes the focus back from a
-  card that appears at the same time (the tutorial offer after the first Welcome). Generate runs `file.generate_heightmap` with the sheet's
+  card that appears at the same time (the tutorial offer of the first start). Generate runs `file.generate_heightmap` with the sheet's
   values. A new document asks "Discard changes?" first, as Import does.
 - **Generated heightmap** (inspector section of every node of a generated chain): "<Kind>, seed
   <n>.", "New seed" (one undo step that sets every seed of that chain), "Save as heightmap..."

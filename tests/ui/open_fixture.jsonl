@@ -6,6 +6,7 @@
 # and B) through tests/ui/_harness/run.sh, also at 1280 x 800 (narrow window, layout spec risk 5).
 # also-at: 1280x800
 {"caption": "Welcome: recent files, templates, Open file, Import heightmap, New terrain", "seconds": 2}
+{"action": "help.welcome"}
 {"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 10}
 {"assert": {"all": [{"label": "Open file"}, {"label": "Import heightmap"}, {"label": "New terrain"}, {"label": "Blank", "role": "thumbnail"}, {"label": "Planet / Material Tile", "role": "thumbnail"}]}}
 {"assert": {"target": {"label": "Blank", "role": "thumbnail"}, "enabled": true, "selected": true}}

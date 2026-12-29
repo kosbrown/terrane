@@ -8,7 +8,7 @@
 {"caption": "A layer list with two wired layers and the Add layer button", "seconds": 2}
 {"action": "file.open_path", "args": {"path": "${fixtures}/trial-params.terrane"}}
 {"wait": {"until": {"state": "/doc/nodes", "eq": 23}}, "timeout": 30}
-{"wait": {"until": {"state": "/panels/welcome/open", "eq": false}}, "timeout": 10}
+{"wait": {"until": {"state": "/panels/help/about", "eq": false}}, "timeout": 10}
 {"action": "graph.select", "args": {"nodes": [20]}}
 {"wait": {"until": {"state": "/panels/inspector/rows/0/widget", "eq": "layer_list"}}, "timeout": 5}
 {"assert": {"all": [{"label": "Layer 1", "role": "row", "pane": "inspector"}, {"label": "Layer 2", "role": "row", "pane": "inspector"}, {"label": "Add layer", "role": "button", "pane": "inspector"}]}}

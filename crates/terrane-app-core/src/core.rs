@@ -431,6 +431,7 @@ impl AppCore {
             ctx.request_repaint();
         }
         self.ext.insert(ToastEvents(events));
+        terrane_ui_kit::escape::end_pass(&ctx);
         self.typing_last_frame = ctx.egui_wants_keyboard_input();
         self.text_field_last_frame = ctx.text_edit_focused();
         if let Some(start) = start {

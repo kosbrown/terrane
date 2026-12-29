@@ -132,8 +132,8 @@ pub struct Tokens {
     pub dot_grid: Color32,
     /// Modal backdrop (`--scrim`, premultiplied).
     pub scrim: Color32,
-    /// Fill of the bars that float over the 3D view: the viewport toolbar strip and the camera
-    /// gizmo (`--viewport-bar`, translucent; egui has no backdrop blur).
+    /// Fill of the camera gizmo that floats over the 3D view (`--viewport-bar`, translucent;
+    /// egui has no backdrop blur).
     pub viewport_bar: Color32,
 }
 

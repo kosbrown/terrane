@@ -1,8 +1,8 @@
 //! The start-up splash (plan 4 "Theme": "The app opens with a plain splash screen (name, load
-//! steps, progress line), then the Welcome sheet").
+//! steps, progress line)"), then the About Terrane window ([`crate::about_start`]).
 //!
 //! The app (terrane-app) puts a [`Splash`] into `AppCtx::ext` before the first frame; the overlay
-//! host ([`crate::overlays`]) draws it over the whole window and holds the Welcome sheet back
+//! host ([`crate::overlays`]) draws it over the whole window and holds the About window back
 //! until it is done. Without a `Splash` in `ext` (panel tests, other hosts) nothing changes.
 //!
 //! The load steps are real checks, done in order on the UI thread without waiting:
@@ -37,9 +37,9 @@ pub struct LoadStep {
 pub struct Splash {
     /// Minimum display time in seconds (0: hide as soon as every step is done).
     pub min_s: f64,
-    /// Open the Welcome sheet after the splash (false when the command line chose a document,
-    /// e.g. `--template`).
-    pub welcome: bool,
+    /// Show the About Terrane window after the splash (false when the command line chose a
+    /// document: a file or `--template`).
+    pub about: bool,
     start: Option<f64>,
     frames: u32,
     done: bool,
@@ -47,7 +47,7 @@ pub struct Splash {
 }
 
 impl Splash {
-    /// A splash shown at least `min_s` seconds (negative or NaN = 0), then the Welcome sheet.
+    /// A splash shown at least `min_s` seconds (negative or NaN = 0), then the About window.
     pub fn new(min_s: f64) -> Self {
         Self {
             min_s: if min_s.is_finite() {
@@ -55,7 +55,7 @@ impl Splash {
             } else {
                 0.0
             },
-            welcome: true,
+            about: true,
             start: None,
             frames: 0,
             done: false,
@@ -63,9 +63,9 @@ impl Splash {
         }
     }
 
-    /// Skip the Welcome sheet after the splash.
-    pub fn without_welcome(mut self) -> Self {
-        self.welcome = false;
+    /// Skip the About window after the splash.
+    pub fn without_about(mut self) -> Self {
+        self.about = false;
         self
     }
 
@@ -269,8 +269,8 @@ mod tests {
         assert_eq!(Splash::progress(&[], 1.0, 0.0), 0.0);
         assert_eq!(Splash::new(-1.0).min_s, 0.0);
         assert_eq!(Splash::new(f64::NAN).min_s, 0.0);
-        assert!(Splash::new(0.5).welcome);
-        assert!(!Splash::new(0.5).without_welcome().welcome);
+        assert!(Splash::new(0.5).about);
+        assert!(!Splash::new(0.5).without_about().about);
         assert_eq!(elide("abcdef", 4), "\u{2026}def");
         assert_eq!(elide("abc", 4), "abc");
     }

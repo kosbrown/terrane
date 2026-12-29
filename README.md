@@ -140,7 +140,8 @@ git push origin v1.1.0
 ## Quick start
 
 1. Start the app: `terrane-app` (or Terrane in the application menu after `./install.sh`).
-2. The **Welcome** sheet shows the templates. Double-click one, for example **Dune Field**.
+2. Close **About Terrane**. The **Templates** tab at the left shows the templates (**Help > Welcome**
+   shows them too). Double-click one, for example **Dune Field**.
    Four map templates have a lesson of their own: **Help > Tutorials...**, group **Maps**.
 3. The graph is in the middle, the 3D view on the right. Click a node to see its parameters in the
    inspector; drag a slider and the view updates.
@@ -398,7 +399,7 @@ video: [`docs/dev/layout`](docs/dev/layout/README.md).
 | Feature | Where | State |
 |---|---|---|
 | Work layout | The 3D view on top, the node graph below, the node library at the left, the properties at the right. Drag the panel edges and the splitter; Ctrl+Alt+S collapses the library to a rail; Ctrl+Alt+I, Ctrl+Alt+G hide the properties and the graph; Ctrl+Alt+V, Ctrl+Alt+E maximize the 3D view or the graph; Ctrl+Alt+0 resets the layout. Terrane saves the layout. | Built |
-| Dark work theme, viewport toolbar, camera gizmo | Darker panels; one toolbar strip on the 3D view (display mode, Layers, Sun, Ortho / Persp, Frame All, Render...); a round camera gizmo. | Built |
+| Dark work theme, viewport toolbar, camera gizmo | Darker panels; one fixed toolbar above the 3D picture (display mode, Layers, Sun, Ortho / Persp, Frame All, Render...); a round camera gizmo. | Built |
 | New nodes connect their inputs | A node that you add after another node (Tab with a node selected, a wire dropped on an empty place, Add next, the node library, the stack) gets a wire for every input with one clear source. Inputs that change the terrain (Hardness, Rain, Area and similar) stay open. A message names the inputs. Click an empty place first to add a node without wires. | Built |
 | Suggestions under the selected node | Buttons under the card connect it to another card, add the next node or a missing source with its wire, or open the Build tab for an Output. Dotted lines show the suggested wires. The card menu has the same entries. Help > Graph hints turns them off. | Built |
 | Add missing nodes | A selected node that needs other nodes says what is missing under its card, with a button that adds and connects them with good start values, in one undo step. It uses the nodes of the graph first, and asks you to choose when two are equally good. Settings > Appearance > Graph: Ask, Always (together with each new node) or Never. Also in the Graph menu, the card menu and the command palette. | Built |
@@ -420,7 +421,7 @@ video: [`docs/dev/layout`](docs/dev/layout/README.md).
 | "refused by the disk preflight" (exit code 3) | Not enough free disk for the build's output and scratch. Free disk, choose another `--out`, or use `--force`. |
 | `terrane gpu info` says "No usable GPU" | No Vulkan driver for a card was found; everything runs on the CPU. A line `(software: ...)` is lavapipe/llvmpipe, which is not used for compute. |
 | GPU results differ a little from CPU results | Expected within the tolerances above. For bit-exact files use Compute **CPU only** (`--compute cpu`). |
-| The templates are missing in the Welcome sheet | The app reads them from `assets/templates` next to its `bin/` folder. Keep the package folder together, or set `TERRANE_ASSETS` to the `assets` folder. |
+| The templates are missing in the Templates tab | The app reads them from `assets/templates` next to its `bin/` folder. Keep the package folder together, or set `TERRANE_ASSETS` to the `assets` folder. |
 | A build was stopped | Run the same command again with `--resume`; finished tiles are kept. |
 | Where are the logs, caches and settings? | Logs go to stderr (`--log-json` for JSON); with debug mode on also to `~/.local/state/terrane/logs/terrane.log`. A crash writes `crash.log` there, but not when the system stops the program at once (for example, when the memory is full). Settings: `~/.config/terrane`. GPU calibration: `~/.cache/terrane/gpu`. Build scratch: `terrane cache info`, `terrane cache clear`. |
 

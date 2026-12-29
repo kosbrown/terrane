@@ -40,7 +40,7 @@ fn real_registry() -> Registry {
     r
 }
 
-/// A core with an island document (no Welcome sheet: a document is open).
+/// A core with an island document.
 fn island_core(dir: &Path, ctx: &Context) -> AppCore {
     let reg = real_registry();
     let s = GenSettings {
@@ -61,7 +61,7 @@ fn island_core(dir: &Path, ctx: &Context) -> AppCore {
     c
 }
 
-/// Close the Welcome sheet or the tutorial offer if a first start shows one.
+/// Close the tutorial offer if a first start shows it.
 fn dismiss_sheets(ctx: &Context, c: &mut AppCore) {
     for _ in 0..3 {
         key(ctx, c, Key::Escape);

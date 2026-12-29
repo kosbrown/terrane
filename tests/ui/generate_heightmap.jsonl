@@ -10,6 +10,7 @@
 # action. Light and dark screenshots.
 # Runs in tier A and tier B through tests/ui/_harness/run.sh.
 {"caption": "The Welcome sheet offers Generate heightmap", "seconds": 2}
+{"action": "help.welcome"}
 {"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 10}
 {"assert": {"all": [{"label": "Generate heightmap", "role": "button"}, {"label": "Import heightmap", "role": "button"}]}}
 {"wait": {"frames": 10}}

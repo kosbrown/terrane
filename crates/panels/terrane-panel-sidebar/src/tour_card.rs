@@ -49,21 +49,23 @@ pub const OPEN_FULL_PAGE: &str = "Open full page";
 pub const SKIP_CHAPTER: &str = "Skip chapter";
 
 /// Height of the card without its page, in points: the header, Before and After, the buttons,
-/// the margins, and the toolbar of the 3D view above the card.
-const CARD_REST: f32 = 212.0;
+/// and the margins.
+const CARD_REST: f32 = 164.0;
+/// Height of the window that the card and its page leave free in a low window.
+const WINDOW_REST: f32 = 220.0;
 /// The page is at most this high.
 const PAGE_MAX: f32 = 420.0;
 /// The page is at least this high, also when the 3D view is lower. The card then goes over the
 /// graph.
-const PAGE_MIN: f32 = 150.0;
+const PAGE_MIN: f32 = 100.0;
 /// Page Up and Page Down leave this much of the page on the screen.
 const PAGE_OVERLAP: f32 = 24.0;
 
-/// The height of the page in a 3D view of height `pane`, of which the card can use all but
-/// `reserve`, in a window of height `window`.
-pub fn page_height(pane: f32, reserve: f32, window: f32) -> f32 {
-    let free = pane - reserve - CARD_REST;
-    let most = (window - CARD_REST - 2.0 * reserve).max(PAGE_MIN * 0.5);
+/// The height of the page when the card can be `room` high (the 3D view below its toolbar,
+/// without the margin and the reserve at the bottom), in a window of height `window`.
+pub fn page_height(room: f32, window: f32) -> f32 {
+    let free = room - CARD_REST;
+    let most = (window - CARD_REST - WINDOW_REST).max(PAGE_MIN * 0.5);
     free.clamp(PAGE_MIN, PAGE_MAX).min(most)
 }
 
@@ -588,11 +590,11 @@ mod tests {
 
     #[test]
     fn the_page_fits_a_small_view_and_a_small_window() {
-        assert_eq!(page_height(900.0, 86.0, 1200.0), PAGE_MAX);
-        assert_eq!(page_height(600.0, 86.0, 1000.0), 302.0);
+        assert_eq!(page_height(814.0, 1200.0), PAGE_MAX);
+        assert_eq!(page_height(410.0, 1000.0), 246.0);
         // a low 3D view: the card goes over the graph, but the buttons stay in the window
-        assert_eq!(page_height(200.0, 86.0, 700.0), PAGE_MIN);
-        let h = page_height(200.0, 86.0, 480.0);
+        assert_eq!(page_height(114.0, 700.0), PAGE_MIN);
+        let h = page_height(114.0, 480.0);
         assert!(h + CARD_REST < 480.0, "{h}");
     }
 
