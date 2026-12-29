@@ -50,7 +50,7 @@
         "bypass": false,
         "id": 1,
         "label": null,
-        "note": "Pushes a scarp's wall sideways so it bulges and overhangs.",
+        "note": "Pushes a scarp's wall sideways so it bulges.",
         "override_res": null,
         "params": {
           "amplitude": {

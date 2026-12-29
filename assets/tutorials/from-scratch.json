@@ -289,15 +289,17 @@
       "body": [
         "Drag from Color of Water Tint to an empty place.",
         "Type Output and press Enter.",
-        "Below Write in the inspector, click Color."
+        "Below Write in the inspector, click Color.",
+        "Set Name to color."
       ],
       "target": {"node_type": "color.water_tint", "port": "out:color"},
       "look_for": "Color, on the right side of the Water Tint node.",
       "done_when": {"kind": "all", "of": [
         {"kind": "edge_added", "from": {"type": "color.water_tint", "port": "color"}, "to": {"type": "basic.output", "port": "color"}},
-        {"kind": "param_is", "type": "basic.output", "param": "port", "value": "color"}
+        {"kind": "param_is", "type": "basic.output", "param": "port", "value": "color"},
+        {"kind": "param_is", "type": "basic.output", "param": "name", "value": "color"}
       ]},
-      "skip_if": {"kind": "all", "of": [{"kind": "edge_added", "from": {"type": "color.water_tint", "port": "color"}, "to": {"type": "basic.output", "port": "color"}}, {"kind": "param_is", "type": "basic.output", "param": "port", "value": "color"}]}
+      "skip_if": {"kind": "all", "of": [{"kind": "edge_added", "from": {"type": "color.water_tint", "port": "color"}, "to": {"type": "basic.output", "port": "color"}}, {"kind": "param_is", "type": "basic.output", "param": "port", "value": "color"}, {"kind": "param_is", "type": "basic.output", "param": "name", "value": "color"}]}
     },
     {
       "id": "view-output",

@@ -21,7 +21,7 @@ same result as the same part of the whole region.
 <!-- example: form3d.volume_displace -->
 ![Volume Displace example](examples/form3d.volume_displace.png)
 
-*Example (`assets/examples/form3d.volume_displace.terrane`): Pushes a scarp's wall sideways so it bulges and overhangs.*
+*Example (`assets/examples/form3d.volume_displace.terrane`): Pushes a scarp's wall sideways so it bulges.*
 <!-- /example -->
 
 Moves the surface in 3D and keeps the top surface as seen from above. Flat ground moves up and
@@ -201,8 +201,8 @@ Settings:
 - **Octaves**, **Roughness**, **Detail step**: number of noise layers (default 7), strength of
   each finer layer (0.5), and how much finer each layer is (2).
 - **Warp**: bends the noise by a second 3D noise, in metres (default 0, off).
-- **Height**, **Base**: height difference between the lowest and highest points (default
-  1,500 m) and the middle height (default 1,000 m).
+- **Height**, **Base**: the largest possible height difference (default 1,500 m; the real
+  difference is usually smaller) and the middle height (default 1,000 m).
 - **Seed**: another random planet.
 
 Outputs: **height** and **mask** (the noise from 0 to 1).

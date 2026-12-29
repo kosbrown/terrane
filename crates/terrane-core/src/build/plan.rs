@@ -26,7 +26,9 @@ use crate::build::export::{
 use crate::build::export_mesh::adaptive_mesh_file_bytes;
 use crate::build::export_tempestarium::{file_bytes as tempestarium_file_bytes, is_tempestarium};
 use crate::build::export_usd::{usd_scene_file_bytes, usd_scene_sources};
+use crate::build::file_names::same_file;
 use crate::build::profile::BuildProfile;
+use crate::data::PortKind;
 use crate::eval::backend::{BackendSnapshot, BackendTag, JobSize};
 use crate::eval::engine::{Engine, Plan, StepKind};
 use crate::eval::request::{EvalOpts, ResourceTable};
@@ -233,16 +235,18 @@ impl BuildPlan {
             ..EvalOpts::build(context_res)
         };
         let outputs = output_nodes(input)?;
+        notices.extend(empty_output_notices(input.graph, &outputs));
         let points_region = points_region(&region, &outputs, &mut notices);
         let snap = Engine::snapshot(
             &opts,
             Region::on_grid(region.px, 0, 0, largest.w, largest.h),
         );
         let reference = reference_tile(&tiles);
-        let nodes = plan_nodes(input, &outputs, &opts, &snap, reference, &mut notices)?;
+        let (nodes, enlarges_mask) =
+            plan_nodes(input, &outputs, &opts, &snap, reference, &mut notices)?;
         let device = device_info(input.compute.as_ref());
         let estimate = estimate_build(input, &region, &tiles, tile_px, &outputs, &nodes);
-        let key = build_key(input, &world, &region);
+        let key = build_key(input, &world, &region, enlarges_mask);
         Ok(Self {
             profile: p.clone(),
             region,
@@ -404,6 +408,13 @@ fn output_nodes(input: &BuildInput<'_>) -> Result<Vec<PlannedOutput>, PlanError>
         .map(|id| planned_output(input, id))
         .collect::<Result<Vec<_>, _>>()?;
     one_tempestarium_output(&outputs)?;
+    let region = build_region(&input.world, input.profile)?;
+    if let Some((node, file)) = same_file(&outputs, &region) {
+        return Err(PlanError::Output {
+            node,
+            msg: format!("Two Outputs write the file {file}. Give each Output its own Name."),
+        });
+    }
     Ok(outputs)
 }
 
@@ -476,6 +487,43 @@ fn planned_output(input: &BuildInput<'_>, id: NodeId) -> Result<PlannedOutput, P
     }
 }
 
+/// The Outputs that write an input without a wire: their files are empty. The Output node gives
+/// the same sentences in the graph, but a build does not show the notices of that node.
+fn empty_output_notices(graph: &GraphSnapshot, outputs: &[PlannedOutput]) -> Vec<String> {
+    const PORTS: [OutPort; 4] = [
+        OutPort::Height,
+        OutPort::Mask,
+        OutPort::Color,
+        OutPort::Points,
+    ];
+    let mut notices = Vec::new();
+    for out in outputs {
+        // The splat layout reads Layers, and the plan refuses it without a wire there.
+        if out.settings.layout == OutLayout::Splat {
+            continue;
+        }
+        let has_wire = |port: OutPort| !graph.inputs(out.node, port.id()).is_empty();
+        let port = out.settings.port;
+        if has_wire(port) {
+            continue;
+        }
+        let mut notice = format!(
+            "Output writes {} but nothing is connected there.",
+            port.label()
+        );
+        if let Some(wired) = PORTS.into_iter().find(|p| has_wire(*p)) {
+            notice.push_str(&format!(
+                " Below Write in the inspector, click {}.",
+                wired.label()
+            ));
+        }
+        if !notices.contains(&notice) {
+            notices.push(notice);
+        }
+    }
+    notices
+}
+
 /// Point sets are evaluated once on the build region, coarsened to at most 8192 pixels per
 /// side (like the Pull fallback of plan 2.5 point 3).
 fn points_region(region: &Region, outputs: &[PlannedOutput], notices: &mut Vec<String>) -> Region {
@@ -496,7 +544,8 @@ fn points_region(region: &Region, outputs: &[PlannedOutput], notices: &mut Vec<S
 }
 
 /// Collects node facts from the plans of one reference tile per raster layer (and the points
-/// region for point outputs).
+/// region for point outputs). The second value is true when a node enlarges a mask
+/// ([`enlarges_a_mask`]).
 fn plan_nodes(
     input: &BuildInput<'_>,
     outputs: &[PlannedOutput],
@@ -504,8 +553,9 @@ fn plan_nodes(
     snap: &BackendSnapshot,
     reference: Region,
     notices: &mut Vec<String>,
-) -> Result<BTreeMap<NodeId, NodePlan>, PlanError> {
+) -> Result<(BTreeMap<NodeId, NodePlan>, bool), PlanError> {
     let mut nodes = BTreeMap::new();
+    let mut enlarges_mask = false;
     let mut seen_notices = BTreeSet::new();
     for out in outputs {
         let targets: Vec<(PortRef, Region)> = if out.is_points() {
@@ -531,11 +581,34 @@ fn plan_nodes(
                     notices.push(n.clone());
                 }
             }
+            enlarges_mask |= enlarges_a_mask(input, &plan);
             merge_plan(input, &plan, &reference, &mut nodes);
         }
     }
     mark_materialised(input, outputs, &mut nodes);
-    Ok(nodes)
+    Ok((nodes, enlarges_mask))
+}
+
+/// True when a step of the plan brings a mask from larger to smaller pixels: a node with a
+/// resolution of its own, a node whose halo is too wide for the build resolution, or a refine
+/// level that reads the level below it.
+fn enlarges_a_mask(input: &BuildInput<'_>, plan: &Plan) -> bool {
+    let reg = input.engine.registry();
+    plan.steps.iter().any(|step| {
+        let source = match &step.kind {
+            StepKind::Resample { source, .. } => Some(*source),
+            _ => step.parent,
+        };
+        let enlarges = source
+            .and_then(|s| plan.steps.get(s))
+            .is_some_and(|s| s.region.px > step.region.px);
+        enlarges
+            && reg.spec(&step.type_id).is_some_and(|spec| {
+                spec.outputs
+                    .iter()
+                    .any(|o| matches!(o.kind, PortKind::Mask | PortKind::Masks))
+            })
+    })
 }
 
 /// Adds the steps of one reference plan to the node table.
@@ -856,7 +929,13 @@ fn has_empty_slot(input: &BuildInput<'_>) -> bool {
 }
 
 /// blake3 over everything that changes the results of a build.
-fn build_key(input: &BuildInput<'_>, world: &WorldInfo, region: &Region) -> String {
+/// `enlarges_mask`: a node of the build enlarges a mask.
+pub(crate) fn build_key(
+    input: &BuildInput<'_>,
+    world: &WorldInfo,
+    region: &Region,
+    enlarges_mask: bool,
+) -> String {
     let p = input.profile;
     let mut h = blake3::Hasher::new();
     let mut put = |b: &[u8]| {
@@ -876,6 +955,10 @@ fn build_key(input: &BuildInput<'_>, world: &WorldInfo, region: &Region) -> Stri
     // version started must not go on with the tiles of the other rule.
     if has_empty_slot(input) {
         put(b"empty slots keep their number");
+    }
+    // Up to version 1.1.2 an enlarged mask could go outside 0 to 1. Same reason.
+    if enlarges_mask {
+        put(b"enlarged masks stay between 0 and 1");
     }
     h.finalize().to_hex().to_string()
 }

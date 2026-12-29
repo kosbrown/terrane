@@ -194,7 +194,7 @@ static PARAMS: &[ParamSpec] = &[
     )
     .help(
         "Grid size across the world on which the patches are chosen and joined. 0 uses the \
-         project setting. The copy itself works at full resolution.",
+         build setting. The copy itself works at full resolution.",
     ),
 ];
 

@@ -67,7 +67,8 @@ crater through Profile), Tableland, Gorge and Dome.
 
 - **Geometry**: **Kind**; **Placement** (Move is metres from the world centre, Scale stretches
   the footprint, Rotate turns it); **Size** (footprint radius in metres, before Scale);
-  **Height**; **Base level** (the ground when no base is connected).
+  **Height** (the highest point can be lower than this); **Base level** (the ground when no base is
+  connected; with a base, it has no effect in Add mode).
 - **Silhouette**: **Footprint** (Ellipse, Rounded box, Polygon, Capsule, Custom path);
   **Sides** (Polygon); **Corner** (Rounded box: 0 square, 1 round); **Irregularity** and
   **Irregularity scale** (a ragged outline).
@@ -78,9 +79,10 @@ crater through Profile), Tableland, Gorge and Dome.
   curve); **Profile curve** (Custom curve: edge on the left, centre on the right).
 - **Blend**: **Mode** (Add puts the landform on top of the base; Max and Min keep the higher or
   lower surface; Smooth max is Max with a soft seam; Replace puts the landform's surface in);
-  **Skirt** (soft fade outside the edge, metres); **Inner feather** (soft fade inside the edge,
+  **Skirt** (soft fade outside the edge, metres; it has no effect on the height in Add, Max and
+  Smooth max, but it always changes the Mask); **Inner feather** (soft fade inside the edge,
   metres); **Conform** (how much the landform's foot follows the large shapes of the base; used
-  by Max, Smooth max, Replace and Min).
+  by Max, Smooth max, Replace and Min; it needs a wire on Base).
 - **Character**: **Roughness** (strength of ridges, gullies and ledges; Plate Field and Basalt
   Columns: how far the levels of the plates or columns spread); **Ridge sharpness** (thin crests,
   sharp ledges; Plate Field and Basalt Columns: steeper steps and narrower bevels); **Detail

@@ -20,7 +20,7 @@ use terrane_core::field::{Field, FieldKind, Unit};
 use terrane_core::node::{ConformanceCfg, Node};
 use terrane_core::noise::value::NoiseKey;
 use terrane_core::ops::{fmath, hash, par};
-use terrane_core::params::{ParamKind, ParamSpec, Params};
+use terrane_core::params::{Cond, CondValue, ParamKind, ParamSpec, Params};
 use terrane_core::spec::{Locality, NodeCost, NodeSpec, OutputSpec};
 
 /// The pattern kinds, as `(option id, label)`.
@@ -403,6 +403,12 @@ fn weave(p: &Pattern, u: f64, v: f64, n: i64) -> PatternSample {
     }
 }
 
+/// Studs are round and have no joints.
+const HAS_JOINTS: Cond = Cond::IsNot {
+    param: "pattern",
+    value: CondValue::Enum("studs"),
+};
+
 static PARAMS: &[ParamSpec] = &[
     ParamSpec::new(
         "pattern",
@@ -426,9 +432,11 @@ static PARAMS: &[ParamSpec] = &[
     metres("base", "Base", (-10_000.0, 10_000.0), (-500.0, 500.0), 0.0)
         .help("Height of the bottom of the joints, in metres."),
     ratio("groove", "Joint width", (0.0, 0.45), 0.08)
+        .visible_when(HAS_JOINTS)
         .help("Width of the joints between cells, as a part of a cell.")
         .mutation(0.2),
     ratio("bevel", "Bevel", (0.0, 1.0), 0.25)
+        .visible_when(HAS_JOINTS)
         .help("Width of the rounded cell edges, as a part of a cell.")
         .mutation(0.2),
     ratio("jitter", "Height variation", (0.0, 1.0), 0.3)

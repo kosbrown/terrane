@@ -404,7 +404,7 @@ try deposition: 0
 <!-- example: erosion.thermal_erosion -->
 ![Thermal Erosion example](examples/erosion.thermal_erosion.png)
 
-*Example (`assets/examples/erosion.thermal_erosion.terrane`): Steep slopes crumble to the talus angle of 33 degrees.*
+*Example (`assets/examples/erosion.thermal_erosion.terrane`): Steep slopes crumble towards the talus angle of 33 degrees.*
 <!-- /example -->
 
 Steep rock breaks into debris that slides down until it rests at the talus angle. Rock and
@@ -550,7 +550,7 @@ Tips:
 
 - Connect Debris of Thermal Erosion to Loose.
 - Water moves only the loose material, and the rock below does not change.
-- Use Soil flow to color the paths of the loose material.
+- Use Soil flow to color the paths of the water drops.
 <!-- /guide-tips -->
 
 <!-- guide-page -->
@@ -641,9 +641,12 @@ try wall_angle: 35
 *Example (`assets/examples/erosion.rill_lines.terrane`): Fine rills run down every slope.*
 <!-- /example -->
 
-Water droplets cut thin rills down the slopes. Nothing is deposited.
+Water droplets cut thin rills down the slopes. Nothing is deposited. Large pixels give deeper
+rills, so a preview and a build can differ.
 
-- **Strength**, **Spacing**, **Steps** (4..32), **Rounds** (1..3), **Inertia**, **Seed**.
+- **Strength**: how deep the rills cut. Above 1, only the largest possible depth grows, so gentle
+  ground changes little.
+- **Spacing**, **Steps** (4..32), **Rounds** (1..3), **Inertia**, **Seed**.
 
 Outputs: height, `mask` (droplet path density), `flow_dir`.
 

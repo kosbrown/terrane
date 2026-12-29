@@ -160,6 +160,7 @@ try max_grade: 3
 Grows a road network that links towns. Big towns are linked first; a new road is not built when
 the roads already give a short enough way, and new roads join and follow old ones. The roads
 avoid steep ground and water. Connect the Roads to Route Grade to build them into the terrain.
+More towns can give shorter roads, because other links are then built first.
 
 Inputs: **Towns** (points, optional: each point is a town, its scale is the town size) and
 **Height** (optional: the terrain; without it the ground is flat). Output: **Roads** (curves from

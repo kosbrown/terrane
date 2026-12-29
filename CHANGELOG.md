@@ -53,6 +53,8 @@ All notable changes to Terrane are in this file. The format follows
 - The Menu key and Shift+F10 open the menu of the selected card also when the graph does not have
   the keyboard focus, and the menu opens at the card. A pane that you choose with F6 gets these
   keys until you move the pointer.
+- The properties hide a setting that has no effect because of another setting, for example Sea level
+  of Water Bodies when Sea is not Custom level.
 
 ### Fixed
 
@@ -64,6 +66,21 @@ All notable changes to Terrane are in this file. The format follows
   of Output: the slot is the number of the layer, of the wire or of the material. A graph without
   an empty slot gives the same result as before.
 - A build that writes only points no longer stops with "manifest: no layers".
+- **A color TIFF is always a color file.** With 16-bit or 32-bit float, Output wrote only the red
+  channel. A color TIFF now has 8 bits for each channel, like a color PNG.
+- The build refuses a color as RAW, and a color or a mask as a mesh. Before, it wrote only one
+  channel, without a message.
+- **Two Outputs no longer write over each other's files.** When two Outputs give the same file name,
+  the build stops before it starts and names the file. Before, one of the files was lost.
+- The build gives a notice when an Output writes an input that has no wire.
+- More nodes say when a setting or a wire has no effect: Point Stamp without a wire on Shape, Debris
+  Settle and Rill Lines on pixels above 64 m, Talus Apron with a Talus angle above its Cliff angle,
+  and a mask on a node that has no ground.
+- The help texts and the node pages say what the nodes really do. Many said too much about heights,
+  limits or inputs.
+- A mask stays between 0 and 1 when a node has a resolution of its own. Before, it went a little
+  below 0 and above 1 at hard edges. A build of such a project that an older version started must
+  start again.
 - A program that you build from the source shows the correct version. It said 1.0.0 for each
   version after 1.0.0, and then offered an update that it already had. The packages of the releases
   were correct.

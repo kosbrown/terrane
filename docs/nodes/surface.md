@@ -82,8 +82,9 @@ gentle slopes between them.
 *Left: Per block off (default). Right: Per block on, blocks of 400 m. The layers break at the
 block edges.*
 
-Outputs: the height; `layer_id` (0..1, a value per layer, nearest-neighbour when scaled);
+Outputs: the height; `layer_id` (the number of the layer; it can be negative);
 `riser` (mask, 1 on the steep edges of hard layers); `hardness` (0.2 soft to 0.8 hard).
+Mask and Strength change only the height, not the other outputs.
 
 How it works: each point gets a strata height `s = h + tilt + folds + distortion`. The layer
 boundaries are at irregular steps of `s`. Inside each layer the height is pulled towards the
@@ -168,7 +169,7 @@ little against each other.
 - **Seed**.
 
 Outputs: the height; `cracks` (mask, crack coverage of the pixel); `block_id` (0..1, a value
-per block, nearest-neighbour when scaled).
+per block, nearest-neighbour when scaled). Mask changes only the height, not Cracks and Block id.
 
 How it works: each set is a cellular pattern in a stretched and turned grid. The cracks are
 the cell borders. A crack narrower than a pixel is spread over the pixel with the same area,
@@ -287,7 +288,7 @@ its shape.
 - **Radius**: how far material spreads (default 40 m). Bumps and hollows smaller than this
   are smoothed.
 - **Slope limit**: ground steeper than this keeps its shape (default 32°). The smoothing
-  fades out over the 10° below it.
+  fades out over the 10° below it. A large Radius also changes steeper ground.
 
 How it works: diffusion in flux form, so material only moves from one pixel to the next and
 the total stays the same (to float rounding). Large radii use a box pyramid: the coarse

@@ -65,7 +65,7 @@ static PARAMS: &[ParamSpec] = &[
         (0.0, 4000.0),
         1500.0,
     )
-    .help("Height difference between the lowest and highest points, in metres.")
+    .help("The largest possible height difference, in metres. The real difference is usually smaller.")
     .mutation(0.15),
     metres(
         "base",

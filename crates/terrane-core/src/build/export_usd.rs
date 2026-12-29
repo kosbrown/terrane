@@ -207,7 +207,7 @@ fn write_texture(
 /// The colour texture's file name for the stage `rel`: `<stem>_color.png`, with `@` replaced by
 /// `_` because a USD asset path (`@...@`) cannot hold an `@`; the written file and the asset
 /// path then agree.
-fn texture_file_name(rel: &str) -> String {
+pub(crate) fn texture_file_name(rel: &str) -> String {
     let stem = rel.strip_suffix(".usda").unwrap_or(rel);
     format!("{stem}_color.png").replace('@', "_")
 }

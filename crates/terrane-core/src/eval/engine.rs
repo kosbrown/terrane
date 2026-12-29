@@ -1638,6 +1638,13 @@ fn apply_mask_blend(
         .and_then(Data::as_field)
         .cloned();
     let has_mask = st.mask.is_some();
+    // Without a ground there is nothing to blend with: the mask changes nothing.
+    let no_wire = |i: &InputBinding| i.input == pin && i.sources.is_empty();
+    if has_mask && st.level.is_final && st.inputs.iter().any(no_wire) {
+        let label = spec.input(pin).map_or(pin, |i| i.label);
+        b.warnings
+            .push(format!("Mask has no effect, because {label} has no wire."));
+    }
     let prim = b.fields(pin).first().cloned();
     if !mask_blend::is_identity(has_mask, st.strength)
         && let (Some(a), Some(Data::Field(o))) = (prim, b.outputs.get(pout))

@@ -56,7 +56,7 @@ static SETTLE_PARAMS: &[ParamSpec] = &[
 
 static RILL_PARAMS: &[ParamSpec] = &[
     number("strength", "Strength", (0.0, 4.0), (0.1, 2.0), 1.0)
-        .help("How deep the rills cut.")
+        .help("How deep the rills cut. Above 1, only the largest possible depth grows, so gentle ground changes little.")
         .mutation(0.3),
     number("spacing", "Spacing", (1.0, 16.0), (1.5, 6.0), 2.0)
         .help("Mean distance between droplet starts in pixels. Smaller is denser."),
@@ -94,7 +94,8 @@ pub static SETTLE_SPEC: NodeSpec = NodeSpec {
 };
 
 pub static RILL_SPEC: NodeSpec = NodeSpec {
-    help: "Water droplets cut thin rills down the slopes. Nothing is deposited.",
+    help: "Water droplets cut thin rills down the slopes. Nothing is deposited. Large pixels \
+           give deeper rills, so a preview and a build can differ.",
     params: RILL_PARAMS,
     inputs: &[InputSpec::new("height", "Height", PortKind::Height)],
     outputs: &[
@@ -207,6 +208,21 @@ fn check_region(ctx: &EvalCtx, w: &terrane_core::region::Region) -> Result<(), N
     Ok(())
 }
 
+/// Droplets have no meaning on pixels above [`DETAIL_MAX_PX`]: the node then changes nothing and
+/// says so.
+fn too_coarse(ctx: &mut EvalCtx) -> bool {
+    let px = ctx.region().px;
+    if px <= DETAIL_MAX_PX {
+        return false;
+    }
+    // Rounded up to 0.1 m, so that the text never shows the limit itself.
+    let shown = (px * 10.0).ceil() / 10.0;
+    ctx.warn(format!(
+        "No effect: one pixel is {shown} m wide, and this node needs {DETAIL_MAX_PX} m or less."
+    ));
+    true
+}
+
 /// Debris Settle.
 pub struct DebrisSettle;
 
@@ -226,6 +242,7 @@ impl Node for DebrisSettle {
     }
     fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError> {
         ctx.cancelled()?;
+        let coarse = too_coarse(ctx);
         let r = ctx.region();
         let cfg = settle_cfg(ctx.p(), ctx.seed())?;
         let hin = input(ctx, "height")?;
@@ -236,7 +253,7 @@ impl Node for DebrisSettle {
             Some(f) => depth_on(Some(f), w),
             None => vec![ctx.p().float32("depth")?.max(0.0); h.len()],
         };
-        let out = if r.px > DETAIL_MAX_PX {
+        let out = if coarse {
             droplets::DropOut {
                 density: vec![0.0; h.len()],
                 h,
@@ -279,13 +296,14 @@ impl Node for RillLines {
     }
     fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError> {
         ctx.cancelled()?;
+        let coarse = too_coarse(ctx);
         let r = ctx.region();
         let cfg = rill_cfg(ctx.p(), ctx.seed())?;
         let hin = input(ctx, "height")?;
         let w = hin.region;
         check_region(ctx, &w)?;
         let h = finite_copy(hin);
-        let out = if r.px > DETAIL_MAX_PX {
+        let out = if coarse {
             droplets::DropOut {
                 density: vec![0.0; h.len()],
                 dir: vec![[0.0; 2]; h.len()],
