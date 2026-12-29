@@ -119,8 +119,7 @@
       "id": "finish",
       "title": "Find your picture",
       "body": [
-        "Wait until the render is complete.",
-        "A message then shows the name of the picture file.",
+        "A message shows the name of the picture file.",
         "You can find more lessons in Help, Tutorials.",
         "Click Finish to end the lesson."
       ],
