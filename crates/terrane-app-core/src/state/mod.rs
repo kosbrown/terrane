@@ -27,6 +27,7 @@ use terrane_ui_kit::tokens::Status;
 use terrane_ui_kit::widgets::toast::Toasts;
 
 use crate::action::{Action, MoveMode, PanelAction, Tool};
+use crate::debug::private::{self, SharedPrivate};
 use crate::dispatch::Outcome;
 use crate::edits::{EditError, Transaction};
 use crate::engine_bridge::{
@@ -382,6 +383,11 @@ pub struct AppState {
     pub last_written: Option<PathBuf>,
     /// The recently dispatched actions.
     pub action_log: ActionLog,
+    /// What must not be in the log file, the crash file or the report. The host sets the list of
+    /// the process ([`crate::debug::private::process`]).
+    pub private: SharedPrivate,
+    /// The document revision whose names are in `private`.
+    private_revision: u64,
     registry: Arc<Registry>,
     queue: Vec<Action>,
     toasts: Vec<(Status, String)>,
@@ -448,6 +454,8 @@ impl AppState {
             action_image: None,
             last_written: None,
             action_log: ActionLog::default(),
+            private: SharedPrivate::default(),
+            private_revision: 0,
             registry,
             queue: Vec::new(),
             toasts: Vec::new(),
@@ -686,6 +694,7 @@ impl AppState {
     /// Replace the document: clears undo, selection, pin and view; schedules a preview.
     pub fn replace_document(&mut self, doc: Document) {
         self.doc = doc;
+        self.note_private();
         self.documents_replaced += 1;
         self.foreign_previews = self.bridge.generation_issued();
         self.history.clear();
@@ -694,6 +703,16 @@ impl AppState {
         self.viewed = None;
         self.action_image = None;
         self.schedule_preview(false);
+    }
+
+    /// Remember the names in the document as private. This runs also with debug mode off: a crash
+    /// can name them.
+    pub fn note_private(&mut self) {
+        self.private_revision = self.doc.revision();
+        private::with(&self.private, |p| {
+            p.document(&self.doc, &self.registry);
+            self.prefs.recents.iter().for_each(|r| p.path(r));
+        });
     }
 
     /// The latest preview result while it shows the open document: `None` after another document
@@ -753,6 +772,9 @@ impl AppState {
     pub fn end_frame(&mut self) {
         let ran = crate::dispatch::run_queue(self);
         self.action_log.record(&ran);
+        if self.doc.revision() != self.private_revision {
+            self.note_private();
+        }
         if let Some(dragging) = self.preview_pending.take() {
             let target = self.preview_target();
             self.bridge.request_preview(&self.doc, target, dragging);

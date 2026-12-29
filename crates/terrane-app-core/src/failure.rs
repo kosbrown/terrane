@@ -617,7 +617,7 @@ fn printed_structure(t: &str) -> Option<(&str, &str, &str)> {
 }
 
 /// "2026-12-27 10:11:12 UTC".
-fn utc(t: SystemTime) -> String {
+pub(crate) fn utc(t: SystemTime) -> String {
     let secs = t.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
     let (mut day, clock) = (secs / 86_400, secs % 86_400);
     let leap = |y: u64| y.is_multiple_of(4) && (!y.is_multiple_of(100) || y.is_multiple_of(400));

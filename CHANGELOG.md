@@ -18,6 +18,9 @@ All notable changes to Terrane are in this file. The format follows
   failed" beside the card: it adds how to fix it, a button that does it, and Copy details. It is
   also in the menu of the card, in the Graph menu and in the command palette. The reason goes at
   once when you repair the node.
+- **A crash leaves a record.** When Terrane stops because of a mistake in the program, it writes
+  `crash.log` in `~/.local/state/terrane/logs/`. The file stays on your computer. It has no
+  names, folders or file names.
 
 ## 1.1.3 - 2026-12-29
 

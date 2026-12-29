@@ -205,6 +205,8 @@ pub fn prepare_core(core: AppCore, args: &Args) -> AppCore {
 /// appearance prefs of this run (as `--compute`, they are written back if the prefs are saved).
 pub fn app_state(registry: Arc<Registry>, args: &Args) -> AppState {
     let mut state = AppState::new(registry).with_config_dir(args.config_dir.clone());
+    state.private = terrane_app_core::debug::private::process().clone();
+    state.note_private();
     state
         .bridge
         .set_overrides(ThreadOverrides::from_process(args.threads));

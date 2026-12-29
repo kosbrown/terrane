@@ -97,6 +97,9 @@ pub struct Args {
     /// Simulate a loss of the viewport device after N frames (test).
     #[arg(long, hide = true, value_name = "N")]
     pub simulate_device_loss: Option<u32>,
+    /// Panic at the start, on the thread of the window (test).
+    #[arg(long, hide = true)]
+    pub simulate_crash: bool,
     /// Measure the viewport frame time of the 150k-triangle test scene at 800 x 500, print it as
     /// JSON and quit.
     #[arg(long, hide = true)]

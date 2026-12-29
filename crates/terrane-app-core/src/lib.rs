@@ -5,6 +5,7 @@ pub mod automation;
 pub mod command_palette;
 pub mod core;
 pub mod ctx;
+pub mod debug;
 pub mod dispatch;
 pub mod edits;
 pub mod engine_bridge;

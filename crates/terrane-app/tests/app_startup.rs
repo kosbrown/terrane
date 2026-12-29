@@ -178,3 +178,40 @@ fn a_template_opens_without_the_welcome_sheet() {
         );
     }
 }
+
+/// A crash leaves a record without debug mode, and changes nothing else.
+#[test]
+fn a_crash_writes_a_clean_crash_file() {
+    let d = tempfile::tempdir().unwrap();
+    let out = app(
+        &["/home/anna/Big Lake.terrane", "--simulate-crash"],
+        d.path(),
+        None,
+    );
+    assert_eq!(out.status.code(), Some(101), "as without the record");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("panicked at"), "{stderr}");
+    assert!(stderr.contains("Simulated crash"), "{stderr}");
+    let logs = d.path().join("state/terrane/logs");
+    let text = std::fs::read_to_string(logs.join("crash.log")).unwrap();
+    assert!(text.starts_with(&format!("Terrane {}\n", env!("CARGO_PKG_VERSION"))));
+    assert!(text.contains("Panic: Simulated crash"), "{text}");
+    assert!(
+        text.contains("Place: crates/terrane-app/src/main.rs:"),
+        "{text}"
+    );
+    assert!(text.contains("Thread: main"), "{text}");
+    for private in ["anna", "Lake", "/home/"] {
+        assert!(!text.contains(private), "{private} in {text}");
+    }
+    assert!(!logs.join("terrane.log").exists(), "debug mode is off");
+}
+
+/// The app catches some panics and goes on: a run without a crash leaves no file.
+#[test]
+fn a_normal_run_leaves_no_log_folder() {
+    let d = tempfile::tempdir().unwrap();
+    let out = app(&["--offscreen", "--frames", "2"], d.path(), None);
+    assert!(out.status.success());
+    assert!(!d.path().join("state/terrane/logs").exists());
+}
