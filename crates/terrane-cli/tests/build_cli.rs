@@ -795,7 +795,7 @@ fn a_build_and_a_plan_have_the_image_size_of_the_project() {
 
     let region = |project: &Path, extra: &[&str]| {
         let path = s(project);
-        let mut args = vec!["plan", path.as_str(), "--compute", "cpu"];
+        let mut args = vec!["plan", path.as_str(), "--json", "--compute", "cpu"];
         args.extend(extra);
         let o = run(&args);
         ok(&o);
