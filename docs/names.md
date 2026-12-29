@@ -580,3 +580,18 @@ The user approved the first two texts on 2026-12-28 ("Approve all for v1.1.3").
 | "Preserve volume lifts the ground by <n> m. Much material goes into the sea." | Notice of Hydraulic Erosion; the second sentence only when the ground reaches the sea level | approved |
 | "Skirt has no effect when Mask has a wire." | Notice of Output | approved |
 | "Index asks for wire <n> of More, which is empty; wire <m> is used" | Notice of Switch, as the notice for an index after the last wire | proposed |
+
+## Missing nodes
+
+The user approved these words on 2026-12-28 ("Approve all for v1.1.3"). The rules are in
+`crates/terrane-app-core/src/wiring/missing.rs`; the button under the card comes later.
+
+| Text | Where | Status |
+|---|---|---|
+| Add missing nodes | Graph menu, command palette, undo step; the action `graph.add_missing` | approved |
+| Adds and connects the nodes that the selected node needs. | Help text of the action | approved |
+| "Added: <nodes>." | Message after the action; "Not connected: <inputs>." can follow it | approved |
+| "No node can supply this input. Connect it yourself." | Refusal of the action | approved |
+| "Select a node in the graph first." | Refusal of the action | approved |
+| "Palette Map turns the slope into colors." | Reason in the chains table (`why`), tooltip of a suggestion | proposed |
+| File / Path / Strokes / Channel / Towns | `content` in the chains table: what only the user can give; not on the screen yet | approved |

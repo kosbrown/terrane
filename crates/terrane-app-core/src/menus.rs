@@ -132,6 +132,7 @@ pub const MENU_LAYOUT: [(Menu, &[&str]); 8] = [
         &[
             "graph.add_node",
             "graph.quick_add",
+            "graph.add_missing",
             "-",
             "graph.bypass",
             "graph.pin",

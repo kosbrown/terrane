@@ -10,7 +10,7 @@
 //!
 //! What a node takes, gives and needs comes from its definition, never from the catalog.
 //! **Needs** are the inputs that must have a wire. A few nodes have only optional inputs but make
-//! nothing alone ([`NEEDS_ONE`]): they need their main input.
+//! nothing alone (`needs_one` in `assets/guide/chains.json`): they need the input of that list.
 //!
 //! # Search words
 //!
@@ -25,8 +25,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use glam::DVec2;
 use terrane_core::data::PortKind;
-use terrane_core::graph::{Edge, GraphDoc, NodeId, links};
+use terrane_core::graph::{Edge, GraphDoc, NodeDoc, NodeId, PortRef, links};
+use terrane_core::region::DRect;
 use terrane_core::registry::Registry;
 use terrane_core::spec::framework::FX_MASK;
 use terrane_core::spec::{InputSpec, NodeSpec, OutputSpec};
@@ -35,24 +37,7 @@ use super::catalog::{Catalog, Role};
 use super::chains::Chains;
 use super::pages::{kind_word, pack_of};
 use crate::import::OUTPUT_TYPE;
-use crate::wiring::{self, Match};
-
-/// The node types with only optional inputs that make nothing without a wire. The main input
-/// stands for all of them.
-///
-/// This list belongs to `assets/guide/chains.json` (key `needs_one`). When the table has the key,
-/// read it in [`needs`] and remove this list.
-pub const NEEDS_ONE: [&str; 9] = [
-    "basic.output",
-    "basic.convert",
-    "compose.placement",
-    "compose.seamless_tile",
-    "compose.layer_stack",
-    "color.color_layers",
-    "datamaps.direction_hue",
-    "carto.value_lines",
-    "life.mask_collector",
-];
+use crate::wiring::{self, Wiring};
 
 /// The kinds of the Input and Output menus, in their order.
 pub const KINDS: [PortKind; 8] = [
@@ -514,11 +499,12 @@ pub struct Needs {
     pub send: bool,
 }
 
-/// What a node type needs: its required inputs, or its main input when it is in [`NEEDS_ONE`].
+/// What a node type needs: its required inputs, or the input that [`Chains::needs_one`] names.
 pub fn needs(spec: &NodeSpec) -> Needs {
     let mut inputs: Vec<_> = open_inputs(spec).filter(|i| i.required).collect();
-    if inputs.is_empty() && NEEDS_ONE.contains(&spec.type_id) {
-        inputs.extend(main_input(spec));
+    if inputs.is_empty() {
+        let one = Chains::builtin().needs_one(spec.type_id);
+        inputs.extend(one.and_then(|p| open_inputs(spec).find(|i| i.id == p)));
     }
     Needs {
         inputs,
@@ -743,84 +729,57 @@ fn others(
     found
 }
 
-/// The node types that are ready in the graph: each input that they need has a source there.
+/// The node types that are ready in the graph: the planner ([`Wiring::missing_plan`]) connects
+/// each input that they need to a node that is there. It adds no node, and the user has nothing
+/// to choose. Receive needs a Send.
 ///
-/// THE PLACE FOR THE PLANNER. The final rule is "`Wiring::missing_plan` adds no node and leaves
-/// no need". Until that function is here, this is a simple rule: each needed input takes an
-/// output that fits it, two inputs never take the same output, and two heights are two terrains
-/// (none of them is made from the other one). Receive needs a Send. Replace the body of this
-/// function to connect the planner; nothing else reads the rule.
+/// As in an add, the first wire comes from the selected node: with two equal terrains, the user
+/// has to choose only when no node is selected.
 pub fn ready_types(scene: &Scene<'_>) -> BTreeSet<&'static str> {
-    let g = scene.graph;
-    let has_send = !links::senders(g).is_empty();
-    let mut sources: Vec<Source> = Vec::new();
-    for &id in g.nodes.keys() {
-        let Some(spec) = scene.spec(id).filter(|s| s.type_id != OUTPUT_TYPE) else {
-            continue;
-        };
-        for out in spec.outputs {
-            if !scene.is_empty(id, spec, out) {
-                sources.push((id, spec, out));
-            }
-        }
-    }
-    let ground = sources.iter().filter(|s| s.2.kind == PortKind::Height);
-    let up: BTreeMap<NodeId, BTreeSet<NodeId>> = ground
-        .map(|s| (s.0, g.upstream(s.0).into_iter().collect()))
-        .collect();
+    let has_send = !links::senders(scene.graph).is_empty();
+    let mut g = scene.graph.clone();
+    let id = NodeId(g.next_id);
+    let start: Vec<NodeId> = scene.selected.into_iter().collect();
+    let selected = scene.selected.and_then(|n| Some((n, scene.spec(n)?)));
+    let wires = g.edges.len();
     let specs = scene.registry.iter().map(|n| n.spec());
     specs
         .filter(|s| {
-            let need = needs(s);
-            (!need.send || has_send) && can_feed(s, &need.inputs, &sources, &up, &mut Vec::new())
+            if s.type_id == links::RECEIVE_TYPE {
+                return has_send;
+            }
+            g.nodes.insert(id, NodeDoc::new(s.type_id));
+            g.next_id = id.0 + 1;
+            g.edges.truncate(wires);
+            let first = selected.and_then(|(n, from)| {
+                let (o, i) = wiring::first_link(Chains::builtin(), from, s)?;
+                Some(Edge {
+                    from: PortRef::new(n, o),
+                    to: PortRef::new(id, i),
+                    slot: 0,
+                })
+            });
+            g.edges.extend(first);
+            is_ready(&g, scene.registry, id, &start)
         })
         .map(|s| s.type_id)
         .collect()
 }
 
-/// An output in the graph.
-type Source = (NodeId, &'static NodeSpec, &'static OutputSpec);
-
-/// True when `inputs` of a new `spec` node can take different `sources`; `taken` are the places
-/// of the ones before them.
-fn can_feed(
-    spec: &NodeSpec,
-    inputs: &[&InputSpec],
-    sources: &[Source],
-    up: &BTreeMap<NodeId, BTreeSet<NodeId>>,
-    taken: &mut Vec<usize>,
-) -> bool {
-    let Some((input, rest)) = inputs.split_first() else {
+/// True when the planner completes node `id` with the nodes of `g` alone.
+fn is_ready(g: &GraphDoc, registry: &Registry, id: NodeId, start: &[NodeId]) -> bool {
+    // only a new path reads the world, and a plan with a new node does not count
+    let world = DRect::new(DVec2::ZERO, DVec2::ONE);
+    let wiring = Wiring::new(g, registry);
+    let Some(plan) = wiring.missing_plan(id, start, world) else {
         return true;
     };
-    let chains = Chains::builtin();
-    let related = |a: NodeId, b: NodeId| {
-        a == b
-            || up.get(&a).is_some_and(|u| u.contains(&b))
-            || up.get(&b).is_some_and(|u| u.contains(&a))
-    };
-    for (i, (id, from, out)) in sources.iter().enumerate() {
-        let fits = wiring::fits(out.kind, input.kind)
-            && (!chains.is_only(spec.type_id, input.id)
-                || wiring::rank(chains, from, out, spec, input).is_some_and(|r| r <= Match::Label));
-        let free = |&t: &usize| {
-            let other = &sources[t];
-            t != i
-                && !(out.kind == PortKind::Height
-                    && other.2.kind == PortKind::Height
-                    && related(*id, other.0))
-        };
-        if !fits || !taken.iter().all(free) {
-            continue;
-        }
-        taken.push(i);
-        let ok = can_feed(spec, rest, sources, up, taken);
-        taken.pop();
-        if ok {
-            return true;
-        }
+    if !plan.nodes.is_empty() || !plan.unclear.is_empty() {
+        return false;
     }
-    false
+    let mut done = g.clone();
+    done.edges.extend(plan.wires);
+    Wiring::new(&done, registry).needs(id).is_empty()
 }
 
 /// The words of an entry that a search looks at.

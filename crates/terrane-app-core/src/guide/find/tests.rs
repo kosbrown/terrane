@@ -155,9 +155,11 @@ fn ports_and_needs_come_from_the_definition() {
     assert!(!has("in:height", "basic.receive") && !has("needs:nothing", "basic.receive"));
     assert!(has("in:mask", "basic.blur"), "the framework mask");
     assert!(has("needs:nothing", "basic.noise"));
-    for t in NEEDS_ONE {
+    for one in &Chains::builtin().needs_one {
+        let t = one.type_id.as_str();
         assert!(!has("needs:nothing", t), "{t} makes nothing alone");
-        assert!(reg.spec(t).is_some(), "{t}");
+        let need = needs(reg.spec(t).expect(t)).inputs;
+        assert_eq!((need.len(), need[0].id), (1, one.port.as_str()), "{t}");
     }
     // Value is a Scalar, which takes a height or a mask
     assert!(has("needs:height", "color.palette_map") && has("needs:mask", "color.palette_map"));
@@ -301,11 +303,16 @@ fn ready_wants_a_source_for_each_need() {
     for t in two {
         assert!(!one.contains(t), "{t} needs two terrains, not two stages");
     }
-    g.add_node(NodeDoc::new("landform.landform"));
-    let both = ready(&g);
+    let land = g.add_node(NodeDoc::new("landform.landform"));
+    let open = ready(&g);
+    let both = ready_types(&Scene::new(&reg, &g, Some(land)));
     for t in two {
-        assert!(both.contains(t), "{t}");
+        assert!(!open.contains(t), "{t}: the user must choose the order");
     }
+    // with a selected node the first input is clear, and Map Clusters takes the other terrain
+    assert!(both.contains("datamaps.map_clusters"));
+    // the planner adds a node for the second input of these, so they are not ready
+    assert!(!both.contains("compose.detail_transfer") && !both.contains("basic.mask_blend"));
     assert!(!both.contains("basic.receive"));
     let mut send = NodeDoc::new("basic.send");
     send.params

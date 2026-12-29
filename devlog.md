@@ -161,6 +161,13 @@ What was built and when. This file is generated from the git history by `tools/d
 ## Log
 
 
+### 2026-12-29
+
+- **01:05** `c5d2099` Missing nodes: table keys, planner and the command Add missing nodes (15 files)
+  - The chains table says what a node needs: usual sources, nodes that need one wire, types that are never added, start values and content that only the user can give. The planner in app-core uses the nodes of the graph first, then adds as few nodes as possible, and leaves an input open when two sources are equal. The command puts the plan into one undo step. Tests: each type after each type, random g
+- **00:33** `9924cb5` Repairs before v1.1.3: empty layer slots keep their number, and safer first wires (45 files)
+  - An input that takes many wires now hands the slot numbers to the node (contract row 18), so a removed mask in Color Layers does not move the masks after it. Layer Stack, Switch and the splat maps of Output follow the same rule. An added Output writes the input with the wire. Water Tint does not take a height as Water Depth, and the mask of a blend comes from the node in B. A build of points only i
+
 ### 2026-12-28
 
 - **20:03** `09c4e8a` Version of a build from the source: 1.1.2, and a test that keeps it right (8 files)

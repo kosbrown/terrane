@@ -576,7 +576,8 @@ fn wires_away(g: &GraphDoc, id: NodeId, start: &[NodeId]) -> BTreeMap<NodeId, us
 /// from the chains table, else one with the same label; the nearest; of two as near the one that
 /// is after the other. `None` when none or more than one is left. The mask of a blend (an input
 /// that follows another one in the chains table) has a clear source only in the node that feeds
-/// that other input, and only when the table has the pair.
+/// that other input, and only when the table has the pair. The ground that another input reads
+/// already, before or after a change, is no source for a second height or number.
 fn clear_source(
     reg: &Registry,
     g: &GraphDoc,
@@ -603,6 +604,20 @@ fn clear_source(
         }
         None => None,
     };
+    let is_ground = |p: &PortRef| {
+        reg.spec(&g.nodes[&p.node].type_id)
+            .and_then(|s| s.output(&p.port))
+            .is_some_and(|o| o.kind == PortKind::Height && names_match(o.label, "Height"))
+    };
+    let above = |a: NodeId, b: NodeId| a == b || wires_away(g, a, &[]).contains_key(&b);
+    let read_already = |n: NodeId| {
+        matches!(input.kind, PortKind::Height | PortKind::Scalar)
+            && g.edges.iter().any(|e| {
+                (e.to.node == id && e.to.port != port)
+                    && is_ground(&e.from)
+                    && (above(e.from.node, n) || above(n, e.from.node))
+            })
+    };
     // (how well it fits, wires away, output)
     let mut found: Vec<(u8, usize, PortRef)> = Vec::new();
     for (n, d) in away.iter().filter(|(n, _)| leader.is_none_or(|l| l == **n)) {
@@ -620,6 +635,9 @@ fn clear_source(
                 continue;
             }
             let ground = o.kind == PortKind::Height && names_match(o.label, "Height");
+            if ground && read_already(*n) {
+                continue;
+            }
             let fit = if reads_ground && ground {
                 0
             } else if table(from.type_id, o.id) {

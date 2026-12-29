@@ -20,7 +20,7 @@ use egui::{
 };
 use terrane_app_core::guide::catalog::Catalog;
 use terrane_app_core::guide::find::{self, Field, Finder, Fits, NodeFilter, Query, READY, Scene};
-use terrane_core::graph::GraphDoc;
+use terrane_core::graph::{GraphDoc, NodeId};
 use terrane_core::registry::Registry;
 use terrane_core::spec::NodeSpec;
 use terrane_ui_kit::fonts::TextRole;
@@ -73,6 +73,9 @@ const MARGIN: f32 = 9.0;
 /// Space around the controls inside the scrolling part, for the focus ring.
 const RING: f32 = 3.0;
 
+/// A graph, its selected node and the nodes that are ready there.
+type Ready = (GraphDoc, Option<NodeId>, BTreeSet<&'static str>);
+
 /// What the bar shows at the moment.
 pub struct FilterView<'a> {
     pub catalog: &'a Catalog,
@@ -111,8 +114,8 @@ pub struct FilterBar {
     to_button: bool,
     /// Give the focus to the button of this menu.
     to_menu: Option<Field>,
-    /// The nodes that are ready in the graph, kept while the graph stays as it is.
-    ready: Option<(GraphDoc, BTreeSet<&'static str>)>,
+    /// The nodes that are ready in the graph, kept while the graph and the selected node stay.
+    ready: Option<Ready>,
 }
 
 impl FilterBar {
@@ -133,10 +136,18 @@ impl FilterBar {
             self.ready = None;
             return None;
         }
-        if self.ready.as_ref().is_none_or(|(g, _)| g != scene.graph) {
-            self.ready = Some((scene.graph.clone(), find::ready_types(scene)));
+        if self
+            .ready
+            .as_ref()
+            .is_none_or(|(g, n, _)| (g, *n) != (scene.graph, scene.selected))
+        {
+            self.ready = Some((
+                scene.graph.clone(),
+                scene.selected,
+                find::ready_types(scene),
+            ));
         }
-        self.ready.as_ref().map(|(_, r)| r)
+        self.ready.as_ref().map(|(_, _, r)| r)
     }
 
     /// Whether the popover is open.
