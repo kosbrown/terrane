@@ -12,6 +12,7 @@ pub mod history;
 pub mod prefs;
 pub mod selection;
 
+use std::collections::BTreeMap;
 use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -135,6 +136,8 @@ pub struct UiState {
     /// the ports of its step, its target and the ends of the wires it waits for (node and
     /// `in:<id>` / `out:<id>`).
     pub graph_ports: Vec<(NodeId, String)>,
+    /// The word above the card of a node while a map lesson runs: Optional or Other choice.
+    pub node_captions: BTreeMap<NodeId, &'static str>,
     /// A lesson of the tutorial is running: a new node then gets only its first wire, because
     /// the lesson shows how to connect the others.
     pub lesson_running: bool,
@@ -161,6 +164,7 @@ impl Default for UiState {
             layout: PanelLayout::default(),
             preview_limit: None,
             graph_ports: Vec::new(),
+            node_captions: BTreeMap::new(),
             lesson_running: false,
         }
     }
@@ -527,6 +531,11 @@ impl AppState {
     /// Ask for a preview at the end of this frame.
     pub fn schedule_preview(&mut self, dragging: bool) {
         self.preview_pending = Some(self.preview_pending.unwrap_or(false) || dragging);
+    }
+
+    /// The picture does not show the open document yet, or a node action runs.
+    pub fn is_calculating(&self) -> bool {
+        self.preview_pending.is_some() || !self.bridge.is_idle() || !self.jobs.is_empty()
     }
 
     /// The output the preview shows: pinned, else viewed, else the default sink.

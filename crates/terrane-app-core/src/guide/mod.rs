@@ -12,4 +12,5 @@
 pub mod catalog;
 pub mod chains;
 pub mod find;
+pub mod maps;
 pub mod pages;

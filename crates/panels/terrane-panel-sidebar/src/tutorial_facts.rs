@@ -17,6 +17,7 @@ use serde_json::Value;
 use terrane_app_core::action::ViewLayer;
 use terrane_app_core::automation::probes::ScriptProbes;
 use terrane_app_core::automation::target::find_entry;
+use terrane_app_core::guide::maps;
 use terrane_app_core::state::AppState;
 use terrane_app_core::tutorial::condition::{
     CameraFacts, Condition, EdgeFact, Facts, LoggedAction, param_key,
@@ -36,6 +37,8 @@ pub struct FactsBuilder {
     nodes: Vec<(u64, String)>,
     edges: Vec<EdgeFact>,
     params: BTreeMap<String, Vec<Value>>,
+    keys: BTreeMap<String, u64>,
+    bypassed: BTreeSet<u64>,
 }
 
 /// What the builder reads besides the app state.
@@ -77,6 +80,10 @@ impl FactsBuilder {
             edges: self.edges.clone(),
             params: self.params.clone(),
             selected_type: app.selection.primary().and_then(type_of),
+            selected_node: app.selection.primary().map(|n| n.0),
+            keys: self.keys.clone(),
+            bypassed: self.bypassed.clone(),
+            calculating: app.is_calculating() || build.is_some_and(build_runs),
             world: [
                 world.rect.min.x,
                 world.rect.min.y,
@@ -138,6 +145,12 @@ impl FactsBuilder {
             .iter()
             .map(|(id, n)| (id.0, n.type_id.clone()))
             .collect();
+        self.keys = maps::keys(&app.doc.project.settings)
+            .into_iter()
+            .map(|(k, id)| (k, id.0))
+            .collect();
+        let off = graph.nodes.iter().filter(|(_, n)| n.bypass);
+        self.bypassed = off.map(|(id, _)| id.0).collect();
         let type_of = |id| graph.nodes.get(&id).map(|n| n.type_id.clone());
         self.edges = graph
             .edges
@@ -200,16 +213,19 @@ fn step_watched_targets(step: &Step) -> Vec<LessonTarget> {
     v
 }
 
-/// The node of a node type target: the node of that type with the lowest id (the one that
-/// [`resolve`] looks for).
+/// The node of a node type target: the node with its key in a map graph, else the node of that
+/// type with the lowest id (the one that [`resolve`] looks for).
 pub fn target_node(app: &AppState, target: &LessonTarget) -> Option<NodeId> {
-    let LessonTarget::NodeType { node_type, .. } = target else {
+    let LessonTarget::NodeType { node_type, key, .. } = target else {
         return None;
     };
-    app.doc
-        .project
-        .graph
-        .nodes
+    let nodes = &app.doc.project.graph.nodes;
+    let keys = key.as_ref().map(|_| maps::keys(&app.doc.project.settings));
+    let keyed = keys.and_then(|k| k.get(key.as_ref()?).copied());
+    if let Some(id) = keyed.filter(|id| nodes.contains_key(id)) {
+        return Some(id);
+    }
+    nodes
         .iter()
         .find(|(_, n)| &n.type_id == node_type)
         .map(|(id, _)| *id)
@@ -265,6 +281,11 @@ fn layer_facts(viewport: &Value) -> BTreeMap<String, bool> {
             Some((l.key().to_string(), on))
         })
         .collect()
+}
+
+/// The build probe says that a build runs.
+fn build_runs(build: &Value) -> bool {
+    build.get("state").and_then(Value::as_str) == Some("running")
 }
 
 /// The build probe says the last build finished without an error.
@@ -489,16 +510,19 @@ mod tests {
         assert_eq!(resolve(&app, &reg, &layers), Some(r(10.0)));
         let node = LessonTarget::NodeType {
             node_type: "color.palette_map".into(),
+            key: None,
             port: None,
         };
         assert_eq!(resolve(&app, &reg, &node), Some(r(100.0)));
         let missing = LessonTarget::NodeType {
             node_type: "basic.blur".into(),
+            key: None,
             port: None,
         };
         assert_eq!(resolve(&app, &reg, &missing), None);
         let port = |p: &str| LessonTarget::NodeType {
             node_type: "color.palette_map".into(),
+            key: None,
             port: Some(p.into()),
         };
         assert_eq!(resolve(&app, &reg, &port("in:value")), Some(r(90.0)));

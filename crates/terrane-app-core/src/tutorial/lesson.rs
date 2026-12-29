@@ -17,6 +17,7 @@ use terrane_core::registry::Registry;
 use super::condition::{Condition, EdgeEnd};
 use crate::action::{ACTIONS, ViewLayer, info};
 use crate::automation::script::{Target, parse_target};
+use crate::guide::maps::{MapType, Maps};
 
 /// Fewest and most steps of a lesson.
 pub const STEPS: std::ops::RangeInclusive<usize> = 6..=24;
@@ -41,33 +42,31 @@ pub enum LessonTarget {
     },
     /// A pane (`viewport`, `editor`, `inspector`, `sidebar`).
     Pane { pane: String },
-    /// The card of the first node of this type in the graph, or with `port` one of its ports
-    /// by its HitRegistry name (`in:a`, `out:height`).
+    /// The card of the first node of this type in the graph (of the node with `key` in a map
+    /// graph), or with `port` one of its ports by its HitRegistry name (`in:a`, `out:height`).
     NodeType {
         node_type: String,
+        key: Option<String>,
         port: Option<String>,
     },
 }
 
 impl LessonTarget {
     /// Parse the script target syntax (`label`, `role`, `pane`) or
-    /// `{"node_type": .., "port": ..}` (`port` optional).
+    /// `{"node_type": .., "key": .., "port": ..}` (`key` and `port` optional).
     pub fn parse(v: &Value) -> Result<Self, String> {
         if let Some(t) = v.get("node_type") {
-            let port = v.get("port");
-            let keys = 1 + usize::from(port.is_some());
-            let only_keys = v.as_object().is_some_and(|o| o.len() == keys);
-            let port = port.map(|p| p.as_str().ok_or(()));
-            return match (t.as_str(), only_keys, port) {
-                (Some(t), true, None) => Ok(LessonTarget::NodeType {
+            let text = |k: &str| v.get(k).map(|t| t.as_str().map(str::to_string).ok_or(()));
+            let (key, port) = (text("key").transpose(), text("port").transpose());
+            let known = |k: &String| ["node_type", "key", "port"].contains(&k.as_str());
+            let only_keys = v.as_object().is_some_and(|o| o.keys().all(known));
+            return match (t.as_str(), key, port) {
+                (Some(t), Ok(key), Ok(port)) if only_keys => Ok(LessonTarget::NodeType {
                     node_type: t.to_string(),
-                    port: None,
+                    key,
+                    port,
                 }),
-                (Some(t), true, Some(Ok(p))) => Ok(LessonTarget::NodeType {
-                    node_type: t.to_string(),
-                    port: Some(p.to_string()),
-                }),
-                _ => Err("target: `node_type` takes only `port`, both text".into()),
+                _ => Err("target: `node_type` takes only `key` and `port`, all text".into()),
             };
         }
         match parse_target(v)? {
@@ -113,12 +112,14 @@ impl LessonTarget {
             LessonTarget::Pane { pane } => format!("pane:{pane}"),
             LessonTarget::NodeType {
                 node_type,
-                port: None,
-            } => format!("node_type:{node_type}"),
-            LessonTarget::NodeType {
-                node_type,
-                port: Some(port),
-            } => format!("node_type:{node_type}|{port}"),
+                key,
+                port,
+            } => {
+                let part = |c: char, t: &Option<String>| {
+                    t.as_ref().map_or(String::new(), |t| format!("{c}{t}"))
+                };
+                format!("node_type:{node_type}{}{}", part('#', key), part('|', port))
+            }
         }
     }
 }
@@ -188,6 +189,11 @@ impl Lesson {
         serde_json::from_str(json).map_err(|e| format!("not a lesson: {e}"))
     }
 
+    /// The lesson makes a type of map (the group Maps of the Tutorials window).
+    pub fn is_map(&self) -> bool {
+        Maps::builtin().of_lesson(&self.id).is_some()
+    }
+
     /// The index of the step with this id.
     pub fn step_index(&self, id: &str) -> Option<usize> {
         self.steps.iter().position(|s| s.id == id)
@@ -244,6 +250,12 @@ pub fn validate(lesson: &Lesson, stem: &str, known: &Known<'_>) -> Vec<String> {
             errors.push(format!("{at}: the id is used twice"));
         }
         check_step(step, &at, known, &mut errors);
+        check_keys(
+            step,
+            &at,
+            Maps::builtin().of_lesson(&lesson.id),
+            &mut errors,
+        );
     }
     errors
 }
@@ -295,6 +307,34 @@ fn check_step(step: &Step, at: &str, known: &Known<'_>, errors: &mut Vec<String>
     }
 }
 
+/// Every `key` of a step is a node of the map of the lesson, of the type that stands beside it.
+fn check_keys(step: &Step, at: &str, map: Option<&MapType>, errors: &mut Vec<String>) {
+    let mut check = |key: &Option<String>, type_id: Option<&String>| {
+        let Some(key) = key else { return };
+        let node = map.and_then(|m| m.nodes.iter().find(|n| &n.key == key));
+        if node.is_none_or(|n| type_id.is_some_and(|t| &n.type_id != t)) {
+            errors.push(format!(
+                "{at}: no node {key:?} of type {type_id:?} in the map"
+            ));
+        }
+    };
+    if let Some(LessonTarget::NodeType { node_type, key, .. }) = &step.target {
+        check(key, Some(node_type));
+    }
+    let conditions = step.done_when.walk().into_iter();
+    for c in conditions.chain(step.skip_if.iter().flat_map(Condition::walk)) {
+        match c {
+            Condition::NodeSelected { type_id, key } | Condition::NodeViewed { type_id, key } => {
+                check(key, type_id.as_ref());
+            }
+            Condition::ParamChanged { type_id, key, .. }
+            | Condition::ParamIs { type_id, key, .. } => check(key, Some(type_id)),
+            Condition::BypassIs { key, .. } => check(&Some(key.clone()), None),
+            _ => {}
+        }
+    }
+}
+
 fn check_condition(c: &Condition, at: &str, known: &Known<'_>, errors: &mut Vec<String>) {
     let mut node_type = |t: &str| {
         if known.registry.spec(t).is_none() {
@@ -305,10 +345,10 @@ fn check_condition(c: &Condition, at: &str, known: &Known<'_>, errors: &mut Vec<
         Condition::NodeAdded { type_id }
         | Condition::NodeExists { type_id }
         | Condition::NodeMissing { type_id } => node_type(type_id),
-        Condition::NodeSelected { type_id } | Condition::NodeViewed { type_id } => {
+        Condition::NodeSelected { type_id, .. } | Condition::NodeViewed { type_id, .. } => {
             type_id.iter().for_each(|t| node_type(t));
         }
-        Condition::ParamChanged { type_id, param } => match known.registry.spec(type_id) {
+        Condition::ParamChanged { type_id, param, .. } => match known.registry.spec(type_id) {
             None => errors.push(format!("{at}: unknown node type {type_id:?}")),
             Some(spec) if spec.param(param).is_none() => {
                 errors.push(format!("{at}: {type_id} has no parameter {param:?}"));
@@ -319,6 +359,7 @@ fn check_condition(c: &Condition, at: &str, known: &Known<'_>, errors: &mut Vec<
             type_id,
             param,
             value,
+            ..
         } => check_param_is(type_id, param, value, at, known, errors),
         Condition::EdgeAdded { from, to } => check_edge(from, to, at, known, errors),
         Condition::DocumentOpened {
@@ -422,7 +463,10 @@ fn check_edge(from: &EdgeEnd, to: &EdgeEnd, at: &str, known: &Known<'_>, errors:
 }
 
 fn check_target(target: &LessonTarget, at: &str, known: &Known<'_>, errors: &mut Vec<String>) {
-    let LessonTarget::NodeType { node_type, port } = target else {
+    let LessonTarget::NodeType {
+        node_type, port, ..
+    } = target
+    else {
         return;
     };
     let Some(spec) = known.registry.spec(node_type) else {
