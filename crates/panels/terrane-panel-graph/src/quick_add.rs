@@ -3,7 +3,10 @@
 //! the graph hints on, a dropped wire lists the nodes of its common chains first
 //! ([`QuickAdd::first`], Guide 2 design C.4).
 
+use std::cmp::Reverse;
+
 use egui::{Align2, Key, Pos2, Rect, Sense, Stroke, Ui, vec2};
+use terrane_app_core::guide::find::{Finder, Scene};
 use terrane_core::graph::GraphDoc;
 use terrane_core::registry::Registry;
 use terrane_core::spec::NodeSpec;
@@ -62,25 +65,10 @@ impl QuickAdd {
     }
 }
 
-/// Rank of `spec` for `query`: `None` if it does not match. Lower is better: label prefix, word
-/// prefix, substring of label, then category or type id.
-pub fn rank(spec: &NodeSpec, query: &str) -> Option<u8> {
-    let q = query.trim().to_lowercase();
-    if q.is_empty() {
-        return Some(3);
-    }
-    let label = spec.label.to_lowercase();
-    if label.starts_with(&q) {
-        Some(0)
-    } else if label.split_whitespace().any(|w| w.starts_with(&q)) {
-        Some(1)
-    } else if label.contains(&q) {
-        Some(2)
-    } else if spec.category.to_lowercase().contains(&q) || spec.type_id.contains(&q) {
-        Some(4)
-    } else {
-        None
-    }
+/// Rank of `spec` for the search of `finder`: `None` if it does not match. Lower is better. The
+/// score is the one of all node lists, and the query can have their filter words (`in:mask`).
+pub fn rank(finder: &Finder<'_>, spec: &NodeSpec) -> Option<Reverse<u32>> {
+    finder.score(spec).map(Reverse)
 }
 
 /// The node types offered for `query` and `pending`, best first (then by label).
@@ -112,9 +100,14 @@ pub fn ranked(
             usize::MAX
         }
     };
-    let mut v: Vec<(usize, u8, &'static NodeSpec)> = ops::addable(reg, g, pending)
+    let selected = match pending {
+        Pending::Node(n) => Some(*n),
+        _ => None,
+    };
+    let finder = Finder::of_field(Scene::new(reg, g, selected), query);
+    let mut v: Vec<(usize, Reverse<u32>, &'static NodeSpec)> = ops::addable(reg, g, pending)
         .into_iter()
-        .filter_map(|s| rank(s, query).map(|r| (lead(s), r, s)))
+        .filter_map(|s| rank(&finder, s).map(|r| (lead(s), r, s)))
         .collect();
     v.sort_by(|a, b| {
         a.0.cmp(&b.0)
@@ -258,12 +251,40 @@ mod tests {
 
     #[test]
     fn ranking_prefers_label_prefixes() {
-        assert_eq!(rank(&test_nodes::CHAIN, ""), Some(3));
-        assert_eq!(rank(&test_nodes::CHAIN, "ch"), Some(0));
-        assert_eq!(rank(&test_nodes::COLOR, "step"), Some(1));
-        assert_eq!(rank(&test_nodes::COLOR, "lour"), Some(2));
-        assert_eq!(rank(&test_nodes::CHAIN, "erosion"), Some(4));
-        assert_eq!(rank(&test_nodes::CHAIN, "zzz"), None);
+        let r = registry();
+        let g = GraphDoc::new();
+        let rank = |spec: &NodeSpec, query: &str| {
+            super::rank(&Finder::of_field(Scene::new(&r, &g, None), query), spec)
+        };
+        let (chain, color) = (&test_nodes::CHAIN, &test_nodes::COLOR);
+        assert_eq!(rank(chain, ""), rank(color, ""), "no query, no order");
+        // lower is better: label prefix, word prefix, substring of the label, category
+        let order = [
+            rank(chain, "ch"),
+            rank(color, "step"),
+            rank(color, "lour"),
+            rank(chain, "erosion"),
+        ];
+        assert!(order.iter().all(Option::is_some), "{order:?}");
+        assert!(order.is_sorted() && order[0] < order[3], "{order:?}");
+        assert!(order.windows(2).all(|w| w[0] < w[1]), "{order:?}");
+        assert_eq!(rank(chain, "zzz"), None);
+    }
+
+    #[test]
+    fn filter_words_work_in_the_field() {
+        let r = registry();
+        let g = GraphDoc::new();
+        let all = candidates(&r, &g, "", &Pending::None);
+        let mask = candidates(&r, &g, "out:mask", &Pending::None);
+        assert!(!mask.is_empty() && mask.len() < all.len());
+        let has = |s: &&'static NodeSpec| {
+            let mut outs = s.outputs.iter();
+            outs.any(|o| o.kind == terrane_core::data::PortKind::Mask)
+        };
+        assert!(mask.iter().all(|s| has(&s)));
+        // a wrong word finds nothing, so Enter adds nothing
+        assert!(candidates(&r, &g, "out:zzz", &Pending::None).is_empty());
     }
 
     #[test]

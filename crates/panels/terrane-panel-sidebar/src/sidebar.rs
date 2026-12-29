@@ -11,6 +11,7 @@ use terrane_app_core::action::Action;
 use terrane_app_core::automation::probes::ScriptProbes;
 use terrane_app_core::dispatch::Forwarded;
 use terrane_app_core::panel::{AppCtx, Panel, PanelId, Slot};
+use terrane_app_core::state::AppState;
 use terrane_ui_kit::icons::Icon;
 use terrane_ui_kit::widgets::empty_state::EmptyState;
 
@@ -39,6 +40,8 @@ pub trait SidebarTab {
     fn focus_search(&mut self) -> bool {
         false
     }
+    /// Set the filters of the tab's list from search words (action `library.filter`).
+    fn set_filter(&mut self, _words: &str, _app: &mut AppState) {}
     /// Values for scripts under `/panels/sidebar/<id>/`.
     fn probe(&self) -> serde_json::Value {
         serde_json::Value::Null
@@ -124,6 +127,16 @@ impl SidebarPanel {
             let Ok(f) = a.into_any().downcast::<Forwarded>() else {
                 continue;
             };
+            if let Action::LibraryFilter(words) = &f.action {
+                // the filters are in the Nodes tab, so it must be on the screen
+                cx.app.ui.sidebar_visible = true;
+                cx.app.ui.sidebar_tab = "nodes";
+                let n = self.index_of("nodes");
+                if let Some(t) = self.tabs.get_mut(n) {
+                    t.set_filter(words, cx.app);
+                }
+                self.last_tab = Some("nodes");
+            }
             if matches!(f.action, Action::LibrarySearch | Action::AddNodeDialog) {
                 cx.app.ui.sidebar_visible = true;
                 let cur = cx.app.ui.sidebar_tab;

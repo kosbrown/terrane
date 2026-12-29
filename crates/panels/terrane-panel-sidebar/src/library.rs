@@ -1,16 +1,18 @@
-//! The node library model (Nodes tab): entries from the registry, ranked search, category
-//! groups, favourites and recents, and the insert plan ("Enter to insert": the new node is wired
-//! after the selected node when their kinds fit, as one undo step), and the node presets (short
-//! chains of nodes with set parameters, such as the rock presets of plan 3.7, which the host
-//! installs as [`NodePresets`]).
+//! The node library model (Nodes tab): entries from the registry, favourites and recents, the
+//! insert plan ("Enter to insert": the new node is wired after the selected node when their
+//! kinds fit, or before it with the filter Before, as one undo step), and the node presets
+//! (short chains of nodes with set parameters, such as the rock presets of plan 3.7, which the
+//! host installs as [`NodePresets`]). The search, the filters and the headings are in
+//! `terrane_app_core::guide::find`.
 //!
 //! Everything here is pure (no egui), so it is tested without a frame.
 
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use terrane_app_core::edits::{Edit, Transaction};
+use terrane_app_core::guide::catalog::Catalog;
 use terrane_app_core::guide::chains::Chains;
+use terrane_app_core::guide::find::{self, Fit, Scene, Words};
 use terrane_app_core::wiring;
 use terrane_core::graph::{Edge, GraphDoc, GraphOp, GraphPatch, NodeDoc, NodeId, PortRef};
 use terrane_core::registry::Registry;
@@ -30,9 +32,9 @@ impl LibraryEntry {
     pub fn label(&self) -> &'static str {
         self.spec.label
     }
-    /// The group the entry is listed under.
-    pub fn group(&self) -> String {
-        group_label(self.spec.category)
+    /// The function group the entry is listed under.
+    pub fn group(&self) -> &'static str {
+        Catalog::builtin().group_label(self.spec.type_id)
     }
 }
 
@@ -63,7 +65,7 @@ pub fn category(cat: &str) -> Option<Category> {
     })
 }
 
-/// The heading of a category: the UI-kit label for known categories, else the category string
+/// The name of a category: the UI-kit label for known categories, else the category string
 /// in sentence case (`"trial"` gives `"Trial"`).
 pub fn group_label(cat: &str) -> String {
     match category(cat) {
@@ -80,95 +82,6 @@ pub fn sentence_case(s: &str) -> String {
         Some(f) => f.to_uppercase().chain(c).collect(),
         None => String::new(),
     }
-}
-
-/// Order of groups: the UI-kit categories first (in their order), then the rest by name.
-fn group_rank(cat: &str) -> (usize, String) {
-    match category(cat) {
-        Some(c) => (
-            Category::ALL
-                .iter()
-                .position(|x| *x == c)
-                .unwrap_or(Category::ALL.len()),
-            String::new(),
-        ),
-        None => (Category::ALL.len(), group_label(cat)),
-    }
-}
-
-/// The entries grouped for the list: `(heading, entries sorted by label)` in group order.
-pub fn groups(entries: &[LibraryEntry]) -> Vec<(String, Vec<LibraryEntry>)> {
-    let mut by: BTreeMap<(usize, String), (String, Vec<LibraryEntry>)> = BTreeMap::new();
-    for e in entries {
-        let key = group_rank(e.spec.category);
-        by.entry(key)
-            .or_insert_with(|| (e.group(), Vec::new()))
-            .1
-            .push(*e);
-    }
-    by.into_values()
-        .map(|(h, mut v)| {
-            v.sort_by(|a, b| a.label().cmp(b.label()).then(a.type_id().cmp(b.type_id())));
-            (h, v)
-        })
-        .collect()
-}
-
-/// How well `query` matches an entry; `None` = no match. Higher is better.
-///
-/// Label equal 1000, label prefix 800, word prefix 600, label substring 400, type id substring
-/// 300, category 200, help text 100, letters in order (fuzzy) 50. Ties are broken by shorter
-/// labels.
-pub fn score(e: &LibraryEntry, query: &str) -> Option<u32> {
-    let q = query.trim().to_lowercase();
-    if q.is_empty() {
-        return Some(0);
-    }
-    let label = e.label().to_lowercase();
-    let base = if label == q {
-        1000
-    } else if label.starts_with(&q) {
-        800
-    } else if label.split_whitespace().any(|w| w.starts_with(&q)) {
-        600
-    } else if label.contains(&q) {
-        400
-    } else if e.type_id().to_lowercase().contains(&q) {
-        300
-    } else if e.group().to_lowercase().contains(&q) {
-        200
-    } else if e.spec.help.to_lowercase().contains(&q) {
-        100
-    } else if subsequence(&q, &label) {
-        50
-    } else {
-        return None;
-    };
-    let short = 64u32.saturating_sub(label.chars().count().min(64) as u32);
-    Some(base + short)
-}
-
-/// True if the letters of `needle` appear in `hay` in order (spaces ignored).
-pub fn subsequence(needle: &str, hay: &str) -> bool {
-    let mut h = hay.chars();
-    needle
-        .chars()
-        .filter(|c| !c.is_whitespace())
-        .all(|c| h.any(|x| x == c))
-}
-
-/// The entries matching `query`, best first (stable by label then type id).
-pub fn search(entries: &[LibraryEntry], query: &str) -> Vec<LibraryEntry> {
-    let mut v: Vec<(u32, LibraryEntry)> = entries
-        .iter()
-        .filter_map(|e| score(e, query).map(|s| (s, *e)))
-        .collect();
-    v.sort_by(|(sa, a), (sb, b)| {
-        sb.cmp(sa)
-            .then(a.label().cmp(b.label()))
-            .then(a.type_id().cmp(b.type_id()))
-    });
-    v.into_iter().map(|(_, e)| e).collect()
 }
 
 /// The entries of `ids` that are installed, in the order of `ids` (favourites, recents).
@@ -241,16 +154,30 @@ pub fn plan_insert(
     pos: Option<[f32; 2]>,
     connect_all: bool,
 ) -> InsertPlan {
+    let link = after
+        .and_then(|a| registry.spec(&graph.nodes.get(&a)?.type_id))
+        .and_then(|from| wiring::first_link(Chains::builtin(), from, spec));
+    plan_after(graph, registry, spec, after, link, pos, connect_all)
+}
+
+/// [`plan_insert`] with the ports of the first wire given: (output of `after`, input of the new
+/// node). The filter After uses the ports of its list ([`Fit`]).
+pub fn plan_after(
+    graph: &GraphDoc,
+    registry: &Registry,
+    spec: &'static NodeSpec,
+    after: Option<NodeId>,
+    link: Option<(&'static str, &'static str)>,
+    pos: Option<[f32; 2]>,
+    connect_all: bool,
+) -> InsertPlan {
     let id = NodeId(graph.next_id);
-    let prev = after.and_then(|a| graph.nodes.get(&a).map(|n| (a, n)));
+    let prev = after.filter(|a| graph.nodes.contains_key(a));
     let p = insert_pos(graph, after, pos);
     let mut node = NodeDoc::new(spec.type_id);
     node.pos = p;
     let mut wired = None;
-    if let Some((a, n)) = prev
-        && let Some(from) = registry.spec(&n.type_id)
-        && let Some((o, i)) = wiring::first_link(Chains::builtin(), from, spec)
-    {
+    if let Some((a, (o, i))) = prev.zip(link) {
         let e = Edge {
             from: PortRef::new(a, o),
             to: PortRef::new(id, i),
@@ -267,7 +194,7 @@ pub fn plan_insert(
         tx.push(Edit::Connect(e.clone()));
     }
     let mut message = None;
-    if let Some((a, _)) = prev.filter(|_| connect_all) {
+    if let Some(a) = prev.filter(|_| connect_all) {
         let patch = wiring::add_patch(id, node, wired.as_ref());
         let (wires, text) = wiring::complete(graph, registry, &patch, id, &[a]);
         for e in wires {
@@ -281,6 +208,80 @@ pub fn plan_insert(
         wired,
         message,
     }
+}
+
+/// Plan inserting a node of `spec` before the selected node `next`, with the ports of `fit`: the
+/// new node is placed left of it (or at `pos`), below a card that is there. When the input has
+/// a wire, the new node goes into this wire. With `connect_all`, the other inputs of the new node
+/// with one clear source are wired too. `None` when the wire of `fit` is gone.
+pub fn plan_before(
+    graph: &GraphDoc,
+    registry: &Registry,
+    spec: &'static NodeSpec,
+    next: NodeId,
+    fit: &Fit,
+    pos: Option<[f32; 2]>,
+    connect_all: bool,
+) -> Option<InsertPlan> {
+    let id = NodeId(graph.next_id);
+    let at = graph.nodes.get(&next)?.pos;
+    let mut p = pos.unwrap_or([at[0] - INSERT_STEP[0], at[1]]);
+    let covered = |p: [f32; 2]| {
+        graph.nodes.values().any(|n| {
+            (n.pos[0] - p[0]).abs() < INSERT_STEP[0] && (n.pos[1] - p[1]).abs() < BELOW_STEP
+        })
+    };
+    while pos.is_none() && covered(p) {
+        p[1] += BELOW_STEP;
+    }
+    let mut node = NodeDoc::new(spec.type_id);
+    node.pos = p;
+    let mut ops = vec![GraphOp::AddNode { id, node }];
+    let to = PortRef::new(next, fit.to);
+    let mut start = wiring::feeders(graph, next);
+    let slot = match &fit.wire {
+        Some(old) => {
+            let scene = Scene::new(registry, graph, Some(next));
+            let input = find::wire_input(&scene, spec, old)?;
+            if !graph.edges.contains(old) {
+                return None;
+            }
+            ops.push(GraphOp::Disconnect(old.clone()));
+            ops.push(GraphOp::Connect(Edge {
+                from: old.from.clone(),
+                to: PortRef::new(id, input),
+                slot: 0,
+            }));
+            start = vec![old.from.node];
+            old.slot
+        }
+        // the next free place of an input that takes many wires
+        None => {
+            let wires = graph.edges.iter().filter(|e| e.to == to);
+            wires.map(|e| e.slot + 1).max().unwrap_or(0)
+        }
+    };
+    let wire = Edge {
+        from: PortRef::new(id, fit.from),
+        to,
+        slot,
+    };
+    ops.push(GraphOp::Connect(wire.clone()));
+    let mut patch = GraphPatch { ops };
+    let mut message = None;
+    if connect_all {
+        // with the wire to `next` in the patch, a source after the new node makes a loop and is
+        // not taken
+        let (wires, text) = wiring::complete(graph, registry, &patch, id, &start);
+        patch.ops.extend(wires.into_iter().map(GraphOp::Connect));
+        message = text;
+    }
+    Some(InsertPlan {
+        tx: Transaction::new(format!("Add {}", spec.label)).with(Edit::Graph(patch)),
+        id,
+        wired: Some(wire),
+        message,
+    })
 }
 
 /// Builds a preset's chain for a document: nodes with ids from `doc.next_id`, stages wired in
@@ -316,36 +317,20 @@ pub struct NodePresets(pub Vec<NodePreset>);
 /// Heading of the presets group.
 pub const PRESETS_GROUP: &str = "Presets";
 
-/// How well `query` matches a preset, on the scale of [`score`]: label 1000 / 800 / 600 / 400,
-/// the word "preset" or the group 200, help text 100, letters in order 50.
+/// How well `query` matches a preset, with the score of all node lists ([`find::score`]). Its
+/// groups are its category and "Presets"; a query with the word "preset" lists every preset.
 pub fn preset_score(p: &NodePreset, query: &str) -> Option<u32> {
-    let q = query.trim().to_lowercase();
-    if q.is_empty() {
-        return Some(0);
-    }
-    let label = p.label.to_lowercase();
-    let base = if label == q {
-        1000
-    } else if label.starts_with(&q) {
-        800
-    } else if label.split_whitespace().any(|w| w.starts_with(&q)) {
-        600
-    } else if label.contains(&q) {
-        400
-    } else if "preset".contains(&q)
-        || q.contains("preset")
-        || group_label(p.category).to_lowercase().contains(&q)
-    {
-        200
-    } else if p.help.to_lowercase().contains(&q) {
-        100
-    } else if subsequence(&q, &label) {
-        50
-    } else {
-        return None;
+    let category = group_label(p.category);
+    let words = Words {
+        label: p.label,
+        id: "",
+        groups: &[&category, PRESETS_GROUP],
+        help: p.help,
     };
-    let short = 64u32.saturating_sub(label.chars().count().min(64) as u32);
-    Some(base + short)
+    find::score(&words, query).or_else(|| {
+        let named = query.to_lowercase().contains("preset");
+        named.then_some(200)
+    })
 }
 
 /// The presets matching `query`, best first (indices into `presets`).
@@ -420,6 +405,8 @@ pub fn plan_preset(
 
 #[cfg(test)]
 mod tests {
+    use terrane_app_core::guide::find::Finder;
+
     use super::*;
 
     fn reg() -> Registry {
@@ -433,7 +420,7 @@ mod tests {
         // the weather pack writes "Weather": it belongs under "Wind and snow", not a grey group
         assert_eq!(category("Weather"), Some(Category::SnowSand));
         assert_eq!(group_label("Weather"), "Wind and snow");
-        assert_eq!(group_rank("Weather"), group_rank("aeolian"));
+        assert_eq!(category("Weather"), category("aeolian"));
         assert_eq!(category("LANDFORM"), Some(Category::Landform));
         assert_eq!(group_label("Compose"), "Compose");
     }
@@ -540,24 +527,26 @@ mod tests {
         let r = reg();
         let e = entries(&r);
         assert_eq!(e.len(), r.len());
-        let hits = search(&e, "blur");
-        assert_eq!(hits[0].type_id(), "trial.blur");
-        let hits = search(&e, "trial noise");
-        assert_eq!(hits[0].type_id(), "trial.noise");
+        let g = GraphDoc::default();
+        let search = |query: &str| {
+            let finder = Finder::of_field(Scene::new(&r, &g, None), query);
+            finder.search(e.iter().map(|e| e.spec))
+        };
+        assert_eq!(search("blur")[0].type_id, "trial.blur");
+        assert_eq!(search("trial noise")[0].type_id, "trial.noise");
         // an exact label wins over a prefix
-        let hits = search(&e, "Trial Place");
-        assert_eq!(hits[0].type_id(), "trial.place");
-        assert!(search(&e, "zzzz-nothing").is_empty());
+        assert_eq!(search("Trial Place")[0].type_id, "trial.place");
+        assert!(search("zzzz-nothing").is_empty());
         // empty query lists everything
-        assert_eq!(search(&e, "  ").len(), e.len());
+        assert_eq!(search("  ").len(), e.len());
         // type id and fuzzy
         assert!(
-            search(&e, "trial.thermal")
+            search("trial.thermal")
                 .iter()
-                .any(|x| x.type_id() == "trial.thermal")
+                .any(|x| x.type_id == "trial.thermal")
         );
-        assert!(subsequence("tnz", "trial noise z"));
-        assert!(!subsequence("zt", "trial"));
+        assert!(find::subsequence("tnz", "trial noise z"));
+        assert!(!find::subsequence("zt", "trial"));
     }
 
     #[test]
@@ -569,6 +558,7 @@ mod tests {
             .find(|x| x.type_id() == "trial.blur")
             .copied()
             .unwrap();
+        let score = |e: &LibraryEntry, q: &str| find::score_node(Catalog::builtin(), e.spec, q);
         let s = |q: &str| score(&blur, q).unwrap() / 50 * 50;
         assert!(score(&blur, "trial blur").unwrap() > score(&blur, "trial b").unwrap());
         assert!(s("trial b") > s("blu"));
@@ -578,23 +568,105 @@ mod tests {
     }
 
     #[test]
-    fn groups_put_known_categories_first() {
-        let r = reg();
-        let g = groups(&entries(&r));
-        assert_eq!(g.len(), 1);
-        assert_eq!(g[0].0, "Trial");
-        let labels: Vec<&str> = g[0].1.iter().map(|e| e.label()).collect();
-        let mut sorted = labels.clone();
-        sorted.sort();
-        assert_eq!(labels, sorted);
+    fn categories_have_a_name_and_nodes_a_function_group() {
         assert_eq!(group_label("erosion"), "Erosion");
         assert_eq!(group_label("snow"), "Wind and snow");
         assert_eq!(group_label("rock_layers"), "Rock layers");
         assert_eq!(sentence_case(""), "");
-        assert!(group_rank("landform") < group_rank("output"));
-        assert!(group_rank("output") < group_rank("aaa-unknown"));
         assert_eq!(category("path"), Some(Category::RoutePath));
         assert_eq!(category("trial"), None);
+        let mut r = Registry::new();
+        terrane_nodes::register_all(&mut r);
+        let group = |id: &str| {
+            let spec = r.spec(id).unwrap();
+            LibraryEntry { spec }.group()
+        };
+        assert_eq!(group("landform.landform"), "Make ground");
+        assert_eq!(group("erosion.hydraulic_erosion"), "Erosion and rock");
+    }
+
+    /// Noise, Landform and Hydraulic Erosion in a chain (nodes 0 to 2).
+    fn chain() -> (Registry, terrane_app_core::state::document::Document) {
+        let mut r = Registry::new();
+        terrane_nodes::register_all(&mut r);
+        let mut doc = terrane_app_core::state::document::Document::default();
+        let mut last = None;
+        for id in [
+            "basic.noise",
+            "landform.landform",
+            "erosion.hydraulic_erosion",
+        ] {
+            let g = &doc.project.graph;
+            let plan = plan_insert(g, &r, r.spec(id).unwrap(), last, None, true);
+            last = Some(plan.id);
+            plan.tx.apply(&mut doc).unwrap();
+        }
+        assert_eq!(doc.project.graph.edges.len(), 2);
+        (r, doc)
+    }
+
+    #[test]
+    fn a_node_before_the_selected_one_goes_into_its_main_wire() {
+        let (r, mut doc) = chain();
+        let hydraulic = NodeId(2);
+        let g = &doc.project.graph;
+        let fits = find::before(&Scene::new(&r, g, Some(hydraulic)));
+        let fit = fits.iter().find(|f| f.type_id == "basic.blur").unwrap();
+        assert!(fit.wire.is_some());
+        let blur = r.spec("basic.blur").unwrap();
+        let plan = plan_before(g, &r, blur, hydraulic, fit, None, true).unwrap();
+        let new = plan.id;
+        let undo = plan.tx.apply(&mut doc).unwrap();
+        assert_eq!(undo.len(), 1, "one step");
+        let g = &doc.project.graph;
+        // Landform, Blur, Hydraulic Erosion: one wire more
+        assert_eq!(g.edges.len(), 3);
+        assert_eq!(g.incoming(new)[0].from.node, NodeId(1));
+        let height = g.incoming(hydraulic);
+        assert_eq!(height.len(), 1);
+        assert_eq!(height[0].from, PortRef::new(new, "height"));
+        // the cards stand 240 apart, so the new one is below Landform
+        let (up, at) = (g.nodes[&NodeId(1)].pos, g.nodes[&new].pos);
+        assert_eq!(at, [up[0], up[1] + BELOW_STEP]);
+        // one undo step brings the old wire back
+        undo[0].apply(&mut doc).unwrap();
+        assert_eq!(doc.project.graph.edges.len(), 2);
+        assert_eq!(
+            doc.project.graph.incoming(hydraulic)[0].from.node,
+            NodeId(1)
+        );
+    }
+
+    #[test]
+    fn each_node_of_after_and_before_gets_a_wire_and_no_loop() {
+        let (r, doc) = chain();
+        let g = &doc.project.graph;
+        for sel in [NodeId(0), NodeId(1), NodeId(2)] {
+            let scene = Scene::new(&r, g, Some(sel));
+            let after = find::after(&scene);
+            let before = find::before(&scene);
+            assert!(!after.is_empty());
+            for fit in after {
+                let spec = r.spec(fit.type_id).unwrap();
+                let link = Some((fit.from, fit.to));
+                let plan = plan_after(g, &r, spec, Some(sel), link, None, true);
+                assert!(plan.wired.is_some(), "{fit:?}");
+                let mut doc = doc.clone();
+                plan.tx
+                    .apply(&mut doc)
+                    .unwrap_or_else(|e| panic!("{fit:?}: {e}"));
+            }
+            for fit in before {
+                let spec = r.spec(fit.type_id).unwrap();
+                let plan = plan_before(g, &r, spec, sel, &fit, None, true).expect("a place");
+                let mut doc = doc.clone();
+                plan.tx
+                    .apply(&mut doc)
+                    .unwrap_or_else(|e| panic!("{fit:?}: {e}"));
+                let wire = plan.wired.unwrap();
+                assert!(doc.project.graph.edges.contains(&wire), "{fit:?}");
+            }
+        }
     }
 
     #[test]
@@ -670,6 +742,6 @@ mod tests {
         assert_eq!(link(noise, masks), None);
         assert_eq!(link(masks, noise), None, "no inputs");
         let e = LibraryEntry { spec: noise };
-        assert_eq!(e.group(), "Trial");
+        assert_eq!(e.group(), "Other");
     }
 }

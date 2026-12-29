@@ -481,6 +481,7 @@ pub const ACTIONS: &[ActionInfo] = &[
         "Search the node library.",
     ),
     a("window.nodes", "Nodes", W, "Sidebar: node library."),
+    x("library.filter", "Filter", "Filter the node list."),
     a("window.templates", "Templates", W, "Sidebar: templates."),
     a("window.colors", "Colors", W, "Sidebar: colour library."),
     a("window.outline", "Outline", W, "Sidebar: node list."),
@@ -948,6 +949,9 @@ pub enum Action {
     // Window
     CommandPalette,
     LibrarySearch,
+    /// Set the filters of the node list from search words such as `map:3d in:mask` (argument
+    /// `words`); no words take all filters away.
+    LibraryFilter(String),
     SidebarTab(&'static str),
     InspectorTab(&'static str),
     // Help
@@ -1076,6 +1080,7 @@ impl Action {
             OpenBuildFolder => "build.open_folder",
             CommandPalette => "window.command_palette",
             LibrarySearch => "window.library_search",
+            LibraryFilter(_) => "library.filter",
             SidebarTab(t) => match *t {
                 "templates" => "window.templates",
                 "colors" => "window.colors",
@@ -1285,6 +1290,7 @@ impl Action {
             "build.open_folder" => OpenBuildFolder,
             "window.command_palette" => CommandPalette,
             "window.library_search" => LibrarySearch,
+            "library.filter" => LibraryFilter(opt_string("words").unwrap_or_default()),
             "window.nodes" => SidebarTab("nodes"),
             "window.templates" => SidebarTab("templates"),
             "window.colors" => SidebarTab("colors"),
@@ -1408,6 +1414,7 @@ mod tests {
             ("terrain.preview_res", json!({"res": 512})),
             ("help.start_lesson", json!({"lesson": "first-terrain"})),
             ("help.node_reference", json!({"type_id": "basic.noise"})),
+            ("library.filter", json!({"words": "map:3d in:mask"})),
             ("tutorial.next", Value::Null),
             ("tutorial.close", Value::Null),
             (

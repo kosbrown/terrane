@@ -86,7 +86,7 @@ pub fn owner_panel(a: &Action) -> Option<PanelId> {
         Frame | TopView | ToggleProjection | ToggleGlobe | CameraPreset(_) | ToggleLayer(_)
         | ReferenceOverlay | Variations => "viewport",
         Render => "render",
-        AddNodeDialog | LibrarySearch => "sidebar",
+        AddNodeDialog | LibrarySearch | LibraryFilter(_) => "sidebar",
         Build | CancelBuild | BuildPlan | OpenBuildFolder => "build",
         Settings => "settings",
         NodeHelp | NodeReference(_) | Shortcuts | About => "help",

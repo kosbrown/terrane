@@ -906,6 +906,8 @@ pub struct Finder<'a> {
     /// then waits and lets every node through).
     fits: Option<Vec<Fit>>,
     ready: Option<BTreeSet<&'static str>>,
+    /// A filter word has no such value, so no node matches.
+    unknown: bool,
 }
 
 impl<'a> Finder<'a> {
@@ -931,14 +933,19 @@ impl<'a> Finder<'a> {
             filter,
             fits,
             ready,
+            unknown: false,
         }
     }
 
     /// A finder for a search field: its filter words and its text. Used where the words stay in
-    /// the field (quick-add, the stack).
+    /// the field (quick-add, the stack). A wrong filter word finds nothing there: Enter must not
+    /// add a node that the user did not ask for.
     pub fn of_field(scene: Scene<'a>, field: &str) -> Self {
         let q = parse(scene.catalog, scene.registry, field);
-        Self::new(scene, q.filter, &q.text, None)
+        Self {
+            unknown: !q.unknown.is_empty(),
+            ..Self::new(scene, q.filter, &q.text, None)
+        }
     }
 
     /// True when `spec` matches all filters. The text does not count.
@@ -949,11 +956,12 @@ impl<'a> Finder<'a> {
     fn matches_without(&self, spec: &NodeSpec, skip: Option<Field>) -> bool {
         let f = &self.filter;
         let pack = f.pack.as_deref();
-        Field::ALL
-            .into_iter()
-            .filter(|x| Some(*x) != skip)
-            .filter_map(|x| Some((x, f.get(x)?)))
-            .all(|(x, i)| x.matches(self.scene.catalog, spec, i))
+        !self.unknown
+            && Field::ALL
+                .into_iter()
+                .filter(|x| Some(*x) != skip)
+                .filter_map(|x| Some((x, f.get(x)?)))
+                .all(|(x, i)| x.matches(self.scene.catalog, spec, i))
             && pack.is_none_or(|p| pack_of(spec.type_id).starts_with(p))
             && self.ready.as_ref().is_none_or(|r| r.contains(spec.type_id))
             && self
@@ -985,6 +993,15 @@ impl<'a> Finder<'a> {
                 .then(x.type_id.cmp(y.type_id))
         });
         found.into_iter().map(|(_, s)| s).collect()
+    }
+
+    pub fn catalog(&self) -> &'a Catalog {
+        self.scene.catalog
+    }
+
+    /// Which side of the selected node the list is for.
+    pub fn side(&self) -> Fits {
+        self.filter.fits
     }
 
     /// The ports for `type_id` while After or Before is on.

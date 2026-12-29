@@ -14,11 +14,19 @@ All notable changes to Terrane are in this file. The format follows
   a node that the click adds with its wire. A dotted line shows each suggested wire. Hold the pointer over a button to
   see its wire more clearly, or over a port to see the wires of that port only. Each click is one
   undo step. The same entries are in the menu of the card.
+- **Filters for the node list.** The Filter button beside the search field finds nodes by graph
+  type, function, use, inputs, outputs and needs. After and Before show the nodes that fit the
+  selected node, and add a node with its wire. "Ready in this graph" shows the nodes whose
+  required inputs have a source. Search words such as `map:3d` or `out:mask` do the same, also in
+  quick-add and in the Node guide.
 - Every node type now has a next step. Before, some node types had none, for example Plane. An
   Output with a wire offers "Open Build tab".
 
 ### Changed
 
+- **Eight groups in the node list.** Groups such as "Make ground" and "Erosion and rock" take the
+  place of the 20 headings. They are closed at the start. The Node guide has the same groups, and
+  all node searches now give the same order.
 - **A new node comes into view with its suggestions.** The graph moves, if necessary, so that you
   see the new card and the buttons under it.
 - An Output that you add after a color, a mask or points writes that input. Before, it wrote

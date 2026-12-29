@@ -347,6 +347,29 @@ fn the_headings_follow_the_filter() {
     assert!(titles("after:selected map:3d in:vector out:path use:snow").is_empty());
 }
 
+/// The search of the Node guide before it used this module: each node by its label, category,
+/// type id and tags, in any case.
+#[test]
+fn a_search_finds_label_category_type_id_and_tags() {
+    let reg = registry();
+    let g = GraphDoc::default();
+    let search = |query: &str| {
+        let finder = Finder::of_field(Scene::new(&reg, &g, None), query);
+        finder.search(reg.iter().map(|n| n.spec()))
+    };
+    assert_eq!(search("").len(), reg.len());
+    for spec in reg.iter().map(|n| n.spec()) {
+        let words = [spec.label, spec.category, spec.type_id];
+        for w in words.iter().chain(spec.tags) {
+            let found = search(&w.to_uppercase());
+            assert!(found.iter().any(|s| s.type_id == spec.type_id), "{w}");
+        }
+    }
+    assert!(search("no such node at all").is_empty());
+    // a filter word with a wrong value finds nothing where the words stay in the field
+    assert!(search("in:nothing-like-this").is_empty());
+}
+
 #[test]
 fn the_score_is_in_the_documented_order() {
     let groups = ["Masks and measures", "erosion"];

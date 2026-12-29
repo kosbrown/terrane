@@ -500,6 +500,30 @@ New keys of the probe `/panels/graph/hints`: `chips_place` (`row`, `column` or n
 `ghosts` (the dotted wires on the screen). A wire is written `<node>:out:<port>><node>:in:<port>`;
 a new node is written `+<type id>`. The key `chips` stays as it was: the type ids of Add next.
 
+## Groups and filters of the node list
+
+**Approved by the user with the plan of version 1.1.3.** The labels and help sentences of the
+groups, graph types and uses are in `assets/guide/catalog.json`.
+
+| Name | Where | Status |
+|---|---|---|
+| Make ground, Combine and edit, Erosion and rock, Water, weather and life, Masks and measures, Paths and roads, Color and light, Output and wires; Other (new) | headings of the Nodes tab and the Node guide, in place of the category headings; Other is for a node without an entry | approved |
+| Topographic map, 3D picture, Weather map, Life and civilization map, Planet or tile (new) | menu Graph type | approved |
+| Mountains and rock, Rivers and lakes, Coasts and islands, Deserts and canyons, Snow and ice, Plants, fields and roads, Imported terrain, Any terrain (new) | menu Used for | approved |
+| Filter, Graph type, Function, Used for, Inputs and outputs, Input, Output, Needs, Nothing, Two or more inputs, Fits the selected node, Off, After, Before, Ready in this graph, Clear filters, "<n> nodes" (new) | Filter button and its popover | approved |
+| "Select a node in the graph first.", "Each required input has a source in your graph.", "Nodes with this input", "Nodes with this output", "Search word: <word>" (new) | texts and hover texts of the popover | approved |
+| "After <node>", "Before <node>", "After: no node", "Before: no node", "Input: <kind>", "Output: <kind>", "Needs: <kind>", "Remove filter <name>" (new) | chips and their accessible names | approved |
+| Main nodes, Optional nodes, Usual next, Usual before, Other nodes that fit (new) | headings of a filtered list | approved |
+| "No node matches", "Remove a filter to see more nodes.", "Enter adds the filter", "No filter has this name." (new) | empty list and the line under the search field | approved |
+| "Needs: <inputs>.", "Needs: a Send node." (new) | help card of the Nodes tab | approved |
+| Any; "1 node" (new) | first entry of each menu; the count for one node | proposed |
+
+Search words of the Nodes tab, the Node guide, quick-add and the stack: `map:`, `fn:`, `use:`,
+`in:`, `out:`, `needs:`, `pack:`, `after:selected`, `before:selected`, `ready:yes`. A value is a
+menu label in lower case with hyphens; its start is enough (`map:3d`). Action id
+`library.filter` (argument `words`). Probe keys `/panels/sidebar/nodes/filters` and
+`/panels/help/filters` (`words`, `count`, `chips`, `matches`, `open`, `menu`, `paused`).
+
 ## Words for a failed node
 
 The user approved these words on 2026-12-27 ("Approve words and plan"). The texts are in

@@ -27,6 +27,7 @@ pub mod export_color;
 pub mod generate_flow;
 pub mod import_flow;
 pub mod library;
+pub mod library_filter;
 pub mod nodes_tab;
 pub mod outline;
 pub mod overlays;

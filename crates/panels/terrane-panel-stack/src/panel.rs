@@ -18,6 +18,7 @@ use serde_json::json;
 use terrane_app_core::action::Action;
 use terrane_app_core::automation::ScriptProbes;
 use terrane_app_core::engine_bridge::NodeState;
+use terrane_app_core::guide::find::{Finder, Scene};
 use terrane_app_core::panel::{AppCtx, Panel, PanelId, Slot};
 use terrane_app_core::state::AppState;
 use terrane_core::error::NodeError;
@@ -781,9 +782,10 @@ impl StackPanel {
             AddAt::Above => Place::Above(k),
             AddAt::Below => Place::Below(k),
         };
-        let mut list: Vec<(u8, &'static NodeSpec)> = ops::addable(g, reg, &s, place)
+        let finder = Finder::of_field(Scene::new(reg, g, Some(pk.anchor)), &pk.query);
+        let mut list: Vec<_> = ops::addable(g, reg, &s, place)
             .into_iter()
-            .filter_map(|sp| quick_add::rank(sp, &pk.query).map(|r| (r, sp)))
+            .filter_map(|sp| quick_add::rank(&finder, sp).map(|r| (r, sp)))
             .collect();
         list.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.label.cmp(b.1.label)));
         let list: Vec<_> = list.into_iter().map(|(_, sp)| sp).collect();

@@ -4,7 +4,8 @@
 //! opens Settings on its Shortcuts page.
 //!
 //! The Node guide (Guide 2, design `docs/dev/guide2/design.md` part D) has a searchable list of
-//! every registered node under the headings of the Nodes tab and one page per node: what it does, the nodes it usually
+//! every registered node under the function groups of the Nodes tab, with the same search, search
+//! words and Filter button, and one page per node: what it does, the nodes it usually
 //! comes after and goes before, the tips of its docs page, its inputs and outputs with their
 //! kinds, its main settings, and a button that opens its example project. The page content comes
 //! from `terrane_app_core::guide::pages`; this module only draws it.
@@ -14,15 +15,16 @@ use serde_json::json;
 use terrane_app_core::action::Action;
 use terrane_app_core::automation::probes::ScriptProbes;
 use terrane_app_core::dispatch::Forwarded;
+use terrane_app_core::guide::catalog::Catalog;
 use terrane_app_core::guide::chains::Chains;
-use terrane_app_core::guide::pages::{
-    self, ChainStep, GuidePage, NodeDocs, PackGroup, PortLine, SettingLine,
-};
+use terrane_app_core::guide::find::{self, Finder, Scene};
+use terrane_app_core::guide::pages::{self, ChainStep, GuidePage, NodeDocs, PortLine, SettingLine};
 use terrane_app_core::panel::{AppCtx, Panel, PanelId, Slot};
-use terrane_core::registry::Registry;
+use terrane_app_core::state::AppState;
+use terrane_core::spec::NodeSpec;
 use terrane_panel_graph::canvas::paint_port;
 use terrane_panel_graph::model::{kind_color, shape};
-use terrane_panel_sidebar::library::{self, LibraryEntry};
+use terrane_panel_sidebar::library_filter::{FilterBar, FilterView};
 use terrane_panel_sidebar::statusbar::SettingsPage;
 use terrane_ui_kit::fonts::TextRole;
 use terrane_ui_kit::hit::{HitEntry, HitRegistry, HitRole};
@@ -88,6 +90,12 @@ pub struct HelpPanel {
     reference_open: bool,
     about_open: bool,
     query: String,
+    /// The filters with their button and chips.
+    bar: FilterBar,
+    /// The nodes that match the filters, last frame.
+    matches: usize,
+    /// The search field had the focus last frame.
+    search_focused: bool,
     /// The node type shown in the guide.
     current: Option<String>,
     /// The node type whose list row was last scrolled into view.
@@ -99,13 +107,24 @@ impl HelpPanel {
         Self::default()
     }
 
-    /// Open the Node guide, on `type_id` when given.
-    pub fn open_reference(&mut self, type_id: Option<String>) {
+    /// Open the Node guide, on `type_id` when given. The search is cleared then, so that the list
+    /// has the row of the node. The filters are cleared only when they leave this node out.
+    pub fn open_reference(&mut self, type_id: Option<String>, app: &AppState) {
         self.reference_open = true;
-        if type_id.is_some() {
-            self.current = type_id;
-            self.query.clear();
+        if let Some(id) = type_id {
+            self.show_node(id, app);
         }
+    }
+
+    fn show_node(&mut self, type_id: String, app: &AppState) {
+        self.query.clear();
+        let scene = scene_of(app);
+        let finder = Finder::new(scene, self.bar.filter.clone(), "", None);
+        let listed = app.registry().spec(&type_id).map(|s| finder.matches(s));
+        if listed == Some(false) {
+            self.bar.filter = find::NodeFilter::default();
+        }
+        self.current = Some(type_id);
     }
 
     fn take_actions(&mut self, cx: &mut AppCtx<'_>) {
@@ -114,10 +133,10 @@ impl HelpPanel {
                 continue;
             };
             match f.action {
-                Action::NodeReference(type_id) => self.open_reference(type_id),
+                Action::NodeReference(type_id) => self.open_reference(type_id, cx.app),
                 Action::NodeHelp => {
                     let selected = selected_type(cx);
-                    self.open_reference(selected);
+                    self.open_reference(selected, cx.app);
                 }
                 Action::About => self.about_open = true,
                 Action::Shortcuts => {
@@ -130,61 +149,114 @@ impl HelpPanel {
     }
 
     /// The Node guide window; returns an action that a page asked for (Open example).
-    fn reference_window(&mut self, ctx: &Context, reg: &Registry) -> Option<Action> {
+    fn reference_window(&mut self, ctx: &Context, app: &AppState) -> Option<Action> {
         let window = DialogWindow {
             title: REFERENCE_TITLE,
             pane: "node_reference",
             width: REFERENCE_WIDTH,
             max_height: MAX_HEIGHT,
         };
-        let mut asked = None;
-        let r = window.show(ctx, |ui| {
-            ui.add(
+        let mut ask = None;
+        let r = window.show(ctx, |ui| ask = self.reference_body(ui, app));
+        if r.closed {
+            self.reference_open = false;
+            self.bar.close();
+        }
+        match ask? {
+            PageAsk::Open(type_id) => {
+                self.show_node(type_id, app);
+                None
+            }
+            PageAsk::Example(path) => Some(Action::Open(path)),
+        }
+    }
+
+    fn reference_body(&mut self, ui: &mut Ui, app: &AppState) -> Option<PageAsk> {
+        let reg = app.registry();
+        let catalog = Catalog::builtin();
+        // before the window reads Escape: the popover closes first
+        self.bar.take_keys(ui);
+        if self.search_focused && self.query.is_empty() {
+            self.bar.backspace(ui);
+        }
+        let scene = scene_of(app);
+        let selected = scene.selected_name();
+        let typed = find::parse(catalog, reg, &self.query);
+        let active = self.bar.active(&typed);
+        let filtered = !active.is_off();
+        let ready = self.bar.ready_types(&scene, active.ready).cloned();
+        let finder = Finder::new(scene, active, &typed.text, ready.as_ref());
+        let all: Vec<&'static NodeSpec> = reg.iter().map(|n| n.spec()).collect();
+        self.matches = all.iter().filter(|s| finder.matches(s)).count();
+
+        let top = ui.cursor().top();
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = GAP;
+            let r = ui.add(
                 SearchField::new(&mut self.query, "Find a node")
                     .label(SEARCH_LABEL)
                     .width(LIST_WIDTH),
             );
-            let groups = by_category(pages::search(reg, &self.query));
-            let Some(first) = groups.first().and_then(|(_, e)| e.first()).map(|e| e.spec) else {
+            // a single-line field gives the focus up on Enter
+            let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            self.bar.take_words(catalog, reg, &mut self.query, enter);
+            if enter {
+                r.request_focus();
+            }
+            self.search_focused = r.has_focus() || enter;
+            let view = FilterView {
+                catalog,
+                finder: &finder,
+                specs: &all,
+                selected,
+            };
+            self.bar.button(ui, &view);
+        });
+        if let Some(text) = self.bar.hint(&typed) {
+            caption_text(ui, text);
+        }
+        self.bar.chips(ui, catalog, selected);
+
+        let groups = list_groups(&finder, &all, &typed.text);
+        let Some(first) = groups.first().and_then(|(_, specs)| specs.first()) else {
+            if filtered {
+                if self.bar.no_match(ui) {
+                    self.query.clear();
+                }
+            } else {
                 EmptyState::new(
                     Icon::Search,
                     "No matching nodes",
                     "Try another word, or clear the search.",
                 )
                 .show(ui);
-                return;
-            };
-            let shown = self
-                .current
-                .as_deref()
-                .and_then(|id| reg.spec(id))
-                .unwrap_or(first);
-            let page = pages::page(shown, reg, Chains::builtin(), NodeDocs::builtin());
-            let reveal = self.revealed.as_deref() != Some(shown.type_id);
-            ui.horizontal_top(|ui| {
-                column(ui, "terrane-reference-list", LIST_WIDTH, |ui| {
-                    if node_list(ui, &groups, shown.type_id, reveal, &mut self.current) {
-                        self.revealed = Some(shown.type_id.to_string());
-                    }
-                });
-                ui.separator();
-                let rest = ui.available_width();
-                // one scroll position per page: a new page starts at its top
-                let page_id = ("terrane-reference-page", shown.type_id);
-                column(ui, page_id, rest, |ui| match node_page(ui, &page) {
-                    Some(PageAsk::Open(type_id)) => {
-                        self.current = Some(type_id);
-                        self.query.clear();
-                    }
-                    Some(PageAsk::Example(path)) => asked = Some(Action::Open(path)),
-                    None => {}
-                });
+            }
+            return None;
+        };
+        let shown = self
+            .current
+            .as_deref()
+            .and_then(|id| reg.spec(id))
+            .unwrap_or(first);
+        let page = pages::page(shown, reg, Chains::builtin(), NodeDocs::builtin());
+        let reveal = self.revealed.as_deref() != Some(shown.type_id);
+        // the chips take their height from the columns: the window keeps its size
+        let used = ui.cursor().top() - top;
+        let height = COLUMN_HEIGHT.min(MAX_HEIGHT - used - GAP).max(120.0);
+        let mut ask = None;
+        ui.horizontal_top(|ui| {
+            column(ui, "terrane-reference-list", LIST_WIDTH, height, |ui| {
+                if node_list(ui, &groups, shown.type_id, reveal, &mut self.current) {
+                    self.revealed = Some(shown.type_id.to_string());
+                }
             });
+            ui.separator();
+            let rest = ui.available_width();
+            // one scroll position per page: a new page starts at its top
+            let page_id = ("terrane-reference-page", shown.type_id);
+            column(ui, page_id, rest, height, |ui| ask = node_page(ui, &page));
         });
-        if r.closed {
-            self.reference_open = false;
-        }
-        asked
+        ask
     }
 
     /// The About window; true when its Check for updates button was pressed.
@@ -220,8 +292,7 @@ impl Panel for HelpPanel {
     fn tick(&mut self, ctx: &Context, cx: &mut AppCtx<'_>) {
         self.take_actions(cx);
         if self.reference_open {
-            let reg = cx.app.registry().clone();
-            if let Some(a) = self.reference_window(ctx, &reg) {
+            if let Some(a) = self.reference_window(ctx, cx.app) {
                 cx.app.queue(a);
             }
         }
@@ -232,6 +303,10 @@ impl Panel for HelpPanel {
             .current
             .as_deref()
             .is_some_and(|id| pages::example_path(id).is_some());
+        let scene = scene_of(cx.app);
+        let filters = self
+            .bar
+            .probe(Catalog::builtin(), scene.selected_name(), self.matches);
         cx.ext.get_or_default::<ScriptProbes>().set(
             "help",
             json!({
@@ -239,6 +314,7 @@ impl Panel for HelpPanel {
                 "about": self.about_open,
                 "node": self.current,
                 "query": self.query,
+                "filters": filters,
                 "example": example,
             }),
         );
@@ -254,18 +330,19 @@ enum PageAsk {
     Example(std::path::PathBuf),
 }
 
-/// A column of `width` that scrolls on its own.
+/// A column of `width` and `height` that scrolls on its own.
 fn column(
     ui: &mut Ui,
     id: impl std::hash::Hash + std::fmt::Debug,
     width: f32,
+    height: f32,
     body: impl FnOnce(&mut Ui),
 ) {
     ui.vertical(|ui| {
         ui.set_width(width);
         egui::ScrollArea::vertical()
             .id_salt(id)
-            .max_height(COLUMN_HEIGHT)
+            .max_height(height)
             .auto_shrink([false, false])
             .show(ui, body);
     });
@@ -283,15 +360,28 @@ fn selected_type(cx: &AppCtx<'_>) -> Option<String> {
         .map(|n| n.type_id.clone())
 }
 
-/// The found nodes under the headings of the Nodes tab ("Wind and snow"), in its order, so that
-/// the guide and the sidebar group the nodes in the same way.
-fn by_category(found: Vec<PackGroup>) -> Vec<(String, Vec<LibraryEntry>)> {
-    let entries: Vec<LibraryEntry> = found
-        .into_iter()
-        .flat_map(|g| g.specs)
-        .map(|spec| LibraryEntry { spec })
-        .collect();
-    library::groups(&entries)
+/// The graph of the document with its selected node.
+fn scene_of(app: &AppState) -> Scene<'_> {
+    let graph = &app.doc.project.graph;
+    Scene::new(app.registry(), graph, app.selection.primary())
+}
+
+/// The found nodes with their headings, the same as in the Nodes tab: the function groups, or
+/// one list with the best node first when the user typed a text.
+fn list_groups(
+    finder: &Finder<'_>,
+    all: &[&'static NodeSpec],
+    text: &str,
+) -> Vec<(String, Vec<&'static NodeSpec>)> {
+    if text.is_empty() {
+        let groups = finder.groups(all).into_iter();
+        return groups.map(|g| (g.title, g.specs)).collect();
+    }
+    let found = finder.search(all.iter().copied());
+    if found.is_empty() {
+        return Vec::new();
+    }
+    vec![(format!("{} results", found.len()), found)]
 }
 
 /// The list of nodes, grouped as in the Nodes tab; a click shows the node. With `reveal`, the row of the
@@ -300,15 +390,15 @@ fn by_category(found: Vec<PackGroup>) -> Vec<(String, Vec<LibraryEntry>)> {
 /// window's first frame only measures its size and does not scroll.
 fn node_list(
     ui: &mut Ui,
-    groups: &[(String, Vec<LibraryEntry>)],
+    groups: &[(String, Vec<&'static NodeSpec>)],
     shown: &str,
     reveal: bool,
     current: &mut Option<String>,
 ) -> bool {
     let mut in_view = false;
-    for (heading, entries) in groups {
+    for (heading, specs) in groups {
         section_header(ui, heading);
-        for s in entries.iter().map(|e| e.spec) {
+        for s in specs {
             let is_shown = s.type_id == shown;
             let r = list_row(ui, s.label, is_shown);
             if is_shown {
@@ -359,9 +449,10 @@ fn list_row(ui: &mut Ui, label: &str, selected: bool) -> egui::Response {
 }
 
 /// Register the part of a row that its scroll column shows, so that scripts and tests click
-/// only what is on the screen. A row that is scrolled out of view is not registered.
+/// only what is on the screen. A row that is scrolled out of view, or that shows only a strip at
+/// the edge of the column, is not registered.
 fn register_visible(ui: &Ui, entry: HitEntry, r: &egui::Response) {
-    if r.interact_rect.is_positive() {
+    if r.interact_rect.is_positive() && r.interact_rect.height() >= metrics::MIN_TARGET - 0.5 {
         HitRegistry::register(
             ui.ctx(),
             HitEntry {
@@ -382,7 +473,7 @@ fn node_page(ui: &mut Ui, p: &GuidePage) -> Option<PageAsk> {
         TextRole::Caption
             .rich(&format!(
                 "{} \u{b7} {}",
-                library::group_label(p.category),
+                Catalog::builtin().group_label(p.type_id),
                 p.type_id
             ))
             .color(t.text_secondary),
@@ -569,45 +660,87 @@ fn about_body(ui: &mut Ui) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use terrane_core::registry::Registry;
+
     use super::*;
+
+    fn app() -> AppState {
+        let mut reg = Registry::new();
+        terrane_nodes::register_all(&mut reg);
+        AppState::new(std::sync::Arc::new(reg))
+    }
+
+    fn specs(app: &AppState) -> Vec<&'static NodeSpec> {
+        app.registry().iter().map(|n| n.spec()).collect()
+    }
 
     #[test]
     fn an_empty_registry_has_no_groups_and_the_licences_are_listed() {
-        let reg = Registry::new();
-        assert!(pages::search(&reg, "").is_empty());
+        let app = AppState::new(std::sync::Arc::new(Registry::new()));
+        let finder = Finder::of_field(scene_of(&app), "");
+        assert!(list_groups(&finder, &specs(&app), "").is_empty());
         assert_eq!(BUNDLED.len(), 3);
     }
 
     #[test]
     fn open_reference_shows_the_given_type_and_clears_the_search() {
+        let app = app();
         let mut h = HelpPanel::new();
         h.query = "rock".into();
-        h.open_reference(None);
+        h.open_reference(None, &app);
         assert!(h.reference_open);
         assert_eq!(h.query, "rock");
-        h.open_reference(Some("basic.noise".into()));
+        h.open_reference(Some("basic.noise".into()), &app);
         assert_eq!(h.current.as_deref(), Some("basic.noise"));
         assert!(h.query.is_empty());
     }
 
     #[test]
+    fn open_reference_keeps_the_filters_that_list_the_node() {
+        let app = app();
+        let filter = |words: &str| find::parse(Catalog::builtin(), app.registry(), words).filter;
+        let mut h = HelpPanel::new();
+        h.bar.filter = filter("fn:erosion");
+        h.open_reference(Some("erosion.hydraulic_erosion".into()), &app);
+        assert_eq!(h.bar.filter, filter("fn:erosion"));
+        h.open_reference(Some("basic.noise".into()), &app);
+        assert!(h.bar.filter.is_off(), "Noise is not an erosion node");
+    }
+
+    #[test]
     fn the_list_uses_the_headings_of_the_nodes_tab() {
-        let mut reg = Registry::new();
-        terrane_nodes::register_all(&mut reg);
-        let groups = by_category(pages::search(&reg, ""));
+        let app = app();
+        let all = specs(&app);
+        let finder = Finder::of_field(scene_of(&app), "");
+        let groups = list_groups(&finder, &all, "");
         let heading_of = |type_id: &str| {
             groups
                 .iter()
-                .find(|(_, e)| e.iter().any(|e| e.spec.type_id == type_id))
+                .find(|(_, v)| v.iter().any(|s| s.type_id == type_id))
                 .map(|(h, _)| h.as_str())
         };
-        assert_eq!(heading_of("aeolian.wind_sand"), Some("Wind and snow"));
-        assert_eq!(heading_of("ice.ice_flow"), Some("Wind and snow"));
-        assert_eq!(heading_of("landform.landform"), Some("Landform"));
+        let nature = Some("Water, weather and life");
+        assert_eq!(heading_of("aeolian.wind_sand"), nature);
+        assert_eq!(heading_of("ice.ice_flow"), nature);
+        assert_eq!(heading_of("landform.landform"), Some("Make ground"));
         let headings: Vec<&str> = groups.iter().map(|(h, _)| h.as_str()).collect();
-        assert_eq!(headings[0], "Landform", "in the order of the Nodes tab");
+        assert_eq!(headings[0], "Make ground", "in the order of the Nodes tab");
+        assert_eq!(headings.len(), 8, "{headings:?}");
         assert!(!headings.contains(&"aeolian"), "no pack ids: {headings:?}");
-        let total: usize = groups.iter().map(|(_, e)| e.len()).sum();
-        assert_eq!(total, reg.iter().count(), "every node once");
+        let total: usize = groups.iter().map(|(_, v)| v.len()).sum();
+        assert_eq!(total, all.len(), "every node once");
+    }
+
+    #[test]
+    fn a_typed_text_gives_one_list_in_the_order_of_the_nodes_tab() {
+        let app = app();
+        let all = specs(&app);
+        let finder = Finder::of_field(scene_of(&app), "erosion");
+        let groups = list_groups(&finder, &all, "erosion");
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].0, format!("{} results", groups[0].1.len()));
+        let found = finder.search(all.iter().copied());
+        let ids = |v: &[&NodeSpec]| v.iter().map(|s| s.type_id).collect::<Vec<_>>();
+        assert_eq!(ids(&groups[0].1), ids(&found));
     }
 }

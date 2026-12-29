@@ -8,7 +8,7 @@
 //! `##` heading before the marker to the next `##` heading. Its tips are the `- ` lines between
 //! [`TIPS_START`] and [`TIPS_END`] in that section (one ASD-STE100 sentence each).
 //!
-//! The pure functions here ([`page`], [`search`], [`kind_word`], [`kind_sentence`]) are drawn
+//! The pure functions here ([`page`], [`kind_word`], [`kind_sentence`]) are drawn
 //! by the Help window of the shell panel crate.
 
 use std::collections::BTreeMap;
@@ -422,45 +422,6 @@ fn step(reg: &Registry, c: &ChainLink, toward: Toward) -> Option<ChainStep> {
     })
 }
 
-/// The nodes of one pack in the guide's list.
-#[derive(Clone, Debug)]
-pub struct PackGroup {
-    pub pack: &'static str,
-    pub specs: Vec<&'static NodeSpec>,
-}
-
-/// Every registered node whose label, pack, category, type id or tags contain `query` (any
-/// case), grouped by pack. Packs and the nodes in a pack are sorted by name.
-pub fn search(reg: &Registry, query: &str) -> Vec<PackGroup> {
-    let q = query.trim().to_lowercase();
-    let mut specs: Vec<&'static NodeSpec> = reg
-        .iter()
-        .map(|n| n.spec())
-        .filter(|s| q.is_empty() || matches_query(s, &q))
-        .collect();
-    specs.sort_by_key(|s| (pack_of(s.type_id), s.label));
-    let mut groups: Vec<PackGroup> = Vec::new();
-    for s in specs {
-        let pack = pack_of(s.type_id);
-        match groups.last_mut() {
-            Some(g) if g.pack == pack => g.specs.push(s),
-            _ => groups.push(PackGroup {
-                pack,
-                specs: vec![s],
-            }),
-        }
-    }
-    groups
-}
-
-/// Whether a lower-case `query` is in the label, pack, category, type id or tags of `s`.
-pub fn matches_query(s: &NodeSpec, query: &str) -> bool {
-    [s.label, s.category, s.type_id]
-        .iter()
-        .chain(s.tags.iter())
-        .any(|t| t.to_lowercase().contains(query))
-}
-
 /// The example project of a node type, `<examples>/<type id>.terrane`, if it is there. The
 /// folder is `$TERRANE_ASSETS/examples`, else the first `assets/examples` above the program
 /// or the working folder.
@@ -688,25 +649,7 @@ Text.
     }
 
     #[test]
-    fn the_search_groups_by_pack_and_matches_label_category_type_id_and_tags() {
-        let reg = registry();
-        let all = search(&reg, "");
-        assert_eq!(all.len(), 21);
-        assert_eq!(all.iter().map(|g| g.specs.len()).sum::<usize>(), reg.len());
-        let packs: Vec<&str> = all.iter().map(|g| g.pack).collect();
-        let mut sorted = packs.clone();
-        sorted.sort_unstable();
-        assert_eq!(packs, sorted);
-        let erosion = search(&reg, "EROSION");
-        assert!(erosion.iter().any(|g| g.pack == "erosion"));
-        let tagged = search(&reg, "convert");
-        assert!(
-            tagged
-                .iter()
-                .flat_map(|g| &g.specs)
-                .any(|s| s.type_id == "basic.convert")
-        );
-        assert!(search(&reg, "no such node at all").is_empty());
+    fn the_pack_and_the_guide_label_come_from_the_node() {
         assert_eq!(pack_of("basic.noise"), "basic");
         assert_eq!(pack_of("nodot"), "nodot");
         assert_eq!(guide_label("Water Bodies"), "Node guide for Water Bodies");
