@@ -512,6 +512,11 @@ pub const ACTIONS: &[ActionInfo] = &[
         "Start a tutorial lesson: `lesson` (its id), optional `from_start`.",
     ),
     x(
+        "help.tour",
+        "Tour of all nodes",
+        "Start the tour of all nodes where it stopped, or at the node `type_id` (optional).",
+    ),
+    x(
         "tutorial.next",
         "Next step",
         "Go to the next step of the lesson.",
@@ -964,6 +969,8 @@ pub enum Action {
         lesson: String,
         from_start: bool,
     },
+    /// Start the tour of all nodes: at the node of this type, or where it stopped.
+    Tour(Option<String>),
     /// A button of the tutorial card.
     TutorialStep(TutorialStep),
     /// Ask GitHub for the newest version and show the answer.
@@ -1093,6 +1100,7 @@ impl Action {
             Welcome => "help.welcome",
             Tutorials => "help.tutorials",
             StartLesson { .. } => "help.start_lesson",
+            Tour(_) => "help.tour",
             TutorialStep(s) => match s {
                 self::TutorialStep::Next => "tutorial.next",
                 self::TutorialStep::Back => "tutorial.back",
@@ -1304,6 +1312,7 @@ impl Action {
                     .and_then(Value::as_bool)
                     .unwrap_or(false),
             },
+            "help.tour" => Tour(opt_string("type_id")),
             "tutorial.next" => TutorialStep(self::TutorialStep::Next),
             "tutorial.back" => TutorialStep(self::TutorialStep::Back),
             "tutorial.skip" => TutorialStep(self::TutorialStep::Skip),
@@ -1407,6 +1416,7 @@ mod tests {
             ("graph.run_action", json!({"node": 1, "action": "measure"})),
             ("terrain.preview_res", json!({"res": 512})),
             ("help.start_lesson", json!({"lesson": "first-terrain"})),
+            ("help.tour", json!({"type_id": "basic.noise"})),
             ("help.node_reference", json!({"type_id": "basic.noise"})),
             ("tutorial.next", Value::Null),
             ("tutorial.close", Value::Null),

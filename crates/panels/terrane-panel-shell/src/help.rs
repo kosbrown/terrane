@@ -4,10 +4,10 @@
 //! opens Settings on its Shortcuts page.
 //!
 //! The Node guide (Guide 2, design `docs/dev/guide2/design.md` part D) has a searchable list of
-//! every registered node under the headings of the Nodes tab and one page per node: what it does, the nodes it usually
-//! comes after and goes before, the tips of its docs page, its inputs and outputs with their
-//! kinds, its main settings, and a button that opens its example project. The page content comes
-//! from `terrane_app_core::guide::pages`; this module only draws it.
+//! every registered node under the headings of the Nodes tab and one page per node: the page of
+//! `terrane_panel_sidebar::guide_page` (the tour of all nodes shows the same page), the nodes it
+//! usually comes after and goes before, a button that opens its example project and a button that
+//! shows the node in the tour.
 
 use egui::{Context, Ui};
 use serde_json::json;
@@ -15,22 +15,26 @@ use terrane_app_core::action::Action;
 use terrane_app_core::automation::probes::ScriptProbes;
 use terrane_app_core::dispatch::Forwarded;
 use terrane_app_core::guide::chains::Chains;
-use terrane_app_core::guide::pages::{
-    self, ChainStep, GuidePage, NodeDocs, PackGroup, PortLine, SettingLine,
-};
+use terrane_app_core::guide::pages::{self, GuidePage, NodeDocs, PackGroup};
+use terrane_app_core::guide::tour::Tour;
 use terrane_app_core::panel::{AppCtx, Panel, PanelId, Slot};
+use terrane_app_core::state::AppState;
+use terrane_core::graph::{NodeDoc, NodeId};
+use terrane_core::params::Params;
 use terrane_core::registry::Registry;
-use terrane_panel_graph::canvas::paint_port;
-use terrane_panel_graph::model::{kind_color, shape};
+pub use terrane_panel_sidebar::guide_page::ALL_SETTINGS;
+use terrane_panel_sidebar::guide_page::{
+    GAP, NodePage, PageAsk, ROW_PADDING, block, body, caption_text, chain_row, follow_focus,
+    register_visible,
+};
 use terrane_panel_sidebar::library::{self, LibraryEntry};
 use terrane_panel_sidebar::statusbar::SettingsPage;
 use terrane_ui_kit::fonts::TextRole;
-use terrane_ui_kit::hit::{HitEntry, HitRegistry, HitRole};
+use terrane_ui_kit::hit::{HitEntry, HitRole};
 use terrane_ui_kit::icons::Icon;
 use terrane_ui_kit::theme::controls::{Button, focus_ring, section_header};
 use terrane_ui_kit::theme::tokens;
 use terrane_ui_kit::tokens::metrics;
-use terrane_ui_kit::widgets::disclosure::Disclosure;
 use terrane_ui_kit::widgets::empty_state::EmptyState;
 use terrane_ui_kit::widgets::search_field::SearchField;
 
@@ -48,8 +52,8 @@ pub const CHECK_UPDATES: &str = "Check for updates";
 pub const SEARCH_LABEL: &str = "Find in the node guide";
 /// Label of the button that opens the example project of the shown node.
 pub const OPEN_EXAMPLE: &str = "Open example";
-/// Disclosure of the settings that are not main settings.
-pub const ALL_SETTINGS: &str = "All settings";
+/// Button that starts the tour of all nodes at the shown node.
+pub const SHOW_IN_TOUR: &str = "Show in the tour";
 /// The line of a node that is in no common chain.
 pub const NO_CHAIN: &str = "No common chain.";
 
@@ -61,14 +65,6 @@ const REFERENCE_WIDTH: f32 = 720.0;
 const MAX_HEIGHT: f32 = 560.0;
 /// Height of the node list and of the node page in points (each scrolls on its own).
 const COLUMN_HEIGHT: f32 = 496.0;
-/// Left padding of a list row's text in points.
-const ROW_PADDING: f32 = 8.0;
-/// Radius of a port marker on a page, in points.
-const MARKER_RADIUS: f32 = 5.0;
-/// Width of the marker column of a port row, in points.
-const MARKER_WIDTH: f32 = 16.0;
-/// Space between the blocks of a page, in points (8 pt grid).
-const GAP: f32 = 8.0;
 /// Content width of the About window in points.
 const ABOUT_WIDTH: f32 = 420.0;
 
@@ -116,7 +112,7 @@ impl HelpPanel {
             match f.action {
                 Action::NodeReference(type_id) => self.open_reference(type_id),
                 Action::NodeHelp => {
-                    let selected = selected_type(cx);
+                    let selected = selected_node(cx.app).map(|(_, n)| n.type_id.clone());
                     self.open_reference(selected);
                 }
                 Action::About => self.about_open = true,
@@ -130,7 +126,12 @@ impl HelpPanel {
     }
 
     /// The Node guide window; returns an action that a page asked for (Open example).
-    fn reference_window(&mut self, ctx: &Context, reg: &Registry) -> Option<Action> {
+    fn reference_window(
+        &mut self,
+        ctx: &Context,
+        reg: &Registry,
+        selected: Option<(NodeId, &NodeDoc)>,
+    ) -> Option<Action> {
         let window = DialogWindow {
             title: REFERENCE_TITLE,
             pane: "node_reference",
@@ -171,13 +172,20 @@ impl HelpPanel {
                 let rest = ui.available_width();
                 // one scroll position per page: a new page starts at its top
                 let page_id = ("terrane-reference-page", shown.type_id);
-                column(ui, page_id, rest, |ui| match node_page(ui, &page) {
-                    Some(PageAsk::Open(type_id)) => {
-                        self.current = Some(type_id);
-                        self.query.clear();
+                // the try buttons change the selected node when the page is about its type
+                let node = selected
+                    .filter(|(_, n)| n.type_id == shown.type_id)
+                    .map(|(id, n)| (id, &n.params));
+                let in_tour = Tour::builtin().index_of(shown.type_id).is_some();
+                column(ui, page_id, rest, |ui| {
+                    match node_page(ui, &page, node, in_tour) {
+                        Some(Ask::Show(type_id)) => {
+                            self.current = Some(type_id);
+                            self.query.clear();
+                        }
+                        Some(Ask::Do(action)) => asked = Some(action),
+                        None => {}
                     }
-                    Some(PageAsk::Example(path)) => asked = Some(Action::Open(path)),
-                    None => {}
                 });
             });
         });
@@ -221,7 +229,8 @@ impl Panel for HelpPanel {
         self.take_actions(cx);
         if self.reference_open {
             let reg = cx.app.registry().clone();
-            if let Some(a) = self.reference_window(ctx, &reg) {
+            let node = selected_node(cx.app);
+            if let Some(a) = self.reference_window(ctx, &reg, node) {
                 cx.app.queue(a);
             }
         }
@@ -246,12 +255,11 @@ impl Panel for HelpPanel {
 }
 
 /// What a click on a page asked for.
-#[derive(Clone, Debug, PartialEq)]
-enum PageAsk {
-    /// Show the page of this node type (a chain link).
-    Open(String),
-    /// Open this example project.
-    Example(std::path::PathBuf),
+#[derive(Debug)]
+enum Ask {
+    /// Show the page of this node type.
+    Show(String),
+    Do(Action),
 }
 
 /// A column of `width` that scrolls on its own.
@@ -271,16 +279,10 @@ fn column(
     });
 }
 
-/// The type of the selected node, if one is selected.
-fn selected_type(cx: &AppCtx<'_>) -> Option<String> {
-    let id = cx.app.selection.primary()?;
-    cx.app
-        .doc
-        .project
-        .graph
-        .nodes
-        .get(&id)
-        .map(|n| n.type_id.clone())
+/// The selected node, if one is selected.
+fn selected_node(app: &AppState) -> Option<(NodeId, &NodeDoc)> {
+    let id = app.selection.primary()?;
+    app.doc.project.graph.nodes.get(&id).map(|n| (id, n))
 }
 
 /// The found nodes under the headings of the Nodes tab ("Wind and snow"), in its order, so that
@@ -358,23 +360,15 @@ fn list_row(ui: &mut Ui, label: &str, selected: bool) -> egui::Response {
     r
 }
 
-/// Register the part of a row that its scroll column shows, so that scripts and tests click
-/// only what is on the screen. A row that is scrolled out of view is not registered.
-fn register_visible(ui: &Ui, entry: HitEntry, r: &egui::Response) {
-    if r.interact_rect.is_positive() {
-        HitRegistry::register(
-            ui.ctx(),
-            HitEntry {
-                rect: r.interact_rect,
-                ..entry
-            },
-        );
-    }
-}
-
-/// The guide page of one node; returns what a click asked for. The chain and the tips come
-/// before the ports and the settings: how to connect the node is what most readers look for.
-fn node_page(ui: &mut Ui, p: &GuidePage) -> Option<PageAsk> {
+/// The guide page of one node; returns what a click asked for. The chain comes before the closed
+/// parts: how to connect the node is what most readers look for. `node` is the node of the
+/// graph that the try buttons change, if there is one.
+fn node_page(
+    ui: &mut Ui,
+    p: &GuidePage,
+    node: Option<(NodeId, &Params)>,
+    in_tour: bool,
+) -> Option<Ask> {
     let t = tokens(ui.ctx());
     let mut ask = None;
     ui.label(TextRole::Title.rich(p.label).color(t.text));
@@ -387,20 +381,38 @@ fn node_page(ui: &mut Ui, p: &GuidePage) -> Option<PageAsk> {
             ))
             .color(t.text_secondary),
     );
-    if let Some(path) = pages::example_path(p.type_id) {
-        ui.add_space(GAP);
-        let r = ui
-            .add(Button::new(OPEN_EXAMPLE).icon(Icon::FolderOpen))
-            .on_hover_text("Open a small project that uses this node.");
-        if r.clicked() {
-            ask = Some(PageAsk::Example(path));
+    ui.add_space(GAP);
+    let example = pages::example_path(p.type_id);
+    ui.horizontal_wrapped(|ui| {
+        if let Some(path) = &example {
+            let r = ui
+                .add(Button::new(OPEN_EXAMPLE).icon(Icon::FolderOpen))
+                .on_hover_text("Open a small project that uses this node.");
+            follow_focus(&r);
+            if r.clicked() {
+                ask = Some(Ask::Do(Action::Open(path.clone())));
+            }
         }
-        if let Some(caption) = &p.example {
-            caption_text(ui, caption);
+        if in_tour {
+            let r = ui.add(Button::new(SHOW_IN_TOUR));
+            follow_focus(&r);
+            if r.clicked() {
+                ask = Some(Ask::Do(Action::Tour(Some(p.type_id.to_string()))));
+            }
         }
+    });
+    if example.is_some()
+        && let Some(caption) = &p.example
+    {
+        caption_text(ui, caption);
     }
-    block(ui, "What it does");
-    body(ui, p.what);
+    let page = NodePage {
+        page: p,
+        node,
+        base: None,
+        note: None,
+    };
+    let mut page_ask = page.open_parts(ui);
     block(ui, "In a chain");
     if p.after.is_empty() && p.before.is_empty() {
         caption_text(ui, NO_CHAIN);
@@ -412,138 +424,23 @@ fn node_page(ui: &mut Ui, p: &GuidePage) -> Option<PageAsk> {
         ui.label(TextRole::Label.rich(title).color(t.text));
         for step in steps {
             if chain_row(ui, step).clicked() {
-                ask = Some(PageAsk::Open(step.type_id.clone()));
+                page_ask = Some(PageAsk::Open(step.type_id.clone()));
             }
         }
     }
-    if !p.tips.is_empty() {
-        block(ui, "Tips");
-        for tip in &p.tips {
-            body(ui, &format!("\u{2022} {tip}"));
-        }
+    page_ask = page.closed_parts(ui).or(page_ask);
+    match page_ask {
+        Some(PageAsk::Open(type_id)) => Some(Ask::Show(type_id)),
+        Some(PageAsk::Do(action)) => Some(Ask::Do(*action)),
+        None => ask,
     }
-    if !p.inputs.is_empty() {
-        block(ui, "Inputs");
-        for port in &p.inputs {
-            port_row(ui, port, true);
-        }
-    }
-    if !p.outputs.is_empty() {
-        block(ui, "Outputs");
-        for port in &p.outputs {
-            port_row(ui, port, false);
-        }
-    }
-    if !p.main_settings.is_empty() {
-        block(ui, "Main settings");
-        settings(ui, &p.main_settings);
-    }
-    if !p.more_settings.is_empty() {
-        ui.add_space(GAP);
-        Disclosure::new(ALL_SETTINGS)
-            .id_salt(("node-guide-settings", p.type_id))
-            .default_open(false)
-            .show(ui, |ui| settings(ui, &p.more_settings));
-    }
-    ask
-}
-
-/// A section header with the page gap above it.
-fn block(ui: &mut Ui, title: &str) {
-    ui.add_space(GAP);
-    section_header(ui, title);
-}
-
-/// One port: its marker (the shape and colour of the graph), label and summary, then the
-/// sentence of its kind.
-fn port_row(ui: &mut Ui, port: &PortLine, input: bool) {
-    let t = tokens(ui.ctx());
-    ui.horizontal(|ui| {
-        let (rect, _) =
-            ui.allocate_exact_size(egui::vec2(MARKER_WIDTH, MARKER_WIDTH), egui::Sense::hover());
-        paint_port(
-            ui.painter(),
-            rect.center(),
-            MARKER_RADIUS,
-            kind_color(&t, port.kind),
-            shape(port.kind),
-            true,
-            t.card,
-        );
-        ui.label(TextRole::Label.rich(port.label).color(t.text));
-        ui.label(
-            TextRole::Caption
-                .rich(&port.summary(input))
-                .color(t.text_secondary),
-        );
-    });
-    ui.horizontal(|ui| {
-        ui.add_space(MARKER_WIDTH + ui.spacing().item_spacing.x);
-        caption_text(ui, &port.detail(input));
-    });
-}
-
-fn settings(ui: &mut Ui, lines: &[SettingLine]) {
-    for s in lines {
-        term(ui, s.label, s.help);
-    }
-}
-
-/// A link to the page of another node in a chain: a full-width row with the node's label and
-/// the two ports, and the reason under it.
-fn chain_row(ui: &mut Ui, step: &ChainStep) -> egui::Response {
-    let t = tokens(ui.ctx());
-    let ports = format!("{} to {}", step.from_port, step.to_port);
-    let size = egui::vec2(ui.available_width(), metrics::MIN_TARGET);
-    let (rect, r) = ui.allocate_exact_size(size, egui::Sense::click());
-    let name = format!("{}: {ports}", step.label);
-    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, &name));
-    let radius = egui::CornerRadius::same(metrics::RADIUS_CONTROL);
-    if r.hovered() {
-        ui.painter().rect_filled(rect, radius, t.row_hover);
-    }
-    let label = ui
-        .painter()
-        .layout_no_wrap(step.label.clone(), TextRole::Label.font(), t.accent);
-    let y = rect.center().y - label.size().y * 0.5;
-    let left = rect.left() + ROW_PADDING;
-    let label_w = label.size().x;
-    ui.painter().galley(egui::pos2(left, y), label, t.accent);
-    let detail = ui
-        .painter()
-        .layout_no_wrap(ports, TextRole::Caption.font(), t.text_secondary);
-    let dy = rect.center().y - detail.size().y * 0.5;
-    ui.painter().galley(
-        egui::pos2(left + label_w + GAP, dy),
-        detail,
-        t.text_secondary,
-    );
-    focus_ring(ui, rect, &r);
-    register_visible(ui, HitEntry::from_response(&name, HitRole::Button, &r), &r);
-    ui.horizontal(|ui| {
-        ui.add_space(ROW_PADDING);
-        caption_text(ui, &step.why);
-    });
-    r.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 /// A term in body text and its description in secondary text.
 fn term(ui: &mut Ui, name: &str, description: &str) {
     let t = tokens(ui.ctx());
     ui.label(TextRole::Label.rich(name).color(t.text));
-    if !description.is_empty() {
-        caption_text(ui, description);
-    }
-}
-
-fn caption_text(ui: &mut Ui, text: &str) {
-    let t = tokens(ui.ctx());
-    ui.add(egui::Label::new(TextRole::Caption.rich(text).color(t.text_secondary)).wrap());
-}
-
-fn body(ui: &mut Ui, text: &str) {
-    let t = tokens(ui.ctx());
-    ui.add(egui::Label::new(TextRole::Body.rich(text).color(t.text)).wrap());
+    caption_text(ui, description);
 }
 
 /// The body of the About window; true when Check for updates was pressed.

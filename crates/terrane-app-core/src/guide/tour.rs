@@ -49,8 +49,9 @@ pub struct Chapter {
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Closer {
-    /// The point to look at, in metres from the south-west corner of the world.
-    pub at: [f64; 2],
+    /// The point to look at: east and north from the corner of the world, and the height, in
+    /// metres.
+    pub at: [f64; 3],
     /// How much ground the view shows from its bottom to its top, in metres.
     pub height: f64,
 }
@@ -98,7 +99,10 @@ impl Tour {
 
     /// The node types in the order of the tour.
     pub fn nodes(&self) -> impl Iterator<Item = &str> {
-        self.chapters.iter().flat_map(|c| &c.nodes).map(|n| n.as_str())
+        self.chapters
+            .iter()
+            .flat_map(|c| &c.nodes)
+            .map(|n| n.as_str())
     }
 
     /// The number of nodes.
@@ -117,7 +121,11 @@ impl Tour {
 
     /// The step of the first node of a chapter.
     pub fn first_of(&self, chapter: usize) -> usize {
-        self.chapters.iter().take(chapter).map(|c| c.nodes.len()).sum()
+        self.chapters
+            .iter()
+            .take(chapter)
+            .map(|c| c.nodes.len())
+            .sum()
     }
 
     /// The chapter of a step.
@@ -141,7 +149,12 @@ impl Tour {
     pub fn find<'a>(&'a self, chapter: &'a Chapter, reg: &Registry, query: &str) -> Vec<&'a str> {
         let q = query.trim().to_lowercase();
         let fits = |t: &&str| q.is_empty() || reg.spec(t).is_some_and(|s| matches_query(s, &q));
-        chapter.nodes.iter().map(|n| n.as_str()).filter(fits).collect()
+        chapter
+            .nodes
+            .iter()
+            .map(|n| n.as_str())
+            .filter(fits)
+            .collect()
     }
 
     /// The lesson of the tour: one step without a condition for each node. The body is the
@@ -375,7 +388,10 @@ mod tests {
         let t = small();
         let reg = registry();
         assert_eq!(t.find(&t.chapters[0], &reg, " BLUR "), ["basic.blur"]);
-        assert_eq!(t.find(&t.chapters[0], &reg, ""), ["basic.noise", "basic.blur"]);
+        assert_eq!(
+            t.find(&t.chapters[0], &reg, ""),
+            ["basic.noise", "basic.blur"]
+        );
         assert!(t.find(&t.chapters[1], &reg, "blur").is_empty());
     }
 
@@ -389,7 +405,10 @@ mod tests {
         assert!(p.show("basic.output"));
         assert!(p.show("basic.blur"), "back to a node that was seen");
         assert_eq!(p.seen_of(t.nodes()), 2);
-        assert_eq!(seen_text(p.seen_of(t.nodes()), t.len()), "2 of 5 nodes seen");
+        assert_eq!(
+            seen_text(p.seen_of(t.nodes()), t.len()),
+            "2 of 5 nodes seen"
+        );
         assert_eq!(p.resume(&t), 1);
         p.file = Some("/a/tour.terrane".into());
         let mut extra = Map::new();
@@ -420,7 +439,11 @@ mod tests {
         newer.chapters[1].nodes.push("basic.remap".into());
         assert!(!p.is_done(&newer));
         assert_eq!(p.start_of(&newer, 1), 3, "the new node");
-        assert_eq!(p.start_of(&newer, 0), 0, "a chapter that is done starts at its start");
+        assert_eq!(
+            p.start_of(&newer, 0),
+            0,
+            "a chapter that is done starts at its start"
+        );
     }
 
     #[test]

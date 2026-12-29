@@ -105,7 +105,7 @@ impl Overlays {
                 self.tutorial.ui(ctx, cx, opened.clone());
             }
         }
-        cx.app.ui.lesson_running = self.tutorial.is_running();
+        cx.app.ui.lesson_running = self.tutorial.is_lesson();
         if loading || self.drops.busy() {
             ctx.request_repaint();
         }
@@ -134,6 +134,10 @@ impl Overlays {
             };
             match f.action {
                 Action::Tutorials => self.tutorial.window.open(),
+                Action::Tour(type_id) => {
+                    let opener = cx.ext.get_or_default::<Opener>();
+                    self.tutorial.start_tour(cx.app, opener, type_id.as_deref());
+                }
                 Action::StartLesson { lesson, from_start } => {
                     let probes = cx.ext.get_or_default::<ScriptProbes>().clone();
                     self.tutorial

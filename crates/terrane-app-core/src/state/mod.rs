@@ -29,6 +29,7 @@ use crate::action::{Action, MoveMode, PanelAction, Tool};
 use crate::dispatch::Outcome;
 use crate::edits::{EditError, Transaction};
 use crate::engine_bridge::{EngineBridge, PreviewResult, default_target, output_of};
+use crate::guide::tour::Closer;
 use crate::layout::{LayoutPrefs, PanelLayout};
 use crate::node_actions::NodeActionJob;
 use crate::panel::PanelId;
@@ -125,6 +126,9 @@ pub struct UiState {
     /// tutorial asks for it when the node of a step is not on screen; `graph.insert` asks for
     /// it for the node it adds.
     pub graph_reveal: Option<NodeId>,
+    /// The 3D view should go to this place near the ground; the viewport takes it. "Go closer"
+    /// of the tour asks for it.
+    pub view_close: Option<Closer>,
     /// The work layout: sizes, the library rail, the graph, maximize, mini map. With
     /// `sidebar_visible` and `inspector_visible` it is saved as `ui.layout` in the prefs.
     pub layout: PanelLayout,
@@ -158,6 +162,7 @@ impl Default for UiState {
             confirm: None,
             file_request: None,
             graph_reveal: None,
+            view_close: None,
             layout: PanelLayout::default(),
             preview_limit: None,
             graph_ports: Vec::new(),
@@ -544,6 +549,12 @@ impl AppState {
     /// The output port shown for a node.
     pub fn output_port(&self, node: NodeId) -> Option<PortRef> {
         output_of(&self.doc.project.graph, &self.registry, node).map(|o| PortRef::new(node, o))
+    }
+
+    /// A document is being read (File > Open).
+    pub fn is_opening(&self) -> bool {
+        let open = |j: &IoJob| matches!(j, IoJob::Open { .. });
+        self.io_jobs.iter().any(open)
     }
 
     /// Replace the document: clears undo, selection, pin and view; schedules a preview.

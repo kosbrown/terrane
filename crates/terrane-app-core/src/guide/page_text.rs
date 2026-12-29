@@ -364,7 +364,10 @@ mod tests {
         assert_eq!(p.errors, [""; 0]);
         assert_eq!(p.how.as_deref(), Some("It works."));
         assert_eq!(p.effect("a"), Some("More: a lot."));
-        assert_eq!((p.port("h", true), p.port("h", false)), (Some("In."), Some("Out.")));
+        assert_eq!(
+            (p.port("h", true), p.port("h", false)),
+            (Some("In."), Some("Out."))
+        );
         assert_eq!(p.port("m", false), Some("Mask."));
         assert_eq!(p.port("x", true), None);
         assert_eq!(p.tries[0].with, [("b".to_string(), "64".to_string())]);
@@ -393,11 +396,20 @@ mod tests {
             value_text(reg.spec(t).unwrap().param(p).unwrap(), &v)
         };
         let noise = "basic.noise";
-        assert_eq!(text(noise, "period", ParamValue::Float(12000.0)), "12,000 m");
+        assert_eq!(
+            text(noise, "period", ParamValue::Float(12000.0)),
+            "12,000 m"
+        );
         assert_eq!(text(noise, "roughness", ParamValue::Float(0.70)), "0.7");
-        assert_eq!(text(noise, "base", ParamValue::Float(-1550.5)), "-1,550.5 m");
+        assert_eq!(
+            text(noise, "base", ParamValue::Float(-1550.5)),
+            "-1,550.5 m"
+        );
         assert_eq!(text(noise, "octaves", ParamValue::Int(7)), "7");
-        assert_eq!(text(noise, "kind", ParamValue::Enum("ridged".into())), "Ridged");
+        assert_eq!(
+            text(noise, "kind", ParamValue::Enum("ridged".into())),
+            "Ridged"
+        );
         assert_eq!(text(noise, "octave_fade", ParamValue::Bool(true)), "On");
         assert_eq!(number(-0.0001), "0");
     }

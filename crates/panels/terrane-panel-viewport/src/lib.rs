@@ -676,6 +676,7 @@ impl Panel for ViewportPanel {
         self.frame_first_terrain(slot.as_ref(), &f);
         self.bounds = slot.as_ref().and_then(|b| b.0.scene_bounds());
         self.handle_forwarded(cx.app, &f);
+        self.take_close_view(cx.app, &f);
         self.handle_preset_keys(ui, &response, cx.app, &f);
         self.navigate(ui, &response, cx, slot.as_ref(), &f);
         self.render_image(ui, cx, slot.as_mut(), &f);
@@ -819,6 +820,21 @@ impl ViewportPanel {
             self.ctrl.camera = c;
             self.ctrl.framed = true;
             self.ctrl.unsaved = true;
+        }
+    }
+
+    /// Go to the place near the ground that the tour asks for ("Go closer"), with the direction
+    /// of the view as it is. The request waits for the first terrain, which frames the view.
+    fn take_close_view(&mut self, app: &mut AppState, f: &FrameInfo) {
+        if !self.ctrl.framed || self.view.globe_shown() {
+            return;
+        }
+        if let Some(c) = app.ui.view_close.take() {
+            let half = c.height * 0.5;
+            let corner = |s: f64| [c.at[0] + s * half, c.at[1] + s * half, c.at[2]];
+            let mut to = self.ctrl.target();
+            to.frame(Bounds::new(corner(-1.0), corner(1.0)), f.aspect);
+            self.ctrl.go_to(to, f.now, f.dur);
         }
     }
 
