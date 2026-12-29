@@ -181,9 +181,10 @@ impl Node for MaskSplit {
         let r = ctx.region();
         let key = ctx.p().text("key")?.trim().to_string();
         if !key.is_empty() && !is_valid_key(&key) {
-            return Err(NodeError::bad_param(
-                "key",
-                format!("`{key}` is not a mask key (a fixed key or user.<name>)"),
+            // A name that is only half typed is no reason to stop the graph: no mask has it, so
+            // Selected is empty.
+            ctx.warn(format!(
+                "`{key}` is not a mask key (a fixed key or user.<name>)"
             ));
         }
         let empty = MaskSet::default();
