@@ -535,8 +535,10 @@ menu label in lower case with hyphens; its start is enough (`map:3d`). Action id
 ## Words for a failed node
 
 The user approved these words on 2026-12-27 ("Approve words and plan"). The texts are in
-`crates/terrane-app-core/src/failure.rs`. The card line, the pop-up and the action
-`graph.failure` come with the change of the node card.
+`crates/terrane-app-core/src/failure.rs`. The card line and the pop-up are in
+`crates/panels/terrane-panel-graph/src/canvas/why.rs`. The action `graph.failure` is also in the
+Graph menu, because the command palette lists the items of the menus. Probe key
+`/panels/graph/failure` (`node`, `rows`, `fix`).
 
 | Name | Where | Status |
 |---|---|---|

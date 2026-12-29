@@ -19,7 +19,8 @@
 //! of a dropped wire. The [`suggest`] submodule adds the suggestions of a selected node: chips
 //! under its card ([`crate::suggest_area`]), the same entries in the card menu, and ghost wires
 //! to the ports that it can connect to. While a wire is dragged, the [`fit`] submodule marks the
-//! ports that take it.
+//! ports that take it. A failed node says why on its card; the [`why`] submodule has that line and
+//! the pop-up with all answers.
 //!
 //! Frame all (F, the canvas menu, opening a document) never zooms below the zoom where card
 //! titles are drawn (HA2). A graph larger than the view at that zoom is shown around the viewed
@@ -33,7 +34,9 @@ mod combine;
 mod fit;
 mod missing;
 mod suggest;
+mod why;
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 use std::time::Instant;
@@ -47,7 +50,8 @@ use terrane_app_core::action::Action;
 use terrane_app_core::automation::ScriptProbes;
 use terrane_app_core::dispatch::Forwarded;
 use terrane_app_core::edits::{Edit, FrameDoc, Transaction};
-use terrane_app_core::engine_bridge::NodeState;
+use terrane_app_core::engine_bridge::{Issue, NodeState};
+use terrane_app_core::failure;
 use terrane_app_core::guide::chains::Chains;
 use terrane_app_core::layout::Maximized;
 use terrane_app_core::menus::menu_pane;
@@ -204,7 +208,7 @@ struct Issues {
     revision: Option<u64>,
     nodes: Vec<(NodeId, String, Params)>,
     edges: Vec<Edge>,
-    found: BTreeMap<NodeId, String>,
+    found: BTreeMap<NodeId, Issue>,
 }
 
 /// The graph canvas.
@@ -256,6 +260,10 @@ pub struct GraphPanel {
     combine: combine::CombineUi,
     /// The wire that the user drags, and where it fits.
     held: Option<fit::Held>,
+    /// The open pop-up "Why it failed".
+    why: Option<why::Why>,
+    /// Where the drawn cards open it.
+    why_targets: RefCell<why::Targets>,
     /// That message and its node.
     message_of: Option<(u64, NodeId)>,
     /// "Choose file..." was pressed for this setting of a node, and the file browser is open for
@@ -320,6 +328,8 @@ impl GraphPanel {
             no_place: None,
             combine: combine::CombineUi::default(),
             held: None,
+            why: None,
+            why_targets: RefCell::default(),
             message_of: None,
             missing_file: None,
             waiting_file: None,
@@ -438,6 +448,7 @@ impl GraphPanel {
         self.hints_ui(ui, rect, app, &reg);
         self.tooltip(ui, rect, &resp, app);
         self.context_menu(ui, rect, &resp, app, &reg);
+        self.why_ui(ui, rect, app);
         self.quick_add_ui(ui, rect, app, &reg);
         self.rename_ui(ui, rect, app);
         self.note_ui(ui, rect, app);
@@ -456,6 +467,7 @@ impl GraphPanel {
             self.frame_all = true;
             self.gesture = Gesture::None;
             self.quick_add = None;
+            self.why = None;
             self.open.clear();
         }
         let g = &app.doc.project.graph;
@@ -480,6 +492,13 @@ impl GraphPanel {
                 }
                 Action::Tidy => self.tidy(app, None),
                 Action::AddFrame => self.add_frame(app),
+                Action::WhyFailed => {
+                    let node = app.selection.primary();
+                    if let Some(n) = node.filter(|n| app.failure_of(*n).is_some()) {
+                        self.reveal_node(rect, app, n);
+                        self.open_why(n);
+                    }
+                }
                 _ => {}
             }
         }
@@ -638,7 +657,12 @@ impl GraphPanel {
             .collect();
         self.issues.found.clear();
         for i in g.check(reg) {
-            self.issues.found.entry(i.node).or_insert(i.msg);
+            self.issues.found.entry(i.node).or_insert(Issue {
+                node: Some(i.node),
+                status: Status::Warning,
+                text: i.msg,
+                cause: i.cause,
+            });
         }
     }
 
@@ -877,7 +901,12 @@ impl GraphPanel {
         if resp.clicked_by(PointerButton::Primary)
             && let Some(p) = resp.interact_pointer_pos()
         {
-            match self.hit(rect, app, p) {
+            let hit = self.hit(rect, app, p);
+            let why = self.why_at(p, &hit);
+            match hit {
+                _ if let Some(n) = why.filter(|_| !mods.shift && !mods.command) => {
+                    self.toggle_why(app, n);
+                }
                 Hit::Fold(n) => {
                     if !self.open.remove(&n) {
                         self.open.insert(n);
@@ -1326,13 +1355,16 @@ impl GraphPanel {
                 self.hints.tooltip = Some(text.clone());
                 text
             }
+            // the pop-up has the same and more
+            Hit::Node(_) if self.why.is_some() => return,
             Hit::Node(n) => {
                 let status = app.bridge.node_status(n);
-                let err = match status.map(|s| &s.state) {
-                    Some(NodeState::Error(e)) => Some(e.clone()),
-                    _ => None,
-                };
-                let problem = err.or_else(|| self.issues.found.get(&n).cloned());
+                let why = app.failure_of(n).map(|e| why::tooltip(&e));
+                let problem = why.or_else(|| {
+                    let issue = self.issues.found.get(&n)?;
+                    let g = &app.doc.project.graph;
+                    Some(failure::issue_text(g, app.registry(), issue))
+                });
                 // HL11: the time badge's sentence, which names the preview rung
                 let timing = status.and_then(CardTiming::of).map(|t| t.tooltip());
                 // HL13: the whole note, which the card may show cut
@@ -1512,6 +1544,7 @@ impl GraphPanel {
             suggested: node.map(|n| self.area_suggestions(app, reg, n)),
             needs_nodes: node
                 .is_some_and(|n| !Wiring::new(&app.doc.project.graph, reg).needs(n).is_empty()),
+            failed: node.is_some_and(|n| app.failure_of(n).is_some()),
             combine: node.map_or_else(Rc::default, |n| {
                 self.suggest.combine_of(&app.doc.project.graph, reg, n)
             }),
@@ -1534,6 +1567,9 @@ impl GraphPanel {
             (_, Hit::FrameTitle(id)) => self.run_frame_item(label, *id, app, reg),
             ("View", Hit::Node(n) | Hit::Fold(n) | Hit::Port { node: n, .. }) => {
                 app.queue(Action::ViewNode(*n))
+            }
+            (failure::TITLE, Hit::Node(n) | Hit::Fold(n) | Hit::Port { node: n, .. }) => {
+                self.open_why(*n);
             }
             (MISSING_ITEM, Hit::Node(n) | Hit::Fold(n) | Hit::Port { node: n, .. }) => {
                 app.queue(Action::Select(vec![*n]));
@@ -1774,6 +1810,7 @@ impl GraphPanel {
     fn paint(&mut self, ui: &Ui, rect: Rect, app: &AppState, reg: &Registry) {
         let t = tokens(ui.ctx());
         let painter = ui.painter_at(rect);
+        self.why_targets.get_mut().clear();
         painter.rect_filled(rect, 0.0, t.canvas);
         self.paint_grid(&painter, rect, &t);
         let g = &app.doc.project.graph;
@@ -2216,7 +2253,9 @@ impl GraphPanel {
         if n.bypass {
             painter.rect_filled(r, radius, t.canvas.gamma_multiply(0.45));
         }
-        let (word, status) = self.status(app, c, n);
+        let why = app.failure_of(c.id);
+        let (word, status) = self.status(app, c, n, why.as_ref());
+        let mut word_rect = None;
         let title = n
             .label
             .clone()
@@ -2243,6 +2282,10 @@ impl GraphPanel {
                     painter.circle_filled(pos2(right - d, head.center().y), d, t.status_color(st));
                     right -= 2.0 * d + 2.0 * z;
                 }
+                word_rect = Some(Rect::from_min_max(
+                    pos2(right, head.top()),
+                    head.right_bottom(),
+                ));
             }
             // the title, then " · " and the main choice in secondary text when it fits
             let left = head.left() + 8.0 * z;
@@ -2286,7 +2329,8 @@ impl GraphPanel {
             // the preview picture under the header
             if let Some(pr) = c.layout.preview_rect(pos) {
                 let area = self.view.rect_to_screen(rect, pr);
-                card_preview::paint(ui, painter, t, area, z, c.id, self.previews.shown(c.id));
+                let shown = self.previews.shown(c.id);
+                card_preview::paint(ui, painter, t, app, area, z, c.id, shown);
             }
             // the folded row
             if let (Some(fold), Some(fr)) = (c.layout.fold, c.layout.fold_rect(pos)) {
@@ -2302,71 +2346,15 @@ impl GraphPanel {
                 top,
                 Stroke::new(metrics::BORDER, t.separator),
             );
-            let info_y = top + model::INFO_H * z * 0.5;
-            let mut x = r.left() + 8.0 * z;
-            let small = FontId::new(metrics::TEXT_CAPTION * z, fonts::family(Weight::Regular));
-            // the time at the right first: the category word ends before it
-            let mut words_end = r.right() - 8.0 * z;
-            if let Some(timing) = app.bridge.node_status(c.id).and_then(CardTiming::of) {
-                let drawn = card_timing::paint(
-                    ui,
-                    painter,
-                    pos2(r.right() - 8.0 * z, info_y),
-                    z,
-                    &timing,
-                    c.id,
-                );
-                words_end = drawn.left() - 6.0 * z;
-            }
-            if adapter {
-                let g = painter.layout_no_wrap("Adapter".into(), small.clone(), t.accent_text);
-                let chip = Rect::from_min_size(
-                    pos2(x, info_y - g.size().y / 2.0 - 1.0),
-                    g.size() + vec2(8.0 * z, 2.0),
-                );
-                painter.rect_stroke(
-                    chip,
-                    metrics::RADIUS_CONTROL,
-                    Stroke::new(1.0, t.accent),
-                    StrokeKind::Inside,
-                );
-                painter.galley(chip.min + vec2(4.0 * z, 1.0), g, t.accent_text);
-                x = chip.right() + 6.0 * z;
-            } else {
-                let word = if cat.is_empty() {
-                    "Unknown".into()
-                } else {
-                    cat_word(cat)
-                };
-                let mut job =
-                    egui::text::LayoutJob::simple_singleline(word, small.clone(), t.text_secondary);
-                job.wrap = egui::text::TextWrapping {
-                    max_width: (words_end - x).max(1.0),
-                    max_rows: 1,
-                    break_anywhere: true,
-                    overflow_character: Some('\u{2026}'),
-                };
-                let g = painter.layout_job(job);
-                let w = g.size().x;
-                painter.galley(pos2(x, info_y - g.size().y / 2.0), g, t.text_secondary);
-                x += w + 6.0 * z;
-            }
-            if let Some(ch) = links::channel(n) {
-                x = channel_chip(painter, pos2(x, info_y), z, &small, t, ch);
-            }
-            if let Some(res) = n.override_res {
-                let g = painter.layout_no_wrap(res_chip(res), small.clone(), t.text_secondary);
-                let chip = Rect::from_min_size(
-                    pos2(x, info_y - g.size().y / 2.0 - 1.0),
-                    g.size() + vec2(8.0 * z, 2.0),
-                );
-                painter.rect_stroke(
-                    chip,
-                    metrics::RADIUS_CONTROL,
-                    Stroke::new(1.0, t.control_border),
-                    StrokeKind::Inside,
-                );
-                painter.galley(chip.min + vec2(4.0 * z, 1.0), g, t.text_secondary);
+            match &why {
+                Some(e) => {
+                    // the colour of the header word, but not that of "Computing": what
+                    // the line says is still true then
+                    let bad = |s: &Status| matches!(s, Status::Error | Status::Warning);
+                    let status = status.filter(bad).unwrap_or(e.status);
+                    self.paint_reason(ui, painter, rect, t, c, e, status, word_rect);
+                }
+                None => self.paint_info(ui, painter, r, top, t, app, c, n, adapter),
             }
             if let Some(word) = app.ui.node_captions.get(&c.id) {
                 note::paint_caption(ui, painter, r, z, word, c.id);
@@ -2387,7 +2375,10 @@ impl GraphPanel {
         self.paint_veil(painter, r, t, c.id, rad);
         // AccessKit: one node per drawn card (no-op unless AccessKit is on)
         let vr = r.intersect(rect);
-        let status_word = word.clone().unwrap_or_else(|| "Idle".into());
+        let status_word = match (word, &why) {
+            (Some(w), Some(e)) => format!("{w}: {}", e.short),
+            (w, _) => w.unwrap_or_else(|| "Idle".into()),
+        };
         ui.ctx()
             .accesskit_node_builder(egui::Id::unique(("terrane-graph-node", c.id.0)), |b| {
                 b.set_role(egui::accesskit::Role::Button);
@@ -2409,7 +2400,7 @@ impl GraphPanel {
             HitEntry::new(title, HitRole::Node, r.intersect(rect))
                 .with_node(c.id.0)
                 .with_selected(selected)
-                .with_value(word.unwrap_or_else(|| "Idle".into()))
+                .with_value(status_word)
                 .with_pane(PANE),
         );
         // ports: the shown ones, an input left and an output right on each row
@@ -2471,6 +2462,91 @@ impl GraphPanel {
         }
         self.paint_fit_rings(painter, rect, t, c);
         count
+    }
+
+    /// The info line of a card, from `top` down: the category or the adapter mark, the channel and
+    /// resolution chips, and the time.
+    #[allow(clippy::too_many_arguments)]
+    fn paint_info(
+        &self,
+        ui: &Ui,
+        painter: &egui::Painter,
+        r: Rect,
+        top: f32,
+        t: &Tokens,
+        app: &AppState,
+        c: &Card,
+        n: &terrane_core::graph::NodeDoc,
+        adapter: bool,
+    ) {
+        let z = self.view.zoom;
+        let cat = c.spec.map_or("", |s| s.category);
+        let info_y = top + model::INFO_H * z * 0.5;
+        let mut x = r.left() + 8.0 * z;
+        let small = FontId::new(metrics::TEXT_CAPTION * z, fonts::family(Weight::Regular));
+        // the time at the right first: the category word ends before it
+        let mut words_end = r.right() - 8.0 * z;
+        if let Some(timing) = app.bridge.node_status(c.id).and_then(CardTiming::of) {
+            let drawn = card_timing::paint(
+                ui,
+                painter,
+                pos2(r.right() - 8.0 * z, info_y),
+                z,
+                &timing,
+                c.id,
+            );
+            words_end = drawn.left() - 6.0 * z;
+        }
+        if adapter {
+            let g = painter.layout_no_wrap("Adapter".into(), small.clone(), t.accent_text);
+            let chip = Rect::from_min_size(
+                pos2(x, info_y - g.size().y / 2.0 - 1.0),
+                g.size() + vec2(8.0 * z, 2.0),
+            );
+            painter.rect_stroke(
+                chip,
+                metrics::RADIUS_CONTROL,
+                Stroke::new(1.0, t.accent),
+                StrokeKind::Inside,
+            );
+            painter.galley(chip.min + vec2(4.0 * z, 1.0), g, t.accent_text);
+            x = chip.right() + 6.0 * z;
+        } else {
+            let word = if cat.is_empty() {
+                "Unknown".into()
+            } else {
+                cat_word(cat)
+            };
+            let mut job =
+                egui::text::LayoutJob::simple_singleline(word, small.clone(), t.text_secondary);
+            job.wrap = egui::text::TextWrapping {
+                max_width: (words_end - x).max(1.0),
+                max_rows: 1,
+                break_anywhere: true,
+                overflow_character: Some('\u{2026}'),
+            };
+            let g = painter.layout_job(job);
+            let w = g.size().x;
+            painter.galley(pos2(x, info_y - g.size().y / 2.0), g, t.text_secondary);
+            x += w + 6.0 * z;
+        }
+        if let Some(ch) = links::channel(n) {
+            x = channel_chip(painter, pos2(x, info_y), z, &small, t, ch);
+        }
+        if let Some(res) = n.override_res {
+            let g = painter.layout_no_wrap(res_chip(res), small.clone(), t.text_secondary);
+            let chip = Rect::from_min_size(
+                pos2(x, info_y - g.size().y / 2.0 - 1.0),
+                g.size() + vec2(8.0 * z, 2.0),
+            );
+            painter.rect_stroke(
+                chip,
+                metrics::RADIUS_CONTROL,
+                Stroke::new(1.0, t.control_border),
+                StrokeKind::Inside,
+            );
+            painter.galley(chip.min + vec2(4.0 * z, 1.0), g, t.text_secondary);
+        }
     }
 
     /// The target of a folded row on the screen: the row, at least [`metrics::MIN_TARGET`]
@@ -2566,6 +2642,7 @@ impl GraphPanel {
         app: &AppState,
         c: &Card,
         n: &terrane_core::graph::NodeDoc,
+        why: Option<&failure::Explanation>,
     ) -> (Option<String>, Option<Status>) {
         if c.spec.is_none() {
             return (Some("Unknown".into()), Some(Status::Error));
@@ -2582,6 +2659,12 @@ impl GraphPanel {
         }
         if self.issues.found.contains_key(&c.id) {
             return (Some("Needs input".into()), Some(Status::Warning));
+        }
+        // the picture of the card failed: the main preview does not calculate this node
+        match why.map(|e| e.status) {
+            Some(Status::Error) => return (Some("Error".into()), Some(Status::Error)),
+            Some(s) => return (Some("Blocked".into()), Some(s)),
+            None => {}
         }
         if app.pinned.as_ref().is_some_and(|p| p.node == c.id) {
             return (Some("Pinned".into()), Some(Status::Info));
@@ -2681,7 +2764,7 @@ impl GraphPanel {
             "note_editing": self.note_editor.as_ref().map(|e| e.node.0),
             "notes": notes,
             "selected_params": selected_params,
-            "card_previews": self.previews.probe(),
+            "card_previews": self.previews.probe(cx.app),
             "open": self.open.iter().map(|n| n.0).collect::<Vec<u64>>(),
             "minimap": self.map_shown,
             "legend": if self.legend_in_header { "header" } else { "canvas" },
@@ -2701,6 +2784,7 @@ impl GraphPanel {
             },
             "combine": self.combine_probe(cx.app),
             "wire_fit": self.held_probe(),
+            "failure": self.why_probe(cx.app),
             "ui_ms": self.timer.last(),
             "ui_ms_median": self.timer.median(),
         });
@@ -2804,6 +2888,8 @@ struct MenuState {
     suggested: Option<Rc<suggest::Shown>>,
     /// The node has an open input that "Add missing nodes" can fill.
     needs_nodes: bool,
+    /// The node has no result.
+    failed: bool,
     /// The wired inputs that can take one more source.
     combine: Rc<Vec<combine::CombineInput>>,
 }
@@ -2907,6 +2993,10 @@ fn node_menu(
     if let Some(s) = state.suggested.as_ref().filter(|s| !s.groups.is_empty()) {
         suggestion_menus(m, &s.groups, suggested);
         m.separator();
+    }
+    // below the suggestions, because a wire is often the repair
+    if state.failed {
+        m.item(failure::TITLE, None);
     }
     if state.needs_nodes {
         m.item(MISSING_ITEM, None);

@@ -128,7 +128,7 @@ fn card_picture(theme: &Theme, name: &str) {
         r.handle_delta(&mut out.textures_delta.clone());
         out.textures_delta.clear();
         f += 1;
-        let probe = panel.card_previews().probe();
+        let probe = panel.card_previews().probe(&app);
         let ready = probe["nodes"]
             .as_object()
             .is_some_and(|m| m.len() == 2 && m.values().all(|v| v["ready"] == true));
