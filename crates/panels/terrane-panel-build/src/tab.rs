@@ -24,6 +24,7 @@ use terrane_ui_kit::widgets::disclosure::Disclosure;
 use terrane_ui_kit::widgets::image_size_field::image_size_field;
 use terrane_ui_kit::widgets::popup_menu::PopupMenu;
 use terrane_ui_kit::widgets::progress::Progress;
+use terrane_ui_kit::widgets::reveal::scroll_into_view;
 use terrane_ui_kit::widgets::segmented::Segmented;
 use terrane_ui_kit::widgets::slider_field::SliderField;
 
@@ -68,6 +69,9 @@ pub fn tab_ui(ui: &mut Ui, cx: &mut AppCtx<'_>) {
         .auto_shrink([false, false])
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
+            if let Some(rect) = cx.app.ui.inspector_reveal.take() {
+                scroll_into_view(ui, rect);
+            }
             tab_contents(ui, cx, &mut st);
         });
     cx.ext.insert(st);

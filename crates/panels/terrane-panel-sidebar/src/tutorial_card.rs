@@ -44,6 +44,7 @@ use terrane_ui_kit::widgets::progress::Progress as ProgressBar;
 use crate::coach::{Offer, OfferChoice};
 use crate::templates;
 use crate::tutorial_facts::{FactsBuilder, Sources, resolve, target_node};
+use crate::tutorial_reveal::Reveal;
 use crate::tutorials_window::{Choice, TutorialsWindow};
 
 /// The card's AccessKit group name and HitRegistry label.
@@ -191,6 +192,7 @@ pub struct Tutorial {
     /// A control of the card had keyboard focus in the last frame.
     card_focus: bool,
     target_found: Option<bool>,
+    reveal: Reveal,
     card_size: Option<Vec2>,
     /// The template the open document came from (resume needs it, see [`Tutorial::start`]).
     opened_template: Option<String>,
@@ -486,6 +488,13 @@ impl Tutorial {
         {
             app.ui.graph_reveal = Some(id);
         }
+        app.ui.inspector_reveal = self.reveal.ask(
+            ctx,
+            app,
+            reg,
+            (&engine.lesson().id, engine.index()),
+            step.target.as_ref(),
+        );
         self.target_found = step.target.as_ref().map(|_| target_rect.is_some());
         let pane = reg.pane("viewport").map_or(ctx.content_rect(), |e| e.rect);
         let size = self

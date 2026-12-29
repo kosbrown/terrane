@@ -125,6 +125,9 @@ pub struct UiState {
     /// tutorial asks for it when the node of a step is not on screen; `graph.insert` asks for
     /// it for the node it adds.
     pub graph_reveal: Option<NodeId>,
+    /// The inspector should scroll so that this rectangle (screen points of the last frame) is in
+    /// view; the open tab takes it. The tutorial asks one time for the control of a step.
+    pub inspector_reveal: Option<egui::Rect>,
     /// Nodes that were added together with [`UiState::graph_reveal`]: they come into view too
     /// when there is room for all of them ([`UiState::reveal_nodes`]).
     pub graph_reveal_with: Vec<NodeId>,
@@ -161,6 +164,7 @@ impl Default for UiState {
             confirm: None,
             file_request: None,
             graph_reveal: None,
+            inspector_reveal: None,
             graph_reveal_with: Vec::new(),
             layout: PanelLayout::default(),
             preview_limit: None,

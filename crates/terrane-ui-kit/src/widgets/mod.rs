@@ -14,6 +14,7 @@ pub mod popover;
 pub mod popup_menu;
 pub mod progress;
 pub mod range_histogram;
+pub mod reveal;
 pub mod search_field;
 pub mod segmented;
 pub mod sheet;

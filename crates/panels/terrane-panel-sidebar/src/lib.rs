@@ -38,6 +38,7 @@ pub mod templates_ui;
 pub mod toolbar;
 pub mod tutorial_card;
 pub mod tutorial_facts;
+pub mod tutorial_reveal;
 pub mod tutorials_window;
 pub mod util;
 pub mod welcome;

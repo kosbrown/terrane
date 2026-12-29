@@ -14,6 +14,8 @@ All notable changes to Terrane are in this file. The format follows
   in the menu Presets and keep the shape). The world keeps its width in metres, and its depth
   follows the shape of the image. `terrane build` and `terrane plan` use it when you name no profile
   and no `--res`. A project without an image size gives the same result as before.
+- **A lesson finds its control.** When the control of a tutorial step is out of view in the
+  inspector, the inspector scrolls to it one time.
 - **Suggestions under the selected node.** Buttons under the card show the next steps: "Connect
   from:" and "Connect to:" make a wire to a card that is already in the graph, and "Add next:" adds
   a node with its wire. When the graph has no source for a required input, "Connect from:" offers
