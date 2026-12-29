@@ -430,6 +430,31 @@ fn a_try_is_one_undo_step_and_use_default_gives_the_value_of_the_tour() {
     rig.tab_to("Shift+Tab", "Try Tiles", HitRole::Button);
 }
 
+/// The key of Mask Split works on its Selected output: the view shows it after a try, and the
+/// output of the step after "Use default" and at the next visit.
+#[test]
+fn a_try_shows_the_output_that_it_changes() {
+    let mut rig = Rig::new();
+    rig.start(Some("life.mask_split"));
+    let snow = rig.shown().1.expect("a view");
+    let selected = PortRef::new(snow.node, "selected");
+    assert_ne!(snow, selected);
+    rig.run(&press("F6").repeat(3));
+    let press_button = |rig: &mut Rig, key: &str, label: &str| {
+        rig.tab_to(key, label, HitRole::Button);
+        rig.run(&press("Enter"));
+        rig.run("{\"wait\": {\"frames\": 4}}");
+    };
+    press_button(&mut rig, "Shift+Tab", "Try snow");
+    assert_eq!(rig.shown().1.as_ref(), Some(&selected));
+    press_button(&mut rig, "Tab", "Use default");
+    assert_eq!(rig.shown().1.as_ref(), Some(&snow));
+    press_button(&mut rig, "Shift+Tab", "Try snow");
+    assert_eq!(rig.shown().1.as_ref(), Some(&selected));
+    rig.run("{\"action\": \"tutorial.next\"}\n{\"wait\": {\"frames\": 4}}\n{\"action\": \"tutorial.back\"}\n{\"wait\": {\"frames\": 4}}");
+    assert_eq!(rig.shown(), ("life.mask_split".into(), Some(snow)));
+}
+
 /// The buttons stay on the screen and do not leave the card in each window size.
 #[test]
 fn the_card_fits_small_windows() {

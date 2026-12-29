@@ -16,11 +16,13 @@ use std::path::{Path, PathBuf};
 use egui::{Key, Ui, Vec2};
 use serde_json::{Value, json};
 use terrane_app_core::action::Action;
+use terrane_app_core::edits::{Edit, Transaction};
 use terrane_app_core::guide::chains::Chains;
 use terrane_app_core::guide::pages::{self, NodeDocs};
 use terrane_app_core::guide::tour::{self, Tour, TourPlace};
 use terrane_app_core::state::AppState;
 use terrane_core::graph::{GraphDoc, NodeId, PortRef};
+use terrane_core::params::Params;
 use terrane_core::project::format::Project;
 use terrane_core::spec::NodeSpec;
 use terrane_panel_graph::model::category_color;
@@ -85,6 +87,9 @@ struct Run {
     shown: Option<(u64, usize)>,
     /// The view shows what comes into the node.
     before: bool,
+    /// The node has a try value from the page: the view shows the output of
+    /// [`Tour::output_of_try`].
+    tried: bool,
     /// The camera is near the ground.
     close: bool,
     /// The lines or points that come on the ground of [`Run::ground`] when it is on the screen.
@@ -283,7 +288,7 @@ impl TourHost {
         if let Some((id, _)) = tour::node_of(&app.doc.project.graph, type_id) {
             app.queue(Action::Select(vec![id]));
             app.ui.graph_reveal = Some(id);
-            let output = tour_output(self.tour.as_ref(), app, id);
+            let output = tour_output(self.tour.as_ref(), app, id, false);
             view(app, self.tour.as_ref(), run, id, output);
         }
         let type_id = type_id.to_string();
@@ -388,15 +393,18 @@ impl TourHost {
             });
         *focus |= focus_in(ui);
         if let Some(a) = open {
-            let changes = matches!(a, Action::Apply(_));
-            if changes
+            if let Action::Apply(change) = &a
                 && let (Some(run), Some(id)) = (self.run.as_mut(), node)
-                && run.before
             {
+                let tour = self.tour.as_ref();
+                let old = tour_output(tour, app, id, run.tried);
+                run.tried = is_try(change, base.map(|(_, n)| &n.params));
+                let output = tour_output(tour, app, id, run.tried);
                 // the change is in what comes out of the node, not in what comes in
-                run.before = false;
-                let output = tour_output(self.tour.as_ref(), app, id);
-                view(app, self.tour.as_ref(), run, id, output);
+                if run.before || output != old {
+                    run.before = false;
+                    view(app, tour, run, id, output);
+                }
             }
             app.queue(a);
         }
@@ -405,7 +413,8 @@ impl TourHost {
     /// Before and After, and Go closer.
     fn view_controls(&mut self, ui: &mut Ui, app: &mut AppState, id: NodeId, type_id: &str) {
         let reg = app.registry().clone();
-        let output = tour_output(self.tour.as_ref(), app, id);
+        let tried = self.run.as_ref().is_some_and(|r| r.tried);
+        let output = tour_output(self.tour.as_ref(), app, id, tried);
         let before = tour::before(&app.doc.project.graph, &reg, id).filter(|_| output.is_some());
         let closer = self.tour.as_ref().and_then(|t| t.closer.get(type_id));
         let (Some(run), true) = (self.run.as_mut(), before.is_some() || closer.is_some()) else {
@@ -450,8 +459,22 @@ fn leave_ground(app: &mut AppState, run: &Run) {
     }
 }
 
-fn tour_output(tour: Option<&Tour>, app: &AppState, id: NodeId) -> Option<PortRef> {
-    tour?.output_of(&app.doc.project.graph, app.registry(), id)
+/// The output that the view shows for the node `id`, also when it has a try value.
+fn tour_output(tour: Option<&Tour>, app: &AppState, id: NodeId, tried: bool) -> Option<PortRef> {
+    let (tour, graph) = (tour?, &app.doc.project.graph);
+    if tried {
+        tour.output_of_try(graph, app.registry(), id)
+    } else {
+        tour.output_of(graph, app.registry(), id)
+    }
+}
+
+/// The change of a page sets a try value: "Use default" sets the values of the tour (`base`).
+fn is_try(change: &Transaction, base: Option<&Params>) -> bool {
+    change.edits.iter().any(|e| match e {
+        Edit::SetParam { param, value, .. } => value.as_ref() != base.and_then(|b| b.get(param)),
+        _ => false,
+    })
 }
 
 /// Show the `output` of the node `id` in the 3D view, or what comes into the node. A node

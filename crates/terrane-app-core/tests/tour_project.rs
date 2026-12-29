@@ -68,10 +68,6 @@ const PASSES: [&str; 4] = [
     "basic.output",
 ];
 
-/// Try values that change only outputs that the view of the step does not show.
-/// The step of Mask Split shows Snow, as its page says; Key changes only Selected.
-const HIDDEN_TRIES: [(&str, &str); 1] = [("life.mask_split", "key")];
-
 fn dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/tour")
 }
@@ -171,6 +167,8 @@ impl Runner {
         let t0 = Instant::now();
         let shown = Tour::builtin().output_of(g, &self.reg, id);
         let shown = shown.map(|p| p.port);
+        let of_try = Tour::builtin().output_of_try(g, &self.reg, id);
+        let of_try = of_try.map(|p| p.port);
         let now = match self.outputs(g, id) {
             Ok(o) => o,
             Err(e) => return (vec![format!("{type_id}: {e}")], String::new()),
@@ -229,11 +227,11 @@ impl Runner {
                         errors.push(format!("{type_id}: {name}: nothing changes"));
                     }
                     let s = t0.elapsed().as_secs_f64();
-                    let of_shown =
-                        (shown.as_ref()).and_then(|o| spec.outputs.iter().position(|x| x.id == *o));
+                    let of_shown = (of_try.as_ref())
+                        .and_then(|o| spec.outputs.iter().position(|x| x.id == *o));
                     let text = of_shown.map_or("", |i| all[i].1.as_str());
                     let seen = of_shown.is_none_or(|i| all[i].0);
-                    if !writes && !seen && !HIDDEN_TRIES.contains(&(type_id, *first)) {
+                    if !writes && !seen {
                         errors.push(format!("{type_id}: {name}: the view does not change"));
                     }
                     line += &format!("; {name}: {text} ({s:.1} s)");
@@ -326,10 +324,20 @@ fn the_project_fits_the_program_and_has_every_node_of_the_tour() {
         .closer
         .keys()
         .chain(tour.show.keys())
+        .chain(tour.try_show.keys())
         .chain(tour.ground.keys())
     {
         if tour.index_of(t).is_none() {
-            errors.push(format!("closer, show or ground: {t} is not in the tour"));
+            errors.push(format!(
+                "closer, show, try_show or ground: {t} is not in the tour"
+            ));
+        }
+    }
+    let outputs = tour.show.iter().chain(&tour.try_show);
+    for (t, output) in outputs {
+        let spec = reg.spec(t).unwrap();
+        if !spec.outputs.iter().any(|o| o.id == output.as_str()) {
+            errors.push(format!("show or try_show: {t} has no output {output}"));
         }
     }
     // a page that says "Go closer" has the button

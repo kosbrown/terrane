@@ -71,6 +71,10 @@ pub struct Tour {
     /// The output that the view shows, for a node whose main output looks the same before and
     /// after it: Climate passes the height on, and its map has the rain.
     pub show: BTreeMap<String, String>,
+    /// The output that the view shows after a try value, for a node whose try values work only on
+    /// another output than the one of the step: the key of Mask Split sets its Selected output.
+    #[serde(default)]
+    pub try_show: BTreeMap<String, String>,
     /// The node whose ground the view shows under the lines or points of a node. Without an
     /// entry it is the height that comes into the node.
     pub ground: BTreeMap<String, String>,
@@ -92,6 +96,7 @@ impl Tour {
                 chapters: Vec::new(),
                 closer: BTreeMap::new(),
                 show: BTreeMap::new(),
+                try_show: BTreeMap::new(),
                 ground: BTreeMap::new(),
             })
         })
@@ -136,6 +141,15 @@ impl Tour {
         let own = self.show.get(type_id).map(String::as_str);
         let port = own.or_else(|| crate::engine_bridge::output_of(graph, reg, id))?;
         Some(PortRef::new(id, port))
+    }
+
+    /// The output that the view shows after a try value of the node `id`: the one of
+    /// [`Tour::try_show`], else the output of the step.
+    pub fn output_of_try(&self, graph: &GraphDoc, reg: &Registry, id: NodeId) -> Option<PortRef> {
+        match self.try_show.get(&graph.nodes.get(&id)?.type_id) {
+            Some(port) => Some(PortRef::new(id, port.as_str())),
+            None => self.output_of(graph, reg, id),
+        }
     }
 
     /// The height to draw the output `port` of the node `id` on. `None` for an output that is no
