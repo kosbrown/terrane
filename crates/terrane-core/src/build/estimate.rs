@@ -95,7 +95,8 @@ pub struct Estimate {
     pub tile_cache_bytes: u64,
     /// Tile workers that fit.
     pub workers: u32,
-    /// Estimated peak memory: tile cache + prepare states + workers x peak worker.
+    /// Estimated peak memory: tile cache + prepare states + workers x peak worker, or more when
+    /// the engine can keep results (up to the budget).
     pub peak_bytes: u64,
 }
 
