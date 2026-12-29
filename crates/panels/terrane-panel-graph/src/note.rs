@@ -85,6 +85,24 @@ pub fn paint(ui: &Ui, painter: &Painter, card: Rect, z: f32, note: &str, node: N
     );
 }
 
+/// Draw a short word above the card `card` (a map lesson says there that the map can do without
+/// the node) and register it.
+pub fn paint_caption(ui: &Ui, painter: &Painter, card: Rect, z: f32, word: &str, node: NodeId) {
+    let t = tokens(ui.ctx());
+    let font = FontId::new(metrics::TEXT_CAPTION * z, fonts::family(Weight::Regular));
+    let at = pos2(card.left(), card.top() - NOTE_GAP * z);
+    let r = painter.text(at, Align2::LEFT_BOTTOM, word, font, t.text_secondary);
+    let visible = r.intersect(painter.clip_rect());
+    if visible.is_positive() {
+        HitRegistry::register(
+            ui.ctx(),
+            HitEntry::new(word, HitRole::Label, visible)
+                .with_node(node.0)
+                .with_pane(PANE),
+        );
+    }
+}
+
 /// An open note field.
 #[derive(Clone, Debug, PartialEq)]
 pub struct NoteEditor {

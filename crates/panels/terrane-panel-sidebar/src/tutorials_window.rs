@@ -1,19 +1,23 @@
 //! Help > Tutorials... (design C.6): a floating window that lists the lessons with their length
 //! and status ("Not started", "Step n of m", "Done" with a check icon) and a button per lesson
 //! (Start, Resume, Start again). It never blocks the main window. Up and Down move the focus
-//! between the lesson buttons; Enter presses the focused one; Escape and Close close it.
+//! between the lesson buttons; Enter presses the focused one; Escape and Close close it. The
+//! lessons that make a map are a group of their own. The list scrolls when the window of the
+//! program is low.
 
 use egui::{Context, CornerRadius, Frame, Id, Key, Margin, Stroke, Ui};
 use terrane_app_core::tutorial::{Lesson, Progress, Status};
 use terrane_ui_kit::fonts::TextRole;
 use terrane_ui_kit::hit::{HitEntry, HitExt, HitRegistry, HitRole};
 use terrane_ui_kit::icons::{self, Icon};
-use terrane_ui_kit::theme::controls::{Button, IconButton};
+use terrane_ui_kit::theme::controls::{Button, IconButton, section_header};
 use terrane_ui_kit::theme::tokens;
 use terrane_ui_kit::tokens::metrics;
 
 /// Window title (its HitRegistry label).
 pub const TITLE: &str = "Tutorials";
+/// Heading of the lessons that make a map.
+pub const MAPS: &str = "Maps";
 /// Pane name of the window in the HitRegistry.
 pub const PANE: &str = "tutorials";
 /// Button of a lesson that was never started.
@@ -30,6 +34,11 @@ pub const DONE: &str = "Done";
 const WIDTH: f32 = 440.0;
 /// Where the window first opens (below the menu bar and toolbar).
 const FIRST_POSITION: egui::Pos2 = egui::pos2(260.0, 96.0);
+/// Height of the program window that the list leaves free, in points: the title row, the
+/// margins and a part of the main window around it.
+const FREE_HEIGHT: f32 = 160.0;
+/// The list is at least this high.
+const MIN_HEIGHT: f32 = 160.0;
 
 /// What the user chose in the window.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -117,14 +126,17 @@ impl TutorialsWindow {
                 ui.set_width(WIDTH);
                 ui.spacing_mut().item_spacing.y = 8.0;
                 close = title_row(ui);
-                choice = self.rows(ui, lessons, progress);
-                if errors > 0 {
-                    ui.label(
-                        TextRole::Caption
-                            .rich("Some lessons are not available. See the log for details.")
-                            .color(t.warn),
-                    );
-                }
+                let height = (ctx.content_rect().height() - FREE_HEIGHT).max(MIN_HEIGHT);
+                egui::ScrollArea::vertical()
+                    .max_height(height)
+                    .min_scrolled_height(height)
+                    .show(ui, |ui| {
+                        choice = self.rows(ui, lessons, progress);
+                        if errors > 0 {
+                            let text = "Some lessons are not available. See the log for details.";
+                            ui.label(TextRole::Caption.rich(text).color(t.warn));
+                        }
+                    });
             });
         if let Some(r) = shown {
             let rect = r.response.rect;
@@ -152,6 +164,9 @@ impl TutorialsWindow {
         for (i, lesson) in lessons.iter().enumerate() {
             if i > 0 {
                 ui.separator();
+            }
+            if lesson.is_map() && (i == 0 || !lessons[i - 1].is_map()) {
+                section_header(ui, MAPS);
             }
             let status = progress.status(lesson);
             ui.horizontal(|ui| {
@@ -182,6 +197,9 @@ impl TutorialsWindow {
                 {
                     let label = button_label(&status);
                     let r = ui.add(Button::new(label).dense(true));
+                    if r.gained_focus() {
+                        r.scroll_to_me(None);
+                    }
                     if r.has_focus() {
                         self.focus_row = Some(i);
                     }

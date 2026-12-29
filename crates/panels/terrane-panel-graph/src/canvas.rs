@@ -2250,6 +2250,9 @@ impl GraphPanel {
                 );
                 painter.galley(chip.min + vec2(4.0 * z, 1.0), g, t.text_secondary);
             }
+            if let Some(word) = app.ui.node_captions.get(&c.id) {
+                note::paint_caption(ui, painter, r, z, word, c.id);
+            }
             let editing = self.note_editor.as_ref().is_some_and(|e| e.node == c.id);
             if let Some(text) = n.note.as_deref().filter(|_| !editing) {
                 note::paint(ui, painter, r, z, text, c.id);

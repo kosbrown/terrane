@@ -42,6 +42,7 @@ use terrane_ui_kit::tokens::{Status, metrics};
 use terrane_ui_kit::widgets::progress::Progress as ProgressBar;
 
 use crate::coach::{Offer, OfferChoice};
+use crate::map_card::{self, MapParts};
 use crate::templates;
 use crate::tutorial_facts::{FactsBuilder, Sources, resolve, target_node};
 use crate::tutorials_window::{Choice, TutorialsWindow};
@@ -181,6 +182,8 @@ pub struct Tutorial {
     facts: FactsBuilder,
     pub window: TutorialsWindow,
     pub offer: Offer,
+    /// The parts about the nodes of the graph, in the card of a map lesson.
+    map: MapParts,
     keymap: Option<Keymap>,
     /// App time when the shown step started (for the pulse).
     entered_at: f64,
@@ -241,10 +244,12 @@ impl Tutorial {
         self.progress.clone().unwrap_or_default()
     }
 
-    /// Minutes of all lessons (the Welcome card) and of the first one (the offer).
+    /// Minutes of the first lessons, without the group Maps (the Welcome card), and of the first
+    /// one (the offer).
     pub fn minutes(&mut self, app: &AppState) -> (u32, u32) {
         self.ensure(app);
-        let all = self.lessons().iter().map(|l| l.minutes).sum();
+        let basic = self.lessons().iter().filter(|l| !l.is_map());
+        let all = basic.map(|l| l.minutes).sum();
         let first = self.lessons().first().map_or(0, |l| l.minutes);
         (all, first)
     }
@@ -332,6 +337,8 @@ impl Tutorial {
             let probes = cx.ext.get_or_default::<ScriptProbes>();
             self.feed_facts(cx.app, probes, &reg);
         }
+        let lesson = self.engine.as_ref().map(|e| e.lesson().id.as_str());
+        cx.app.ui.node_captions = map_card::captions(cx.app, lesson);
         self.pane_cycle(ctx, cx.app);
         self.card(ctx, cx.app, &reg);
         let progress = self.progress();
@@ -509,7 +516,11 @@ impl Tutorial {
             refocus: std::mem::take(&mut self.refocus),
         };
         let (pivot, anchor) = anchor_of(pane, rect);
-        let (input, drawn) = view.show(ctx, pivot, anchor);
+        let room = pane.height() - CARD_MARGIN - BOTTOM_RESERVE;
+        let (input, drawn) = view.show(ctx, pivot, anchor, |ui| {
+            let lesson = &engine.lesson().id;
+            self.map.show(ui, app, lesson, room, size.y)
+        });
         self.card_size = Some(drawn.size());
         // egui drops the focus when Escape is pressed, before any widget runs: the focus of the
         // last frame says whether the Escape was meant for the card
@@ -692,8 +703,15 @@ struct CardView<'a> {
 }
 
 impl CardView<'_> {
-    /// Draw the card at `pos`; returns what its controls did and its rect.
-    fn show(&self, ctx: &Context, pivot: Align2, anchor: Pos2) -> (CardInput, Rect) {
+    /// Draw the card at `pos`; returns what its controls did and its rect. `more` draws between
+    /// the text of the step and the buttons, and says whether it has the focus.
+    fn show(
+        &self,
+        ctx: &Context,
+        pivot: Align2,
+        anchor: Pos2,
+        more: impl FnOnce(&mut egui::Ui) -> bool,
+    ) -> (CardInput, Rect) {
         let t = tokens(ctx);
         let mut input = CardInput::default();
         let area = egui::Area::new(Id::unique("terrane-tutorial-card"))
@@ -712,6 +730,7 @@ impl CardView<'_> {
                         ui.spacing_mut().item_spacing.y = 6.0;
                         self.header(ui, &mut input);
                         self.body(ui, &mut input);
+                        input.focus |= more(ui);
                         self.footer(ui, &mut input);
                     });
             });

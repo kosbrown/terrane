@@ -25,6 +25,7 @@ use terrane_core::spec::NodeSpec;
 use terrane_panel_graph::canvas::paint_port;
 use terrane_panel_graph::model::{kind_color, shape};
 use terrane_panel_sidebar::library_filter::{FilterBar, FilterView};
+use terrane_panel_sidebar::map_card::in_map_types;
 use terrane_panel_sidebar::statusbar::SettingsPage;
 use terrane_ui_kit::fonts::TextRole;
 use terrane_ui_kit::hit::{HitEntry, HitRegistry, HitRole};
@@ -507,6 +508,7 @@ fn node_page(ui: &mut Ui, p: &GuidePage) -> Option<PageAsk> {
             }
         }
     }
+    in_map_types(ui, p.type_id);
     if !p.tips.is_empty() {
         block(ui, "Tips");
         for tip in &p.tips {

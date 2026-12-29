@@ -16,6 +16,8 @@ terrane-app-core.workspace = true
 terrane-ui-kit.workspace = true
 egui.workspace = true
 terrane-color.workspace = true
+# the node page draws port markers as the graph does
+terrane-panel-graph.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 
@@ -23,7 +25,6 @@ serde_json.workspace = true
 terrane-pack-trial.workspace = true
 # the drop test needs the real Import node
 terrane-pack-import.workspace = true
-terrane-panel-graph.workspace = true
 # the Generate heightmap test builds its chains from the real packs
 terrane-nodes.workspace = true
 tempfile.workspace = true
