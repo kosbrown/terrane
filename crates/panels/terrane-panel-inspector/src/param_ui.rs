@@ -1047,13 +1047,15 @@ fn paint_preview(ui: &Ui, rect: Rect, world: &DRect, info: Option<&PaintInfo>) {
         (b.x - a.x).abs()
     };
     let c = t.kind_color(terrane_ui_kit::tokens::DataKind::Mask);
+    // A stroke outside the world (the image size changed) stays off the rows above and below.
+    let painter = ui.painter_at(rect);
     for (pts, radius) in &info.strokes {
         let r = (*radius as f32 * s).max(1.0);
         let sp: Vec<egui::Pos2> = pts.iter().map(|p| to_screen(rect, world, *p)).collect();
         if sp.len() == 1 {
-            ui.painter().circle_filled(sp[0], r, c.gamma_multiply(0.6));
+            painter.circle_filled(sp[0], r, c.gamma_multiply(0.6));
         } else {
-            ui.painter().add(egui::Shape::line(
+            painter.add(egui::Shape::line(
                 sp,
                 Stroke::new(2.0 * r, c.gamma_multiply(0.6)),
             ));

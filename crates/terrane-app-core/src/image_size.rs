@@ -41,9 +41,15 @@ pub fn caption(project: &Project, size: ImageSize) -> String {
 }
 
 /// The change to `size`: the world gets the shape of the image and the project keeps the width.
-/// `dragging` joins the changes of one drag. `None` for a size that a project cannot have.
+/// `dragging` joins the changes of one drag. `None` for a size outside the limits. A size whose
+/// world is too large for a project gives a change that the document refuses with its message.
 pub fn set(project: &Project, size: ImageSize, dragging: bool) -> Option<Transaction> {
-    let world = size.shape(&project.world)?;
+    if !size.is_valid() {
+        return None;
+    }
+    let world = size
+        .shape(&project.world)
+        .unwrap_or_else(|| size.reshape(&project.world, 0.0));
     let mut tx = Transaction::new("Image size");
     if world != project.world {
         tx = tx.with(Edit::SetWorld(world));
@@ -178,5 +184,17 @@ mod tests {
         let d = document();
         assert!(set(&d.project, ImageSize::new(8, 600), false).is_none());
         assert!(set(&d.project, ImageSize::new(800, 262_145), false).is_none());
+    }
+
+    #[test]
+    fn a_world_past_its_limit_is_refused_with_a_message() {
+        let mut d = document();
+        let before = d.project.clone();
+        // 16,384 m for 16 px gives 268,435 km for 262,144 px
+        let tx = set(&d.project, ImageSize::new(16, 262_144), false).unwrap();
+        let e = tx.apply(&mut d).unwrap_err().to_string();
+        assert!(e.contains("reaches beyond"), "{e}");
+        assert_eq!(d.project.world, before.world);
+        assert_eq!(stored_width(&d.project.settings), None);
     }
 }

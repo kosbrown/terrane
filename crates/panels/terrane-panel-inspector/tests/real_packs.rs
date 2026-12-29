@@ -171,6 +171,30 @@ fn the_image_size_is_one_value_in_landform_noise_and_the_world_section() {
         c.app_mut().queue(Action::Undo);
         settle(&ctx, &mut c);
     }
+    assert_eq!(image_size(&mut c), json!([1024, 1024]));
+    // whatever the user types or pastes is a size inside the limits, or no change
+    for (typed, height) in [
+        ("0", 16),
+        ("-5", 16),
+        ("800.4", 800),
+        ("99999999999999999999", 262_144),
+        ("", 262_144),
+        ("abc", 262_144),
+        ("800 x 600", 262_144),
+        ("NaN", 262_144),
+        ("100000", 100_000),
+        ("1024", 1024),
+    ] {
+        click(&ctx, &mut c, "Height, px");
+        type_text(&ctx, &mut c, typed);
+        settle(&ctx, &mut c);
+        assert_eq!(image_size(&mut c), json!([1024, height]), "{typed:?}");
+    }
+    assert_eq!(c.app().doc.project.world, old);
+    while c.app().history.len() > undo {
+        c.app_mut().queue(Action::Undo);
+        settle(&ctx, &mut c);
+    }
     assert_eq!(c.app().doc.project.world, old);
     assert_eq!(image_size(&mut c), json!([1024, 1024]));
 }

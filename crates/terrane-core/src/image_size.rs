@@ -48,14 +48,21 @@ impl ImageSize {
         if Self::of_world(world, self.width) == self {
             return Some(world.clone());
         }
-        let px = world.px_for_res(self.width);
         // The second try is a millionth of a pixel less: far from the origin the rounding of the
         // coordinates can make the exact depth one row too many.
         [0.0, 1e-6].into_iter().find_map(|less| {
-            let mut w = world.clone();
-            w.rect.max.y = w.rect.min.y + (f64::from(self.height) - less) * px;
+            let w = self.reshape(world, less);
             (w.validate().is_ok() && Self::of_world(&w, self.width) == self).then_some(w)
         })
+    }
+
+    /// `world` with the depth of `less` pixels fewer than the height of this image. The result
+    /// can be past the limits of a world.
+    pub fn reshape(self, world: &WorldInfo, less: f64) -> WorldInfo {
+        let mut w = world.clone();
+        let px = world.px_for_res(self.width);
+        w.rect.max.y = w.rect.min.y + (f64::from(self.height) - less) * px;
+        w
     }
 }
 
