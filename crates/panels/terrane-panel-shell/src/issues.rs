@@ -145,7 +145,7 @@ impl IssuesPopover {
             cx.app.queue(Action::Select(vec![node]));
         }
         let outside = r.response.clicked_elsewhere();
-        if outside || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        if terrane_ui_kit::escape::closes(ctx) || outside {
             self.open = false;
             self.closed_in_pass = Some(ctx.cumulative_pass_nr());
         }

@@ -195,6 +195,7 @@ pub fn run_one(
         keep_scratch: false,
         on_event: Some(sink.clone()),
     };
+    terrane_core::eval::heap::give_back_large_blocks();
     run_build(&p.setup.exec, &p.graph, &p.plan, &opts, cancel).map_err(build_error)
 }
 

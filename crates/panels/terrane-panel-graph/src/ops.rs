@@ -63,20 +63,21 @@ pub fn port_kind(g: &GraphDoc, reg: &Registry, p: &PortRef, side: Side) -> Optio
     model::port(s, side, &p.port).map(|(_, i)| i.kind)
 }
 
-/// The next free slot of a variadic input.
+/// The next free slot of a variadic input. A mask goes to a layer that has none: in a slot
+/// without a layer it would do nothing.
 fn next_slot(g: &GraphDoc, to: &PortRef) -> u32 {
-    g.edges
-        .iter()
-        .filter(|e| &e.to == to)
-        .map(|e| e.slot + 1)
-        .max()
-        .unwrap_or(0)
+    let after = || {
+        let used = g.edges.iter().filter(|e| &e.to == to);
+        used.map(|e| e.slot + 1).max()
+    };
+    wiring::open_mask_slot(g, to).or_else(after).unwrap_or(0)
 }
 
 /// A wire from `from` (an output) to `to` (an input), with checks: a loop is refused with
 /// [`LOOP_MESSAGE`]; a single input that is already wired gets the new wire instead of the old
 /// one; ports of kinds that need a Convert node get one inserted between them (the node tagged
-/// `convert`, placed half-way); a variadic input gets a new slot.
+/// `convert`, placed half-way); a variadic input gets a new slot, and a mask for a layer the slot
+/// of the highest layer without a mask, which covers its area fully then.
 pub fn plan_connect(
     g: &GraphDoc,
     reg: &Registry,
@@ -134,6 +135,9 @@ pub fn plan_connect(
             ));
         }
     }
+    let open = wiring::open_mask_slot(g, to);
+    let full = open.and_then(|slot| wiring::full_layer(g, reg, to.node, slot));
+    plan.ops.extend(full);
     Ok(plan)
 }
 

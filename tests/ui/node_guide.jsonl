@@ -68,3 +68,6 @@
 {"assert": {"state": "/panels/help/node", "eq": "trial.noise"}}
 {"key": "Escape"}
 {"wait": {"until": {"state": "/panels/help/reference", "eq": false}}, "timeout": 5}
+{"assert": {"state": "/selection/nodes", "eq": [0]}, "comment": "one Escape closes the page only"}
+{"key": "Escape"}
+{"wait": {"until": {"state": "/selection/nodes", "eq": []}}, "timeout": 5}

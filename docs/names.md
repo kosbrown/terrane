@@ -524,7 +524,7 @@ groups, graph types and uses are in `assets/guide/catalog.json`.
 | Main nodes, Optional nodes, Usual next, Usual before, Other nodes that fit (new) | headings of a filtered list | approved |
 | "No node matches", "Remove a filter to see more nodes.", "Enter adds the filter", "No filter has this name." (new) | empty list and the line under the search field | approved |
 | "Needs: <inputs>.", "Needs: a Send node." (new) | help card of the Nodes tab | approved |
-| Any; "1 node" (new) | first entry of each menu; the count for one node | proposed |
+| Any; "1 node" (new) | first entry of each menu; the count for one node | approved |
 
 Search words of the Nodes tab, the Node guide, quick-add and the stack: `map:`, `fn:`, `use:`,
 `in:`, `out:`, `needs:`, `pack:`, `after:selected`, `before:selected`, `ready:yes`. A value is a
@@ -577,7 +577,7 @@ only the height and the percentile, for example `120 m · 35%`.
 
 | Label | Where | Status |
 |---|---|---|
-| Sea level side view | Accessible name and script label of the view under Sea level | proposed |
+| Sea level side view | Accessible name and script label of the view under Sea level | approved |
 
 ## Notices of version 1.1.3
 
@@ -587,7 +587,7 @@ The user approved the first two texts on 2026-12-28 ("Approve all for v1.1.3").
 |---|---|---|
 | "Preserve volume lifts the ground by <n> m. Much material goes into the sea." | Notice of Hydraulic Erosion; the second sentence only when the ground reaches the sea level | approved |
 | "Skirt has no effect when Mask has a wire." | Notice of Output | approved |
-| "Index asks for wire <n> of More, which is empty; wire <m> is used" | Notice of Switch, as the notice for an index after the last wire | proposed |
+| "Index asks for wire <n> of More, which is empty; wire <m> is used" | Notice of Switch, as the notice for an index after the last wire | approved |
 
 ## Missing nodes
 
@@ -602,11 +602,11 @@ The user approved these words on 2026-12-28 ("Approve all for v1.1.3"). The rule
 | "Added: <nodes>." | Message after the action; "Not connected: <inputs>." can follow it | approved |
 | "No node can supply this input. Connect it yourself." | Refusal of the action | approved |
 | "Select a node in the graph first." | Refusal of the action | approved |
-| "Palette Map turns the slope into colors." | Reason in the chains table (`why`), tooltip of a suggestion | proposed |
+| "Palette Map turns the slope into colors." | Reason in the chains table (`why`), tooltip of a suggestion | approved |
 | "Missing: <inputs>." | Line under the card of a selected node that has an open required input | approved |
 | Add `<node>` / Add `<n>` missing nodes / Connect | Main button of the line: one new node, more new nodes, or only wires | approved |
 | "Adds <nodes>, and connects them." / "Connects <inputs> to nodes in the graph." | Tooltip of the button | approved |
-| "Adds <node>, and connects it." | The same tooltip for one node | proposed |
+| "Adds <node>, and connects it." | The same tooltip for one node | approved |
 | "Missing: File." / "Path." / "Strokes." / "Channel." / "Towns." | The same line for what only the user can give (`content` in the chains table) | approved |
 | "Choose file..." (reused) / "Edit in viewport" (reused) | Button of the line for a file, a path, towns or strokes | approved |
 | "Missing: <inputs>. No node can supply this input. Connect it yourself." | The line when no node of the program fits | approved |
@@ -614,7 +614,7 @@ The user approved these words on 2026-12-28 ("Approve all for v1.1.3"). The rule
 | Graph | Section in Settings > Appearance | approved |
 | Ask / Always / Never | Choices of the setting Add missing nodes | approved |
 | "A new node can need other nodes. Ask shows a button under its card." | Note under the setting | approved |
-| "No ground is below the sea level. This node changes nothing." | Notice of Coastline Shaper, Coastal Fetch, Pack Ice and Water Bodies on ground that is all above the sea level | approved |
+| "No ground is below the sea level. This node changes nothing." | Notice of Coastline Shaper, Coastal Fetch and Pack Ice on ground that is all above the sea level; of Water Bodies only when it also finds no water | approved |
 | Image size | First row of Landform and Noise, World section, Build tab, undo step | approved |
 | Width, px / Height, px | Fields of the image size | approved (picture of the plan) |
 | "<n> m for each pixel" / "All nodes use this size." | Captions of the image size | approved |
@@ -636,15 +636,15 @@ The user approved these words on 2026-12-28 ("Approve all for v1.1.3"). The rule
 | Combine / Replace | The two choices under the card after a drop on a wired input; undo steps | approved |
 | "Combine with `<node>`" / "Adds a layer to `<node>`" / "Replaces `<node>`" | Text at the pointer while you hold the wire over the input | approved |
 | "Shift: replace" | Second line of that text | approved |
-| "Adds a mask to `<node>`" | The same text for one more wire on Combine Masks or Mask Collector | proposed |
-| "Switch keeps both and shows one." | The same text when a Switch keeps the two sources | proposed |
+| "Adds a mask to `<node>`" | The same text for one more wire on Combine Masks or Mask Collector | approved |
+| "Switch keeps both and shows one." | The same text when a Switch keeps the two sources | approved |
 | Combine input | Submenu of the card menu: the wired inputs, and for each the outputs that can come to it | approved |
 | "Joins two or more masks into one." | Help of Combine Masks | approved |
 | Operation: Union, Overlap, Subtract, Average | Setting of Combine Masks | approved |
 | "Union keeps all areas. Overlap keeps only the areas that all masks have. Subtract removes the other masks from the first one. Average takes the mean value." | Help of Operation | approved |
 | "An input takes one wire. A second wire adds a node that combines both." | Step "Use a mask" of the lesson How nodes work | approved |
-| "Combine Masks joins the steep areas with other masks." / "Combine Masks joins the area in the line with other masks." / "Mask Blend shows B in each area of the joined mask." | Reasons in the chains table (`why`), tooltips of suggestions | proposed |
-| "Connect an output to an input and keep the source that is there." | Help text of the hidden action `graph.combine` (keys `from`, `to`, `moved`, `choice`: `auto`, `combine` or `replace`) | proposed |
+| "Combine Masks joins the steep areas with other masks." / "Combine Masks joins the area in the line with other masks." / "Mask Blend shows B in each area of the joined mask." | Reasons in the chains table (`why`), tooltips of suggestions | approved |
+| "Connect an output to an input and keep the source that is there." | Help text of the hidden action `graph.combine` (keys `from`, `to`, `moved`, `choice`: `auto`, `combine` or `replace`) | approved |
 
 New probe `/panels/graph/combine`: `bar` (`combine`, `replace` or null: the choice that is
 present under the card), `node` (the card that has the bar) and `label` (the lines at the pointer).

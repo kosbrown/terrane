@@ -68,7 +68,7 @@ mod suggest;
 
 pub use combine::{
     Choice, CombineInput, CombinePlan, Outcome, clean_up, combine_inputs, combine_plan,
-    combine_text, connect_layer_mask, is_step_before, move_plan, open_mask_slot,
+    combine_text, full_layer, is_step_before, move_plan, open_mask_slot,
 };
 pub use convert::{CONVERT_TAG, ConvertPick, Link, find_convert, kind_word, link};
 pub use missing::{MissingPlan, card_height, missing_message, place_missing, placed_nodes};

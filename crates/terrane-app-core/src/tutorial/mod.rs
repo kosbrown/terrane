@@ -148,6 +148,36 @@ mod tests {
         })
     }
 
+    /// The properties of a node show its settings and then the pictures of its outputs. When both
+    /// have the same name, the target must say which kind of control it is: else the inspector
+    /// scrolls to the picture.
+    #[test]
+    fn a_target_with_the_name_of_an_output_says_its_role() {
+        let mut reg = Registry::new();
+        terrane_nodes::register_all(&mut reg);
+        let mut errors = Vec::new();
+        for lesson in lessons().lessons {
+            for step in &lesson.steps {
+                let Some(LessonTarget::Label {
+                    label,
+                    role: None,
+                    pane: Some(pane),
+                }) = &step.target
+                else {
+                    continue;
+                };
+                let twice = reg.iter().map(|n| n.spec()).find(|s| {
+                    s.params.iter().any(|p| p.label == label)
+                        && s.outputs.iter().any(|o| o.label == label)
+                });
+                if let Some(s) = twice.filter(|_| pane == "inspector") {
+                    errors.push(format!("{} {}: {}", lesson.id, step.id, s.type_id));
+                }
+            }
+        }
+        assert_eq!(errors, Vec::<String>::new());
+    }
+
     /// A wire made in an earlier step (out of order) is not a new wire, so a step that waits for
     /// a wire must pass by its `skip_if` when the wire is already there.
     #[test]

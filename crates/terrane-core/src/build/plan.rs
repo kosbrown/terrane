@@ -30,7 +30,9 @@ use crate::build::file_names::same_file;
 use crate::build::profile::BuildProfile;
 use crate::data::PortKind;
 use crate::eval::backend::{BackendSnapshot, BackendTag, JobSize};
+use crate::eval::cache::CacheKey;
 use crate::eval::engine::{Engine, Plan, StepKind};
+use crate::eval::exec::job_bytes;
 use crate::eval::request::{EvalOpts, ResourceTable};
 use crate::eval::tiled::WORLD_FIELD_MAX_RES;
 use crate::field::FieldKind;
@@ -96,6 +98,10 @@ impl NodeClass {
     }
 }
 
+/// Maps that the estimate counts for one mask set output. A node says only at run time how many
+/// maps it writes; the erosion and snow nodes write one to three.
+const MASK_SET_MAPS: u32 = 3;
+
 /// What the plan knows about one node.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct NodePlan {
@@ -121,6 +127,16 @@ pub struct NodePlan {
     pub mem_layers: u32,
     /// Channels of the node's widest field output.
     pub channels: u8,
+    /// Channels of all field outputs. A step makes and keeps all of them.
+    #[serde(default)]
+    pub all_channels: u32,
+    /// Maps of the mask set outputs ([`MASK_SET_MAPS`] for each one).
+    #[serde(default)]
+    pub mask_maps: u32,
+    /// Bytes of the results off the request grid (world fields that a simulation reads). The
+    /// engine keeps them for the next tiles.
+    #[serde(default)]
+    pub world_field_bytes: u64,
 }
 
 /// One tile of the scratch store (indices relative to the build region, row 0 in the south).
@@ -558,6 +574,7 @@ fn plan_nodes(
 ) -> Result<(BTreeMap<NodeId, NodePlan>, KeyMarks), PlanError> {
     let mut nodes = BTreeMap::new();
     let mut marks = KeyMarks::default();
+    let mut seen_steps = BTreeSet::new();
     let mut seen_notices = BTreeSet::new();
     for out in outputs {
         let targets: Vec<(PortRef, Region)> = if out.is_points() {
@@ -589,9 +606,11 @@ fn plan_nodes(
             marks.enlarges_from_zero |=
                 enlarges(input, &plan, |o| o.upsample == Upsample::SmoothFromZero);
             merge_plan(input, &plan, &reference, &mut nodes);
+            add_world_fields(input, &plan, &reference, &mut nodes, &mut seen_steps);
         }
     }
     mark_materialised(input, outputs, &mut nodes);
+    add_world_fields_of_tiles(input, opts, snap, reference, &mut nodes, &mut seen_steps);
     Ok((nodes, marks))
 }
 
@@ -608,6 +627,55 @@ fn enlarges(input: &BuildInput<'_>, plan: &Plan, which: fn(&OutputSpec) -> bool)
         let enlarges = (plan.steps.get(*source)).is_some_and(|s| s.region.px > step.region.px);
         enlarges && (reg.spec(&step.type_id)).is_some_and(|spec| spec.outputs.iter().any(which))
     })
+}
+
+/// Adds the results off the request grid that the engine keeps after a plan. `seen` holds the
+/// steps of the plans before: two outputs share the results of a step.
+fn add_world_fields(
+    input: &BuildInput<'_>,
+    plan: &Plan,
+    reference: &Region,
+    nodes: &mut BTreeMap<NodeId, NodePlan>,
+    seen: &mut BTreeSet<CacheKey>,
+) {
+    let reg = input.engine.registry();
+    for step in &plan.steps {
+        if !step.store || step.region.same_grid(reference) || !seen.insert(step.key) {
+            continue;
+        }
+        if let Some(n) = nodes.get_mut(&step.node) {
+            n.world_field_bytes += job_bytes(reg.spec(&step.type_id), step).output
+                + step.region.pixel_count() * 4 * u64::from(n.mask_maps);
+        }
+    }
+}
+
+/// The tiles of a materialised node are planned by themselves, and each of these plans reads
+/// world fields of its own size.
+fn add_world_fields_of_tiles(
+    input: &BuildInput<'_>,
+    opts: &EvalOpts,
+    snap: &BackendSnapshot,
+    reference: Region,
+    nodes: &mut BTreeMap<NodeId, NodePlan>,
+    seen: &mut BTreeSet<CacheKey>,
+) {
+    let doc = input.graph.doc();
+    let ports: BTreeSet<PortRef> = nodes
+        .iter()
+        .filter(|(_, n)| n.materialised)
+        .flat_map(|(id, _)| doc.outgoing(*id))
+        .map(|e| e.from.clone())
+        .collect();
+    for port in ports {
+        // An estimate only: a real problem of the node was found in the plans of the outputs.
+        if let Ok(plan) = input
+            .engine
+            .plan_with(input.graph, &port, reference, opts, snap)
+        {
+            add_world_fields(input, &plan, &reference, nodes, seen);
+        }
+    }
 }
 
 /// Adds the steps of one reference plan to the node table.
@@ -679,6 +747,19 @@ fn new_node_plan(input: &BuildInput<'_>, id: NodeId, spec: &NodeSpec) -> NodePla
             .map(|k| k.channels())
             .max()
             .unwrap_or(1),
+        all_channels: spec
+            .outputs
+            .iter()
+            .filter_map(|o| o.kind.field_kind())
+            .map(|k| u32::from(k.channels()))
+            .sum(),
+        mask_maps: spec
+            .outputs
+            .iter()
+            .filter(|o| o.kind == PortKind::Masks)
+            .map(|_| MASK_SET_MAPS)
+            .sum(),
+        world_field_bytes: 0,
     }
 }
 
@@ -824,13 +905,35 @@ fn estimate_build(
         budget,
         tile_cache_bytes: tile_cache,
         workers,
-        peak_bytes: tile_cache + prepare + u64::from(workers) * peak_worker,
+        peak_bytes: peak_bytes(
+            budget,
+            tile_cache + prepare + u64::from(workers) * peak_worker,
+            kept_bytes(nodes, px) + tile_cache.min(scratch) + prepare + peak_worker,
+        ),
     }
 }
 
 /// The RAM cache of the scratch store: 2 GiB, at most an eighth of the budget.
 pub fn tile_cache_bytes(budget: u64) -> u64 {
     TILE_CACHE_BYTES.min(budget / 8)
+}
+
+/// Bytes of all results of a build. The engine keeps them while its budget has room, so that
+/// no step runs two times.
+fn kept_bytes(nodes: &BTreeMap<NodeId, NodePlan>, px: u64) -> u64 {
+    nodes
+        .values()
+        .map(|n| {
+            let padded = (px as f64 * n.padding.max(1.0)) as u64;
+            padded * 4 * u64::from(n.all_channels + n.mask_maps) + n.world_field_bytes
+        })
+        .sum()
+}
+
+/// The peak of a build: what it `needs`, or more when it can keep results (`with_kept`), but
+/// then not more than the budget.
+fn peak_bytes(budget: u64, needs: u64, with_kept: u64) -> u64 {
+    needs.max(with_kept.min(budget))
 }
 
 /// One tile worker: the outputs and scratch layers of every node on its padded tile (an upper
@@ -993,6 +1096,22 @@ mod tests {
     fn obj_meshes_are_estimated_as_text() {
         assert_eq!(mesh_bytes_per_vertex(OutFormat::PlyMesh), 46);
         assert!(mesh_bytes_per_vertex(OutFormat::Obj) >= 133);
+    }
+
+    #[test]
+    fn the_peak_counts_the_results_that_the_engine_keeps() {
+        assert_eq!(peak_bytes(8000, 5000, 3000), 5000, "a small build");
+        assert_eq!(peak_bytes(8000, 5000, 7000), 7000);
+        assert_eq!(
+            peak_bytes(8000, 5000, 90_000),
+            8000,
+            "results go when it is full"
+        );
+        assert_eq!(
+            peak_bytes(4000, 5000, 90_000),
+            5000,
+            "one worker always runs"
+        );
     }
 
     #[test]
