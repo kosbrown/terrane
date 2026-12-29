@@ -24,6 +24,8 @@ step.
 The rules for the view:
 
 - `show`: the output that the view shows. Without an entry it is the main output.
+- `try_show`: the output that the view shows after a "Try" of the page, when that value does not
+  change the output of `show`. "Use default" and a new visit of the step show `show` again.
 - `ground`: the node whose height is below the lines of a Path. Without an entry it is the
   height that comes into the node.
 - `closer`: the place for "Go closer": metres east, metres north, height, and how much ground

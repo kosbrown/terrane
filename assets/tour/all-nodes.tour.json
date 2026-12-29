@@ -198,5 +198,8 @@
     "render.camera_view": "color",
     "water.water_bodies": "water",
     "water.water_flow": "water"
+  },
+  "try_show": {
+    "life.mask_split": "selected"
   }
 }
