@@ -646,6 +646,11 @@ rills, so a preview and a build can differ.
 
 - **Strength**: how deep the rills cut. Above 1, only the largest possible depth grows, so gentle
   ground changes little.
+- **Rill depth**: By pixel (default, and the rule of every older project) cuts deeper on large
+  pixels. In metres takes a fixed length of 4 m in place of the pixel size, so both choices are
+  the same on 4 m pixels. Measured on a peak of 700 m, 8 m and 2 m pixels: by pixel, the deepest
+  rill is 32.9 and 8.4 m and the mean 4.7 and 1.3 m; in metres 18.1 and 14.8 m, and 3.1 and
+  1.6 m. The width of a rill stays a number of pixels, so the mean still differs.
 - **Spacing**, **Steps** (4..32), **Rounds** (1..3), **Inertia**, **Seed**.
 
 Outputs: height, `mask` (droplet path density), `flow_dir`.
@@ -661,6 +666,7 @@ Tips:
 <!-- guide-page -->
 how: Many small drops of water run down the ground. Each drop cuts a thin line. The node drops no material, so the ground can only become lower. The lines are some pixels wide, so a finer view gives thinner and less deep lines.
 effect strength: A higher value cuts deeper. 0 cuts nothing. On gentle ground, values above 1 change almost nothing. On steep ground, higher values still cut deeper.
+effect depth: By pixel cuts deeper on large pixels, so a preview shows deeper rills than the build. In metres makes the two much more alike. On pixels of 4 m, the two are the same.
 effect spacing: A lower value starts more drops, so more lines cut the ground and the ground becomes lower. A higher value gives a few separate lines. A low value takes more time.
 effect steps: More steps make longer lines and cut more ground. The length is in pixels, so a finer view gives shorter lines.
 effect rounds: More rounds cut deeper and make the lines clearer. More rounds take more time.

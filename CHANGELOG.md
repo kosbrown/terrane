@@ -6,6 +6,11 @@ All notable changes to Terrane are in this file. The format follows
 
 ## Unreleased
 
+### Added
+
+- **Rill depth** in Rill Lines: By pixel cuts deeper on large pixels, as before. In metres keeps the
+  depth much more alike in the preview and in the build. Old projects stay on By pixel.
+
 ### Fixed
 
 - **High mountains no longer get far too much rain** in Climate and Weather State. The air now
