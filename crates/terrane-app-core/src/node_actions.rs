@@ -403,10 +403,12 @@ mod tests {
         let job = start(&d, &reg, &engine, opts, req(a, "add_source")).expect("start");
         job.cancel();
         assert!(job.wait(Duration::from_secs(60)).is_some());
-        assert!(
-            job.poll().is_some(),
-            "the worker is gone: the action stopped"
-        );
+        // the worker closes its channel a moment after it sent the result
+        let end = std::time::Instant::now() + Duration::from_secs(60);
+        while job.poll().is_none() {
+            assert!(std::time::Instant::now() < end, "the worker does not end");
+            std::thread::yield_now();
+        }
     }
 
     #[test]

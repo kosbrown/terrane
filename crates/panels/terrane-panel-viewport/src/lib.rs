@@ -34,7 +34,7 @@ use terrane_app_core::dispatch::Forwarded;
 use terrane_app_core::engine_bridge::NodeState;
 use terrane_app_core::keymap::Keymap;
 use terrane_app_core::menus::menu_pane;
-use terrane_app_core::panel::{AppCtx, Panel, PanelId, Slot};
+use terrane_app_core::panel::{AppCtx, MouseHelp, Panel, PanelId, Slot};
 use terrane_app_core::squares::{self, FrameSquares};
 use terrane_app_core::state::{AppState, PANES};
 use terrane_app_core::view_pair;
@@ -712,7 +712,10 @@ impl Panel for ViewportPanel {
         let mut others = self.tools.card_rects(rect);
         others.push(overlay::gizmo_rect(rect));
         progress_ui(ui, cx, &f, &others);
-        self.options_bar_ui(ui, &response, cx.app, rect, keys);
+        self.options_bar_ui(ui, cx.app, rect, keys);
+        let help = options_bar::navigate_help(cx.app.ui.tool, self.view.globe_shown());
+        let pass = ui.ctx().cumulative_pass_nr();
+        cx.ext.insert(MouseHelp(help.map(|h| (h, pass))));
         self.tools.reference.file_question(cx, &mut self.view);
         self.context_menu_ui(ui, &response, cx.app, &f);
         self.finish_frame(ui, cx, rect, slot);
@@ -1104,17 +1107,10 @@ impl ViewportPanel {
         }
     }
 
-    /// The tool options bar (Navigate: hints while hovered) and the tool cards. Escape over the
+    /// The tool options bar (none for Navigate) and the tool cards. Escape over the
     /// viewport belongs to the tool: it deselects first, then ends the tool; it never clears the
     /// node selection.
-    fn options_bar_ui(
-        &mut self,
-        ui: &mut Ui,
-        response: &egui::Response,
-        app: &mut AppState,
-        rect: Rect,
-        keys: bool,
-    ) {
+    fn options_bar_ui(&mut self, ui: &mut Ui, app: &mut AppState, rect: Rect, keys: bool) {
         let tool = app.ui.tool;
         if tool != Tool::Navigate && keys && ui.input(|i| i.key_pressed(Key::Escape)) {
             tools::transform::strip_queued(app, |a| matches!(a, Action::Escape));
@@ -1122,17 +1118,7 @@ impl ViewportPanel {
                 ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape));
             }
         }
-        let bar = options_bar::options_bar(
-            ui,
-            rect,
-            tool,
-            self.tools.options(tool),
-            (response.hovered() && !self.interacting).then_some(if self.view.globe_shown() {
-                options_bar::GLOBE_HINTS
-            } else {
-                options_bar::NAVIGATE_HINTS
-            }),
-        );
+        let bar = options_bar::options_bar(ui, rect, self.tools.options(tool));
         self.tools.after_bar(app);
         if bar.done {
             app.queue(Action::Tool(Tool::Navigate));

@@ -223,7 +223,9 @@ impl MemoryGate {
 impl Reserve for MemoryGate {
     type Guard = crate::eval::sched::BudgetGuard;
     fn try_reserve(&self, bytes: u64) -> Option<Self::Guard> {
-        if self.gate.used().saturating_add(bytes.max(self.headroom)) > self.gate.limit() {
+        let reserved = self.gate.used().saturating_add(bytes.max(self.headroom));
+        // The memory watch can lower its cap while a run is on: fewer jobs then run at a time.
+        if reserved > self.gate.limit().min(self.cache.budget().cap()) {
             return None;
         }
         let g = self.gate.try_take(bytes)?;

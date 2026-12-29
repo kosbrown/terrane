@@ -3,8 +3,8 @@
 //! their controls into it through [`ToolOptions`].
 //!
 //! The bar is a card with the tool's name on the left, the tool's controls, and a "Done" button
-//! when the tool can be left (Escape does the same). Navigate has no options: its bar shows the
-//! gesture hints only while the pointer is over the viewport.
+//! when the tool can be left (Escape does the same). Navigate has no options and no bar: the status
+//! bar shows how the mouse moves the camera ([`navigate_help`]).
 
 use egui::{CornerRadius, Margin, Pos2, Rect, Stroke, Ui, UiBuilder, vec2};
 use terrane_app_core::action::Tool;
@@ -53,39 +53,18 @@ pub const NAVIGATE_HINTS: &str =
 pub const GLOBE_HINTS: &str =
     "Drag to turn the globe \u{b7} Scroll to zoom \u{b7} Double-click to go to a point";
 
-/// Draw the bar for `tool` with `options` (none for Navigate). `hints` are Navigate's gesture
-/// hints, shown while the pointer is over the viewport ([`NAVIGATE_HINTS`] or [`GLOBE_HINTS`]).
-pub fn options_bar(
-    ui: &mut Ui,
-    rect: Rect,
-    tool: Tool,
-    options: Option<&mut dyn ToolOptions>,
-    hints: Option<&str>,
-) -> BarOutcome {
+/// The mouse help of `tool` for the status bar.
+pub fn navigate_help(tool: Tool, globe: bool) -> Option<&'static str> {
+    let text = if globe { GLOBE_HINTS } else { NAVIGATE_HINTS };
+    (tool == Tool::Navigate).then_some(text)
+}
+
+/// Draw the bar with `options` (none for Navigate: no bar).
+pub fn options_bar(ui: &mut Ui, rect: Rect, options: Option<&mut dyn ToolOptions>) -> BarOutcome {
     let t = tokens(ui.ctx());
     let mut out = BarOutcome::default();
     match options {
-        None => {
-            if let (Tool::Navigate, Some(hints)) = (tool, hints) {
-                let g = ui.painter().layout_no_wrap(
-                    hints.into(),
-                    TextRole::Caption.font(),
-                    t.text_secondary,
-                );
-                let r = bar_rect(rect, g.size().x + 24.0).shrink2(vec2(0.0, 6.0));
-                ui.painter().rect_filled(
-                    r,
-                    CornerRadius::same(metrics::RADIUS_SURFACE),
-                    t.card.gamma_multiply(0.9),
-                );
-                ui.painter()
-                    .galley(r.center() - g.size() * 0.5, g, t.text_secondary);
-                HitRegistry::register(
-                    ui.ctx(),
-                    HitEntry::new("Navigate", HitRole::Label, r).with_pane("viewport"),
-                );
-            }
-        }
+        None => {}
         Some(opts) => {
             let r = bar_rect(rect, rect.width().min(720.0));
             ui.painter().rect(
@@ -168,7 +147,7 @@ mod tests {
         let mut demo = Demo(0);
         let mut out = BarOutcome::default();
         crate::test_frame(&ctx, RawInput::default(), |ui| {
-            out = options_bar(ui, rect, Tool::Paint, Some(&mut demo), None);
+            out = options_bar(ui, rect, Some(&mut demo));
         });
         assert_eq!(demo.0, 1);
         assert!(!out.done);
@@ -186,12 +165,16 @@ mod tests {
             ..RawInput::default()
         };
         crate::test_frame(&ctx, raw, |ui| {
-            out = options_bar(ui, rect, Tool::Paint, Some(&mut demo), None);
+            out = options_bar(ui, rect, Some(&mut demo));
         });
         assert!(out.done);
         crate::test_frame(&ctx, RawInput::default(), |ui| {
-            out = options_bar(ui, rect, Tool::Navigate, None, Some(NAVIGATE_HINTS));
+            HitRegistry::begin_pass(ui.ctx());
+            out = options_bar(ui, rect, None);
         });
-        assert!(HitRegistry::frame(&ctx).by_label("Navigate").is_some());
+        assert!(HitRegistry::frame(&ctx).is_empty());
+        assert_eq!(navigate_help(Tool::Navigate, false), Some(NAVIGATE_HINTS));
+        assert_eq!(navigate_help(Tool::Navigate, true), Some(GLOBE_HINTS));
+        assert_eq!(navigate_help(Tool::Paint, false), None);
     }
 }

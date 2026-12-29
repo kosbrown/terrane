@@ -4,6 +4,24 @@ All notable changes to Terrane are in this file. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The version numbers follow the rule in
 [docs/dev/versions.md](docs/dev/versions.md).
 
+## 1.1.5 - 2026-12-30
+
+### Changed
+
+- **The mouse help is no longer over the 3D view.** "Drag to orbit, Shift-drag to pan ..." is now in
+  the status bar at the bottom, beside "Tool: Navigate". When the bar is too narrow, the tooltip
+  of "Tool: Navigate" has it.
+
+### Fixed
+
+- **Terrane no longer fills the memory of the computer.** The results that Terrane keeps could use
+  half of all memory, also when other programs needed it. A computer could then stand still until
+  Linux stopped Terrane. Now Terrane looks at the free memory four times each second and leaves a
+  part free (a fifth of all memory, at most 8 GiB). When the free memory falls below that, Terrane
+  drops its oldest results and gives the memory back. A node calculates a dropped result again when
+  you need it. A build of files follows the same rule, and so does a start with a memory limit
+  (`systemd-run -p MemoryMax=`).
+
 ## 1.1.4 - 2026-12-29
 
 ### Added

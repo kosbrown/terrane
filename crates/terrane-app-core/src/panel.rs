@@ -213,6 +213,19 @@ impl StatusNotices {
     }
 }
 
+/// How the mouse moves the camera, posted by the viewport each pass it draws while the tool is
+/// Navigate, with that pass (kept in [`Extensions`]). The status bar shows it beside the tool.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct MouseHelp(pub Option<(&'static str, u64)>);
+
+impl MouseHelp {
+    /// The help, if it was posted in pass `pass` or the one before.
+    pub fn live(&self, pass: u64) -> Option<&'static str> {
+        let (text, posted) = self.0?;
+        (posted.saturating_add(1) >= pass).then_some(text)
+    }
+}
+
 /// File-browser requests and results of panels (one browser open at a time).
 #[derive(Debug, Default)]
 pub struct FileDialogs {

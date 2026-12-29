@@ -323,7 +323,7 @@ Pull-based, depth-first, memoised. Planning is depth-first and pure: it gives ca
 
 **Threads and memory**
 - The UI thread never evaluates. One coordinator thread per session. One evaluation pool per process; its size is the Threads setting (Auto = cores - 1 in the app, all cores in a CLI run started by hand). Section 2.9 is the single description of the thread model.
-- `Budget{limit, used}`, default 50 % of RAM (7.5 GB here). `alloc` evicts LRU cache entries first, then returns `OutOfBudget`. Jobs of the parallel executor reserve their bytes before they start and wait when the reservation does not fit (2.9). Viewport textures are charged to the same budget, and so are GPU staging buffers and, on integrated and software adapters, the GPU buffer pool (2.10).
+- `Budget{limit, used}`, default 50 % of RAM (7.5 GB here). The memory watch (`eval/memory.rs`) lowers this limit while other programs need the memory: a fifth of the RAM (1 to 8 GiB) stays free, and the cache drops its oldest results for it. `alloc` evicts LRU cache entries first, then returns `OutOfBudget`. Jobs of the parallel executor reserve their bytes before they start and wait when the reservation does not fit (2.9). Viewport textures are charged to the same budget, and so are GPU staging buffers and, on integrated and software adapters, the GPU buffer pool (2.10).
 - When the app starts a build child process it first shrinks its own preview cache to 1 GB. The child receives `budget - 1 GB - viewport textures`. The two never add up to more than the budget.
 
 ### 2.5 Simulations, tiling and the 256K scheme

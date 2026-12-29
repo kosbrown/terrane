@@ -10,9 +10,10 @@ use egui::{Align, Color32, CornerRadius, Layout, Rect, Sense, Stroke, Ui};
 use terrane_app_core::action::Action;
 use terrane_app_core::automation::probes::ScriptProbes;
 use terrane_app_core::ctx::GpuHandles;
-use terrane_app_core::panel::{AppCtx, Panel, PanelId, Slot, StatusNotices};
+use terrane_app_core::panel::{AppCtx, MouseHelp, Panel, PanelId, Slot, StatusNotices};
 use terrane_app_core::squares::{self, FrameSquares};
 use terrane_app_core::state::AppState;
+use terrane_app_core::state::prefs::ProgressPlace;
 use terrane_ui_kit::fonts::TextRole;
 use terrane_ui_kit::hit::{HitExt, HitRegistry, HitRole};
 use terrane_ui_kit::icons::Icon;
@@ -139,6 +140,8 @@ const KEY_PANES: [&str; 5] = ["viewport", "editor", "sidebar", "inspector", ""];
 const HINT_SPACE: f32 = 6.0;
 const HINT_GAP: f32 = 4.0;
 const HINT_PIECE_GAP: f32 = 3.0;
+/// The least space between the mouse help and the key hints.
+const HELP_SPACE: f32 = 16.0;
 
 /// The key hints of `pane` in a right-to-left row.
 fn key_hints(ui: &mut Ui, pane: &str) {
@@ -158,6 +161,17 @@ fn hints_width(ui: &Ui, pane: &str) -> f32 {
         HINT_SPACE + key_hint_width(ui, k, what, HINT_PIECE_GAP) + HINT_GAP
     };
     pane_keys(pane).iter().map(one).sum()
+}
+
+/// How the mouse moves the camera, if the bar has the space for it before the key hints, which
+/// are `keys` wide.
+fn mouse_help(ui: &mut Ui, help: &str, keys: f32) {
+    let font = TextRole::Caption.font();
+    let color = tokens(ui.ctx()).text_secondary;
+    let text = ui.painter().layout_no_wrap(help.into(), font, color);
+    if text.size().x + HELP_SPACE + keys <= ui.available_width() {
+        ui.label(text).hit(ui, help, HitRole::Label);
+    }
 }
 
 /// The focused pane: the pane under the pointer, else the pane chosen with F6.
@@ -215,6 +229,10 @@ impl Panel for StatusBarPanel {
         let issues = cx.app.bridge.issues().len();
         let pane = focused_pane(&ctx, cx.app);
         let notices = live_notices(cx.ext.get_or_default::<StatusNotices>(), &ctx);
+        let help = cx
+            .ext
+            .get_or_default::<MouseHelp>()
+            .live(ctx.cumulative_pass_nr());
         let mut parts = vec![state.to_string()];
         if let Some(ms) = cx.app.bridge.preview_ms() {
             parts.push(format!("Preview {}", format_ms(ms)));
@@ -258,11 +276,20 @@ impl Panel for StatusBarPanel {
                 debug.window_open = true;
             }
             let tool = format!("Tool: {}", cx.app.ui.tool.label());
-            ui.label(TextRole::Caption.rich(&tool).color(t.text_secondary));
+            let r = ui.label(TextRole::Caption.rich(&tool).color(t.text_secondary));
+            // the tooltip has the help also while the bar is too narrow for it
+            if let Some(help) = help {
+                tooltip(r, help, None);
+            }
             for n in &notices {
                 ui.add_space(6.0);
                 ui.label(TextRole::Caption.rich(n).color(t.warn))
                     .hit(ui, n, HitRole::Label);
+            }
+            let squares = cx.ext.get_or_default::<FrameSquares>();
+            let taken = squares.0.is_some() && squares.1 == ProgressPlace::StatusBar;
+            if let Some(help) = help.filter(|_| pane == "viewport" && !taken) {
+                mouse_help(ui, help, hints_width(ui, &pane));
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = HINT_GAP;
@@ -434,6 +461,28 @@ mod tests {
         });
         out.textures_delta.clear();
         assert!(seen >= KEY_PANES.len());
+    }
+
+    /// The help shows only when it does not come near the key hints, and only while the
+    /// viewport still posts it.
+    #[test]
+    fn the_mouse_help_needs_its_space() {
+        const HELP: &str = "Drag to orbit";
+        let ctx = egui::Context::default();
+        let mut shown = Vec::new();
+        for width in [1200.0, 340.0] {
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                HitRegistry::begin_pass(ui.ctx());
+                ui.set_width(width);
+                ui.horizontal(|ui| mouse_help(ui, HELP, 300.0));
+            });
+            out.textures_delta.clear();
+            shown.push(HitRegistry::frame(&ctx).by_label(HELP).is_some());
+        }
+        assert_eq!(shown, [true, false]);
+        let help = MouseHelp(Some((HELP, 7)));
+        assert_eq!((help.live(8), help.live(9)), (Some(HELP), None));
+        assert_eq!(MouseHelp::default().live(0), None);
     }
 
     #[test]

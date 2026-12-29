@@ -196,6 +196,8 @@ pub fn run_one(
         on_event: Some(sink.clone()),
     };
     terrane_core::eval::heap::give_back_large_blocks();
+    // a build next to other programs leaves them room
+    let _memory = terrane_core::eval::memory::MemoryWatch::start(p.setup.exec.engine().cache());
     run_build(&p.setup.exec, &p.graph, &p.plan, &opts, cancel).map_err(build_error)
 }
 
