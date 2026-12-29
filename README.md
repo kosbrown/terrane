@@ -362,6 +362,7 @@ matrix. Each one is built, has tests and is merged.
 | No skirt walls | The terrain mesh in the 3D view has no vertical walls at its edges. | Built |
 | Contour casing | The contour overlay draws a light casing on both sides of each dark line, so the line reads on dark colours of the drape. The casing shows only when you zoom in. | Built |
 | Guided tutorial | Help > Tutorials... and the Welcome card "Take the tutorial": three short lessons (First terrain, Import a heightmap, Refine) with coach marks. | Built |
+| Tour of all nodes | Help > Tutorials...: one graph with an example of each node type, in 13 chapters. A card explains each node, and shows the ground before and after it. | Built |
 | Import heightmap | File > Import heightmap... (Ctrl+Shift+I), a Welcome button or a file drop. On an empty document Terrane makes a starter graph. | Built |
 | Refine | Chips in the inspector of the Import node add Blur, Surface Style, Hydraulic Erosion, Thermal Erosion or Palette Map, one undo step each. | Built |
 | Generate heightmap | File > Generate heightmap... (also on the Welcome sheet and in an empty Import node) makes a terrain from a seed and a size, with no image. Eleven kinds: Hills, Mountains, Ridged range, Dunes, Island, Uniform, Continent, Archipelago, Atoll, World map, Equirectangular (a planet map that wraps east-west). | Built |
