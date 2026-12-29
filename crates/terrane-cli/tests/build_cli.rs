@@ -777,3 +777,41 @@ fn spec_make_reports_each_problem_once() {
     );
     assert!(!out.exists());
 }
+
+/// The image size of a project (`image_width` in its settings and the shape of its world) is the
+/// size of the files; a named profile and `--res` still win, and a project without it (all of
+/// version 1.1.2) builds at the size of the default profile.
+#[test]
+fn a_build_and_a_plan_have_the_image_size_of_the_project() {
+    let dir = tempfile::tempdir().unwrap();
+    let old = fixture("N01.terrane");
+    let mut v: Value = serde_json::from_str(&std::fs::read_to_string(&old).unwrap()).unwrap();
+    let width = v["world"]["rect"]["max"][0].as_f64().unwrap();
+    assert_eq!(v["world"]["rect"]["min"], json!([0.0, 0.0]));
+    v["world"]["rect"]["max"][1] = json!(width * 60.0 / 80.0);
+    v["settings"]["image_width"] = json!(80);
+    let sized = dir.path().join("sized.terrane");
+    std::fs::write(&sized, v.to_string()).unwrap();
+
+    let region = |project: &Path, extra: &[&str]| {
+        let path = s(project);
+        let mut args = vec!["plan", path.as_str(), "--compute", "cpu"];
+        args.extend(extra);
+        let o = run(&args);
+        ok(&o);
+        stdout_json(&o)["region_px"].clone()
+    };
+    assert_eq!(region(&old, &[]), json!([1024, 1024]));
+    assert_eq!(region(&sized, &[]), json!([80, 60]));
+    assert_eq!(region(&sized, &["--res", "160"]), json!([160, 120]));
+    assert_eq!(
+        region(&sized, &["--profile", "Draft 1K"]),
+        json!([1024, 768])
+    );
+
+    let out = dir.path().join("out");
+    let o = run(&["build", &s(&sized), "--out", &s(&out), "--compute", "cpu"]);
+    ok(&o);
+    let image = terrane_core::io::image_in::read_image(&out.join("n01.png")).unwrap();
+    assert_eq!((image.w, image.h), (80, 60));
+}

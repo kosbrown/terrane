@@ -50,6 +50,7 @@ use terrane_core::eval::request::CancelToken;
 use terrane_core::eval::threads::ThreadSetting;
 use terrane_core::gpu::types::ComputePolicy;
 use terrane_core::graph::{GraphSnapshot, NodeId};
+use terrane_core::image_size::stored_width;
 use terrane_core::project::format::Project;
 use terrane_core::registry::Registry;
 
@@ -64,13 +65,14 @@ pub const TEXT_PROGRESS_STEP_PERCENT: u64 = 10;
 #[derive(Args, Debug, Clone, Default, PartialEq)]
 pub struct ProfileArgs {
     /// A profile saved in the project or a built-in one ("Draft 1K", "Preview 4K", "Final 8K",
-    /// "Large 16K", "Huge 64K", "World 256K", "Region x4"). Default: Draft 1K.
+    /// "Large 16K", "Huge 64K", "World 256K", "Region x4"). Default: Draft 1K at the image size
+    /// of the project.
     #[arg(long, value_name = "NAME", conflicts_with = "profile_json")]
     pub profile: Option<String>,
     /// A profile as a JSON file (fields of the build profile; missing fields take defaults).
     #[arg(long, value_name = "FILE")]
     pub profile_json: Option<PathBuf>,
-    /// Override the build resolution (pixels across the world width).
+    /// Override the image width of the project or the profile (pixels across the world width).
     #[arg(long, value_name = "PX")]
     pub res: Option<u32>,
     /// Override the tile edge of the sweep in pixels.
@@ -292,12 +294,17 @@ pub fn load_project(path: &Path) -> Result<Project, CliError> {
 }
 
 /// The profile of a build: `--profile-json`, a saved profile, a built-in profile or
-/// [`DEFAULT_PROFILE`], with the overrides of `pargs` applied and checked.
+/// [`DEFAULT_PROFILE`] at the image size of the project, with the overrides of `pargs` applied and checked.
 pub fn resolve_profile(project: &Project, pargs: &ProfileArgs) -> Result<BuildProfile, CliError> {
     let mut p = match (&pargs.profile_json, &pargs.profile) {
         (Some(file), _) => profile_from_file(file)?,
         (None, Some(name)) => named_profile(project, name)?,
-        (None, None) => named_profile(project, DEFAULT_PROFILE)?,
+        // no profile is named: the image size of the project counts, not the one of the default
+        (None, None) => {
+            let mut p = named_profile(project, DEFAULT_PROFILE)?;
+            p.res = stored_width(&project.settings).unwrap_or(p.res);
+            p
+        }
     };
     if let Some(r) = pargs.res {
         p.res = r;
@@ -592,6 +599,28 @@ mod tests {
             ("Final 8K", 64, 32, 64)
         );
         assert_eq!(p.mem_budget, Some(1 << 30));
+    }
+
+    #[test]
+    fn the_image_size_of_the_project_counts_when_no_profile_is_named() {
+        let mut doc = project_with_saved(json!([{"name": "Mine", "res": 256}]));
+        doc.settings.insert("image_width".into(), json!(800));
+        let res = |a: ProfileArgs| resolve_profile(&doc, &a).unwrap().res;
+        assert_eq!(res(ProfileArgs::default()), 800);
+        assert_eq!(
+            res(ProfileArgs {
+                res: Some(64),
+                ..ProfileArgs::default()
+            }),
+            64
+        );
+        assert_eq!(
+            res(ProfileArgs {
+                profile: Some("Mine".into()),
+                ..ProfileArgs::default()
+            }),
+            256
+        );
     }
 
     #[test]
