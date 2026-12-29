@@ -50,6 +50,10 @@ pub const MAX_LEVELS: u32 = 16;
 pub enum PageError {
     #[error("terrain layout: {0}")]
     BadLayout(String),
+    /// The preview of an image that is very long and thin has less than 2 pixels on its short
+    /// side. The user can cause this with the image size, so the text is for the user.
+    #[error("This image is too narrow for the 3D view.")]
+    TooNarrow,
     #[error("page {0:?} is not in the layout")]
     NoSuchPage(PageId),
     #[error("field pixel size {got} does not match level {level} pixel size {want}")]
@@ -96,10 +100,13 @@ impl TerrainLayout {
     /// The layout of a terrain on `region`, cut into pages of `page_px` texels, with the finest
     /// level at most `max_texture_px` pixels on its long side.
     pub fn new(region: Region, page_px: u32, max_texture_px: u32) -> Result<Self, PageError> {
-        if region.is_empty() || region.w < 2 || region.h < 2 {
+        if region.is_empty() {
             return Err(PageError::BadLayout(format!(
-                "terrain needs at least 2 x 2 pixels and a positive pixel size: {region:?}"
+                "terrain needs pixels and a positive pixel size: {region:?}"
             )));
+        }
+        if region.w < 2 || region.h < 2 {
+            return Err(PageError::TooNarrow);
         }
         if !(region.origin.is_finite()) {
             return Err(PageError::BadLayout("origin is not finite".into()));
@@ -686,7 +693,12 @@ mod tests {
 
     #[test]
     fn bad_layouts_are_errors() {
-        assert!(TerrainLayout::new(Region::on_grid(1.0, 0, 0, 1, 5), 64, 4096).is_err());
+        for (w, h) in [(1, 5), (5, 1)] {
+            assert_eq!(
+                TerrainLayout::new(Region::on_grid(1.0, 0, 0, w, h), 64, 4096),
+                Err(PageError::TooNarrow)
+            );
+        }
         assert!(TerrainLayout::new(Region::on_grid(1.0, 0, 0, 64, 64), 100, 4096).is_err());
         assert!(TerrainLayout::new(Region::on_grid(1.0, 0, 0, 64, 64), 32, 4096).is_err());
         assert!(TerrainLayout::new(Region::on_grid(0.0, 0, 0, 64, 64), 64, 4096).is_err());
