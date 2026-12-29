@@ -37,6 +37,9 @@ cd "$root"
 
 # 1. The version.
 packaging/set-version.sh "$version"
+# The licence list of the package reads the source of every crate in Cargo.lock without a network
+# (xtask/src/package/third_party.rs), also of crates that this build does not compile.
+cargo fetch --locked
 
 # 2. The packages.
 work=$(mktemp -d)

@@ -46,10 +46,11 @@ jobs:
       - name: Read the version
         id: version
         run: |
+          # A pull request builds the version of Cargo.toml, exactly as its tag does later.
           if [ "$GITHUB_REF_TYPE" = tag ]; then
             version=${GITHUB_REF_NAME#v}
           else
-            version=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version = "\(.*\)"$/\1/p' Cargo.toml)-ci.$GITHUB_RUN_NUMBER
+            version=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version = "\(.*\)"$/\1/p' Cargo.toml)
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
