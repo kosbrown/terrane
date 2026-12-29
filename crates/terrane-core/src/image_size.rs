@@ -70,11 +70,12 @@ pub fn stored_width(settings: &Map<String, Value>) -> Option<u32> {
 /// text: at least two decimals below 100 and three digits below 1, without zeros at the end.
 pub fn metres_per_pixel_text(world: &WorldInfo, width: u32) -> String {
     let m = world.px_for_res(width);
-    let decimals = if m >= 1.0 || m <= 0.0 {
-        2
-    } else {
-        2 + (-m.log10()).ceil() as usize
-    };
+    let mut decimals = 2;
+    let mut first_digit = m;
+    while first_digit > 0.0 && first_digit < 1.0 {
+        first_digit *= 10.0;
+        decimals += 1;
+    }
     let text = format!("{m:.decimals$}");
     text.trim_end_matches('0').trim_end_matches('.').to_string()
 }

@@ -104,7 +104,7 @@ mod tests {
     #[test]
     fn a_new_size_is_one_undo_step_and_redo_brings_it_back() {
         let mut d = document();
-        let mut h = History::new(10);
+        let mut h = History::new();
         let before = d.project.world.clone();
         let tx = set(&d.project, ImageSize::new(800, 600), false).unwrap();
         h.commit(&mut d, tx).unwrap();
@@ -122,7 +122,7 @@ mod tests {
     #[test]
     fn a_drag_is_one_undo_step() {
         let mut d = document();
-        let mut h = History::new(10);
+        let mut h = History::new();
         let before = d.project.world.clone();
         // the size with the shape of the world has no world edit: the steps still join
         for height in [1000, 1024, 900, 600] {
