@@ -39,10 +39,10 @@ All notable changes to Terrane are in this file. The format follows
 ### Changed
 
 - **Terrane starts with About Terrane** in the middle of the window, in place of the Welcome sheet.
-  It shows the version, Check for updates and the licences. It closes when you open a document. The
-  first time you close it, the tutorial offer comes. The Welcome sheet is in Help > Welcome, with
-  all its functions. New terrain, open, import and generate are in the File menu, and the templates
-  are in the Templates tab.
+  It shows the version, Check for updates and the licences. It closes when you open a document or
+  add the first node. The first time it closes, the tutorial offer comes. The Welcome sheet is in
+  Help > Welcome, with all its functions. New terrain, open, import and generate are in the File
+  menu, and the templates are in the Templates tab.
 - **The viewport toolbar is a fixed bar of the main window.** It fills the width at the top of the 3D
   view, with the colour of the other bars and a thin line below. The picture starts below the bar,
   so the bar covers no terrain. The buttons stay where they were.

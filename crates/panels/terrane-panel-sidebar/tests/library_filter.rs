@@ -34,6 +34,11 @@ impl Bench {
             size,
             _dir: dir,
         };
+        // without the start (About, then the tutorial offer, a popover too)
+        b.c.app_mut().prefs.extra.insert(
+            terrane_panel_sidebar::about_start::PREF_AT_START.into(),
+            json!(false),
+        );
         b.frames(2);
         let p = terrane_core::project::format::Project::new("Filters");
         let doc = terrane_app_core::state::document::Document::from_project(p, None);

@@ -16,7 +16,7 @@ use terrane_app_core::tutorial::Event;
 use terrane_ui_kit::fonts::TextRole;
 use terrane_ui_kit::theme::tokens;
 
-use crate::about_start::AboutStart;
+use crate::about_start::{self, AboutStart};
 use crate::drop::{DropHandler, hover_text};
 use crate::splash::Splash;
 use crate::statusbar::{TUTORIAL_ID, WELCOME_ID};
@@ -30,8 +30,8 @@ pub struct Overlays {
     pub welcome: Welcome,
     pub tutorial: Tutorial,
     pub drops: DropHandler,
-    /// The user closed the About window of the start or the Welcome sheet: offer the tutorial in
-    /// the next frame.
+    /// The About window of the start or the Welcome sheet closed: offer the tutorial in the next
+    /// frame.
     offer_pending: bool,
 }
 
@@ -98,13 +98,16 @@ impl Overlays {
             if self.tutorial.is_running() {
                 about.close();
             }
-            self.offer_pending |= about.take_closed_by_user();
+            let closed = about.take_closed();
+            self.offer_pending |= closed.is_some();
             about_open = about.is_open();
             if self.offer_pending {
                 self.offer_pending = false;
                 let seen = self.tutorial.offer_seen(cx.app);
                 if !self.tutorial.is_running() {
-                    self.tutorial.offer.start(seen);
+                    // the user already works on a document: the card leaves the keyboard alone
+                    let focus = closed != Some(about_start::Closed::ByDocument);
+                    self.tutorial.offer.start(seen, focus);
                 }
             }
             self.welcome.tutorial_minutes = Some(self.tutorial.minutes(cx.app).0);

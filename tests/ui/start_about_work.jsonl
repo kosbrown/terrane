@@ -1,0 +1,32 @@
+# The start without a document, when the user works beside the About Terrane window: one press of
+# Escape does one thing (it clears a search, closes a window above About, and only then closes
+# About), and the first node closes About. The tutorial offer comes then too, and stays until the
+# user answers it.
+# also-at: 1100x700
+# Run: tests/ui/_harness/run.sh tests/ui/start_about_work.jsonl (tiers A and B).
+{"caption": "Escape in the search clears the search", "seconds": 1}
+{"wait": {"until": {"label": "About Terrane", "role": "popover"}}, "timeout": 10}
+{"click": {"label": "Find a node", "role": "search"}}
+{"type": "noi"}
+{"wait": {"until": {"target": {"label": "Find a node"}, "value": "noi"}}, "timeout": 5}
+{"key": "Escape"}
+{"wait": {"until": {"target": {"label": "Find a node"}, "value": ""}}, "timeout": 5}
+{"wait": {"frames": 5}}
+{"assert": {"all": [{"state": "/panels/help/about", "eq": true}, {"state": "/panels/welcome/coach", "eq": null}]}}
+{"caption": "Escape closes Settings, not About", "seconds": 1}
+{"action": "edit.settings"}
+{"wait": {"until": {"label": "Settings", "role": "popover"}}, "timeout": 5}
+{"key": "Escape"}
+{"wait": {"until": {"target": {"label": "Settings", "role": "popover"}, "exists": false}}, "timeout": 5}
+{"assert": {"all": [{"state": "/panels/help/about", "eq": true}, {"state": "/panels/welcome/coach", "eq": null}]}}
+{"caption": "The first node closes About; the offer follows", "seconds": 1}
+{"click": {"label": "Add Landform", "role": "button"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 1}}, "timeout": 10}
+{"wait": {"until": {"state": "/panels/welcome/coach", "eq": 0}}, "timeout": 5}
+{"wait": {"until": {"state": "/panels/help/about", "eq": false}}, "timeout": 5}
+{"assert": {"all": [{"label": "New to Terrane?", "role": "popover"}]}}
+{"wait": {"idle": true}, "timeout": 120}
+{"screenshot": "work_offer.png"}
+{"click": {"label": "Not now", "role": "button"}}
+{"wait": {"until": {"state": "/panels/welcome/coach", "eq": null}}, "timeout": 5}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 1}]}}

@@ -118,7 +118,9 @@ impl DialogWindow<'_> {
                     ui.ctx().request_repaint();
                 }
             });
+        let mut layer = None;
         if let Some(r) = shown {
+            layer = Some(r.response.layer_id);
             let rect = r.response.rect;
             HitRegistry::register(ctx, HitEntry::new(self.title, HitRole::Popover, rect));
             HitRegistry::register(
@@ -126,11 +128,10 @@ impl DialogWindow<'_> {
                 HitEntry::new(self.pane, HitRole::Pane, rect).with_pane(self.pane),
             );
         }
-        // a sheet or a menu over the window takes the key
-        let covered =
-            ctx.memory(|m| m.top_modal_layer()).is_some() || egui::Popup::is_any_open(ctx);
-        if self.close_on_escape && !covered && terrane_ui_kit::escape::closes(ctx) {
-            out.closed = true;
+        if self.close_on_escape
+            && let Some(layer) = layer
+        {
+            out.closed |= terrane_ui_kit::escape::closes_on_top(ctx, layer);
         }
         out
     }

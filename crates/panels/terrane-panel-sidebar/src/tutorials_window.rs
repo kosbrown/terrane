@@ -159,6 +159,7 @@ impl TutorialsWindow {
                     });
             });
         if let Some(r) = shown {
+            close |= terrane_ui_kit::escape::closes_on_top(ctx, r.response.layer_id);
             let rect = r.response.rect;
             HitRegistry::register(ctx, HitEntry::new(TITLE, HitRole::Popover, rect));
             HitRegistry::register(
@@ -166,7 +167,7 @@ impl TutorialsWindow {
                 HitEntry::new(PANE, HitRole::Pane, rect).with_pane(PANE),
             );
         }
-        if terrane_ui_kit::escape::closes(ctx) || close || choice.is_some() {
+        if close || choice.is_some() {
             self.open = false;
         }
         choice

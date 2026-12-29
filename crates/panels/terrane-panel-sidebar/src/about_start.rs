@@ -4,9 +4,9 @@
 //! The window belongs to the shell's Help panel (`terrane_panel_shell::help`), which depends on
 //! this crate. The overlay host ([`crate::overlays`]) knows when the start is over and what
 //! follows, so both share an [`AboutStart`] in `AppCtx::ext`: the host opens it, the Help panel
-//! draws the window while [`AboutStart::is_open`] and tells when the user closed it. Then the
-//! host offers the tutorial. The window closes by itself as soon as a document is opened, so it
-//! never stands in front of a document.
+//! draws the window while [`AboutStart::is_open`] and tells when the user closed it. The
+//! window closes by itself as soon as a document is opened, so it never stands in front of a
+//! document. After both the host offers the tutorial.
 
 use terrane_app_core::state::AppState;
 
@@ -33,9 +33,18 @@ enum State {
     Waiting,
     /// Open on the empty document of this generation ([`AppState::document_generation`]).
     Open(u64),
-    /// The user closed the window; the host has not seen it yet.
-    ClosedByUser,
+    /// The window closed; the host has not seen it yet.
+    JustClosed(Closed),
     Closed,
+}
+
+/// What closed the window. The tutorial offer follows both.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Closed {
+    /// Its Close button or Escape.
+    ByUser,
+    /// The user started to work beside it: a document was opened, or the empty one changed.
+    ByDocument,
 }
 
 /// The About window at start (in `Extensions`).
@@ -62,17 +71,17 @@ impl AboutStart {
     /// The user closed the window (Close button or Escape).
     pub fn close_by_user(&mut self) {
         if self.is_open() {
-            self.0 = State::ClosedByUser;
+            self.0 = State::JustClosed(Closed::ByUser);
         }
     }
 
-    /// True once after the user closed the window.
-    pub fn take_closed_by_user(&mut self) -> bool {
-        let closed = self.0 == State::ClosedByUser;
-        if closed {
-            self.0 = State::Closed;
-        }
-        closed
+    /// What closed the window, once.
+    pub fn take_closed(&mut self) -> Option<Closed> {
+        let State::JustClosed(by) = self.0 else {
+            return None;
+        };
+        self.0 = State::Closed;
+        Some(by)
     }
 
     /// Close the window without an offer after it: something else takes its place, or the
@@ -86,7 +95,7 @@ impl AboutStart {
         if let State::Open(generation) = self.0
             && (generation != app.document_generation() || !is_empty(app))
         {
-            self.close();
+            self.0 = State::JustClosed(Closed::ByDocument);
         }
     }
 }
@@ -106,11 +115,11 @@ mod tests {
         assert!(a.is_open());
         a.follow_document(&app);
         assert!(a.is_open());
-        // a node in the empty document: the window closes, with no offer
+        // a node in the empty document: the window closes
         app.doc.project.graph.add_node(NodeDoc::new("x"));
         a.follow_document(&app);
         assert!(!a.is_open());
-        assert!(!a.take_closed_by_user());
+        assert_eq!(a.take_closed(), Some(Closed::ByDocument));
         // started once: a later empty document does not reopen it
         a.start(&AppState::default());
         assert!(!a.is_open());
@@ -145,11 +154,15 @@ mod tests {
     fn the_host_sees_once_that_the_user_closed_it() {
         let mut a = AboutStart::default();
         a.close_by_user();
-        assert!(!a.take_closed_by_user(), "it was not open");
+        assert_eq!(a.take_closed(), None, "it was not open");
         a.start(&AppState::default());
         a.close_by_user();
         assert!(!a.is_open());
-        assert!(a.take_closed_by_user());
-        assert!(!a.take_closed_by_user());
+        assert_eq!(a.take_closed(), Some(Closed::ByUser));
+        assert_eq!(a.take_closed(), None);
+        // something else took its place: nothing to tell
+        a.0 = State::Open(0);
+        a.close();
+        assert_eq!(a.take_closed(), None);
     }
 }

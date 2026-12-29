@@ -308,7 +308,7 @@ fn about_at_start_gives_way_to_a_document_and_to_welcome() {
     h.core.app_mut().replace_document(Document::new("Untitled"));
     h.frames(3);
     assert!(h.registry().pane("about").is_none(), "a document opened");
-    assert!(!h.offer(), "the user closed nothing");
+    assert!(h.offer(), "the offer follows the start of the work too");
     // opened from the menu, About stays when a document opens
     h.act(Action::About);
     h.core.app_mut().replace_document(Document::new("Untitled"));
@@ -339,6 +339,73 @@ fn escape_on_a_sheet_leaves_the_about_window() {
     h.frames(20);
     assert!(h.registry().by_role(HitRole::Sheet).is_empty());
     assert!(h.registry().pane("about").is_some(), "About stays");
+    h.escape();
+    assert!(h.registry().pane("about").is_none());
+}
+
+/// The first node in the empty document closes About; the tutorial offer comes beside the work,
+/// and does not take the keyboard from it.
+#[test]
+fn the_offer_comes_when_the_user_starts_to_work_beside_about() {
+    let mut h = Harness::first_start(panels());
+    h.frames(4);
+    let node = terrane_core::graph::NodeDoc::new("x");
+    h.core.app_mut().doc.project.graph.add_node(node);
+    h.frames(3);
+    assert!(h.registry().pane("about").is_none());
+    assert!(h.offer());
+    assert_eq!(h.ctx.memory(|m| m.focused()), None);
+}
+
+/// Of the windows beside each other one press of Escape closes the one on top.
+#[test]
+fn escape_closes_one_window_at_a_time() {
+    for (action, pane) in [
+        (Action::Settings, "settings"),
+        (Action::NodeReference(None), "node_reference"),
+        (Action::Tutorials, "tutorials"),
+    ] {
+        let mut h = Harness::first_start(panels());
+        h.frames(4);
+        h.act(action);
+        assert!(h.registry().pane(pane).is_some(), "{pane} is open");
+        h.escape();
+        assert!(h.registry().pane(pane).is_none(), "{pane} closed");
+        assert!(h.registry().pane("about").is_some(), "{pane}: About stays");
+        h.escape();
+        assert!(h.registry().pane("about").is_none(), "{pane}: then About");
+    }
+    let mut h = Harness::first_start(panels());
+    h.frames(4);
+    h.click("Issues", "button", Some("statusbar"));
+    assert!(h.registry().by_label("No issues").is_some());
+    h.escape();
+    assert!(h.registry().by_label("No issues").is_none());
+    assert!(h.registry().pane("about").is_some());
+}
+
+/// Escape in a text field is for the field: it clears the search and leaves the window.
+#[test]
+fn escape_in_a_search_field_leaves_the_about_window() {
+    let mut h = Harness::first_start(panels());
+    h.frames(4);
+    h.click("Find a node", "search", Some("sidebar"));
+    h.frame(vec![Event::Text("noi".into())]);
+    h.frames(2);
+    let typed = |h: &Harness| h.registry().by_label("Find a node").unwrap().value.clone();
+    assert_eq!(typed(&h).as_deref(), Some("noi"));
+    h.escape();
+    assert_eq!(typed(&h).as_deref(), Some(""), "the search is clear");
+    assert!(h.registry().pane("about").is_some(), "About stays");
+    assert!(!h.offer());
+    // a window that opens over the field in use goes first
+    h.act(Action::Settings);
+    h.escape();
+    assert!(h.registry().pane("settings").is_none());
+    assert!(h.registry().pane("about").is_some());
+    h.click("Find a node", "search", Some("sidebar"));
+    h.escape(); // the empty field gives up the focus
+    assert!(h.registry().pane("about").is_some());
     h.escape();
     assert!(h.registry().pane("about").is_none());
 }

@@ -113,6 +113,11 @@ pub fn card_rect(pane: Rect, size: Vec2, target: Option<Rect>) -> Rect {
         .unwrap_or(candidates[0])
 }
 
+/// The height that the card can have in `view`: from its margin at the top down to the tool bar.
+fn card_room(view: Rect) -> f32 {
+    view.height() - CARD_MARGIN - BOTTOM_RESERVE
+}
+
 /// The corner of `card` that stays put when the card's height changes, and where it is: the
 /// card keeps the edge of the 3D view that it sits on, so a taller step never moves it off its
 /// corner (and a click never lands between two placements).
@@ -689,12 +694,12 @@ impl Tutorial {
             busy: app.runs_node_action(),
         };
         let (pivot, anchor) = anchor_of(view_area, rect);
-        let reserve = CARD_MARGIN + BOTTOM_RESERVE;
+        let room = card_room(view_area);
         let place = Place {
             pivot,
             anchor,
-            page_height: page_height(pane.height(), reserve, ctx.content_rect().height()),
-            room: pane.height() - reserve,
+            page_height: page_height(room, ctx.content_rect().height()),
+            room,
             card_height: size.y,
         };
         let (input, drawn) = view.show(ctx, place, &mut self.tour, &mut self.map, app);
@@ -1141,6 +1146,17 @@ mod tests {
         );
         let far = rect(10.0, 10.0, 20.0, 20.0);
         assert_eq!(card_rect(pane, size, Some(far)), bottom_right);
+    }
+
+    /// The 3D view of a window of 1600x1000: a card as high as its room ends above the tool bar
+    /// and the caption line.
+    #[test]
+    fn the_highest_card_stays_above_the_tool_bar() {
+        let view = rect(272.0, 120.0, 1008.0, 496.0);
+        let size = Vec2::new(CARD_WIDTH, card_room(view));
+        let card = card_rect(view, size, None);
+        assert_eq!(card.top(), view.top() + CARD_MARGIN);
+        assert_eq!(card.bottom(), view.bottom() - BOTTOM_RESERVE);
     }
 
     #[test]

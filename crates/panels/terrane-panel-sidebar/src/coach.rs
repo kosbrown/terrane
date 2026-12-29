@@ -2,8 +2,8 @@
 //! marks of M1 ("Find a node", "Your graph", "Build"), whose ideas are now steps of the lesson
 //! "First terrain".
 //!
-//! When the user closes the About window of the start (or the Welcome sheet) for the first time,
-//! one small card in the bottom-right corner of the 3D view offers the tutorial: "Start tutorial"
+//! When the About window of the start (or the Welcome sheet) closes for the first time, also
+//! because the user opened a document or added a node beside it, one small card in the bottom-right corner of the 3D view offers the tutorial: "Start tutorial"
 //! starts the first lesson that is not done, "Not now" closes it. Any answer is remembered
 //! (`offer_seen` in the tutorial progress; the old `coach_marks_done` counts as seen), and
 //! Help > Tutorials stays available.
@@ -11,7 +11,7 @@
 //! null after), the probe of the coach marks.
 //!
 //! Keyboard and screen readers: when the card shows, "Start tutorial" gets the keyboard focus
-//! (Enter starts, Tab reaches "Not now"), so Tab does not reach the graph's quick add. Escape
+//! unless the user already works on a document (Enter starts, Tab reaches "Not now"), so Tab does not reach the graph's quick add. Escape
 //! means "Not now" only while a button of the card has the focus; an Escape that closes a menu
 //! or a pop-up elsewhere leaves the offer. The card is an AccessKit group "New to Terrane?"
 //! and its text is read in a polite live region when it shows.
@@ -73,11 +73,12 @@ impl Offer {
         self.shown
     }
 
-    /// Show the card, unless the offer was answered before.
-    pub fn start(&mut self, seen: bool) {
+    /// Show the card, unless the offer was answered before. `focus`: its default button
+    /// takes the keyboard focus.
+    pub fn start(&mut self, seen: bool, focus: bool) {
         if !seen {
             self.shown = true;
-            self.focus_start = true;
+            self.focus_start = focus;
         }
     }
 
@@ -180,9 +181,9 @@ mod tests {
     fn the_offer_shows_once_until_answered() {
         let mut o = Offer::default();
         assert_eq!(o.step(), None);
-        o.start(true);
+        o.start(true, true);
         assert_eq!(o.step(), None, "answered before: not shown");
-        o.start(false);
+        o.start(false, true);
         assert_eq!(o.step(), Some(0));
         o.hide();
         assert!(!o.is_shown());
@@ -201,7 +202,7 @@ mod tests {
     fn the_offer_draws_its_buttons_and_closes_on_an_answer() {
         let ctx = Context::default();
         let mut o = Offer::default();
-        o.start(false);
+        o.start(false, true);
         let area = Rect::from_min_size(Pos2::ZERO, Vec2::new(800.0, 600.0));
         let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
             assert_eq!(o.ui(ui.ctx(), area, 7), None);
@@ -235,7 +236,7 @@ mod tests {
     fn escape_meant_for_something_else_leaves_the_offer() {
         let ctx = Context::default();
         let mut o = Offer::default();
-        o.start(false);
+        o.start(false, true);
         let area = Rect::from_min_size(Pos2::ZERO, Vec2::new(800.0, 600.0));
         let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
             o.ui(ui.ctx(), area, 7);
