@@ -16,6 +16,9 @@ pub const MAX_WORLD_COORD_M: f64 = 1e8;
 /// radii) would need astronomically many cells.
 pub const MIN_WORLD_SIZE_M: f64 = 1e-3;
 
+/// How many times deeper than wide a world can be before its previews get fewer pixels across.
+pub const PREVIEW_MAX_DEPTH: f64 = 4.0;
+
 /// The world a graph is evaluated in.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct WorldInfo {
@@ -84,6 +87,18 @@ impl WorldInfo {
     /// Pixel size for `res` pixels across the world width.
     pub fn px_for_res(&self, res: u32) -> f64 {
         self.rect.size().x / res.max(1) as f64
+    }
+
+    /// The preview resolution for `res` pixels across the world width. A world up to
+    /// [`PREVIEW_MAX_DEPTH`] times as deep as it is wide keeps `res`; a longer strip gets fewer
+    /// pixels across, because its depth would need the memory of a very large image.
+    pub fn preview_res(&self, res: u32) -> u32 {
+        let s = self.rect.size();
+        let depth = s.y / s.x;
+        if depth <= PREVIEW_MAX_DEPTH {
+            return res;
+        }
+        ((f64::from(res) * PREVIEW_MAX_DEPTH / depth) as u32).max(1)
     }
 
     /// The whole world as a region of `res` pixels across its width. The world origin must be a
@@ -173,6 +188,29 @@ mod tests {
         assert_eq!(r.world_px(), [-32, 0]);
         assert_eq!((r.w, r.h), (64, 47));
         assert!(r.rect().min.x <= -8192.0 + 1e-6 && r.rect().max.y >= 12_000.0 - 1e-6);
+    }
+
+    #[test]
+    fn only_a_long_strip_gets_a_smaller_preview() {
+        let of = |w: f64, h: f64| WorldInfo {
+            rect: DRect::new(DVec2::ZERO, DVec2::new(w, h)),
+            ..WorldInfo::default()
+        };
+        for world in [
+            of(1000.0, 1000.0),
+            of(1e6, 100.0),
+            of(1000.0, 2000.0),
+            of(1000.0, 4000.0),
+        ] {
+            assert_eq!(world.preview_res(1024), 1024);
+        }
+        assert_eq!(of(1000.0, 8000.0).preview_res(1024), 512);
+        // the longest image: 16 x 262,144 pixels
+        let strip = of(16.0, 262_144.0);
+        for res in [256, 1024, 8192] {
+            let r = strip.grid_region(strip.preview_res(res));
+            assert!(r.w >= 1 && r.h <= 4 * 8192, "{res}: {} x {}", r.w, r.h);
+        }
     }
 
     #[test]

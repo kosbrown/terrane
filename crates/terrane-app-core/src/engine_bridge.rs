@@ -867,7 +867,8 @@ impl EngineBridge {
     /// The planned backend and the CPU reason of every node (pure: no node code runs except a
     /// kernel's parameter check).
     fn plan_backends(&mut self, doc: &Document, opts: &EvalOpts) {
-        let region = opts.world.grid_region(self.preview.res_cap);
+        let res = opts.world.preview_res(self.preview.res_cap);
+        let region = opts.world.grid_region(res);
         let snap = BackendSnapshot::take(opts.compute.as_ref(), JobSize::new(region.w, region.h));
         let g = &doc.project.graph;
         self.status.retain(|id, _| g.nodes.contains_key(id));
