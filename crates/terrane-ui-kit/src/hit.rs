@@ -121,6 +121,9 @@ pub struct HitEntry {
     pub role: HitRole,
     /// Screen rect in points.
     pub rect: Rect,
+    /// The part of `rect` that its pane shows (all of it when the caller gave only a rect). A
+    /// control that is scrolled away has a negative or a smaller part.
+    pub shown: Rect,
     /// egui id of the widget (`Id::NULL` when the item has none).
     pub id: Id,
     /// Enabled.
@@ -146,6 +149,7 @@ impl HitEntry {
             label: label.into(),
             role,
             rect,
+            shown: rect,
             id: Id::NULL,
             enabled: true,
             focused: false,
@@ -163,6 +167,7 @@ impl HitEntry {
             id: response.id,
             enabled: response.enabled(),
             focused: response.has_focus(),
+            shown: response.rect.intersect(response.interact_rect),
             ..Self::new(label, role, response.rect)
         }
     }
@@ -207,6 +212,11 @@ impl HitEntry {
     pub fn with_pane(mut self, pane: impl Into<String>) -> Self {
         self.pane = Some(pane.into());
         self
+    }
+
+    /// No part of the item is scrolled out of its pane.
+    pub fn is_fully_shown(&self) -> bool {
+        self.shown.contains_rect(self.rect)
     }
 
     /// The centre of the rect: where a script clicks.

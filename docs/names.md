@@ -614,6 +614,10 @@ The user approved these words on 2026-12-28 ("Approve all for v1.1.3"). The rule
 | Ask / Always / Never | Choices of the setting Add missing nodes | approved |
 | "A new node can need other nodes. Ask shows a button under its card." | Note under the setting | approved |
 | "No ground is below the sea level. This node changes nothing." | Notice of Coastline Shaper, Coastal Fetch, Pack Ice and Water Bodies on ground that is all above the sea level | approved |
+| Image size | First row of Landform and Noise, World section, Build tab, undo step | approved |
+| Width, px / Height, px | Fields of the image size | approved (picture of the plan) |
+| "<n> m for each pixel" / "All nodes use this size." | Captions of the image size | approved |
+| Presets (reused) | Menu of image sizes in the Build tab | approved |
 
 New keys of the probe `/panels/graph/hints`: `missing` (the text of the line, or null) and
 `missing_buttons` (the labels of its buttons, or null). While the pointer is on the button,

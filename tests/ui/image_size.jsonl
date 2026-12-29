@@ -1,0 +1,128 @@
+# The image size of the project (width x height in pixels) is one value: the first row of
+# Landform and Noise, a row of the World section, and the Build tab with its menu of presets.
+# 800 x 600 in Landform: the world keeps its width in metres and gets a new depth, the 3D view and
+# the Top view show the new shape, and the build writes files of 800 x 600 px. Undo and redo are
+# one step for each number. Then 8000 x 16000 in the World section: the Build tab shows the time,
+# the memory and the disk of the plan; nothing of that size is built.
+# Needs the terrane command: TERRANE_CLI=<path to terrane> (or a terrane next to terrane-app).
+# Run: tests/ui/_harness/run.sh --tier a tests/ui/image_size.jsonl
+{"caption": "The image size is the first row of Landform", "seconds": 2}
+{"action": "file.open_path", "args": {"path": "${fixtures}/../../assets/templates/layered-construction.terrane"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 9}}, "timeout": 60}
+{"action": "graph.select", "args": {"nodes": [1]}}
+{"wait": {"until": {"state": "/panels/inspector/type", "eq": "landform.landform"}}, "timeout": 10}
+{"wait": {"idle": true}, "timeout": 600}
+{"assert": {"all": [{"state": "/panels/inspector/image_size", "eq": [1024, 1024]}, {"state": "/panels/build/image_size", "eq": [1024, 1024]}, {"target": {"label": "Width, px", "role": "number_field", "pane": "inspector"}, "exists": true}, {"target": {"label": "Height, px", "role": "number_field", "pane": "inspector"}, "exists": true}]}}
+{"click": {"label": "Width, px", "role": "number_field"}}
+{"wait": {"frames": 2}}
+{"key": "Ctrl+A"}
+{"type": "800"}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/inspector/image_size", "eq": [800, 1024]}}, "timeout": 5}
+{"click": {"label": "Height, px", "role": "number_field"}}
+{"wait": {"frames": 2}}
+{"key": "Ctrl+A"}
+{"type": "600"}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/inspector/image_size", "eq": [800, 600]}}, "timeout": 5}
+{"wait": {"until": {"state": "/panels/build/res", "eq": 800}}, "timeout": 5}
+{"wait": {"idle": true}, "timeout": 600}
+{"action": "view.frame"}
+{"wait": {"seconds": 2.5}, "comment": "the camera stops and the caption fades out"}
+{"screenshot": "image_size_landform_dark.png"}
+{"action": "view.top"}
+{"wait": {"seconds": 1}}
+{"screenshot": "image_size_top_view_dark.png"}
+{"caption": "Noise and the World section show the same size", "seconds": 2}
+{"action": "graph.select", "args": {"nodes": [0]}}
+{"wait": {"until": {"state": "/panels/inspector/type", "eq": "basic.noise"}}, "timeout": 10}
+{"assert": {"state": "/panels/inspector/image_size", "eq": [800, 600]}}
+{"action": "graph.select", "args": {"nodes": []}}
+{"wait": {"until": {"state": "/panels/inspector/mode", "eq": "document"}}, "timeout": 10}
+{"assert": {"all": [{"state": "/panels/inspector/image_size", "eq": [800, 600]}, {"state": "/panels/inspector/world", "eq": [0.0, 0.0, 16384.0, 12288.0]}]}}
+{"caption": "Undo and redo", "seconds": 2}
+{"action": "edit.undo"}
+{"wait": {"until": {"state": "/panels/inspector/image_size", "eq": [800, 1024]}}, "timeout": 5}
+{"action": "edit.undo"}
+{"wait": {"until": {"state": "/panels/inspector/image_size", "eq": [1024, 1024]}}, "timeout": 5}
+{"assert": {"state": "/panels/inspector/world", "eq": [0.0, 0.0, 16384.0, 16384.0]}}
+{"action": "edit.redo"}
+{"action": "edit.redo"}
+{"wait": {"until": {"state": "/panels/inspector/image_size", "eq": [800, 600]}}, "timeout": 5}
+{"caption": "The Build tab: the presets keep the shape", "seconds": 2}
+{"action": "window.build_tab"}
+{"wait": {"until": {"state": "/ui/inspector_tab", "eq": "build"}}, "timeout": 5}
+{"wait": {"frames": 10}}
+{"click": {"label": "Presets", "role": "menu_button"}}
+{"wait": {"frames": 5}}
+{"screenshot": "image_size_presets_dark.png"}
+{"click": {"label": "2048 x 1536 px", "role": "menu_item"}}
+{"wait": {"until": {"state": "/panels/build/image_size", "eq": [2048, 1536]}}, "timeout": 5}
+{"action": "edit.undo"}
+{"wait": {"until": {"state": "/panels/build/image_size", "eq": [800, 600]}}, "timeout": 5}
+{"caption": "A click on another tab does not lose a typed number", "seconds": 2}
+{"click": {"label": "Width, px", "role": "number_field"}}
+{"wait": {"frames": 2}}
+{"key": "Ctrl+A"}
+{"type": "640"}
+{"click": {"label": "Node", "role": "segment", "pane": "inspector"}}
+{"wait": {"until": {"state": "/panels/inspector/image_size", "eq": [640, 600]}}, "timeout": 5}
+{"wait": {"frames": 5}}
+{"click": {"label": "Height, px", "role": "number_field"}}
+{"wait": {"frames": 2}}
+{"key": "Ctrl+A"}
+{"type": "480"}
+{"click": {"label": "Build", "role": "segment", "pane": "inspector"}}
+{"wait": {"until": {"state": "/panels/build/image_size", "eq": [640, 480]}}, "timeout": 5}
+{"action": "edit.undo"}
+{"wait": {"until": {"state": "/panels/build/image_size", "eq": [640, 600]}}, "timeout": 5}
+{"action": "edit.undo"}
+{"wait": {"until": {"state": "/panels/build/image_size", "eq": [800, 600]}}, "timeout": 5}
+{"wait": {"frames": 10}}
+{"caption": "The build writes 800 x 600 px", "seconds": 2}
+{"click": {"label": "Region", "role": "segment"}}
+{"wait": {"frames": 10}}
+{"screenshot": "image_size_area_map_dark.png"}
+{"click": {"label": "Whole terrain", "role": "segment"}}
+{"wait": {"until": {"state": "/panels/build/area", "eq": "whole"}}, "timeout": 5}
+{"scroll": {"at": {"pane": "inspector", "uv": [0.5, 0.6]}, "delta": [0, -400]}}
+{"wait": {"frames": 20}}
+{"click": {"label": "Output folder", "role": "text_field"}}
+{"key": "Ctrl+A"}
+{"type": "${out}/image-size-build"}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/build/out_dir_template", "contains": "image-size-build"}}, "timeout": 5}
+{"action": "build.build"}
+{"wait": {"until": {"state": "/panels/build/build/outcome", "eq": "complete"}}, "timeout": 900}
+{"wait": {"until": {"state": "/panels/build/build/files_found", "eq": true}}, "timeout": 30}
+{"assert": {"state": "/panels/build/build/manifest_complete", "eq": true}}
+{"caption": "8000 x 16000: the plan says the time, the memory and the disk", "seconds": 2}
+{"action": "window.node_tab"}
+{"wait": {"until": {"state": "/panels/inspector/mode", "eq": "document"}}, "timeout": 5}
+{"wait": {"frames": 10}}
+{"click": {"label": "Width, px", "role": "number_field"}}
+{"wait": {"frames": 2}}
+{"key": "Ctrl+A"}
+{"type": "8000"}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/inspector/image_size/0", "eq": 8000}}, "timeout": 5}
+{"click": {"label": "Height, px", "role": "number_field"}}
+{"wait": {"frames": 2}}
+{"key": "Ctrl+A"}
+{"type": "16000"}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/inspector/image_size", "eq": [8000, 16000]}}, "timeout": 5}
+{"assert": {"state": "/panels/inspector/world", "eq": [0.0, 0.0, 16384.0, 32768.0]}}
+{"wait": {"idle": true}, "timeout": 900}
+{"action": "view.frame"}
+{"wait": {"seconds": 2.5}}
+{"screenshot": "image_size_world_dark.png"}
+{"action": "window.build_tab"}
+{"wait": {"until": {"all": [{"state": "/panels/build/plan_current", "eq": true}, {"state": "/panels/build/plan/state", "eq": "ready"}]}}, "timeout": 120}
+{"wait": {"frames": 10}}
+{"action": "view.theme"}
+{"wait": {"frames": 10}}
+{"screenshot": "image_size_plan_light.png"}
+{"action": "view.theme"}
+{"wait": {"frames": 2}}
+{"dump_ui": "image_size.json"}

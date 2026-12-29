@@ -22,6 +22,7 @@ use serde_json::{Value, json};
 use terrane_app_core::action::Action;
 use terrane_app_core::dispatch::Forwarded;
 use terrane_app_core::file_browser::{FileBrowser, home_dir};
+use terrane_app_core::image_size::{self, ProfileWidth};
 use terrane_app_core::panel::AppCtx;
 use terrane_app_core::panel::Extensions;
 use terrane_app_core::state::AppState;
@@ -30,9 +31,11 @@ use terrane_core::build::profile::{BuildProfile, DEFAULT_OUT_DIR, ProfileCompute
 use terrane_core::eval::budget::default_limit;
 use terrane_core::eval::threads::available_cores;
 use terrane_core::graph::{NodeDoc, NodeId};
+use terrane_core::image_size::{ImageSize, stored_width};
 use terrane_core::params::ParamValue;
 use terrane_panel_sidebar::toolbar::{BuildProfileChoice, PROFILES};
 use terrane_ui_kit::tokens::Status;
+use terrane_ui_kit::widgets::image_size_field::take_left_behind;
 
 use crate::PANEL_ID;
 use crate::child::{ChildEvent, ChildRun, ChildSpec, PROFILE_FILE};
@@ -139,6 +142,8 @@ pub struct BuildState {
     /// When the inputs of the estimate last changed.
     changed_at: Option<Instant>,
     pub(crate) tab_drawn_at: Option<Instant>,
+    /// A drag on an image size field is open (one undo step until the release).
+    pub(crate) size_drag: bool,
     last_frame: Option<Instant>,
     last_rss: Option<Instant>,
     /// Resume was asked for (the tab's button); taken by the next tick.
@@ -154,6 +159,13 @@ impl BuildState {
     pub fn tick(&mut self, ctx: &egui::Context, cx: &mut AppCtx<'_>) {
         self.follow_toolbar(cx);
         self.follow_saved_profiles(cx);
+        if let Some((before, new)) = take_left_behind(ctx) {
+            let before = ImageSize::new(before[0], before[1]);
+            if let Some(tx) = image_size::set_field(&cx.app.doc.project, before, new, false) {
+                cx.app.queue(Action::Apply(tx));
+            }
+        }
+        self.follow_image_size(cx);
         self.take_actions(cx);
         self.take_out_dir_choice(cx);
         self.poll_plan();
@@ -311,7 +323,6 @@ impl BuildState {
         let template = out_dir_in(&folder, &self.editor.profile.out_dir);
         if template != self.editor.profile.out_dir {
             self.editor.profile.out_dir = template;
-            self.editor.edited = true;
         }
     }
 
@@ -347,8 +358,39 @@ impl BuildState {
         // the first frame loads the toolbar's profile with the app's preferences
         if self.seen_choice != Some(choice) {
             self.select_profile(cx.app, choice);
+            // only a choice of the user changes the document, not the first frame
+            if self.seen_choice.is_some() {
+                self.keep_picked_width(cx.app);
+            }
         }
         self.seen_choice = Some(choice);
+    }
+
+    /// The user picked a profile: a project that has its own image size takes the width of the
+    /// profile, as from the menu of presets (one undo step). When the height for this width is
+    /// outside the limits, the width is the nearest one that is possible with the shape. A project
+    /// without an image size stays as it is.
+    pub fn keep_picked_width(&self, app: &mut AppState) {
+        let Some(stored) = stored_width(&app.doc.project.settings) else {
+            return;
+        };
+        let world = &app.doc.project.world;
+        let width = ImageSize::nearest(world, self.editor.profile.res).map_or(stored, |s| s.width);
+        if width != stored
+            && let Err(e) = app.commit(image_size::set_width(width))
+        {
+            app.toast(Status::Error, e.to_string());
+        }
+    }
+
+    /// The build has the image width of the document, and the other panels show the width that a
+    /// document without one builds with.
+    fn follow_image_size(&mut self, cx: &mut AppCtx<'_>) {
+        let settings = &cx.app.doc.project.settings;
+        self.editor
+            .follow_width(&saved_profiles(settings), stored_width(settings));
+        self.editor.follow_world(&cx.app.doc.project.world);
+        *cx.ext.get_or_default::<ProfileWidth>() = ProfileWidth(self.editor.profile.res);
     }
 
     /// The document's saved profiles changed (another document, or an undone save): keep the
@@ -556,6 +598,7 @@ impl BuildState {
         let p = &self.editor.profile;
         let auto_budget = auto_mem_budget();
         let outputs = Self::output_nodes(app);
+        let size = image_size::shown(&app.doc.project, ProfileWidth(p.res));
         let region = p
             .region
             .map(|r| region_fractions(&app.doc.project.world.rect, &r));
@@ -567,6 +610,7 @@ impl BuildState {
             },
             "profile": p.name,
             "res": p.res,
+            "image_size": [size.width, size.height],
             "tile": p.tile,
             "area": if p.region.is_some() { "region" } else { "whole" },
             "region": region,
@@ -577,7 +621,7 @@ impl BuildState {
             "mem_budget_auto": p.mem_budget.is_none(),
             "mem_budget_bytes": p.mem_budget.unwrap_or(auto_budget),
             "mem_budget_text": budget_text(p.mem_budget, auto_budget),
-            "edited": self.editor.edited,
+            "edited": self.editor.edited(),
             "builds_started": self.builds_started,
             "message": self.message.as_ref().map(|m| m.1.clone()),
             "plan": plan_probe(&self.plan),

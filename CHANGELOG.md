@@ -13,6 +13,14 @@ All notable changes to Terrane are in this file. The format follows
   after it. "Try" changes a setting. The tour keeps your place.
 - **Longer pages in the Node guide.** Each page tells how the node works, what each setting
   changes, and when to use another node.
+- **Image size.** A project has one image size, Width x Height in pixels, from 16 to 262,144 px for
+  each side, for example 800 x 600 or 8000 x 16000. It is the first row of Landform and Noise, a
+  row of the World section, and it replaces the Resolution list of the Build tab (the old sizes are
+  in the menu Presets and keep the shape). The world keeps its width in metres, and its depth
+  follows the shape of the image. `terrane build` and `terrane plan` use it when you name no profile
+  and no `--res`. A project without an image size gives the same result as before.
+- **A lesson finds its control.** When the control of a tutorial step is out of view in the
+  inspector, the inspector scrolls to it one time.
 - **Suggestions under the selected node.** Buttons under the card show the next steps: "Connect
   from:" and "Connect to:" make a wire to a card that is already in the graph, and "Add next:" adds
   a node with its wire. When the graph has no source for a required input, "Connect from:" offers
@@ -52,6 +60,8 @@ All notable changes to Terrane are in this file. The format follows
 - **Eight groups in the node list.** Groups such as "Make ground" and "Erosion and rock" take the
   place of the 20 headings. They are closed at the start. The Node guide has the same groups, and
   all node searches now give the same order.
+- The map of the build region has the shape of the world. Before, it was always a square.
+- The preview of a world that is more than 4 times as deep as it is wide has fewer pixels.
 - "Add next:" offers an Output as its last button while the graph has no Output.
 - **A new node comes into view with its suggestions.** The graph moves, if necessary, so that you
   see the new card and the buttons under it.
@@ -85,6 +95,11 @@ All notable changes to Terrane are in this file. The format follows
   of Output: the slot is the number of the layer, of the wire or of the material. A graph without
   an empty slot gives the same result as before.
 - A build that writes only points no longer stops with "manifest: no layers".
+- A world stops at 100,000 km from the origin. Before, the app saved a larger world, and the
+  project did not open again.
+- **The estimate of a build counts the real pixels.** Before, it counted a square of the longer side
+  for a simulation, a mesh or a texture. A long world then showed too much time, memory and disk,
+  and the build used fewer cores than possible.
 - **A color TIFF is always a color file.** With 16-bit or 32-bit float, Output wrote only the red
   channel. A color TIFF now has 8 bits for each channel, like a color PNG.
 - The build refuses a color as RAW, and a color or a mask as a mesh. Before, it wrote only one

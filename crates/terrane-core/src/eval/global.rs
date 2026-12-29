@@ -51,6 +51,8 @@ pub fn sim_res(spec: &NodeSpec, params: &Params, raw: &Params, opts: &EvalOpts) 
         if let Some(c) = cap {
             s = s.min(c.max(1));
         }
+        // The grid of a very long world has as few pixels as the preview itself.
+        s = opts.world.preview_res(s);
     }
     Some(s)
 }
@@ -121,6 +123,37 @@ mod tests {
         assert_eq!(sim_res(&G, &none, &none, &pv), Some(2048));
         let f = Params::new().with(SIM_RES_PARAM, ParamValue::Float(300.0));
         assert_eq!(sim_res(&G, &f, &none, &pv), Some(300));
+    }
+
+    #[test]
+    fn only_a_preview_has_a_smaller_grid_on_a_very_long_world() {
+        let none = Params::new();
+        let world = |depth: f64| {
+            let mut w = WorldInfo::default();
+            w.rect.max = w.rect.min + glam::DVec2::new(1000.0, depth);
+            w
+        };
+        // an image of 16 x 262,144 px
+        let long = world(16_384_000.0);
+        let preview = EvalOpts {
+            world: long.clone(),
+            ..EvalOpts::default()
+        };
+        let s = sim_res(&G, &none, &none, &preview).unwrap();
+        assert!(long.grid_region(s).pixel_count() <= 4 * 1024 * 1024, "{s}");
+        let own = Params::new().with(PREVIEW_SIM_RES_PARAM, ParamValue::Enum("2048".into()));
+        let s = sim_res(&G, &none, &own, &preview).unwrap();
+        assert!(long.grid_region(s).pixel_count() <= 4 * 2048 * 2048, "{s}");
+        let build = EvalOpts {
+            world: long,
+            ..EvalOpts::build(4096)
+        };
+        assert_eq!(sim_res(&G, &none, &none, &build), Some(2048));
+        let usual = EvalOpts {
+            world: world(4000.0),
+            ..EvalOpts::default()
+        };
+        assert_eq!(sim_res(&G, &none, &none, &usual), Some(1024));
     }
 
     #[test]

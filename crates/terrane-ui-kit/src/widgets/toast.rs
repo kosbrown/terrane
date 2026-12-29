@@ -61,8 +61,19 @@ impl Toasts {
         Self::default()
     }
 
-    /// Add a toast; errors stay until closed, others last [`DEFAULT_SECONDS`].
+    /// Add a toast; errors stay until closed, others last [`DEFAULT_SECONDS`]. An error or a
+    /// warning that is still on the screen is not added again: a drag past a limit fails in each
+    /// frame.
     pub fn push(&mut self, status: Status, text: impl Into<String>) -> u64 {
+        let text = text.into();
+        if matches!(status, Status::Error | Status::Warning)
+            && let Some(t) = self
+                .items
+                .iter()
+                .find(|t| t.status == status && t.text == text && t.actions.is_empty())
+        {
+            return t.id;
+        }
         let seconds = if status == Status::Error {
             None
         } else {
@@ -263,6 +274,19 @@ fn toast_card(ui: &mut egui::Ui, t: &Tokens, toast: &Toast, remove: &mut Vec<Toa
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_same_problem_is_on_the_screen_one_time() {
+        let mut q = Toasts::new();
+        let a = q.push(Status::Error, "Too large");
+        assert_eq!(q.push(Status::Error, "Too large"), a);
+        q.push(Status::Error, "Another error");
+        let w = q.push(Status::Warning, "Too large");
+        assert_eq!(q.push(Status::Warning, "Too large"), w);
+        q.push(Status::Ok, "Saved");
+        q.push(Status::Ok, "Saved");
+        assert_eq!(q.len(), 5, "only problems join");
+    }
 
     #[test]
     fn queue_and_expiry() {

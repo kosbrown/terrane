@@ -14,7 +14,7 @@ use terrane_core::world::WorldInfo;
 
 /// Document setting with the saved profiles (an array of profile objects; B4 reads the same).
 pub const SETTINGS_KEY: &str = profile::PROFILES_SETTING;
-/// Resolutions offered (pixels across the world, plan 5: 1024 ... 262144).
+/// Image widths of the presets (pixels across the world, plan 5: 1024 ... 262144).
 pub const RESOLUTIONS: [u32; 9] = [
     1024, 2048, 4096, 8192, 16_384, 32_768, 65_536, 131_072, 262_144,
 ];
@@ -47,16 +47,24 @@ pub struct ProfileEditor {
     pub profile: BuildProfile,
     /// The profile pop-up shows this entry (index into [`ProfileEditor::names`]).
     pub selected: usize,
-    /// Changed since it was loaded or saved.
-    pub edited: bool,
+    /// The profile as it was loaded or saved.
+    loaded: BuildProfile,
+    /// The region that the user drew. The build uses the part of it that is inside the world
+    /// ([`ProfileEditor::follow_world`]); undo of the image size brings the rest back.
+    drawn: Option<DRect>,
+    /// The region that [`ProfileEditor::follow_world`] gave to the profile.
+    cut: Option<DRect>,
 }
 
 impl Default for ProfileEditor {
     fn default() -> Self {
+        let profile = BuildProfile::built_in().swap_remove(0);
         Self {
-            profile: BuildProfile::built_in().swap_remove(0),
+            loaded: profile.clone(),
+            profile,
             selected: 0,
-            edited: false,
+            drawn: None,
+            cut: None,
         }
     }
 }
@@ -84,12 +92,58 @@ impl ProfileEditor {
             self.profile.low_priority = low_priority;
         }
         self.selected = index;
-        self.edited = false;
+        self.mark_saved();
     }
 
-    /// Index of the resolution in [`RESOLUTIONS`] (the nearest one).
-    pub fn res_index(&self) -> usize {
-        nearest(&RESOLUTIONS, self.profile.res)
+    /// The profile as it is now is the loaded or saved one.
+    pub fn mark_saved(&mut self) {
+        self.loaded = self.profile.clone();
+        self.drawn = self.profile.region;
+        self.cut = self.profile.region;
+    }
+
+    /// Changed since it was loaded or saved. A change that undo takes back does not count, and a
+    /// region that the world cuts is not a change of the user.
+    pub fn edited(&self) -> bool {
+        let mine = BuildProfile {
+            region: self.region_of_user(),
+            ..self.profile.clone()
+        };
+        mine != self.loaded
+    }
+
+    /// The region that the user wants, also outside the world.
+    fn region_of_user(&self) -> Option<DRect> {
+        if self.profile.region == self.cut {
+            self.drawn
+        } else {
+            self.profile.region
+        }
+    }
+
+    /// The build region is the part of the drawn region inside the world: a new image size can
+    /// make the world smaller. When less than a pixel is left, the build is the whole terrain.
+    pub fn follow_world(&mut self, world: &WorldInfo) {
+        self.drawn = self.region_of_user();
+        let px = world.px_for_res(self.profile.res);
+        self.cut = self.drawn.and_then(|r| {
+            let part = DRect::new(r.min.max(world.rect.min), r.max.min(world.rect.max));
+            if part == r {
+                return Some(r);
+            }
+            (part.min.x + px <= part.max.x && part.min.y + px <= part.max.y).then_some(part)
+        });
+        self.profile.region = self.cut;
+    }
+
+    /// The profile gets the image width of the document, or its own width when the document has
+    /// none (`saved` are the profiles of the document).
+    pub fn follow_width(&mut self, saved: &[BuildProfile], width: Option<u32>) {
+        let own = Self::all(saved).get(self.selected).map(|p| p.res);
+        let Some(res) = width.or(own).filter(|r| *r != self.profile.res) else {
+            return;
+        };
+        self.profile.res = res;
     }
 
     pub fn tile_index(&self) -> usize {
@@ -112,7 +166,6 @@ impl ProfileEditor {
             return;
         }
         self.profile.region = (index == 1).then(|| centre_quarter(&world.rect));
-        self.edited = true;
     }
 
     /// The thread labels: Inherit, Auto, 1 ... cores.
@@ -165,12 +218,6 @@ impl ProfileEditor {
             2 => Some(OnGpuFailure::Stop),
             _ => None,
         };
-    }
-
-    /// Metres per pixel of the profile in `world`.
-    pub fn metres_per_px(&self, world: &WorldInfo) -> f64 {
-        let w = world.rect.max.x - world.rect.min.x;
-        w / f64::from(self.profile.res.max(1))
     }
 
     /// Whether the profile can be saved under its name (a built-in name is refused).
@@ -282,11 +329,28 @@ mod tests {
         e.load(&[], 1, true);
         assert_eq!(e.profile.name, "Preview 4K");
         assert!(e.profile.low_priority);
-        assert_eq!(RESOLUTIONS[e.res_index()], 4096);
+        assert_eq!(e.profile.res, 4096);
         assert_eq!(CONTEXT_RES[e.context_index()], 2048);
         assert_eq!(TILES[e.tile_index()], 2048);
         e.load(&[], 99, false);
         assert_eq!(e.profile.name, "Preview 4K", "a bad index changes nothing");
+    }
+
+    #[test]
+    fn the_width_of_the_document_wins_and_the_own_width_comes_back() {
+        let mut e = ProfileEditor::default();
+        e.follow_width(&[], None);
+        assert_eq!((e.profile.res, e.edited()), (1024, false));
+        e.follow_width(&[], Some(800));
+        assert_eq!((e.profile.res, e.edited()), (800, true));
+        // the document lost its size (undo, or another document)
+        e.follow_width(&[], None);
+        assert_eq!(e.profile.res, 1024);
+        // a saved profile with a width that is not in the list of presets keeps it
+        let saved = [BuildProfile::new("Mine", 1500, 512)];
+        e.load(&saved, 7, false);
+        e.follow_width(&saved, None);
+        assert_eq!((e.profile.res, e.edited()), (1500, false));
     }
 
     #[test]
@@ -353,7 +417,6 @@ mod tests {
             assert_eq!(e.gpu_failure_index(), i);
         }
         assert_eq!(e.profile.on_gpu_failure, Some(OnGpuFailure::Stop));
-        assert_eq!(e.metres_per_px(&world()), 16.0);
     }
 
     #[test]
@@ -380,8 +443,52 @@ mod tests {
         e.set_area(1, &world());
         assert_eq!(e.area_index(), 1);
         assert_eq!(e.profile.region, Some(centre_quarter(&w)));
-        assert!(e.edited);
+        assert!(e.edited());
         e.set_area(0, &world());
         assert_eq!(e.profile.region, None);
+    }
+
+    #[test]
+    fn undo_of_every_change_makes_the_profile_unedited() {
+        let mut e = ProfileEditor::default();
+        e.follow_width(&[], Some(800));
+        assert!(e.edited());
+        e.follow_width(&[], None);
+        assert!(!e.edited());
+        e.set_area(1, &world());
+        assert!(e.edited());
+        e.set_area(0, &world());
+        assert!(!e.edited());
+    }
+
+    #[test]
+    fn a_region_is_cut_to_the_world_and_comes_back_with_it() {
+        let whole = world();
+        let shorter = |h: f64| {
+            let mut w = whole.clone();
+            w.rect.max.y = h;
+            w
+        };
+        let mut e = ProfileEditor::default();
+        e.set_area(1, &whole);
+        e.follow_world(&whole);
+        let drawn = e.profile.region.expect("region");
+        assert_eq!(drawn, centre_quarter(&whole.rect));
+        // half of the region is left
+        e.follow_world(&shorter(8192.0));
+        let part = e.profile.region.expect("a part");
+        assert_eq!(part, DRect::new(drawn.min, DVec2::new(drawn.max.x, 8192.0)));
+        // nothing is left: the whole terrain
+        e.follow_world(&shorter(4096.0));
+        assert_eq!((e.profile.region, e.area_index()), (None, 0));
+        // undo of the size
+        e.follow_world(&whole);
+        assert_eq!(e.profile.region, Some(drawn));
+        // a region that the user draws in the smaller world replaces the old one
+        e.follow_world(&shorter(8192.0));
+        let new = centre_quarter(&shorter(8192.0).rect);
+        e.profile.region = Some(new);
+        e.follow_world(&whole);
+        assert_eq!(e.profile.region, Some(new));
     }
 }

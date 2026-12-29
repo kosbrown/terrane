@@ -154,6 +154,9 @@ pub struct UiState {
     /// asks for it: in a large graph nearly each height has some color or mask after it, and
     /// that color would hide what the node does. Another viewed output has its color again.
     pub plain_height: Option<PortRef>,
+    /// The inspector should scroll so that this rectangle (screen points of the last frame) is in
+    /// view; the open tab takes it. The tutorial asks one time for the control of a step.
+    pub inspector_reveal: Option<egui::Rect>,
     /// Nodes that were added together with [`UiState::graph_reveal`]: they come into view too
     /// when there is room for all of them ([`UiState::reveal_nodes`]).
     pub graph_reveal_with: Vec<NodeId>,
@@ -194,6 +197,7 @@ impl Default for UiState {
             graph_reveal: None,
             view_close: None,
             plain_height: None,
+            inspector_reveal: None,
             graph_reveal_with: Vec::new(),
             layout: PanelLayout::default(),
             preview_limit: None,

@@ -19,6 +19,7 @@ use terrane_ui_kit::hit::{HitExt, HitRole};
 use terrane_ui_kit::theme::controls;
 use terrane_ui_kit::tokens::metrics;
 use terrane_ui_kit::widgets::popup_menu::PopupMenu;
+use terrane_ui_kit::widgets::reveal::scroll_into_view;
 use terrane_ui_kit::widgets::slider_field::SliderField;
 
 /// How the viewport shades the terrain (plan 2.7 "Display modes").
@@ -636,16 +637,17 @@ fn caption(ui: &mut Ui, note: &str) {
 ///
 /// The app installs this as `InspectorTabs::view` (terrane-app `panels::install_tabs`).
 pub fn shared_view_tab_ui(ui: &mut Ui, ext: &mut Extensions) -> bool {
-    shared_view_tab_ui_with(ui, ext, None)
+    shared_view_tab_ui_with(ui, ext, None, None)
 }
 
 /// [`shared_view_tab_ui`] with the source of the water on screen (see [`view_tab_ui_with`]).
 /// The other captions and choices of the Layers section come from the [`LayersInfo`] the
-/// viewport put into `ext`.
+/// viewport put into `ext`. `reveal` is a rectangle to scroll to (`UiState::inspector_reveal`).
 pub fn shared_view_tab_ui_with(
     ui: &mut Ui,
     ext: &mut Extensions,
     water_from: Option<&str>,
+    reveal: Option<egui::Rect>,
 ) -> bool {
     let Some(mut s) = ext.get::<crate::ViewState>().copied() else {
         controls::label(ui, "The viewport is not open.");
@@ -661,7 +663,12 @@ pub fn shared_view_tab_ui_with(
     let changed = egui::ScrollArea::vertical()
         .id_salt("inspector-view-tab")
         .auto_shrink([false, false])
-        .show(ui, |ui| view_tab_ui_with(ui, &mut v, &info))
+        .show(ui, |ui| {
+            if let Some(rect) = reveal {
+                scroll_into_view(ui, rect);
+            }
+            view_tab_ui_with(ui, &mut v, &info)
+        })
         .inner;
     if !changed {
         return false;

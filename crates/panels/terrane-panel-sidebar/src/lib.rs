@@ -43,6 +43,7 @@ pub mod tour_card;
 pub mod tour_list;
 pub mod tutorial_card;
 pub mod tutorial_facts;
+pub mod tutorial_reveal;
 pub mod tutorials_window;
 pub mod util;
 pub mod welcome;

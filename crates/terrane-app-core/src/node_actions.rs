@@ -133,7 +133,7 @@ pub fn start(
     let id = req.node;
     let work = move || {
         let res = inputs_res.unwrap_or(DEFAULT_ACTION_RES);
-        let region = world.grid_region(res);
+        let region = world.grid_region(world.preview_res(res));
         let run = || -> Result<ActionResult, String> {
             let mut b = MemBackend::new(spec, region)
                 .with_world(world.clone())
