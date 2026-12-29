@@ -2,7 +2,8 @@
 //! adapter name or CPU, a warning mark after a GPU fallback; a click opens Settings >
 //! Performance), issues, the build state, the tool, the messages panels post as
 //! [`StatusNotices`] (the graph's "larger than the view" after frame all, M2.5 HA2), and the
-//! single-letter keys of the focused pane. It also hosts the window overlays (Welcome sheet, coach marks, file drop), because the
+//! single-letter keys of the focused pane. Between them are the squares of a running preview when
+//! Settings > Appearance > Calculation progress says so. It also hosts the window overlays (Welcome sheet, coach marks, file drop), because the
 //! status bar is drawn in every layout (see [`crate::overlays`]).
 
 use egui::{Align, Color32, CornerRadius, Layout, Rect, Sense, Stroke, Ui};
@@ -10,6 +11,7 @@ use terrane_app_core::action::Action;
 use terrane_app_core::automation::probes::ScriptProbes;
 use terrane_app_core::ctx::GpuHandles;
 use terrane_app_core::panel::{AppCtx, Panel, PanelId, Slot, StatusNotices};
+use terrane_app_core::squares::{self, FrameSquares};
 use terrane_app_core::state::AppState;
 use terrane_ui_kit::fonts::TextRole;
 use terrane_ui_kit::hit::{HitExt, HitRegistry, HitRole};
@@ -245,6 +247,11 @@ impl Panel for StatusBarPanel {
                         key_hint(ui, k, what);
                     });
                 }
+                // the space that is left between the texts and the keys
+                let free = ui.available_rect_before_wrap();
+                let moving = !cx.host.no_animations && ui.style().animation_time > 0.0;
+                let now = moving.then(|| cx.app.clock());
+                squares::draw_in_status(ui, cx.ext.get_or_default::<FrameSquares>(), free, now);
             });
         });
         cx.ext.get_or_default::<ScriptProbes>().set(

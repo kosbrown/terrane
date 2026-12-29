@@ -409,6 +409,7 @@ impl AppCore {
                     })
                 });
         }
+        self.frame_squares(&ctx);
         let r = egui::Panel::bottom("terrane-statusbar")
             .exact_size(layout::STATUS_BAR_H)
             .resizable(false)
@@ -435,6 +436,22 @@ impl AppCore {
             let ms = start.elapsed().as_secs_f64() * 1e3;
             self.app.debug_frame(self.toasts.items(), gpu, ms);
         }
+    }
+
+    /// The squares of a running preview for this frame, before the first bar that can show them.
+    fn frame_squares(&mut self, ctx: &egui::Context) {
+        // a script and a dump see the state as it is
+        let linger = !self.host.no_animations && !self.host.accesskit;
+        let squares = self
+            .app
+            .bridge
+            .node_squares(std::time::Instant::now(), linger);
+        if squares.is_some() {
+            // the squares move, and they can stay a moment after the preview
+            ctx.request_repaint_after(std::time::Duration::from_millis(33));
+        }
+        self.ext
+            .insert(FrameSquares(squares, self.app.prefs.ui.progress_place));
     }
 
     /// The library (or its rail), the properties panel and the centre (viewport above the
@@ -478,17 +495,6 @@ impl AppCore {
             self.app.ui.layout.library_sheet = false;
         }
         self.app.ui.layout.fit = plan;
-        // a script and a dump see the state as it is
-        let linger = !self.host.no_animations && !self.host.accesskit;
-        let squares = self
-            .app
-            .bridge
-            .node_squares(std::time::Instant::now(), linger);
-        if squares.is_some() {
-            // the squares move, and they can stay a moment after the preview
-            ctx.request_repaint_after(std::time::Duration::from_millis(33));
-        }
-        self.ext.insert(FrameSquares(squares));
         let mut edges = Vec::new();
         match plan.library {
             LibraryShown::Open(w) => {

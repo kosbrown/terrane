@@ -101,6 +101,57 @@ impl From<MissingNodes> for String {
     }
 }
 
+/// Settings > Appearance > Calculation progress: where the squares of a running preview are
+/// ([`crate::squares`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "String", into = "String")]
+pub enum ProgressPlace {
+    /// The bar with the Graph and Stack tabs.
+    #[default]
+    GraphBar,
+    /// The bar at the bottom of the main window.
+    StatusBar,
+}
+
+impl ProgressPlace {
+    pub const ALL: [Self; 2] = [Self::GraphBar, Self::StatusBar];
+    /// The label of the setting.
+    pub const TITLE: &'static str = "Calculation progress";
+    /// The line under the setting.
+    pub const NOTE: &'static str =
+        "Where the squares of the nodes show while a preview calculates.";
+
+    /// The words on the switch.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::GraphBar => "Graph bar",
+            Self::StatusBar => "Status bar",
+        }
+    }
+
+    /// The word in the prefs file and in the script probe.
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::GraphBar => "graph_bar",
+            Self::StatusBar => "status_bar",
+        }
+    }
+}
+
+impl From<String> for ProgressPlace {
+    /// An unknown word is the graph bar, so that a newer prefs file does not lose the other prefs.
+    fn from(word: String) -> Self {
+        let mut all = Self::ALL.into_iter();
+        all.find(|p| p.id() == word).unwrap_or_default()
+    }
+}
+
+impl From<ProgressPlace> for String {
+    fn from(p: ProgressPlace) -> Self {
+        p.id().into()
+    }
+}
+
 /// Appearance.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -122,6 +173,8 @@ pub struct UiPrefs {
     /// Whether a new node gets the nodes that it needs: `ask`, `always` or `never`. This does not
     /// belong to `graph_hints`: with the hints off the line under the card still shows.
     pub add_missing: MissingNodes,
+    /// Where the squares of a running preview are: `graph_bar` or `status_bar`.
+    pub progress_place: ProgressPlace,
     /// The work layout: panel sizes, collapse and maximize states (`crate::layout`). An old
     /// file without the key, or a layout of an unknown version, reads as the defaults.
     #[serde(deserialize_with = "crate::layout::deserialize_layout")]
@@ -139,6 +192,7 @@ impl Default for UiPrefs {
             graph_hints: true,
             debug_mode: false,
             add_missing: MissingNodes::Ask,
+            progress_place: ProgressPlace::GraphBar,
             layout: LayoutPrefs::default(),
         }
     }
@@ -450,6 +504,24 @@ mod tests {
             };
             let text = serde_json::to_string(&p).expect("writes");
             assert_eq!(read(&text).add_missing, m);
+        }
+    }
+
+    #[test]
+    fn the_progress_place_is_the_graph_bar_by_default_and_for_an_unknown_word() {
+        let read = |text: &str| serde_json::from_str::<UiPrefs>(text).expect("parses");
+        assert_eq!(read("{}").progress_place, ProgressPlace::GraphBar);
+        let newer = read(r#"{"progress_place": "title_bar", "scale": 1.5}"#);
+        assert_eq!(newer.progress_place, ProgressPlace::GraphBar);
+        assert_eq!(newer.scale, 1.5, "the other prefs stay");
+        for place in ProgressPlace::ALL {
+            let p = UiPrefs {
+                progress_place: place,
+                ..UiPrefs::default()
+            };
+            let text = serde_json::to_string(&p).expect("writes");
+            assert!(text.contains(place.id()));
+            assert_eq!(read(&text), p);
         }
     }
 
