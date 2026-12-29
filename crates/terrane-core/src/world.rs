@@ -18,6 +18,8 @@ pub const MIN_WORLD_SIZE_M: f64 = 1e-3;
 
 /// How many times deeper than wide a world can be before its previews get fewer pixels across.
 pub const PREVIEW_MAX_DEPTH: f64 = 4.0;
+/// Fewest pixels on a side of a preview: a surface needs two points in each direction.
+pub const PREVIEW_MIN_SIDE: u32 = 2;
 
 /// The world a graph is evaluated in.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -112,6 +114,16 @@ impl WorldInfo {
         let iy = (self.rect.min.y / px + EPS).floor() as i64;
         let h = (self.rect.size().y / px - EPS).ceil().max(0.0) as u32;
         Region::on_grid(px, ix, iy, res.max(1), h)
+    }
+
+    /// The region of a preview: [`WorldInfo::grid_region`] with at least [`PREVIEW_MIN_SIDE`]
+    /// pixels on each side. The 3D view cannot draw one row of points; a very narrow strip
+    /// gets a second row, which lies outside the world.
+    pub fn preview_region(&self, res: u32) -> Region {
+        let mut r = self.grid_region(res);
+        r.w = r.w.max(PREVIEW_MIN_SIDE);
+        r.h = r.h.max(PREVIEW_MIN_SIDE);
+        r
     }
 }
 
@@ -210,6 +222,28 @@ mod tests {
         for res in [256, 1024, 8192] {
             let r = strip.grid_region(strip.preview_res(res));
             assert!(r.w >= 1 && r.h <= 4 * 8192, "{res}: {} x {}", r.w, r.h);
+        }
+    }
+
+    #[test]
+    fn a_preview_has_two_pixels_on_the_short_side() {
+        let of = |w: f64, h: f64| WorldInfo {
+            rect: DRect::new(DVec2::ZERO, DVec2::new(w, h)),
+            ..WorldInfo::default()
+        };
+        let size = |world: &WorldInfo, res| {
+            let r = world.preview_region(world.preview_res(res));
+            (r.w, r.h)
+        };
+        // the widest and the longest image: 262,144 x 16 pixels and 16 x 262,144
+        assert_eq!(size(&of(8192.0, 0.5), 1024), (1024, 2));
+        assert_eq!(size(&of(16.0, 262_144.0), 1024), (2, 16_384));
+        // all other worlds keep their region
+        for world in [of(1000.0, 1000.0), of(250.0, 4000.0), of(4000.0, 250.0)] {
+            for res in [256, 1024, 4096] {
+                let res = world.preview_res(res);
+                assert_eq!(world.preview_region(res), world.grid_region(res));
+            }
         }
     }
 

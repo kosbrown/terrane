@@ -227,7 +227,7 @@ impl InputHistograms {
         let opts = rung_opts(app.bridge.opts(&app.doc), app.prefs.preview.res_cap);
         let snapshot = app.doc.snapshot();
         let world = &app.doc.project.world;
-        let region = world.grid_region(world.preview_res(key.res));
+        let region = world.preview_region(world.preview_res(key.res));
         let source = key.source.clone();
         let (tx, rx) = channel();
         let cancel = CancelToken::new();
@@ -343,7 +343,7 @@ fn rung_opts(mut opts: EvalOpts, res_cap: u32) -> EvalOpts {
     if opts.largest_job.is_none()
         && let Some(top) = top
     {
-        let r = opts.world.grid_region(opts.world.preview_res(top));
+        let r = opts.world.preview_region(opts.world.preview_res(top));
         opts.largest_job = Some(JobSize::new(r.w, r.h));
     }
     opts
