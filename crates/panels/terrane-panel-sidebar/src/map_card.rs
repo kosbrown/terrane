@@ -164,8 +164,13 @@ impl Rows<'_> {
         let map = &self.g.map.id;
         let r = Disclosure::new(title)
             .id_salt(("map-part", title, map))
+            .default_open(false)
             .show(ui, |ui| body(self, ui));
         self.note_focus(&r.header);
+        if r.header.clicked() && r.open {
+            // the nodes of the part are below its header, often out of sight
+            r.header.scroll_to_me(Some(egui::Align::TOP));
+        }
     }
 
     fn nodes(&mut self, ui: &mut Ui) {
@@ -184,14 +189,20 @@ impl Rows<'_> {
     fn node(&mut self, ui: &mut Ui, n: &MapNode) {
         let id = self.g.node(&n.key);
         row(ui, |ui| {
-            ui.horizontal(|ui| {
-                self.name(ui, id, &n.type_id);
+            let name = ui.horizontal(|ui| {
+                let name = self.name(ui, id, &n.type_id);
                 let right = egui::Layout::right_to_left(egui::Align::Center);
                 ui.with_layout(right, |ui| caption(ui, n.role.word()));
+                name
             });
             caption(ui, &n.why);
             for c in &n.choices {
-                self.choice(ui, id, c);
+                // the button goes away when it did its work: the keyboard goes on at the name
+                if self.choice(ui, id, c)
+                    && let Some(name) = name.inner
+                {
+                    ui.memory_mut(|m| m.request_focus(name));
+                }
             }
             if n.without.is_none() || id.is_none() {
                 return;
@@ -210,8 +221,8 @@ impl Rows<'_> {
         });
     }
 
-    /// Another way to do the work of the node `id`.
-    fn choice(&mut self, ui: &mut Ui, id: Option<NodeId>, c: &Choice) {
+    /// Another way to do the work of the node `id`. True when the user put it in the graph.
+    fn choice(&mut self, ui: &mut Ui, id: Option<NodeId>, c: &Choice) -> bool {
         // the node of the choice: a new type, or the node of the graph with the setting
         let (type_id, node) = match &c.what {
             ChoiceUse::Node { type_id } => (type_id.clone(), None),
@@ -219,7 +230,7 @@ impl Rows<'_> {
                 let nodes = &self.app.doc.project.graph.nodes;
                 let id = self.g.node(key);
                 let Some(node) = id.and_then(|id| nodes.get(&id)) else {
-                    return;
+                    return false;
                 };
                 (node.type_id.clone(), id)
             }
@@ -233,14 +244,17 @@ impl Rows<'_> {
             }
         });
         caption(ui, &c.text);
-        let Some(id) = id else { return };
+        let Some(id) = id else { return false };
         let reg = self.app.registry().clone();
-        if let Some(plan) = replacement(self.app, &reg, id, c) {
-            let word = format!("Replace with {}", plan.to);
-            if self.button(ui, &word, &type_id).clicked() {
-                self.ask = Some(Ask::Apply(plan.plan.into_tx()));
-            }
+        let Some(plan) = replacement(self.app, &reg, id, c) else {
+            return false;
+        };
+        let word = format!("Replace with {}", plan.to);
+        let clicked = self.button(ui, &word, &type_id).clicked();
+        if clicked {
+            self.ask = Some(Ask::Apply(plan.plan.into_tx()));
         }
+        clicked
     }
 
     fn left_out(&mut self, ui: &mut Ui) {
@@ -260,11 +274,11 @@ impl Rows<'_> {
     }
 
     /// The name of a node: a button that selects it, or plain text when the graph has it no
-    /// more.
-    fn name(&mut self, ui: &mut Ui, id: Option<NodeId>, type_id: &str) {
+    /// more. Returns the id of the button.
+    fn name(&mut self, ui: &mut Ui, id: Option<NodeId>, type_id: &str) -> Option<egui::Id> {
         let Some(id) = id else {
             caption(ui, &self.label(type_id));
-            return;
+            return None;
         };
         // the user can have replaced the node
         let node = self.app.doc.project.graph.nodes.get(&id);
@@ -274,6 +288,7 @@ impl Rows<'_> {
         if r.clicked() {
             self.ask = Some(Ask::Select(id));
         }
+        Some(r.id)
     }
 
     /// A button of a row. A screen reader says the node too: many rows have the same button.

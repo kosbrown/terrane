@@ -19,6 +19,7 @@ use egui_kittest::TestRenderer;
 use terrane_app_core::action::Action;
 use terrane_app_core::core::{AppCore, shell_panels};
 use terrane_app_core::ctx::{GpuHandles, HostInfo};
+use terrane_app_core::guide::maps::Maps;
 use terrane_app_core::panel::Panel;
 use terrane_app_core::state::AppState;
 use terrane_core::registry::Registry;
@@ -224,6 +225,23 @@ fn the_guide_opens_on_a_node_and_shows_its_page() {
         h.scroll_to(want);
     }
     assert_eq!(REFERENCE_TITLE, "Node guide");
+}
+
+/// The block "In map types" says what each map does with the node.
+#[test]
+fn the_page_of_a_node_shows_its_part_in_the_map_types() {
+    let d = tempfile::tempdir().unwrap();
+    let mut h = Harness::new(d.path());
+    h.frames(2);
+    h.act(Action::NodeReference(Some("carto.map_sheet".into())));
+    let about = Maps::builtin().about("carto.map_sheet");
+    // the weather map has two of them, with a different part
+    assert_eq!(about.len(), 5, "every map says something about Map Sheet");
+    let reg = h.registry();
+    for (map, says) in about {
+        let line = format!("{}: {}", map.label, says.word());
+        assert!(reg.by_label(&line).is_some(), "{line}");
+    }
 }
 
 #[test]

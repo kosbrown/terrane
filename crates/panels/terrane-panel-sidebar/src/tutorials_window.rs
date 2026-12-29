@@ -77,6 +77,8 @@ pub struct TutorialsWindow {
     open: bool,
     /// The lesson whose button has the focus (Up and Down move it).
     focus_row: Option<usize>,
+    /// The window just opened: the first lesson takes the keyboard focus.
+    take_focus: bool,
 }
 
 impl TutorialsWindow {
@@ -87,6 +89,7 @@ impl TutorialsWindow {
     pub fn open(&mut self) {
         self.open = true;
         self.focus_row = None;
+        self.take_focus = true;
     }
 
     pub fn close(&mut self) {
@@ -202,6 +205,12 @@ impl TutorialsWindow {
                     }
                     if r.has_focus() {
                         self.focus_row = Some(i);
+                        // Up and Down are for `arrow_keys`: egui must not move the focus too
+                        let arrows = egui::EventFilter {
+                            vertical_arrows: true,
+                            ..Default::default()
+                        };
+                        ui.memory_mut(|m| m.set_focus_lock_filter(r.id, arrows));
                     }
                     ids.push(r.id);
                     if r.clicked() {
@@ -223,6 +232,11 @@ impl TutorialsWindow {
                     );
                 });
             });
+        }
+        if let Some(first) = ids.first()
+            && std::mem::take(&mut self.take_focus)
+        {
+            ui.memory_mut(|m| m.request_focus(*first));
         }
         self.arrow_keys(ui, &ids);
         choice

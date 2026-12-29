@@ -32,7 +32,7 @@ const SCRIPT: &str = r#"
 {"dump_ui": "welcome.json"}
 {"key": "Escape"}
 {"wait": {"until": {"state": "/panels/welcome/coach", "eq": 0}}, "timeout": 10}
-{"assert": {"all": [{"label": "New to Terrane?", "role": "popover"}, {"label": "Start tutorial", "role": "button"}, {"label": "Not now", "role": "button"}, {"state": "/panels/tutorial/available", "eq": ["first-terrain", "import-and-refine", "color-and-render", "from-scratch", "how-nodes-work"]}]}}
+{"assert": {"all": [{"label": "New to Terrane?", "role": "popover"}, {"label": "Start tutorial", "role": "button"}, {"label": "Not now", "role": "button"}, {"state": "/panels/tutorial/available", "eq": ["first-terrain", "import-and-refine", "color-and-render", "from-scratch", "how-nodes-work", "topographic-map", "3d-picture", "weather-map", "life-and-civilization"]}]}}
 {"click": {"label": "Start tutorial"}}
 {"wait": {"until": {"state": "/panels/tutorial/lesson", "eq": "first-terrain"}}, "timeout": 5}
 {"wait": {"frames": 3}}
@@ -157,6 +157,19 @@ const KEYBOARD: &str = r#"
 {"key": "Shift+F6", "comment": "from the sidebar backwards: the card"}
 {"wait": {"until": {"state": "/panels/tutorial/card_stop", "eq": true}}, "timeout": 5}
 {"wait": {"until": {"target": {"label": "Skip step", "role": "button"}, "focused": true}}, "timeout": 5}
+{"action": "tutorial.close"}
+{"wait": {"until": {"state": "/panels/tutorial/open", "eq": false}}, "timeout": 5}
+{"action": "help.tutorials", "comment": "the first lesson has the focus; Down and Up move one lesson"}
+{"wait": {"until": {"target": {"label": "Resume", "role": "button"}, "focused": true}}, "timeout": 5}
+{"key": "Down"}
+{"wait": {"frames": 3}}
+{"assert": {"target": {"label": "Start", "role": "button", "index": 0}, "focused": true}}
+{"key": "Down"}
+{"wait": {"frames": 3}}
+{"assert": {"target": {"label": "Start", "role": "button", "index": 1}, "focused": true}}
+{"key": "Up"}
+{"wait": {"frames": 3}}
+{"assert": {"target": {"label": "Start", "role": "button", "index": 0}, "focused": true}}
 "#;
 
 #[test]
