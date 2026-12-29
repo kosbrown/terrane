@@ -262,6 +262,16 @@ fn before_and_after_show_the_input_and_the_output() {
     );
     assert_ne!(before, after);
     rig.run("{\"click\": {\"label\": \"After\"}}\n{\"wait\": {\"frames\": 4}}");
+    assert_eq!(rig.shown().1, Some(after.clone()));
+    // a try changes what comes out of the node, so the view shows it
+    rig.run("{\"click\": {\"label\": \"Before\"}}\n{\"wait\": {\"frames\": 4}}");
+    rig.run(&press("F6").repeat(3));
+    rig.tab_to("Shift+Tab", "Try 1,000 m", HitRole::Button);
+    rig.run(&press("Enter"));
+    assert_eq!(
+        rig.param("basic.blur", "radius"),
+        Some(ParamValue::Float(1000.0))
+    );
     assert_eq!(rig.shown().1, Some(after));
     // the next node starts with After
     rig.run("{\"click\": {\"label\": \"Before\"}}\n{\"wait\": {\"frames\": 4}}\n{\"action\": \"tutorial.next\"}\n{\"wait\": {\"frames\": 4}}\n{\"assert\": {\"state\": \"/panels/tutorial/tour/before\", \"eq\": false}}");

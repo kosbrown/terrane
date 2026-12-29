@@ -353,6 +353,16 @@ impl TourHost {
             });
         *focus |= focus_in(ui, r.inner_rect, r.id);
         if let Some(a) = open {
+            let changes = matches!(a, Action::Apply(_));
+            if changes
+                && let (Some(run), Some(id)) = (self.run.as_mut(), node)
+                && run.before
+            {
+                // the change is in what comes out of the node, not in what comes in
+                run.before = false;
+                let output = tour_output(self.tour.as_ref(), app, id);
+                view(app, self.tour.as_ref(), run, id, output);
+            }
             app.queue(a);
         }
     }
@@ -447,7 +457,7 @@ fn draw_lines(ctx: &egui::Context, app: &mut AppState, run: &mut Run) {
     if run.lines.is_none() {
         return;
     }
-    if app.viewed != run.ground {
+    if app.viewed != run.ground || app.pinned.is_some() {
         run.lines = None;
         return;
     }
