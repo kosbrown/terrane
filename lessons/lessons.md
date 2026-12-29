@@ -132,12 +132,12 @@ Look for: The Camera View node, near the right end of the graph.
 Check: Camera View (`camera`) is selected.
 
 **4. Make the first picture**  
-Open the Terrain menu and click Render. If the window shows no folder, click Choose folder. Click Render in the Render window.  
+Open the Terrain menu and click Render. If the window shows no folder, click Choose folder. Click Render in the Render window. This can take some minutes.  
 Look for: Render, at the bottom of the Render window.  
 Check: The action `graph.run_action` was done.
 
 **5. Look at the picture**  
-Wait until the render is complete. This can take some minutes. A message then shows the name of the picture file. Open this file to see the picture.  
+The render is complete. A message shows the name of the picture file. Open this file to see the picture.  
 Check: You select Next.
 
 **6. Put the sun low**  
@@ -151,12 +151,12 @@ Look for: Haze, in the group Air of the inspector.
 Check: The setting `haze` of Camera View (`camera`) is 3.0.
 
 **8. Make the second picture**  
-In the Render window, click Choose folder and select another folder. The first picture then stays. Click Render again.  
+Open the Terrain menu and click Render. Click Choose folder and select another folder. The first picture then stays. Click Render in the Render window.  
 Look for: Render, at the bottom of the Render window.  
 Check: The action `graph.run_action` was done.
 
 **9. Compare the two pictures**  
-Wait until the second render is complete. Open the two picture files. In the second picture, the light is warm and the shadows are long. The dark sides of the mountains are paler, because of the haze.  
+Open the two picture files. In the second picture, the light is warm and the shadows are long. The dark sides of the mountains are paler, because of the haze.  
 Check: You select Next.
 
 **10. See the water**  
@@ -179,7 +179,7 @@ Open Not in this graph on this card. Camera View adds the sun and the shadows. L
 Check: You select Next.
 
 **14. Make your own picture**  
-Click the Camera View node. Change View From to put the camera at another side. Then click Render in the Render window again. Click Finish to end the lesson.  
+Click the Camera View node. Change View From to put the camera at another side. Then open the Terrain menu, click Render, and click Render in the window. Click Finish to end the lesson.  
 Check: You select Next.
 
 ### Nodes in this graph (12)
