@@ -58,6 +58,7 @@ fn paths_and_file_names_go_and_the_reason_stays() {
         ),
     ] {
         assert_eq!(plain(text), want, "{text}");
+        assert_eq!(plain(want), want, "two times");
     }
 }
 

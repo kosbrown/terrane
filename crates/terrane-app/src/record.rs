@@ -207,6 +207,15 @@ pub fn app_state(registry: Arc<Registry>, args: &Args) -> AppState {
     let mut state = AppState::new(registry).with_config_dir(args.config_dir.clone());
     state.private = terrane_app_core::debug::private::process().clone();
     state.note_private();
+    state.log_dir = terrane_app_core::debug::log::default_dir();
+    let run = args.debug || debug_env(std::env::var("TERRANE_DEBUG").ok().as_deref());
+    if run || state.prefs.ui.debug_mode {
+        state.set_debug(true);
+    }
+    if let Some(d) = &mut state.debug {
+        // someone who asks for it for one run wants to see it
+        d.window_open = run;
+    }
     state
         .bridge
         .set_overrides(ThreadOverrides::from_process(args.threads));
@@ -231,6 +240,11 @@ pub fn app_state(registry: Arc<Registry>, args: &Args) -> AppState {
             .set_prefs(&state.prefs.perf, &state.prefs.preview);
     }
     state
+}
+
+/// Whether the value of `TERRANE_DEBUG` turns debug mode on.
+fn debug_env(value: Option<&str>) -> bool {
+    matches!(value.map(str::trim), Some("1" | "true"))
 }
 
 /// The script and recording of one host run.

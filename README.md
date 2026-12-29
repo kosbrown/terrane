@@ -407,6 +407,7 @@ video: [`docs/dev/layout`](docs/dev/layout/README.md).
 | Node cards, library and properties | Cards with the preview at the top and folded ports; graph header with Tidy layout, Frame All, Mini map, Maximize graph; library filter pills and "In graph" tags; properties header with tags, help and "Open in Node Guide". | Built |
 | Groups and filters of the node list | Eight function groups. The Filter button filters by graph type, function, use, inputs, outputs and needs, by what fits after or before the selected node, and by what is ready in the graph. Search words (`map:3d`, `out:mask`) work in the library, quick-add and the Node guide. | Built |
 | Why a node failed | The card of a failed node gives the reason in a few words; click it for all answers. The properties say the same and how to fix it. Open "Why it failed" for what, where, when, why and how to fix; Copy details copies the text for a problem report. A node that waits for a failed node names the first node that failed, with a button that selects it. The Issues list in the status bar names the node and gives the same reason, one row for one cause. | Built |
+| Debug mode | Help > Debug mode, `--debug` or `TERRANE_DEBUG=1` (the last two for one run). The Debug window shows the frame time, the slowest nodes, the cache, the memory, the GPU and the last errors. Copy report and Save report... make a text for a problem report. Terrane removes names, folders and file names from the log and the report, and sends nothing. | Built |
 
 ## Troubleshooting
 
@@ -421,7 +422,7 @@ video: [`docs/dev/layout`](docs/dev/layout/README.md).
 | GPU results differ a little from CPU results | Expected within the tolerances above. For bit-exact files use Compute **CPU only** (`--compute cpu`). |
 | The templates are missing in the Welcome sheet | The app reads them from `assets/templates` next to its `bin/` folder. Keep the package folder together, or set `TERRANE_ASSETS` to the `assets` folder. |
 | A build was stopped | Run the same command again with `--resume`; finished tiles are kept. |
-| Where are the logs, caches and settings? | Logs go to stderr (`--log-json` for JSON). Settings: `~/.config/terrane`. GPU calibration: `~/.cache/terrane/gpu`. Build scratch: `terrane cache info`, `terrane cache clear`. |
+| Where are the logs, caches and settings? | Logs go to stderr (`--log-json` for JSON); with debug mode on also to `~/.local/state/terrane/logs/terrane.log`. A crash writes `crash.log` there. Settings: `~/.config/terrane`. GPU calibration: `~/.cache/terrane/gpu`. Build scratch: `terrane cache info`, `terrane cache clear`. |
 
 ## Status
 

@@ -101,13 +101,22 @@ pub(super) fn private_file() -> std::fs::OpenOptions {
     o
 }
 
+/// A line that was written, without personal data.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Line {
+    pub at: f64,
+    pub level: Level,
+    pub target: String,
+    pub text: String,
+}
+
 /// A log that is on.
 pub struct Log {
     private: SharedPrivate,
     /// `None` when there is no file: the lines are then only for the report.
     queue: Option<SyncSender<String>>,
     dropped: Arc<AtomicU64>,
-    recent: Mutex<VecDeque<String>>,
+    recent: Mutex<VecDeque<Line>>,
 }
 
 /// Owns the writer thread: dropping it writes the lines that wait, and closes the file.
@@ -183,14 +192,14 @@ impl Drop for LogGuard {
 impl Log {
     /// Write a line. Never waits.
     pub fn line(&self, level: Level, target: &str, msg: &str) {
-        let mut msg = private::clean_with(&self.private, msg);
+        let mut msg = self.clean(msg);
         if let Some((at, _)) = msg.char_indices().nth(MAX_CHARS) {
             msg.truncate(at);
             msg.push_str("...");
         }
-        let line = json_line(level, target, &msg, now());
+        let at = now();
         if let Some(q) = &self.queue
-            && let Err(TrySendError::Full(_)) = q.try_send(line.clone())
+            && let Err(TrySendError::Full(_)) = q.try_send(json_line(level, target, &msg, at))
         {
             self.dropped.fetch_add(1, Ordering::Relaxed);
         }
@@ -198,11 +207,21 @@ impl Log {
         if recent.len() == RECENT {
             recent.pop_front();
         }
-        recent.push_back(line);
+        recent.push_back(Line {
+            at,
+            level,
+            target: target.into(),
+            text: msg,
+        });
+    }
+
+    /// `text` without personal data.
+    pub fn clean(&self, text: &str) -> String {
+        private::clean_with(&self.private, text)
     }
 
     /// The last [`RECENT`] lines, oldest first.
-    pub fn recent(&self) -> Vec<String> {
+    pub fn recent(&self) -> Vec<Line> {
         let recent = self.recent.lock().unwrap_or_else(|e| e.into_inner());
         recent.iter().cloned().collect()
     }
@@ -339,7 +358,7 @@ mod tests {
         let long = lines[1]["msg"].as_str().expect("a text");
         assert_eq!(long.chars().count(), MAX_CHARS + 3);
         assert_eq!(recent.len(), 2);
-        assert!(recent[0].contains("<removed>"));
+        assert!(recent[0].text.contains("<removed>"));
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;

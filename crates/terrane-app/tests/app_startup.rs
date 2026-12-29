@@ -215,3 +215,38 @@ fn a_normal_run_leaves_no_log_folder() {
     assert!(out.status.success());
     assert!(!d.path().join("state/terrane/logs").exists());
 }
+
+/// `--debug` and `TERRANE_DEBUG=1` are for one run: they write the log and not the pref.
+#[test]
+fn debug_mode_for_one_run_writes_a_log_and_no_pref() {
+    for by_flag in [true, false] {
+        let d = tempfile::tempdir().unwrap();
+        let cfg = d.path().join("cfg");
+        let cfg_s = cfg.to_string_lossy().into_owned();
+        // --template saves the prefs; the loss of the device goes to the log
+        let mut args = vec!["--template", "Blank", "--offscreen", "--config-dir", &cfg_s];
+        args.extend(["--frames", "12", "--simulate-device-loss", "4"]);
+        args.extend(by_flag.then_some("--debug"));
+        let mut c = Command::new(env!("CARGO_BIN_EXE_terrane-app"));
+        c.args(&args)
+            .env("XDG_STATE_HOME", d.path().join("state"))
+            .env("XDG_CONFIG_HOME", d.path().join("xdg-config"));
+        if !by_flag {
+            c.env("TERRANE_DEBUG", "1");
+        }
+        let out = c.output().expect("run terrane-app");
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let log = d.path().join("state/terrane/logs/terrane.log");
+        let log = std::fs::read_to_string(log).unwrap();
+        for part in ["Display adapter: ", "display device lost"] {
+            assert!(log.contains(part), "{part} in {log}");
+        }
+        let prefs = std::fs::read_to_string(cfg.join("prefs.json")).unwrap_or_default();
+        assert!(!prefs.contains("\"debug_mode\": true"), "{prefs}");
+        assert!(!prefs.contains("\"debug_mode\":true"), "{prefs}");
+    }
+}

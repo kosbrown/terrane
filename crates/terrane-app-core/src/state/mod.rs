@@ -24,9 +24,11 @@ use terrane_core::graph::{Edge, NodeId, PortRef};
 use terrane_core::project::format::{Loaded, ProjectError, SaveReport};
 use terrane_core::registry::Registry;
 use terrane_ui_kit::tokens::Status;
-use terrane_ui_kit::widgets::toast::Toasts;
+use terrane_ui_kit::widgets::toast::{Toast, Toasts};
 
 use crate::action::{Action, MoveMode, PanelAction, Tool};
+use crate::ctx::GpuHandles;
+use crate::debug::DebugState;
 use crate::debug::private::{self, SharedPrivate};
 use crate::dispatch::Outcome;
 use crate::edits::{EditError, Transaction};
@@ -386,6 +388,12 @@ pub struct AppState {
     /// What must not be in the log file, the crash file or the report. The host sets the list of
     /// the process ([`crate::debug::private::process`]).
     pub private: SharedPrivate,
+    /// Debug mode, while it is on.
+    pub debug: Option<Box<DebugState>>,
+    /// The folder for the log file; the host sets it. `None`: debug mode writes no file.
+    pub log_dir: Option<PathBuf>,
+    /// The user knows that the log file cannot be written.
+    log_error_told: bool,
     /// The document revision whose names are in `private`.
     private_revision: u64,
     registry: Arc<Registry>,
@@ -455,6 +463,9 @@ impl AppState {
             last_written: None,
             action_log: ActionLog::default(),
             private: SharedPrivate::default(),
+            debug: None,
+            log_dir: None,
+            log_error_told: false,
             private_revision: 0,
             registry,
             queue: Vec::new(),
@@ -620,7 +631,7 @@ impl AppState {
 
     /// Where the failure of node `id` is, if it has one now: in the main preview, else in the
     /// picture of its card. A node with a result has none.
-    fn failure_source(&self, id: NodeId) -> Option<&BTreeMap<NodeId, NodeStatusInfo>> {
+    pub(crate) fn failure_source(&self, id: NodeId) -> Option<&BTreeMap<NodeId, NodeStatusInfo>> {
         let main = self.bridge.statuses();
         match main.get(&id) {
             Some(s)
@@ -703,6 +714,37 @@ impl AppState {
         self.viewed = None;
         self.action_image = None;
         self.schedule_preview(false);
+    }
+
+    /// Turn debug mode on or off. Off closes the log file.
+    pub fn set_debug(&mut self, on: bool) {
+        if on == self.debug.is_some() {
+            return;
+        }
+        self.debug = None;
+        if !on {
+            return;
+        }
+        let (debug, error) = DebugState::start(self);
+        self.debug = Some(Box::new(debug));
+        if let Some(e) = error
+            && !std::mem::replace(&mut self.log_error_told, true)
+        {
+            let e = e.to_string();
+            let reason = e.split(" (os error").next().unwrap_or(&e);
+            self.toast(
+                Status::Error,
+                format!("Cannot write the log file: {reason}"),
+            );
+        }
+    }
+
+    /// The end of a frame of `ms` milliseconds, for debug mode.
+    pub fn debug_frame(&mut self, toasts: &[Toast], gpu: &GpuHandles, ms: f64) {
+        if let Some(mut d) = self.debug.take() {
+            d.after_frame(self, toasts, gpu, ms);
+            self.debug = Some(d);
+        }
     }
 
     /// Remember the names in the document as private. This runs also with debug mode off: a crash

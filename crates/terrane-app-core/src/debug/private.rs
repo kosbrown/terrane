@@ -203,7 +203,7 @@ pub fn clean(text: &str, private: &Private) -> String {
 }
 
 /// Rule 1.
-fn remove_known(text: &str, private: &Private) -> String {
+pub(super) fn remove_known(text: &str, private: &Private) -> String {
     if private.words.is_empty() {
         return text.to_string();
     }
@@ -286,7 +286,7 @@ fn clean_words(text: &str) -> String {
             i += 1;
             continue;
         }
-        if !is_pathish(w) {
+        if is_mark(w) || !is_pathish(w) {
             out.push(w.to_string());
             i += 1;
             continue;
@@ -326,6 +326,15 @@ fn clean_words(text: &str) -> String {
         i = last + 1;
     }
     out.join(" ")
+}
+
+/// "<path>.png": this text is clean already. A text can come here two times.
+fn is_mark(w: &str) -> bool {
+    let Some(rest) = w.trim_start_matches(['(', '\'']).strip_prefix(PATH) else {
+        return false;
+    };
+    let ext = extension(rest);
+    split_close(rest).0 == ext
 }
 
 /// A path cannot go on after this word.
@@ -464,6 +473,7 @@ const COMMON: &[&str] = &[
     "its",
     "load",
     "loaded",
+    "message",
     "missing",
     "no",
     "not",

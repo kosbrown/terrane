@@ -1500,6 +1500,11 @@ impl EngineBridge {
         std::mem::take(&mut self.toasts)
     }
 
+    /// The most memory that nodes and the cache may use, bytes.
+    pub fn memory_limit(&self) -> u64 {
+        self.budget.limit()
+    }
+
     /// The Issues entries: graph problems, node errors and warnings of the last request, and
     /// every GPU fallback of the session. One cause gives one entry: the graph check of a node
     /// that failed is left out, unless it found another error than the one the node gave.

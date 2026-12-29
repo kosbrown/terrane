@@ -88,6 +88,9 @@ pub struct Args {
     /// Log as JSON lines on stderr.
     #[arg(long)]
     pub log_json: bool,
+    /// Turn debug mode on for this run.
+    #[arg(long)]
+    pub debug: bool,
     /// Run without a window (kittest host with its own device).
     #[arg(long)]
     pub offscreen: bool,
@@ -213,6 +216,7 @@ mod tests {
     fn every_plan_flag_parses() {
         let a = parse(&[
             "p.terrane",
+            "--debug",
             "--template",
             "Blank",
             "--fixtures",

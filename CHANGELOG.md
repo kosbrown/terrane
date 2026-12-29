@@ -18,6 +18,11 @@ All notable changes to Terrane are in this file. The format follows
   failed" beside the card: it adds how to fix it, a button that does it, and Copy details. It is
   also in the menu of the card, in the Graph menu and in the command palette. The reason goes at
   once when you repair the node.
+- **Debug mode** (Help > Debug mode, or `--debug` for one run). A window shows the frame time, the
+  slowest nodes, the cache, the memory, the GPU and the last errors, also after you repaired them.
+  Terrane also writes a log file. Copy report and Save report... make a text that you can read and
+  then send with a problem report. Names, folders and file names are removed from the report and
+  the log. Terrane sends nothing by itself.
 - **A crash leaves a record.** When Terrane stops because of a mistake in the program, it writes
   `crash.log` in `~/.local/state/terrane/logs/`. The file stays on your computer. It has no
   names, folders or file names.

@@ -488,6 +488,15 @@ fn view_action(state: &mut AppState, action: Action) -> Routed {
             state.prefs.ui.graph_hints = !state.prefs.ui.graph_hints;
             save_prefs(state);
         }
+        DebugMode => {
+            let on = state.debug.is_none();
+            state.set_debug(on);
+            if let Some(d) = &mut state.debug {
+                d.window_open = true;
+            }
+            state.prefs.ui.debug_mode = on;
+            save_prefs(state);
+        }
         NextPane => state.ui.go_to_pane(next_pane(&state.ui, 1)),
         PrevPane => state.ui.go_to_pane(next_pane(&state.ui, PANES.len() - 1)),
         not_mine => return Routed::NotMine(not_mine),
@@ -1747,6 +1756,22 @@ mod tests {
         assert!(!s.prefs.ui.graph_hints);
         assert_eq!(dispatch(&mut s, Action::GraphHints), Outcome::Done);
         assert!(s.prefs.ui.graph_hints);
+    }
+
+    #[test]
+    fn debug_mode_is_a_saved_switch_with_a_check_mark() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let mut s = state(dir.path());
+        s.log_dir = Some(dir.path().join("logs"));
+        let file = dir.path().join("logs/terrane.log");
+        assert!(s.debug.is_none() && !s.prefs.ui.debug_mode);
+        let a = Action::from_id("help.debug_mode", &serde_json::Value::Null).expect("known id");
+        assert_eq!(a.id(), "help.debug_mode");
+        assert_eq!(dispatch(&mut s, a), Outcome::Done);
+        assert!(s.debug.as_ref().is_some_and(|d| d.window_open) && s.prefs.ui.debug_mode);
+        assert!(file.exists());
+        assert_eq!(dispatch(&mut s, Action::DebugMode), Outcome::Done);
+        assert!(s.debug.is_none() && !s.prefs.ui.debug_mode);
     }
 
     #[test]
