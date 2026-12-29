@@ -180,13 +180,8 @@ impl PageText {
             e.push(format!("{} try values", self.tries.len()));
         }
         for t in &self.tries {
-            match TryValue::read(spec, t) {
-                Err(why) => e.push(format!("try {}: {why}", t.setting)),
-                // the user must see the setting that the button changes
-                Ok(v) if v.hidden(spec, Params::defaults(spec.params)) => {
-                    e.push(format!("try {}: the setting is hidden", t.setting));
-                }
-                Ok(_) => {}
+            if let Err(why) = TryValue::read(spec, t) {
+                e.push(format!("try {}: {why}", t.setting));
             }
         }
         let long = (self.how.iter())
@@ -264,12 +259,15 @@ impl TryValue {
 
     /// The properties do not show the setting of the button after the try, when the node had the
     /// values `now`: the setting has no effect then, or the user cannot see what changed.
-    pub fn hidden(&self, spec: &NodeSpec, mut now: Params) -> bool {
+    /// `settings` are the settings of the node. The defaults of a node can hide a setting that
+    /// its node in the tour shows, so this needs the values of a real node.
+    pub fn hidden(&self, settings: &[&ParamSpec], mut now: Params) -> bool {
         for (id, v) in &self.set {
             now.set(*id, v.clone());
         }
         (self.set.iter()).any(|(id, _)| {
-            let when = spec.param(id).and_then(|p| p.visible_when);
+            let spec = settings.iter().find(|p| p.id == *id);
+            let when = spec.and_then(|p| p.visible_when);
             when.is_some_and(|c| !c.eval(&now))
         })
     }

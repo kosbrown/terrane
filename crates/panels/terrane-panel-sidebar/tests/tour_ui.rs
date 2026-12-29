@@ -16,6 +16,7 @@ use std::time::Instant;
 use terrane_app_core::action::Action;
 use terrane_app_core::core::AppCore;
 use terrane_app_core::ctx::HostInfo;
+use terrane_app_core::edits::{Edit, Transaction};
 use terrane_app_core::guide::tour::{self, Tour, TourPlace};
 use terrane_app_core::state::AppState;
 use terrane_core::graph::{NodeId, PortRef};
@@ -453,6 +454,30 @@ fn a_try_shows_the_output_that_it_changes() {
     assert_eq!(rig.shown().1.as_ref(), Some(&selected));
     rig.run("{\"action\": \"tutorial.next\"}\n{\"wait\": {\"frames\": 4}}\n{\"action\": \"tutorial.back\"}\n{\"wait\": {\"frames\": 4}}");
     assert_eq!(rig.shown(), ("life.mask_split".into(), Some(snow)));
+}
+
+/// "Areas to Keep" is only there when the node keeps the largest areas: in another mode its try
+/// button would change a value that nobody sees.
+#[test]
+fn a_try_of_a_hidden_setting_is_not_there() {
+    let mut rig = Rig::new();
+    rig.start(Some("basic.mask_regions"));
+    let has = |rig: &Rig| {
+        let reg = HitRegistry::frame(&rig.ctx);
+        !reg.all_by_label("Try 3").is_empty()
+    };
+    assert!(has(&rig));
+    let graph = &rig.app().doc.project.graph;
+    let (node, _) = tour::node_of(graph, "basic.mask_regions").expect("node");
+    let mut change = Transaction::new("Set parameter");
+    change.push(Edit::SetParam {
+        node,
+        param: "mode".into(),
+        value: Some(ParamValue::Enum("remove_small".into())),
+    });
+    rig.core.app_mut().queue(Action::Apply(change));
+    rig.run("{\"wait\": {\"frames\": 4}}");
+    assert!(!has(&rig));
 }
 
 /// The buttons stay on the screen and do not leave the card in each window size.

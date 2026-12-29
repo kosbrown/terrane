@@ -206,7 +206,7 @@ impl Runner {
             for (setting, v) in node.params.iter() {
                 now_set.set(setting, v.clone());
             }
-            if t.hidden(spec, now_set) {
+            if t.hidden(&spec.params.iter().collect::<Vec<_>>(), now_set) {
                 errors.push(format!(
                     "{type_id}: {name}: the setting is hidden in the tour"
                 ));

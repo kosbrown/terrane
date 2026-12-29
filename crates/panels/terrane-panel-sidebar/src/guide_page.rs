@@ -21,7 +21,7 @@ use terrane_app_core::edits::{Edit, Transaction};
 use terrane_app_core::guide::page_text::{TryValue, value_text};
 use terrane_app_core::guide::pages::{ChainStep, GuidePage, PortLine, SettingLine, SimilarNode};
 use terrane_core::graph::NodeId;
-use terrane_core::params::{ParamValue, Params};
+use terrane_core::params::{ParamSpec, ParamValue, Params};
 use terrane_panel_graph::canvas::paint_port;
 use terrane_panel_graph::model::{kind_color, shape};
 use terrane_ui_kit::fonts::TextRole;
@@ -235,13 +235,14 @@ impl NodePage<'_> {
         }
         let (node, _) = self.node?;
         let changed = value != self.base_value(spec.id);
-        if line.tries.is_empty() && !changed {
+        let tries = self.tries_that_show(line);
+        if tries.is_empty() && !changed {
             return None;
         }
         let mut ask = None;
         ui.horizontal_wrapped(|ui| {
             let mut first = None;
-            for v in &line.tries {
+            for v in tries {
                 let r = self.button(ui, line, &try_label(v));
                 // a try value that the node has already: the button stays (so the keyboard focus
                 // stays too) and does nothing
@@ -275,6 +276,25 @@ impl NodePage<'_> {
             }
         });
         ask
+    }
+
+    /// The try values that the user can see in the properties of this node. Another value of the
+    /// node can hide the setting: the button would change nothing then.
+    fn tries_that_show<'l>(&self, line: &'l SettingLine) -> Vec<&'l TryValue> {
+        if line.tries.is_empty() {
+            return Vec::new();
+        }
+        let lines = (self.page.main_settings.iter()).chain(&self.page.more_settings);
+        let settings: Vec<&ParamSpec> = lines.map(|l| l.spec).collect();
+        let mut now = Params::default();
+        for s in &settings {
+            now.set(s.id, s.default_value());
+        }
+        for (id, v) in self.node.iter().flat_map(|(_, params)| params.iter()) {
+            now.set(id, v.clone());
+        }
+        let shows = |t: &&TryValue| !t.hidden(&settings, now.clone());
+        line.tries.iter().filter(shows).collect()
     }
 
     /// A small button of a setting. A screen reader says the setting too: more than one setting
