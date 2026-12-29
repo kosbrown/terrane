@@ -483,6 +483,11 @@ mod tests {
             InputSpec::new("height", "Height", PortKind::Height),
             InputSpec::new("route", "Route", PortKind::Path),
         ],
+        outputs: &[terrane_core::spec::OutputSpec::new(
+            "height",
+            "Height",
+            PortKind::Height,
+        )],
         ..terrane_core::spec::NodeSpec::new("test.road", "Road", "test")
     };
     impl terrane_core::node::Node for Road {
@@ -502,6 +507,7 @@ mod tests {
         let mut r = Registry::new();
         terrane_pack_trial::register(&mut r);
         r.add(Road);
+        assert!(r.spec("test.road").is_some(), "the stub is not valid");
         for wired in [false, true] {
             let mut d = Document::new("t");
             let g = &mut d.project.graph;
