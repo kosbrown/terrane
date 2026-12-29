@@ -4,7 +4,7 @@ All notable changes to Terrane are in this file. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The version numbers follow the rule in
 [docs/dev/versions.md](docs/dev/versions.md).
 
-## Unreleased
+## 1.1.4 - 2026-12-29
 
 ### Added
 
