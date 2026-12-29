@@ -33,8 +33,8 @@ fn graph(settings: &[(&str, &str)], wires: &[&str]) -> (GraphDoc, NodeId) {
     let out = g.add_node(n);
     for port in wires {
         g.connect(Edge {
-            from: PortRef::new(source, *port),
-            to: PortRef::new(out, *port),
+            from: PortRef::new(source, port),
+            to: PortRef::new(out, port),
             slot: 0,
         })
         .unwrap();
@@ -72,10 +72,13 @@ fn node_notices(e: &Engine, g: &GraphDoc, out: NodeId, port: &str) -> Vec<String
     reply.report.warnings.into_iter().map(|w| w.1).collect()
 }
 
+/// The settings of an Output, and the notices that they must give.
+type Case<'a> = (&'a [(&'a str, &'a str)], &'a [&'a str]);
+
 #[test]
 fn the_plan_and_the_node_say_the_same_about_an_empty_output() {
     let e = engine();
-    let cases: [(&[(&str, &str)], &[&str]); 7] = [
+    let cases: [Case; 7] = [
         (&[("port", "height")], &[]),
         (&[("port", "mask")], &["height"]),
         (&[("port", "height")], &["mask"]),
