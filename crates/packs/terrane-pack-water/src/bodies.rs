@@ -125,6 +125,10 @@ static PARAMS: &[ParamSpec] = &[
         0.0,
     )
     .group("Sea")
+    .visible_when(Cond::Is {
+        param: "sea",
+        value: CondValue::Enum("custom"),
+    })
     .help("The sea level when Sea is set to Custom level."),
     ParamSpec::new(
         "flood",

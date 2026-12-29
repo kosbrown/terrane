@@ -89,6 +89,12 @@ const IS_CUSTOM_PROFILE: Cond = Cond::Is {
     value: CondValue::Enum("custom"),
 };
 
+/// Add puts the landform on top of the base as it is, so it never reads Conform.
+const NOT_ADD: Cond = Cond::IsNot {
+    param: "mode",
+    value: CondValue::Enum("add"),
+};
+
 static PARAMS: &[ParamSpec] = &[
     ParamSpec::new(
         "kind",
@@ -301,6 +307,7 @@ static PARAMS: &[ParamSpec] = &[
         Unit::Ratio,
     )
     .group("Blend")
+    .visible_when(NOT_ADD)
     .help(
         "How much the landform follows the large shapes of the base. Used by Max, Smooth \
              max, Replace and Min.",

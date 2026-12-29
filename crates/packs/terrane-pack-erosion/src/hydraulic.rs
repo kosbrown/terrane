@@ -73,7 +73,7 @@ use terrane_core::maskset::MaskSet;
 use terrane_core::node::offload::{CpuOnly, JacobiJob, TileOffload, on_host, run_jacobi};
 use terrane_core::node::{ConformanceCfg, GlobalState, Node, SimState, StructuralTest};
 use terrane_core::ops::{fmath, hash};
-use terrane_core::params::{ParamKind, ParamSpec, Params};
+use terrane_core::params::{Cond, CondValue, ParamKind, ParamSpec, Params};
 use terrane_core::region::Region;
 use terrane_core::spec::{InputSpec, Locality, NodeCost, NodeSpec, OutputSpec, Upsample};
 use terrane_core::world::WorldInfo;
@@ -166,6 +166,30 @@ pub const CREEP_STEP: f64 = 0.0005;
 const SEED: ParamSpec = ParamSpec::new("seed", "Seed", ParamKind::Seed)
     .help("Changes the random choices of the flow routing and the droplets.");
 
+/// The river maps are built only by droplets that leave their water in them.
+const RIVERS: Cond = Cond::All(&[
+    Cond::Is {
+        param: "droplet_flow",
+        value: CondValue::Enum("rivers"),
+    },
+    Cond::Greater {
+        param: "droplets",
+        value: 0.0,
+    },
+]);
+
+/// Creep is the only step that reads the critical slope.
+const CREEPS: Cond = Cond::Greater {
+    param: "creep",
+    value: 0.0,
+};
+
+/// The floor is made from the elevation and the slope.
+const AUTO_BEDROCK: Cond = Cond::Is {
+    param: "bedrock_mode",
+    value: CondValue::Enum("auto"),
+};
+
 static HYDRO_PARAMS: &[ParamSpec] = &[
     int("iterations", "Iterations", 1, 200, 24)
         .group("Solve")
@@ -223,6 +247,7 @@ static HYDRO_PARAMS: &[ParamSpec] = &[
         DEFAULT_RIVER_ROUNDS as i64,
     )
     .group("Detail")
+    .visible_when(RIVERS)
     .help(
         "Discharge and momentum: rounds of droplets that build up the river maps. More rounds \
          give clearer rivers but take longer.",
@@ -271,6 +296,7 @@ static HYDRO_PARAMS: &[ParamSpec] = &[
     .mutation(0.3),
     angle("critical_slope", "Critical slope", 35.0)
         .group("Solve")
+        .visible_when(CREEPS)
         .help(
             "Slope angle that creeping soil cannot pass: near it the creep grows very fast, \
              so hillsides steepen toward this angle but not beyond.",
@@ -292,17 +318,20 @@ static HYDRO_PARAMS: &[ParamSpec] = &[
     ),
     metres("soil_depth", "Soil depth", (0.0, 1000.0), (0.0, 50.0), 10.0)
         .group("Bedrock")
+        .visible_when(AUTO_BEDROCK)
         .help(
             "From elevation and slope: depth of the erodible soil at sea level on gentle slopes.",
         ),
     number("soil_rise", "Soil rise", (0.0, 1000.0), (0.0, 50.0), 10.0)
         .group("Bedrock")
+        .visible_when(AUTO_BEDROCK)
         .help(
             "From elevation and slope: extra soil depth in metres for every 1000 m above sea \
              level.",
         ),
     angle("cliff_angle", "Cliff angle", 45.0)
         .group("Bedrock")
+        .visible_when(AUTO_BEDROCK)
         .help(
             "From elevation and slope: slopes this steep have no soil, so they keep their \
              shape. The soil thins over the 10 degrees below this angle.",

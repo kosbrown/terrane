@@ -34,6 +34,8 @@ All notable changes to Terrane are in this file. The format follows
 - The Menu key and Shift+F10 open the menu of the selected card also when the graph does not have
   the keyboard focus, and the menu opens at the card. A pane that you choose with F6 gets these
   keys until you move the pointer.
+- The properties hide a setting that has no effect because of another setting, for example Sea level
+  of Water Bodies when Sea is not Custom level.
 
 ### Fixed
 
