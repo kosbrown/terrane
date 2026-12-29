@@ -51,7 +51,7 @@ pub struct WindowResponse {
 impl DialogWindow<'_> {
     /// Show the window with `body` under the title row.
     pub fn show(self, ctx: &Context, body: impl FnOnce(&mut egui::Ui)) -> WindowResponse {
-        self.show_with_footer(ctx, body, |_| {})
+        self.show_parts(ctx, body, None::<fn(&mut egui::Ui)>)
     }
 
     /// [`Self::show`], with `footer` under the part that scrolls.
@@ -60,6 +60,16 @@ impl DialogWindow<'_> {
         ctx: &Context,
         body: impl FnOnce(&mut egui::Ui),
         footer: impl FnOnce(&mut egui::Ui),
+    ) -> WindowResponse {
+        self.show_parts(ctx, body, Some(footer))
+    }
+
+    // no footer, no room for it: an empty one would add the space between two rows
+    fn show_parts(
+        self,
+        ctx: &Context,
+        body: impl FnOnce(&mut egui::Ui),
+        footer: Option<impl FnOnce(&mut egui::Ui)>,
     ) -> WindowResponse {
         let t = tokens(ctx);
         let mut out = WindowResponse::default();
@@ -112,6 +122,7 @@ impl DialogWindow<'_> {
                     .max_height(max_height)
                     .auto_shrink([false, true])
                     .show(ui, body);
+                let Some(footer) = footer else { return };
                 let height = ui.scope(footer).response.rect.height();
                 if height != footer_height {
                     ui.data_mut(|d| d.insert_temp(footer_id, height));
