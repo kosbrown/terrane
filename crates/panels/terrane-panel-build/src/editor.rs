@@ -14,7 +14,7 @@ use terrane_core::world::WorldInfo;
 
 /// Document setting with the saved profiles (an array of profile objects; B4 reads the same).
 pub const SETTINGS_KEY: &str = profile::PROFILES_SETTING;
-/// Resolutions offered (pixels across the world, plan 5: 1024 ... 262144).
+/// Image widths of the presets (pixels across the world, plan 5: 1024 ... 262144).
 pub const RESOLUTIONS: [u32; 9] = [
     1024, 2048, 4096, 8192, 16_384, 32_768, 65_536, 131_072, 262_144,
 ];
@@ -87,9 +87,15 @@ impl ProfileEditor {
         self.edited = false;
     }
 
-    /// Index of the resolution in [`RESOLUTIONS`] (the nearest one).
-    pub fn res_index(&self) -> usize {
-        nearest(&RESOLUTIONS, self.profile.res)
+    /// The profile gets the image width of the document, or its own width when the document has
+    /// none (`saved` are the profiles of the document).
+    pub fn follow_width(&mut self, saved: &[BuildProfile], width: Option<u32>) {
+        let own = Self::all(saved).get(self.selected).map(|p| p.res);
+        let Some(res) = width.or(own).filter(|r| *r != self.profile.res) else {
+            return;
+        };
+        self.profile.res = res;
+        self.edited |= own != Some(res);
     }
 
     pub fn tile_index(&self) -> usize {
@@ -165,12 +171,6 @@ impl ProfileEditor {
             2 => Some(OnGpuFailure::Stop),
             _ => None,
         };
-    }
-
-    /// Metres per pixel of the profile in `world`.
-    pub fn metres_per_px(&self, world: &WorldInfo) -> f64 {
-        let w = world.rect.max.x - world.rect.min.x;
-        w / f64::from(self.profile.res.max(1))
     }
 
     /// Whether the profile can be saved under its name (a built-in name is refused).
@@ -282,11 +282,28 @@ mod tests {
         e.load(&[], 1, true);
         assert_eq!(e.profile.name, "Preview 4K");
         assert!(e.profile.low_priority);
-        assert_eq!(RESOLUTIONS[e.res_index()], 4096);
+        assert_eq!(e.profile.res, 4096);
         assert_eq!(CONTEXT_RES[e.context_index()], 2048);
         assert_eq!(TILES[e.tile_index()], 2048);
         e.load(&[], 99, false);
         assert_eq!(e.profile.name, "Preview 4K", "a bad index changes nothing");
+    }
+
+    #[test]
+    fn the_width_of_the_document_wins_and_the_own_width_comes_back() {
+        let mut e = ProfileEditor::default();
+        e.follow_width(&[], None);
+        assert_eq!((e.profile.res, e.edited), (1024, false));
+        e.follow_width(&[], Some(800));
+        assert_eq!((e.profile.res, e.edited), (800, true));
+        // the document lost its size (undo, or another document)
+        e.follow_width(&[], None);
+        assert_eq!(e.profile.res, 1024);
+        // a saved profile with a width that is not in the list of presets keeps it
+        let saved = [BuildProfile::new("Mine", 1500, 512)];
+        e.load(&saved, 7, false);
+        e.follow_width(&saved, None);
+        assert_eq!((e.profile.res, e.edited), (1500, false));
     }
 
     #[test]
@@ -353,7 +370,6 @@ mod tests {
             assert_eq!(e.gpu_failure_index(), i);
         }
         assert_eq!(e.profile.on_gpu_failure, Some(OnGpuFailure::Stop));
-        assert_eq!(e.metres_per_px(&world()), 16.0);
     }
 
     #[test]

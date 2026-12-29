@@ -12,6 +12,7 @@ pub mod failure;
 pub mod file_browser;
 pub mod generate;
 pub mod guide;
+pub mod image_size;
 pub mod import;
 pub mod keymap;
 pub mod layout;

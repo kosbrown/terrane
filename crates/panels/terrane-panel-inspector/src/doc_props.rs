@@ -112,6 +112,7 @@ pub(crate) fn document_ui(p: &mut InspectorPanel, ui: &mut Ui, cx: &mut AppCtx<'
     ui.add_space(6.0);
 
     controls::section_header(ui, "World");
+    let image_size = p.image_size_ui(ui, cx, false);
     let size = w.rect.max - w.rect.min;
     let mut sz = [size.x, size.y];
     labelled(ui, "Width", |ui| {
@@ -224,6 +225,7 @@ pub(crate) fn document_ui(p: &mut InspectorPanel, ui: &mut Ui, cx: &mut AppCtx<'
     }
     json!({
         "mode": "document",
+        "image_size": image_size,
         "name": name,
         "world": [w.rect.min.x, w.rect.min.y, w.rect.max.x, w.rect.max.y],
         "heights": [w.height_range.0, w.height_range.1],

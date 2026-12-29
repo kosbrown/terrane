@@ -15,6 +15,7 @@ use terrane_app_core::edits::{Edit, Transaction};
 use terrane_app_core::engine_bridge::{Issue, NodeStatusInfo};
 use terrane_app_core::file_browser::{FileBrowser, home_dir};
 use terrane_app_core::guide::pages::guide_label;
+use terrane_app_core::image_size::NODES_WITH_IMAGE_SIZE;
 use terrane_app_core::import::ImportHighlight;
 use terrane_app_core::new_node_previews;
 use terrane_app_core::panel::AppCtx;
@@ -294,6 +295,9 @@ impl InspectorPanel {
             card_preview_ui(ui, cx, spec, id, &mut probe);
         });
         ui.add_space(6.0);
+        if NODES_WITH_IMAGE_SIZE.contains(&spec.type_id) {
+            probe["image_size"] = self.image_size_ui(ui, cx, true);
+        }
         resolution_ui(ui, cx, spec, id, &nd, &mut probe);
         if banner_ui(ui, cx, &issues, id, &mut probe) {
             ui.add_space(6.0);

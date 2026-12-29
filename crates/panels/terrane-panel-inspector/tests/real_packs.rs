@@ -98,3 +98,78 @@ fn add_row_in_the_habitat_table_starts_from_the_column_defaults() {
     assert_eq!(rows[0].get("temp_tol"), Some(&ParamValue::Float(6.0)));
     assert_eq!(rows[0].get("weight"), Some(&ParamValue::Float(1.0)));
 }
+
+/// The image size of the project in the probe of the inspector.
+fn image_size(c: &mut terrane_app_core::core::AppCore) -> serde_json::Value {
+    probe(c)["image_size"].clone()
+}
+
+#[test]
+fn the_image_size_is_one_value_in_landform_noise_and_the_world_section() {
+    use serde_json::json;
+    let d = tempfile::tempdir().expect("tmp");
+    let ctx = Context::default();
+    let mut c = core(d.path(), real_registry());
+    settle(&ctx, &mut c);
+    for (id, t) in ["landform.landform", "basic.noise", "basic.blur"]
+        .iter()
+        .enumerate()
+    {
+        c.app_mut().queue(Action::InsertNode {
+            type_id: (*t).into(),
+            pos: Some([300.0 * id as f32, 0.0]),
+        });
+        settle(&ctx, &mut c);
+        assert_eq!(probe(&mut c)["type"], *t);
+    }
+    // the World section, before a change: the width of the build profile
+    c.app_mut().queue(Action::Select(vec![]));
+    settle(&ctx, &mut c);
+    assert_eq!(image_size(&mut c), json!([1024, 1024]));
+    let old = c.app().doc.project.world.clone();
+    let undo = c.app().history.len();
+
+    // Landform: the size is the first row, above the resolution of the node
+    c.app_mut().queue(Action::Select(vec![NodeId(0)]));
+    settle(&ctx, &mut c);
+    let y = |label: &str| entry(&ctx, label).expect(label).rect.min.y;
+    assert!(y("Width, px") < y("Resolution"));
+    click(&ctx, &mut c, "Height, px");
+    type_text(&ctx, &mut c, "600");
+    settle(&ctx, &mut c);
+    assert_eq!(image_size(&mut c), json!([1024, 600]));
+    assert_eq!(c.app().history.len(), undo + 1, "one undo step");
+    let world = c.app().doc.project.world.clone();
+    assert_eq!(world.rect.size().x, old.rect.size().x);
+    assert_eq!(world.rect.size().y, 9600.0);
+
+    // Noise and the World section show the same size; Blur has no such row
+    c.app_mut().queue(Action::Select(vec![NodeId(1)]));
+    settle(&ctx, &mut c);
+    assert_eq!(image_size(&mut c), json!([1024, 600]));
+    click(&ctx, &mut c, "Width, px");
+    type_text(&ctx, &mut c, "800");
+    settle(&ctx, &mut c);
+    c.app_mut().queue(Action::Select(vec![]));
+    settle(&ctx, &mut c);
+    assert_eq!(image_size(&mut c), json!([800, 600]));
+    assert_eq!(c.app().doc.project.world.rect.size().y, 12_288.0);
+    c.app_mut().queue(Action::Select(vec![NodeId(2)]));
+    settle(&ctx, &mut c);
+    assert_eq!(image_size(&mut c), serde_json::Value::Null);
+
+    // a number outside the limits becomes the limit
+    c.app_mut().queue(Action::Select(vec![]));
+    settle(&ctx, &mut c);
+    click(&ctx, &mut c, "Height, px");
+    type_text(&ctx, &mut c, "3");
+    settle(&ctx, &mut c);
+    assert_eq!(image_size(&mut c), json!([800, 16]));
+
+    for _ in 0..3 {
+        c.app_mut().queue(Action::Undo);
+        settle(&ctx, &mut c);
+    }
+    assert_eq!(c.app().doc.project.world, old);
+    assert_eq!(image_size(&mut c), json!([1024, 1024]));
+}
