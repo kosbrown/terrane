@@ -142,7 +142,9 @@ git push origin v1.1.0
 2. The **Welcome** sheet shows the templates. Double-click one, for example **Dune Field**.
 3. The graph is in the middle, the 3D view on the right. Click a node to see its parameters in the
    inspector; drag a slider and the view updates.
-4. Open the **Build** tab in the inspector, choose a profile (Draft 1K, Preview 4K, Final 8K, ...)
+4. Set the **Image size** in Landform, in Noise or in the Build tab, for example 800 x 600 px. All
+   nodes use this size.
+5. Open the **Build** tab in the inspector, choose a profile (Draft 1K, Preview 4K, Final 8K, ...)
    and press Build. The files go to the profile's output folder next to the project.
 
 The command line does the same without a window:
