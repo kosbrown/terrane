@@ -993,7 +993,7 @@ fn tile_format(out: &PlannedOutput, norm: Norm) -> Result<ExportFormat, ExportEr
 }
 
 /// The settings of the tile set of `out` with the value range `norm`.
-fn tile_set_spec(out: &PlannedOutput, norm: Norm) -> Result<TileSetSpec, ExportError> {
+pub(crate) fn tile_set_spec(out: &PlannedOutput, norm: Norm) -> Result<TileSetSpec, ExportError> {
     let s = &out.settings;
     let naming = match s.naming.trim() {
         "" => DEFAULT_TILE_NAMING,

@@ -49,6 +49,8 @@ All notable changes to Terrane are in this file. The format follows
   channel. A color TIFF now has 8 bits for each channel, like a color PNG.
 - The build refuses a color as RAW, and a color or a mask as a mesh. Before, it wrote only one
   channel, without a message.
+- **Two Outputs no longer write over each other's files.** When two Outputs give the same file name,
+  the build stops before it starts and names the file. Before, one of the files was lost.
 - The build gives a notice when an Output writes an input that has no wire.
 - A mask stays between 0 and 1 when a node has a resolution of its own. Before, it went a little
   below 0 and above 1 at hard edges. A build of such a project that an older version started must

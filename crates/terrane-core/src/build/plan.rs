@@ -26,6 +26,7 @@ use crate::build::export::{
 use crate::build::export_mesh::adaptive_mesh_file_bytes;
 use crate::build::export_tempestarium::{file_bytes as tempestarium_file_bytes, is_tempestarium};
 use crate::build::export_usd::{usd_scene_file_bytes, usd_scene_sources};
+use crate::build::file_names::same_file;
 use crate::build::profile::BuildProfile;
 use crate::data::PortKind;
 use crate::eval::backend::{BackendSnapshot, BackendTag, JobSize};
@@ -407,6 +408,13 @@ fn output_nodes(input: &BuildInput<'_>) -> Result<Vec<PlannedOutput>, PlanError>
         .map(|id| planned_output(input, id))
         .collect::<Result<Vec<_>, _>>()?;
     one_tempestarium_output(&outputs)?;
+    let region = build_region(&input.world, input.profile)?;
+    if let Some((node, file)) = same_file(&outputs, &region) {
+        return Err(PlanError::Output {
+            node,
+            msg: format!("Two Outputs write the file {file}. Give each Output its own Name."),
+        });
+    }
     Ok(outputs)
 }
 

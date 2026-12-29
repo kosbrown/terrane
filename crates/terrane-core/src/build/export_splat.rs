@@ -34,8 +34,8 @@
 //! ch. 4.1).
 
 use crate::build::export::{
-    ExportError, ExportSource, OutDepth, OutFormat, OutPort, PlannedOutput, WrittenFile,
-    settings_error,
+    ExportError, ExportSource, OutDepth, OutFormat, OutPort, OutputSettings, PlannedOutput,
+    WrittenFile, settings_error,
 };
 use crate::field::Field;
 use crate::io::common::{IoError, MAX_PNG_PX, write_file_atomic};
@@ -419,6 +419,37 @@ pub(crate) fn check_splat(out: &PlannedOutput) -> Result<(), ExportError> {
     splat_samples(out).map(|_| ())
 }
 
+fn splat_sidecar_name(s: &OutputSettings) -> String {
+    format!("{}{SPLAT_SIDECAR_SUFFIX}", s.name_or_default())
+}
+
+/// The file of the Normal map layout.
+pub(crate) fn normal_file_name(s: &OutputSettings) -> String {
+    format!("{}{NORMAL_SUFFIX}.png", s.name_or_default())
+}
+
+/// The file extension of the splat images.
+fn splat_extension(samples: Samples) -> &'static str {
+    if samples == Samples::F32 {
+        "exr"
+    } else {
+        "png"
+    }
+}
+
+/// The files of the Splat RGBA layout with the sidecar (none when the settings cannot be written).
+pub(crate) fn splat_file_names(out: &PlannedOutput) -> Vec<String> {
+    let Ok(samples) = splat_samples(out) else {
+        return Vec::new();
+    };
+    let ext = splat_extension(samples);
+    out.splat_files()
+        .into_iter()
+        .map(|image| format!("{}.{ext}", image.stem))
+        .chain(std::iter::once(splat_sidecar_name(&out.settings)))
+        .collect()
+}
+
 /// Writes the splat set of `out` (layout Splat RGBA) and its JSON sidecar.
 pub fn export_splat(
     src: &ExportSource<'_>,
@@ -427,11 +458,7 @@ pub fn export_splat(
     check_splat(out)?;
     let samples = splat_samples(out)?;
     let images = out.splat_files();
-    let ext = if samples == Samples::F32 {
-        "exr"
-    } else {
-        "png"
-    };
+    let ext = splat_extension(samples);
     let r = src.region;
     let planes = match samples {
         Samples::F32 => write_splat_exr(src, out, &images)?,
@@ -644,7 +671,7 @@ fn write_sidecar(
         "empty_pixels": "first layer",
         "layers": layers,
     });
-    let rel = format!("{}{SPLAT_SIDECAR_SUFFIX}", s.name_or_default());
+    let rel = splat_sidecar_name(s);
     let text = serde_json::to_string_pretty(&doc)
         .map_err(|e| settings_error(out, format!("splat sidecar: {e}")))?;
     write_file_atomic(&src.out_dir.join(&rel), text.as_bytes())?;
@@ -724,7 +751,7 @@ pub fn export_normal_map(
         .ok_or_else(|| settings_error(out, "no raster layer"))?;
     let r = src.region;
     check_png_size(out, &r)?;
-    let rel = format!("{}{NORMAL_SUFFIX}.png", s.name_or_default());
+    let rel = normal_file_name(s);
     let mut png = LinearPng::create(&src.out_dir.join(&rel), r.w, r.h, 3, samples)?;
     let total = samples.total().unwrap_or(U8_TOTAL);
     let channels = if from_color { 4 } else { 1 };
