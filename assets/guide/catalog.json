@@ -33,6 +33,7 @@
     "basic.band_select": {"functions": ["mask"], "graphs": {"topographic": "optional", "render3d": "optional", "weather": "optional", "civilization": "main"}, "uses": ["any"]},
     "basic.blur": {"functions": ["edit"], "graphs": {"topographic": "main", "render3d": "optional", "weather": "main", "civilization": "optional", "planet_tile": "optional"}, "uses": ["any"]},
     "basic.clamp": {"functions": ["edit"], "graphs": {"topographic": "optional", "render3d": "optional", "civilization": "optional", "planet_tile": "optional"}, "uses": ["any"]},
+    "basic.combine_masks": {"functions": ["mask"], "graphs": {"topographic": "optional", "render3d": "optional", "weather": "optional", "civilization": "optional"}, "uses": ["any"]},
     "basic.constant": {"functions": ["create"], "graphs": {"topographic": "optional", "render3d": "optional", "weather": "optional", "civilization": "optional", "planet_tile": "optional"}, "uses": ["any"]},
     "basic.convert": {"functions": ["output"], "graphs": {"topographic": "optional", "render3d": "optional", "weather": "main", "civilization": "optional", "planet_tile": "optional"}, "uses": ["any"]},
     "basic.field_math": {"functions": ["edit"], "graphs": {"topographic": "optional", "render3d": "optional", "weather": "main", "civilization": "optional", "planet_tile": "optional"}, "uses": ["any"]},

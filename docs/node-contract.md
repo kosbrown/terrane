@@ -76,9 +76,9 @@ snow_depth water_depth water_type (0 none, 1 river, 2 lake, 3 sea) points masks`
 pub struct NodeSpec {
   pub type_id: &'static str,          // "pack.name", a-z 0-9 _, never changes
   pub label, category, help: &'static str,
-  pub tags: &'static [&'static str],  // roles: "convert", "paint-mask", "output"
+  pub tags: &'static [&'static str],  // roles: "convert", "paint-mask", "output", "combine"
   pub impl_version: u32,              // starts at 1; raised on any change of the result
-  pub inputs: &'static [InputSpec],   // {id, label, kind: PortKind, required, variadic}
+  pub inputs: &'static [InputSpec],   // {id, label, kind: PortKind, required, variadic, combine}
   pub outputs: &'static [OutputSpec], // {id, label, kind, upsample: Upsample}
   pub params: &'static [ParamSpec],
   pub actions: &'static [ActionSpec], // {id, label, help, needs: ActionNeeds{inputs_res, viewport, out_dir}}
@@ -98,6 +98,11 @@ outputs, duplicate ids, `DeltaOf` naming a non-field input, a Vector node with a
 output, primary kinds, maskable without primary, unknown context inputs, Global resolutions
 out of order, LayerList inputs that are not variadic, float/int/enum defaults out of range.
 `Registry::add` refuses invalid specs.
+
+`InputSpec.combine` says what a second wire on an input that takes one wire means, for example
+`Combine::Ground` for two shapes or `Combine::One` when no combination has a meaning. `Auto` is
+enough for a mask, a color, a mask set and a height that is required or primary; every other input
+must say its rule (change log row 19).
 
 `Upsample`: `Smooth` (Catmull-Rom up, area average down), `DeltaOf(input)` (residual transfer
 `out_hi = in_hi + up(out_lo - down(in_hi))`, `down` a box/area filter), `Nearest` (id maps).
@@ -337,6 +342,7 @@ Rows 1-7 applied by E1b at the freeze (the requests came from the M0 handoff not
 | 16 | Node note (HL13): new field `NodeDoc::note: Option<String>` (`#[serde(default, skip_serializing_if = "Option::is_none")]`; the project file reads and writes the node key `note` only when it is set). The evaluator never reads it, so no result or cache key changes; a file without notes loads and saves unchanged (test `fixture_files_save_unchanged`). The app's `Edit::SetNote` changes it (trimmed, at most `NOTE_MAX_CHARS` = 200 characters). Additive | `graph.rs`, `project/format.rs`, `terrane-app-core/src/edits.rs` | HL13 (M3) |
 | 17 | Tile-phase offload (GP7): new module `node::offload` (`TileOffload` with `host` and `jacobi`, `JacobiJob`, `CpuOnly`, `on_host`, `run_jacobi`), new method `SimState::tile_phase(&self, ctx, off) -> Option<Result<(), NodeError>>` (default `None`) and `EvalCtx::global_state() -> Option<GlobalState>`. A Global node can run its own tile phase for its GPU kernel, which lives in another crate: the node gives its Jacobi loops (by loop id and constant layout) to the offload and runs the rest through `host`; the CPU path calls the same code with `CpuOnly`, so CPU results stay bit-equal. Additive | `node.rs`, `node/offload.rs`, `ctx.rs` | GP7 (M5) |
 | 18 | Empty slots of a variadic input keep their number: new `CtxBackend::slots(&self, id) -> &[u32]` (the slot of each field of `fields(id)`, in the same order), `EvalCtx::slots(id)` and `EvalCtx::slot_fields(id)` (the fields by slot; the same on `PrepareCtx` and `ActionCtx`), `MemBackend::input_at(id, slot, data)` (`input` appends as before), `GraphSnapshot::input_slots(id, port)` and `InputBinding::slots`. A node whose list or second input belongs to a slot (Color Layers, Layer Stack, Switch, the Splat layers of Output) must use the slot, not the position in `fields`. Wires with the same slot number, from old files, take one slot after the other. The slots enter the cache key only when one is empty, so the keys of all other graphs stay | `ctx.rs`, `graph.rs`, `eval/engine.rs`, `eval/backend.rs`, `build/plan.rs`, `build/export_splat.rs` | v1.1.3 |
+| 19 | What a second wire on an input means: new field `InputSpec::combine: Combine` with the const builder `.combine(..)`, the enum `spec::Combine` (`Auto`, `Ground`, `Add`, `Max`, `Union`, `Overlap`, `Mix`, `Same`, `Collect`, `Own`, `Choose`, `One`) and `InputSpec::combine_rule(primary)`, which gives the usual meaning of the kind for `Auto` and `None` where the node must say it. `InputSpec::new` sets `Auto`, so old specs compile. Evaluation and cache keys do not read it. The test `terrane-nodes/tests/combine_rules.rs` fails for an input without a rule. New tag `combine`: a node that the app can add for a second wire, or that takes one more wire itself | `spec.rs` | v1.1.3 |
 
 Deferred (not contract, or additive later; owners named in the E1b handoff): preview and
 sliding-window changes of the executor (E1c, E1d), one-call reservations in the scheduler and

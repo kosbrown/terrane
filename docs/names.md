@@ -54,6 +54,7 @@ The **label** is what you see in the app. The **type id** is the fixed internal 
 | Constant | `basic.constant` | approved |
 | Field Math | `basic.field_math` | approved |
 | Mask Blend | `basic.mask_blend` | approved |
+| Combine Masks | `basic.combine_masks` | approved |
 | Remap | `basic.remap` | approved |
 | Clamp | `basic.clamp` | approved |
 | Invert | `basic.invert` | approved |
@@ -623,3 +624,27 @@ New keys of the probe `/panels/graph/hints`: `missing` (the text of the line, or
 `missing_buttons` (the labels of its buttons, or null). While the pointer is on the button,
 `ghosts` has the wires that it makes, each as `missing:<input>`. The probe `/panels/settings` has
 `add_missing`.
+
+## A wire on an input that has one
+
+The user approved these words on 2026-12-28 ("Approve all for v1.1.3"). The rules are in
+`crates/terrane-app-core/src/wiring/combine.rs`, the text at the pointer and the bar in
+`crates/panels/terrane-panel-graph/src/canvas/combine.rs`.
+
+| Text | Where | Status |
+|---|---|---|
+| Combine / Replace | The two choices under the card after a drop on a wired input; undo steps | approved |
+| "Combine with `<node>`" / "Adds a layer to `<node>`" / "Replaces `<node>`" | Text at the pointer while you hold the wire over the input | approved |
+| "Shift: replace" | Second line of that text | approved |
+| "Adds a mask to `<node>`" | The same text for one more wire on Combine Masks or Mask Collector | proposed |
+| "Switch keeps both and shows one." | The same text when a Switch keeps the two sources | proposed |
+| Combine input | Submenu of the card menu: the wired inputs, and for each the outputs that can come to it | approved |
+| "Joins two or more masks into one." | Help of Combine Masks | approved |
+| Operation: Union, Overlap, Subtract, Average | Setting of Combine Masks | approved |
+| "Union keeps all areas. Overlap keeps only the areas that all masks have. Subtract removes the other masks from the first one. Average takes the mean value." | Help of Operation | approved |
+| "An input takes one wire. A second wire adds a node that combines both." | Step "Use a mask" of the lesson How nodes work | approved |
+| "Combine Masks joins the steep areas with other masks." / "Combine Masks joins the area in the line with other masks." / "Mask Blend shows B in each area of the joined mask." | Reasons in the chains table (`why`), tooltips of suggestions | proposed |
+| "Connect an output to an input and keep the source that is there." | Help text of the hidden action `graph.combine` (keys `from`, `to`, `moved`, `choice`: `auto`, `combine` or `replace`) | proposed |
+
+New probe `/panels/graph/combine`: `bar` (`combine`, `replace` or null: the choice that is
+present under the card), `node` (the card that has the bar) and `label` (the lines at the pointer).

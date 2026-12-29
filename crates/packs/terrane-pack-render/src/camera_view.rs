@@ -25,7 +25,7 @@ use terrane_core::field::{Field, FieldKind, Unit};
 use terrane_core::node::{ActionResult, ConformanceCfg, Node, ParamEdit};
 use terrane_core::params::{Cond, ParamKind, ParamSpec, ParamValue, Params};
 use terrane_core::spec::{
-    ActionNeeds, ActionSpec, InputSpec, Locality, NodeCost, NodeSpec, OutputSpec,
+    ActionNeeds, ActionSpec, Combine, InputSpec, Locality, NodeCost, NodeSpec, OutputSpec,
 };
 use terrane_light::bake::{BakeInputs, DEFAULT_ALBEDO, bake};
 use terrane_light::camera_render::{
@@ -214,7 +214,9 @@ pub static SPEC: NodeSpec = NodeSpec {
     inputs: &[
         InputSpec::new("height", "Height", PortKind::Height),
         InputSpec::new("color", "Color", PortKind::Color).optional(),
-        InputSpec::new("water", "Water depth", PortKind::Height).optional(),
+        InputSpec::new("water", "Water depth", PortKind::Height)
+            .optional()
+            .combine(Combine::Max),
         InputSpec::new("points", "Points", PortKind::Points).optional(),
     ],
     outputs: &[

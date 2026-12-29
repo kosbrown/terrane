@@ -17,7 +17,7 @@ use terrane_core::field::Field;
 use terrane_core::node::{InputPlan, InputRequest, Node};
 use terrane_core::params::{ParamKind, ParamSpec, Params};
 use terrane_core::region::Region;
-use terrane_core::spec::{InputSpec, NodeSpec, OutputSpec};
+use terrane_core::spec::{Combine, InputSpec, NodeSpec, OutputSpec};
 use terrane_core::world::WorldInfo;
 
 /// The most inputs a Switch can pick from: A, B and 62 wires of More (a limit for the index
@@ -42,14 +42,17 @@ pub static SPEC: NodeSpec = NodeSpec {
     help: "Picks one of several heights by its index and passes it on unchanged. Use it to compare versions of a graph quickly.",
     params: PARAMS,
     inputs: &[
-        InputSpec::new("a", "A", PortKind::Height),
-        InputSpec::new("b", "B", PortKind::Height).optional(),
+        InputSpec::new("a", "A", PortKind::Height).combine(Combine::Own),
+        InputSpec::new("b", "B", PortKind::Height)
+            .optional()
+            .combine(Combine::Own),
         InputSpec::new("more", "More", PortKind::Height)
             .optional()
             .variadic(),
     ],
     outputs: &[OutputSpec::new("height", "Height", PortKind::Height)],
     primary: Some(("a", "height")),
+    tags: &["combine"],
     cost: PASS_THROUGH_COST,
     ..NodeSpec::new("basic.switch", "Switch", "basic")
 };

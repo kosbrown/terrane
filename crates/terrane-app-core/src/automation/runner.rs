@@ -141,6 +141,8 @@ struct Aim {
     at: Pos2,
     button: PointerButton,
     modifiers: Modifiers,
+    /// Keep the button down at the end.
+    hold: bool,
 }
 
 enum Begin {
@@ -161,6 +163,8 @@ pub struct ScriptRunner {
     phase: Phase,
     caption: Option<(String, f64)>,
     pointer: Option<Pos2>,
+    /// Where the last drag keeps the button down.
+    held: Option<Pos2>,
     log: Vec<String>,
     idle_streak: u32,
     step_frames: u32,
@@ -198,6 +202,7 @@ impl ScriptRunner {
             phase: Phase::Start,
             caption: None,
             pointer: None,
+            held: None,
             log: Vec::new(),
             idle_streak: 0,
             step_frames: 0,
@@ -501,7 +506,17 @@ impl ScriptRunner {
                 button,
                 steps,
                 modifiers,
-            } => self.begin_drag(snap, &from, &to, button, steps, modifiers),
+                hold,
+            } => {
+                let mut aim = Aim {
+                    to,
+                    at: Pos2::ZERO,
+                    button,
+                    modifiers,
+                    hold,
+                };
+                self.begin_drag(snap, from.as_ref(), &mut aim, steps)
+            }
             StepKind::Key { chord, .. } => {
                 let ev = key_events(core, &chord);
                 self.pending.push_back(ev);
@@ -642,62 +657,57 @@ impl ScriptRunner {
         Begin::Wait
     }
 
-    /// A drag from one target to another in `steps` pointer moves.
+    /// A drag from one target to `aim.to` in `steps` pointer moves; without `from` the drag that
+    /// the last step held goes on.
     fn begin_drag(
         &mut self,
         snap: &Snapshot,
-        from: &Target,
-        to: &Target,
-        button: PointerButton,
+        from: Option<&Target>,
+        aim: &mut Aim,
         steps: u32,
-        modifiers: Modifiers,
     ) -> Begin {
-        let a = match self.target_or_retry(snap, from) {
-            Ok(p) => p,
-            Err(Begin::Fail(e)) => return Begin::Fail(format!("drag from: {e}")),
-            Err(b) => return b,
+        let a = match (from, self.held) {
+            (Some(_), Some(_)) => {
+                return Begin::Fail("drag: the last drag is held; go on without `from`".into());
+            }
+            (None, None) => return Begin::Fail("drag: no drag is held; give `from`".into()),
+            (None, Some(at)) => at,
+            (Some(from), None) => match self.target_or_retry(snap, from) {
+                Ok(p) => p,
+                Err(Begin::Fail(e)) => return Begin::Fail(format!("drag from: {e}")),
+                Err(b) => return b,
+            },
         };
-        let b = match resolve(&snap.reg, to) {
+        let press = from.is_some();
+        let b = match resolve(&snap.reg, &aim.to) {
             Ok(p) => p,
-            Err(e) => match folded_port_card(&snap.reg, to) {
+            Err(e) => match folded_port_card(&snap.reg, &aim.to) {
                 // a port of a folded card: hold the wire over the card first
                 Some(card) => {
-                    self.press_and_move(a, card, button, steps, modifiers);
-                    self.phase = Phase::Reaim(Aim {
-                        to: to.clone(),
-                        at: card,
-                        button,
-                        modifiers,
-                    });
+                    self.press_and_move(a, card, press, steps, aim);
+                    aim.at = card;
+                    self.phase = Phase::Reaim(aim.clone());
                     return Begin::Wait;
                 }
                 None => return Begin::Fail(format!("drag to: {e}")),
             },
         };
-        self.press_and_move(a, b, button, steps, modifiers);
-        self.pending.push_back(vec![
-            button_event(b, button, false, modifiers),
-            Event::ModifiersChanged(Modifiers::NONE),
-        ]);
+        self.press_and_move(a, b, press, steps, aim);
+        self.end_drag(b, aim);
         self.phase = Phase::Settle(1);
         Begin::Wait
     }
 
-    /// Press at `a` and move to `b` in `steps` pointer moves.
-    fn press_and_move(
-        &mut self,
-        a: Pos2,
-        b: Pos2,
-        button: PointerButton,
-        steps: u32,
-        modifiers: Modifiers,
-    ) {
+    /// Press at `a`, unless the button is down, and move to `b` in `steps` pointer moves.
+    fn press_and_move(&mut self, a: Pos2, b: Pos2, press: bool, steps: u32, aim: &Aim) {
         self.pending.push_back(vec![
-            Event::ModifiersChanged(modifiers),
+            Event::ModifiersChanged(aim.modifiers),
             Event::PointerMoved(a),
         ]);
-        self.pending
-            .push_back(vec![button_event(a, button, true, modifiers)]);
+        if press {
+            let down = button_event(a, aim.button, true, aim.modifiers);
+            self.pending.push_back(vec![down]);
+        }
         for i in 1..=steps {
             let t = i as f32 / steps as f32;
             self.pending
@@ -705,25 +715,28 @@ impl ScriptRunner {
         }
     }
 
+    /// Release the button at `b`, or keep it down for the next step.
+    fn end_drag(&mut self, b: Pos2, aim: &Aim) {
+        self.held = aim.hold.then_some(b);
+        if !aim.hold {
+            self.pending.push_back(vec![
+                button_event(b, aim.button, false, aim.modifiers),
+                Event::ModifiersChanged(Modifiers::NONE),
+            ]);
+        }
+    }
+
     /// The end of a drag held over a card: on to the port, which shows now, and release.
     fn finish_drag(&mut self, snap: &Snapshot, aim: Aim) {
-        let Aim {
-            to,
-            at,
-            button,
-            modifiers,
-        } = aim;
-        let resolved = resolve(&snap.reg, &to);
+        let at = aim.at;
+        let resolved = resolve(&snap.reg, &aim.to);
         let b = *resolved.as_ref().unwrap_or(&at);
         for i in 1..=REAIM_STEPS {
             let t = i as f32 / REAIM_STEPS as f32;
             self.pending
                 .push_back(vec![Event::PointerMoved(at.lerp(b, t))]);
         }
-        self.pending.push_back(vec![
-            button_event(b, button, false, modifiers),
-            Event::ModifiersChanged(Modifiers::NONE),
-        ]);
+        self.end_drag(b, &aim);
         match resolved {
             Ok(_) => self.phase = Phase::Settle(1),
             Err(e) => self.fail(format!("drag to: {e} (also with the wire over its card)")),

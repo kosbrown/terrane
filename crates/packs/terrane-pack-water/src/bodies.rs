@@ -62,7 +62,7 @@ use terrane_core::ops::sdf::{Polyline, SegmentGrid};
 use terrane_core::params::{Cond, CondValue, ParamKind, ParamSpec, Params};
 use terrane_core::paths::{PathSet, draw_tolerance};
 use terrane_core::region::{DRect, Region};
-use terrane_core::spec::{InputSpec, Locality, NodeCost, NodeSpec, OutputSpec, Upsample};
+use terrane_core::spec::{Combine, InputSpec, Locality, NodeCost, NodeSpec, OutputSpec, Upsample};
 
 /// Largest shore band in pixels (the halo pays for it).
 pub const SHORE_MAX_PX: u32 = 63;
@@ -263,7 +263,9 @@ pub static SPEC: NodeSpec = NodeSpec {
     params: PARAMS,
     inputs: &[
         InputSpec::new("height", "Height", PortKind::Height),
-        InputSpec::new("dam", "Dam", PortKind::Height).optional(),
+        InputSpec::new("dam", "Dam", PortKind::Height)
+            .optional()
+            .combine(Combine::Max),
         InputSpec::new("rain", "Rain", PortKind::Mask).optional(),
         InputSpec::new("lake_shapes", "Lake shapes", PortKind::Path).optional(),
         InputSpec::new("flood_mask", "Flood mask", PortKind::Mask).optional(),

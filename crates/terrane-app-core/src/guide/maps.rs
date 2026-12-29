@@ -352,6 +352,9 @@ impl<'a> MapGraph<'a> {
 
     /// The edits that take the node out of the map, or that bring it back when it is out.
     /// `None` when there is nothing to change (the user deleted a part of the graph).
+    ///
+    /// No [`crate::wiring::clean_up`] here: the empty place stays, because the second click puts
+    /// the same wire back into it.
     pub fn toggle(&self, n: &MapNode) -> Option<Vec<GraphOp>> {
         let id = self.node(&n.key)?;
         let out = self.is_out(n);

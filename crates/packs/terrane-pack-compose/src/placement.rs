@@ -22,7 +22,7 @@ use terrane_core::node::{InputPlan, InputRequest, Node};
 use terrane_core::ops::par;
 use terrane_core::params::{ParamKind, ParamSpec, Params};
 use terrane_core::region::Region;
-use terrane_core::spec::{InputSpec, Locality, NodeCost, NodeSpec, OutputSpec};
+use terrane_core::spec::{Combine, InputSpec, Locality, NodeCost, NodeSpec, OutputSpec};
 use terrane_core::world::WorldInfo;
 
 /// The field inputs (and outputs) of Placement, in order.
@@ -91,7 +91,9 @@ pub static SPEC: NodeSpec = NodeSpec {
     inputs: &[
         InputSpec::new("height", "Height", PortKind::Height).optional(),
         InputSpec::new("mask", "Mask", PortKind::Mask).optional(),
-        InputSpec::new("scalar", "Scalar", PortKind::Scalar).optional(),
+        InputSpec::new("scalar", "Scalar", PortKind::Scalar)
+            .optional()
+            .combine(Combine::Choose),
         InputSpec::new("color", "Color", PortKind::Color).optional(),
     ],
     outputs: &[

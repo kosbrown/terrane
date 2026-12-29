@@ -233,13 +233,52 @@ fn paint_mask_adds_wires_and_replaces() {
     assert_eq!(new, NodeId(g.next_id));
     assert_eq!(tx.label, "Paint mask");
     assert!(matches!(tx.edits[0], Edit::AddNode { .. }));
-    assert!(matches!(tx.edits[1], Edit::Disconnect(_)));
-    assert!(
-        matches!(&tx.edits[2], Edit::Connect(e) if e.from.node == new && e.from.port == "mask")
-    );
+    // the wire that was there gives a height, and no node of this pack joins it with a mask
+    let Edit::Graph(patch) = &tx.edits[1] else {
+        panic!("{:?}", tx.edits[1]);
+    };
+    let connects = |o: &GraphOp| matches!(o, GraphOp::Connect(e) if e.from.node == new);
+    assert!(patch.ops.iter().any(connects), "{patch:?}");
     assert!(paint_mask_plan(&g, &r, NodeId(77), "x").is_err());
     assert!(paint_mask_plan(&g, &Registry::new(), blur, framework::FX_MASK).is_err());
     assert!(paint_mask_type(&Registry::new()).is_none());
+}
+
+#[test]
+fn paint_on_a_wired_mask_keeps_the_mask() {
+    let mut r = Registry::new();
+    terrane_nodes::register_all(&mut r);
+    let mut g = GraphDoc::new();
+    let ground = g.add_node(NodeDoc::new("landform.landform"));
+    let slope = g.add_node(NodeDoc::new("datamaps.slope"));
+    let blur = g.add_node(NodeDoc::new("basic.blur"));
+    let old = PortRef::new(slope, "mask");
+    for (from, to) in [
+        (
+            PortRef::new(ground, "height"),
+            PortRef::new(slope, "height"),
+        ),
+        (old.clone(), PortRef::new(blur, framework::FX_MASK)),
+    ] {
+        g.connect(Edge { from, to, slot: 0 }).unwrap();
+    }
+    let (tx, new) = paint_mask_plan(&g, &r, blur, framework::FX_MASK).unwrap();
+    assert_eq!(tx.edits.len(), 2);
+    let Edit::AddNode { id, node } = &tx.edits[0] else {
+        panic!("the paint node comes first");
+    };
+    g.nodes.insert(*id, node.clone());
+    g.next_id = id.0 + 1;
+    let Edit::Graph(patch) = &tx.edits[1] else {
+        panic!("then the wires");
+    };
+    patch.apply(&mut g).expect("the patch fits");
+    let into = wires_into(&g, blur, framework::FX_MASK);
+    assert_eq!(into.len(), 1);
+    let both = into[0].from.node;
+    assert_eq!(g.nodes[&both].type_id, "basic.combine_masks");
+    let sources: Vec<NodeId> = g.incoming(both).iter().map(|e| e.from.node).collect();
+    assert_eq!(sources, [slope, new]);
 }
 
 #[test]

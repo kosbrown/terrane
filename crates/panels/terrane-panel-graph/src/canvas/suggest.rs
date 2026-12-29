@@ -17,6 +17,7 @@ use terrane_core::graph::{Edge, GraphDoc, NodeDoc, NodeId, PortRef, links};
 use terrane_core::registry::Registry;
 use terrane_ui_kit::tokens::{Tokens, metrics};
 
+use super::combine::{self, CombineInput};
 use super::missing::{Missing, MissingKey};
 use super::{Gesture, GraphPanel, MIN_CHROME_ZOOM, PORT_HIT};
 use crate::card_preview::PreviewModes;
@@ -178,6 +179,8 @@ pub(super) struct Suggest {
     /// The pointer (or the focus) was on the button that adds the missing nodes in the last
     /// frame.
     pub(super) on_button: bool,
+    /// The inputs of a node that can combine, for the card menu.
+    combine: HashMap<NodeId, Rc<Vec<CombineInput>>>,
     /// How many times suggestions were made (for the performance test).
     made: u64,
 }
@@ -209,6 +212,7 @@ impl Suggest {
         }
         self.nodes.clear();
         self.ports.clear();
+        self.combine.clear();
         self.missing = None;
         self.seen = Some(Seen {
             document,
@@ -239,6 +243,22 @@ impl Suggest {
             .or_insert_with(|| {
                 *made += 1;
                 Shown::of(Wiring::new(g, reg).suggestions(id, lesson))
+            })
+            .clone()
+    }
+
+    pub(super) fn combine_of(
+        &mut self,
+        g: &GraphDoc,
+        reg: &Registry,
+        id: NodeId,
+    ) -> Rc<Vec<CombineInput>> {
+        let made = &mut self.made;
+        self.combine
+            .entry(id)
+            .or_insert_with(|| {
+                *made += 1;
+                Rc::new(wiring::combine_inputs(g, reg, id))
             })
             .clone()
     }
@@ -448,6 +468,7 @@ impl GraphPanel {
         self.hints.connect_chips.clear();
         self.hints.place = None;
         self.hints.missing = None;
+        self.combine.bar = false;
         if self.area_ready() {
             if app.doc.project.graph.nodes.is_empty() {
                 if app.prefs.ui.graph_hints {
@@ -485,23 +506,24 @@ impl GraphPanel {
         reg: &Registry,
         n: NodeId,
     ) {
-        let missing = self.missing_of(app, reg, n);
-        let line = missing.as_ref().map(|m| &m.line);
+        let lines = self.lines_of(app, reg, n);
         let shown = self.area_suggestions(app, reg, n);
         let wires = shown.entries().filter(|s| s.wire().is_some());
         self.hints.connect = wires.map(Suggestion::key).collect();
-        if shown.groups.is_empty() && line.is_none() {
+        if shown.groups.is_empty() && lines.is_empty() {
             return;
         }
-        let sizes = suggest_area::measure(ui, line, &shown.groups);
+        let sizes = suggest_area::measure(ui, &lines, &shown.groups);
         let Some(at) = self.around(rect, app, n, self.view) else {
             return;
         };
         let Some(place) = suggest_area::place(&sizes, rect, at.card, &at.others) else {
             return;
         };
-        self.hints.missing = line.cloned();
-        let chips = &place.form.chips[usize::from(line.is_some())..];
+        let drawn = place.form.chips.len().min(lines.len());
+        self.hints.missing = lines[..drawn].iter().find(|l| !l.text.is_empty()).cloned();
+        self.combine.bar = lines[..drawn].iter().any(|l| l.text.is_empty());
+        let chips = &place.form.chips[drawn..];
         for (g, count) in shown.groups.iter().zip(chips) {
             for s in &g.entries[..*count] {
                 match (&s.step, g.kind) {
@@ -514,7 +536,8 @@ impl GraphPanel {
             }
         }
         self.hints.place = Some(place.form.shape.word());
-        let picked = suggest_area::show(ui, &place, &sizes, line, &shown.groups);
+        let focus = self.combine.bar && std::mem::take(&mut self.combine.focus);
+        let picked = suggest_area::show(ui, &place, &sizes, &lines, &shown.groups, focus);
         self.suggest.chip = picked.hovered.map(|s| {
             let ends = s.wire().map(|(from, to)| [from.node, to.node]);
             let other = ends.and_then(|e| e.into_iter().find(|id| *id != n));
@@ -526,6 +549,15 @@ impl GraphPanel {
         } else if let Some(act) = picked.pressed {
             self.take_line(app, n, act);
         }
+    }
+
+    /// The lines above the suggestions of node `n`: the bar after a drop on a wired input, and
+    /// what the node still needs.
+    fn lines_of(&mut self, app: &AppState, reg: &Registry, n: NodeId) -> Vec<suggest_area::Line> {
+        let bar = combine::open_choice(app).filter(|c| c.node == n);
+        let bar = bar.map(|c| suggest_area::choice_bar(c.replaced));
+        let missing = self.missing_of(app, reg, n).map(|m| m.line.clone());
+        bar.into_iter().chain(missing).collect()
     }
 
     /// The card of node `n` and what is around it, as `view` shows them.
@@ -565,7 +597,7 @@ impl GraphPanel {
     ) {
         let g = &app.doc.project.graph;
         match &s.step {
-            Step::Connect { from, to } => match ops::plan_connect(g, reg, from, to) {
+            Step::Connect { from, to } => match combine::suggested_wire(g, reg, from, to) {
                 Ok(plan) => {
                     // the plan selects nothing, so the node stays selected
                     app.history.seal();
@@ -672,17 +704,17 @@ impl GraphPanel {
         if !selected {
             return self.reveal_node(rect, app, id);
         }
-        let missing = self.missing_of(app, reg, id);
-        let line = missing.as_ref().map(|m| &m.line);
+        let lines = self.lines_of(app, reg, id);
         let shown = self.area_suggestions(app, reg, id);
-        let sizes = suggest_area::measure(ui, line, &shown.groups);
+        let sizes = suggest_area::measure(ui, &lines, &shown.groups);
         let view = self.view_with_area(rect, app, id, &sizes);
         match view.filter(|v| v.show_text()) {
             Some(v) => self.view = v,
             None => {
                 self.reveal_node(rect, app, id);
                 // a message has the text and the button of the line
-                self.no_place = line.map(|_| id);
+                let missing = lines.iter().any(|l| !l.text.is_empty());
+                self.no_place = missing.then_some(id);
             }
         }
     }

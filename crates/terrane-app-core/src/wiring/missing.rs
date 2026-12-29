@@ -606,6 +606,39 @@ pub fn card_height(spec: Option<&NodeSpec>) -> f32 {
     24.0 + 92.0 + 8.0 + 18.0 * (rows + 1) as f32 + 18.0
 }
 
+/// The place nearest to `beside` in the column at `x` where a card of the height `h` meets no
+/// other card (position and height), below before above.
+fn free_row(cards: &[([f32; 2], f32)], x: f32, beside: f32, h: f32) -> f32 {
+    let free = |y: f32| {
+        cards.iter().all(|(p, other)| {
+            (p[0] - x).abs() >= COLUMN - 1.0
+                || y + h + ROW_GAP <= p[1]
+                || p[1] + other + ROW_GAP <= y
+        })
+    };
+    let steps = (0..).map(|i| i as f32 * GRID);
+    steps
+        .flat_map(|d| [beside + d, beside - d])
+        .find(|y| free(*y))
+        .unwrap_or(beside)
+}
+
+/// The free place for one new card of `spec` left of the card at `at`.
+pub(super) fn place_left_of(
+    graph: &GraphDoc,
+    registry: &Registry,
+    at: [f32; 2],
+    spec: &NodeSpec,
+) -> [f32; 2] {
+    let cards: Vec<_> = graph
+        .nodes
+        .values()
+        .map(|n| (n.pos, card_height(registry.spec(&n.type_id))))
+        .collect();
+    let x = at[0] - COLUMN;
+    [x, free_row(&cards, x, at[1], card_height(Some(spec)))]
+}
+
 /// Where the new cards of `plan` go: left of `node`, one column for each step away from it, and
 /// each card as near as possible to the height of the card that it feeds, where no card is.
 pub fn place_missing(
@@ -642,19 +675,7 @@ pub fn place_missing(
         let beside = feeds.iter().find_map(|n| placed.get(n)).unwrap_or(&at)[1];
         let x = at[0] - COLUMN * column as f32;
         let h = height(&doc.type_id);
-        let free = |y: f32| {
-            cards.iter().all(|(p, other)| {
-                (p[0] - x).abs() >= COLUMN - 1.0
-                    || y + h + ROW_GAP <= p[1]
-                    || p[1] + other + ROW_GAP <= y
-            })
-        };
-        // the nearest free place, below before above
-        let steps = (0..).map(|i| i as f32 * GRID);
-        let y = steps
-            .flat_map(|d| [beside + d, beside - d])
-            .find(|y| free(*y))
-            .unwrap_or(beside);
+        let y = free_row(&cards, x, beside, h);
         cards.push(([x, y], h));
         placed.insert(*id, [x, y]);
     }

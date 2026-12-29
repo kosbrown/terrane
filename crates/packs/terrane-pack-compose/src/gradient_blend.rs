@@ -102,6 +102,7 @@ pub static SPEC: NodeSpec = NodeSpec {
         max_res: MAX_SIM_RES,
     },
     primary: Some(("a", "height")),
+    tags: &["combine"],
     // Three reads, two bilinear lookups and a mix per pixel; `prepare` is a multigrid solve at S.
     cost: NodeCost {
         ns_per_px: 15.0,

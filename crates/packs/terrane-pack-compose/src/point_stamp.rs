@@ -63,7 +63,7 @@ use terrane_core::params::{Cond, CondValue, ParamKind, ParamSpec, Params};
 use terrane_core::paths::{GLOBAL_TOLERANCE_M, PathSet};
 use terrane_core::points::PointSet;
 use terrane_core::region::Region;
-use terrane_core::spec::{InputSpec, Locality, NodeCost, NodeSpec, OutputSpec};
+use terrane_core::spec::{Combine, InputSpec, Locality, NodeCost, NodeSpec, OutputSpec};
 use terrane_core::world::WorldInfo;
 
 /// Crater: the rim lies at this share of the stamp radius (the ejecta blanket reaches one crater
@@ -229,7 +229,9 @@ pub static SPEC: NodeSpec = NodeSpec {
         InputSpec::new("height", "Height", PortKind::Height).optional(),
         InputSpec::new("points", "Points", PortKind::Points).optional(),
         InputSpec::new("path", "Path", PortKind::Path).optional(),
-        InputSpec::new("shape", "Shape", PortKind::Height).optional(),
+        InputSpec::new("shape", "Shape", PortKind::Height)
+            .optional()
+            .combine(Combine::Max),
     ],
     outputs: &[OutputSpec::new("height", "Height", PortKind::Height)],
     locality: Locality::Pull,

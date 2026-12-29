@@ -30,6 +30,41 @@ pub struct InputSpec {
     pub required: bool,
     /// Accepts any number of connections, in slot order.
     pub variadic: bool,
+    /// What a second wire means ([`Combine`]).
+    pub combine: Combine,
+}
+
+/// What a second wire on an input that takes one wire means. The receiving node says it, because
+/// the same data can mean "more ground" on one input and "the measured value" on another. The app
+/// adds the node that does it (`terrane-app-core::wiring::combine`); evaluation does not read this.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Combine {
+    /// The usual meaning of the kind ([`InputSpec::combine_rule`]). Allowed only where the kind
+    /// has one: a mask, a color, a mask set, a path, points, and a height that is required or is
+    /// the primary input.
+    Auto,
+    /// Two grounds: both shapes show, and two versions of one ground do not count twice.
+    Ground,
+    /// Depths of loose material lie on each other.
+    Add,
+    /// The higher value holds.
+    Max,
+    /// Masks: "here too", the larger value.
+    Union,
+    /// Masks where 1 means open or bright: the smaller value, so each dark place stays.
+    Overlap,
+    /// Two pictures: half of each.
+    Mix,
+    /// The `operation` setting of this node, once more.
+    Same,
+    /// Two mask sets in one.
+    Collect,
+    /// This node has room for more wires itself.
+    Own,
+    /// The new wire replaces the old one; the user can ask for a combination.
+    Choose,
+    /// One wire only: no combination has a meaning, or no node makes it.
+    One,
 }
 
 impl InputSpec {
@@ -41,7 +76,13 @@ impl InputSpec {
             kind,
             required: true,
             variadic: false,
+            combine: Combine::Auto,
         }
+    }
+    /// Say what a second wire means.
+    pub const fn combine(mut self, combine: Combine) -> Self {
+        self.combine = combine;
+        self
     }
     pub const fn optional(mut self) -> Self {
         self.required = false;
@@ -51,6 +92,23 @@ impl InputSpec {
         self.variadic = true;
         self.required = false;
         self
+    }
+
+    /// What a second wire means, with [`Combine::Auto`] resolved; `primary` says that this is the
+    /// primary input of its node. `None`: the kind does not say it, so the input must name a rule.
+    pub fn combine_rule(&self, primary: bool) -> Option<Combine> {
+        Some(match (self.combine, self.kind) {
+            (Combine::Auto, PortKind::Mask) => Combine::Union,
+            (Combine::Auto, PortKind::Color) => Combine::Mix,
+            (Combine::Auto, PortKind::Masks) => Combine::Collect,
+            // no node joins two path sets or two point sets yet
+            (Combine::Auto, PortKind::Path | PortKind::Points) => Combine::One,
+            (Combine::Auto, PortKind::Height) if self.required || primary => Combine::Ground,
+            (Combine::Auto, PortKind::Height | PortKind::Scalar | PortKind::Vector2) => {
+                return None;
+            }
+            (rule, _) => rule,
+        })
     }
 }
 
@@ -160,7 +218,8 @@ pub struct NodeSpec {
     pub label: &'static str,
     pub category: &'static str,
     pub help: &'static str,
-    /// Roles the app looks up: `"convert"`, `"paint-mask"`, `"output"`.
+    /// Roles the app looks up: `"convert"`, `"paint-mask"`, `"output"`, `"combine"` (the output
+    /// holds the data of each input of its kind).
     pub tags: &'static [&'static str],
     /// Raised on any change of the node's result.
     pub impl_version: u32,

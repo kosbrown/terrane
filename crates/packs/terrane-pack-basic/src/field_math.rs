@@ -8,7 +8,7 @@ use terrane_core::field::{FieldKind, Unit};
 use terrane_core::node::Node;
 use terrane_core::ops::smooth::{smax, smin};
 use terrane_core::params::{Cond, CondValue, ParamKind, ParamSpec, Params, UiHint};
-use terrane_core::spec::{InputSpec, NodeCost, NodeSpec, OutputSpec};
+use terrane_core::spec::{Combine, InputSpec, NodeCost, NodeSpec, OutputSpec};
 
 const OPS: &[(&str, &str)] = &[
     ("add", "Add"),
@@ -63,11 +63,14 @@ pub static SPEC: NodeSpec = NodeSpec {
     params: PARAMS,
     inputs: &[
         InputSpec::new("a", "A", PortKind::Height),
-        InputSpec::new("b", "B", PortKind::Scalar).optional(),
+        InputSpec::new("b", "B", PortKind::Scalar)
+            .optional()
+            .combine(Combine::Same),
     ],
     outputs: &[OutputSpec::new("height", "Height", PortKind::Height)],
     maskable: true,
     primary: Some(("a", "height")),
+    tags: &["combine"],
     cost: NodeCost {
         ns_per_px: 3.0,
         mem_layers: 0,

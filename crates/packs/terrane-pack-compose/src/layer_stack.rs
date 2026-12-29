@@ -36,7 +36,7 @@ use terrane_core::node::{InputPlan, InputRequest, Node};
 use terrane_core::ops::par;
 use terrane_core::params::{ParamKind, ParamSpec, Params};
 use terrane_core::region::Region;
-use terrane_core::spec::{InputSpec, Locality, NodeCost, NodeSpec, OutputSpec};
+use terrane_core::spec::{Combine, InputSpec, Locality, NodeCost, NodeSpec, OutputSpec};
 use terrane_core::world::WorldInfo;
 
 /// Number of `coverage_*` outputs.
@@ -213,7 +213,9 @@ pub static SPEC: NodeSpec = NodeSpec {
            its Cut edge.",
     params: PARAMS,
     inputs: &[
-        InputSpec::new("base", "Base", PortKind::Height).optional(),
+        InputSpec::new("base", "Base", PortKind::Height)
+            .optional()
+            .combine(Combine::Own),
         InputSpec::new("layers", "Layers", PortKind::Height)
             .optional()
             .variadic(),
@@ -224,6 +226,7 @@ pub static SPEC: NodeSpec = NodeSpec {
     outputs: OUTPUTS,
     locality: Locality::Pull,
     primary: Some(("base", "height")),
+    tags: &["combine"],
     cost: NodeCost {
         ns_per_px: 540.0, // Q1b: measured, docs/perf/final/node-costs.json
         mem_layers: 10,

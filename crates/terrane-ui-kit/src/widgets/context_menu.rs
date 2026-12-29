@@ -65,19 +65,7 @@ impl MenuUi<'_> {
 
     /// An item that opens a submenu with the content `add`; returns the response of the item.
     pub fn submenu(&mut self, label: &str, add: impl FnOnce(&mut Ui)) -> Response {
-        let button = |ui: &mut Ui| {
-            // it looks as a `MenuItem`: the text starts at the same place, no frame at rest
-            ui.spacing_mut().button_padding.x = 8.0;
-            let rest = &mut ui.visuals_mut().widgets.inactive;
-            rest.weak_bg_fill = egui::Color32::TRANSPARENT;
-            rest.bg_stroke = egui::Stroke::NONE;
-            let content = |ui: &mut Ui| {
-                ui.set_max_width(MENU_MAX_WIDTH);
-                add(ui);
-            };
-            ui.menu_button(label, content).response
-        };
-        let r = self.ui.scope(button).inner;
+        let r = submenu(self.ui, label, add);
         if self.focus_first {
             r.request_focus();
             self.focus_first = false;
@@ -94,6 +82,24 @@ impl MenuUi<'_> {
     pub fn ui(&mut self) -> &mut Ui {
         self.ui
     }
+}
+
+/// An item of a menu that opens a submenu with the content `add` ([`MenuUi::submenu`], also inside
+/// another submenu); returns the response of the item.
+pub fn submenu(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui)) -> Response {
+    ui.scope(|ui| {
+        // it looks as a `MenuItem`: the text starts at the same place, no frame at rest
+        ui.spacing_mut().button_padding.x = 8.0;
+        let rest = &mut ui.visuals_mut().widgets.inactive;
+        rest.weak_bg_fill = egui::Color32::TRANSPARENT;
+        rest.bg_stroke = egui::Stroke::NONE;
+        let content = |ui: &mut Ui| {
+            ui.set_max_width(MENU_MAX_WIDTH);
+            add(ui);
+        };
+        ui.menu_button(label, content).response
+    })
+    .inner
 }
 
 /// Whether the context-menu chord (Menu key or Shift+F10) was pressed this pass. The Shift of the

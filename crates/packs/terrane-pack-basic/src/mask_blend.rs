@@ -27,6 +27,7 @@ pub static SPEC: NodeSpec = NodeSpec {
     ],
     outputs: &[OutputSpec::new("height", "Height", PortKind::Height)],
     primary: Some(("a", "height")),
+    tags: &["combine"],
     cost: NodeCost {
         ns_per_px: 3.0,
         mem_layers: 0,
