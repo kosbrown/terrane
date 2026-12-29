@@ -423,6 +423,8 @@ impl<'a> MapGraph<'a> {
         if !wires.iter().all(known) {
             return None;
         }
+        let here = wires.into_iter().map(|w| self.in_its_layer(w));
+        let wires: Vec<Edge> = here.collect::<Option<_>>()?;
         let taken = |w: &Edge| {
             let mut edges = self.graph.edges.iter().filter(|e| !gone.contains(e));
             edges.any(|e| e.to == w.to && e.slot == w.slot && e.from != w.from)
@@ -430,6 +432,25 @@ impl<'a> MapGraph<'a> {
         let new = |w: &Edge| self.find(w).is_none() && !taken(w);
         let new = wires.into_iter().filter(new);
         Some(new.map(GraphOp::Connect).collect())
+    }
+
+    /// A wire of the template to a layer, in the place that the layer has now: when the user
+    /// deletes or moves a layer, the others get new numbers. `None` when the layer is gone.
+    fn in_its_layer(&self, w: Edge) -> Option<Edge> {
+        match w.to.port.as_str() {
+            LAYER_MASKS => {
+                let color =
+                    |e: &&Edge| e.to.node == w.to.node && e.to.port == LAYERS && e.slot == w.slot;
+                let slot = self.find(self.wires.iter().find(color)?)?.slot;
+                Some(Edge { slot, ..w })
+            }
+            LAYERS => {
+                let list = self.graph.nodes.get(&w.to.node)?.params.get(LAYERS);
+                let there = matches!(list, Some(ParamValue::List(l)) if l.len() > w.slot as usize);
+                there.then_some(w)
+            }
+            _ => Some(w),
+        }
     }
 
     /// The node has the type that the map gives to its key.

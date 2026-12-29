@@ -324,6 +324,58 @@ fn no_wire_comes_back_to_a_node_of_another_type() {
     assert_eq!(g.toggle(lakes), None, "a Blur has no water");
 }
 
+/// The graph after the user deleted the node of `key`, with the clean-up of the graph.
+fn deleted(doc: &Project, g: &GraphDoc, key: &str) -> GraphDoc {
+    let id = keys(&doc.settings)[key];
+    let mut ops = vec![GraphOp::RemoveNode { id }];
+    crate::wiring::clean_up(g, &registry(), &mut ops);
+    patched(g, ops)
+}
+
+/// When a layer is deleted, the layers above it move down. A mask comes back to its own layer.
+#[test]
+fn a_mask_comes_back_to_its_layer_after_another_layer_is_deleted() {
+    let m = maps().iter().find(|m| m.id == "civilization").expect("map");
+    let doc = template(m);
+    let flat = part(m, "flat");
+    let mask = keys(&doc.settings)["flat"];
+    let slots = |g: &GraphDoc| -> Vec<u32> {
+        let own = g.edges.iter().filter(|e| e.from.node == mask);
+        own.map(|e| e.slot).collect()
+    };
+    assert_eq!(slots(&doc.graph), [1]);
+    let toggle = |g: &GraphDoc| {
+        let ops = MapGraph::new(m, g, &doc.settings).toggle(flat);
+        patched(g, ops.expect("edits"))
+    };
+    let first =
+        doc.graph.edges.iter().find(|e| {
+            e.to.port == LAYERS && e.slot == 0 && e.to.node == keys(&doc.settings)[LAYERS]
+        });
+    let first = first.expect("the first layer").from.node;
+    let (key, _) = keys(&doc.settings)
+        .into_iter()
+        .find(|(_, id)| *id == first)
+        .expect("its key");
+    // out, then the layer below goes; and the other order
+    let a = toggle(&deleted(&doc, &toggle(&doc.graph), &key));
+    assert_eq!(slots(&a), [0]);
+    let b = toggle(&toggle(&deleted(&doc, &doc.graph, &key)));
+    assert_eq!(slots(&b), [0]);
+}
+
+/// A new node takes the key of a deleted one, but its layer went with the old node.
+#[test]
+fn no_wire_comes_back_to_a_layer_that_is_gone() {
+    let m = maps().iter().find(|m| m.id == "render3d").expect("map");
+    let doc = template(m);
+    let mut g = deleted(&doc, &doc.graph, "snow_color");
+    g.add_node(NodeDoc::new("color.palette_map"));
+    let g = MapGraph::new(m, &g, &doc.settings);
+    assert!(g.node("snow_color").is_some());
+    assert_eq!(g.toggle(part(m, "snow_color")), None);
+}
+
 #[test]
 fn a_node_page_finds_the_node_in_the_maps() {
     let about: Vec<(&str, &str)> = Maps::builtin()
