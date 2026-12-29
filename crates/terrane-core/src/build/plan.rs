@@ -437,11 +437,10 @@ fn planned_output(input: &BuildInput<'_>, id: NodeId) -> Result<PlannedOutput, P
         OutputSettings::from_params(&params).map_err(|msg| PlanError::Output { node: id, msg })?;
     let mut layers = Vec::new();
     if settings.layout == OutLayout::Splat {
-        let sources = input.graph.inputs(id, SPLAT_INPUT);
+        let sources = input.graph.input_slots(id, SPLAT_INPUT);
         layers.extend(
             sources
                 .into_iter()
-                .enumerate()
                 .map(|(slot, src)| OutputLayer::splat(id, slot, src.clone())),
         );
     } else if let Some(kind) = settings.port.field_kind() {
@@ -467,7 +466,11 @@ fn planned_output(input: &BuildInput<'_>, id: NodeId) -> Result<PlannedOutput, P
         layers,
     };
     // Refused before the sweep, not after hours of evaluation.
-    match planned.unavailable() {
+    let region = build_region(&input.world, input.profile)?;
+    let problem = planned
+        .unavailable()
+        .or_else(|| planned.settings_problem(&region));
+    match problem {
         Some(msg) => Err(PlanError::Output { node: id, msg }),
         None => Ok(planned),
     }
@@ -837,6 +840,21 @@ fn mesh_bytes_per_vertex(format: OutFormat) -> u64 {
     }
 }
 
+/// True when an input that takes many wires has an empty slot below a wired one.
+fn has_empty_slot(input: &BuildInput<'_>) -> bool {
+    let doc = input.graph.doc();
+    doc.nodes.iter().any(|(id, n)| {
+        let spec = input.engine.registry().spec(&n.type_id);
+        spec.into_iter()
+            .flat_map(|s| s.inputs)
+            .filter(|i| i.variadic)
+            .any(|i| {
+                let slots = input.graph.input_slots(*id, i.id);
+                slots.iter().zip(0u32..).any(|((slot, _), k)| *slot != k)
+            })
+    })
+}
+
 /// blake3 over everything that changes the results of a build.
 fn build_key(input: &BuildInput<'_>, world: &WorldInfo, region: &Region) -> String {
     let p = input.profile;
@@ -853,6 +871,11 @@ fn build_key(input: &BuildInput<'_>, world: &WorldInfo, region: &Region) -> Stri
     put(&(input.resources.len() as u64).to_le_bytes());
     for id in input.graph.doc().nodes.keys() {
         put(&id.0.to_le_bytes());
+    }
+    // Up to version 1.1.2 a wire after an empty slot moved down one layer. A build that such a
+    // version started must not go on with the tiles of the other rule.
+    if has_empty_slot(input) {
+        put(b"empty slots keep their number");
     }
     h.finalize().to_hex().to_string()
 }

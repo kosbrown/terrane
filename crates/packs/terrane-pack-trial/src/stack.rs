@@ -5,7 +5,6 @@
 //! Missing items use the item defaults.
 
 use crate::common::{input, mix};
-use std::sync::Arc;
 use terrane_core::ctx::EvalCtx;
 use terrane_core::data::PortKind;
 use terrane_core::error::NodeError;
@@ -141,16 +140,16 @@ impl Node for TrialStack {
         ctx.cancelled()?;
         let r = ctx.region();
         let list = ctx.p().list("layers")?;
-        let fields: Vec<Arc<Field>> = ctx.fields("layers").to_vec();
-        let masks: Vec<Arc<Field>> = ctx.fields("layer_masks").to_vec();
+        let fields = ctx.slot_fields("layers");
+        let masks = ctx.slot_fields("layer_masks");
         let mut layers = Vec::with_capacity(fields.len());
-        for (i, f) in fields.iter().enumerate() {
+        for (&i, f) in &fields {
             let (mode, opacity) = item(list, i)?;
             layers.push(Layer {
                 mode,
                 opacity,
                 field: f,
-                mask: masks.get(i).map(|m| m.as_ref()),
+                mask: masks.get(&i).map(|m| m.as_ref()),
             });
         }
         let out = composite(input(ctx, "base")?, &layers, r)?;

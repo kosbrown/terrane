@@ -58,7 +58,8 @@ Limits:
 Builds a terrain from layers. Connect a **Base** (optional, zero when empty) and any number of
 **Layers**. Each layer can have a mask in **Layer masks** (same slot number). The list
 **Layers** has one entry per layer; the first entry is the bottom layer. Slots without an entry
-use the entry defaults.
+use the entry defaults. When a slot is empty, the slots after it do not move: each layer keeps its
+entry, its mask and its Coverage output.
 
 Per layer:
 

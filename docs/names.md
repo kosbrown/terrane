@@ -546,3 +546,13 @@ only the height and the percentile, for example `120 m · 35%`.
 | Label | Where | Status |
 |---|---|---|
 | Sea level side view | Accessible name and script label of the view under Sea level | proposed |
+
+## Notices of version 1.1.3
+
+The user approved the first two texts on 2026-12-28 ("Approve all for v1.1.3").
+
+| Text | Where | Status |
+|---|---|---|
+| "Preserve volume lifts the ground by <n> m. Much material goes into the sea." | Notice of Hydraulic Erosion; the second sentence only when the ground reaches the sea level | approved |
+| "Skirt has no effect when Mask has a wire." | Notice of Output | approved |
+| "Index asks for wire <n> of More, which is empty; wire <m> is used" | Notice of Switch, as the notice for an index after the last wire | proposed |

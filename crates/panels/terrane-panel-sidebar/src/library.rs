@@ -246,10 +246,6 @@ pub fn plan_insert(
     let p = insert_pos(graph, after, pos);
     let mut node = NodeDoc::new(spec.type_id);
     node.pos = p;
-    let mut tx = Transaction::new(format!("Add {}", spec.label)).with(Edit::AddNode {
-        id,
-        node: node.clone(),
-    });
     let mut wired = None;
     if let Some((a, n)) = prev
         && let Some(from) = registry.spec(&n.type_id)
@@ -260,8 +256,15 @@ pub fn plan_insert(
             to: PortRef::new(id, i),
             slot: 0,
         };
-        tx.push(Edit::Connect(e.clone()));
+        wiring::start_values(&mut node, &e);
         wired = Some(e);
+    }
+    let mut tx = Transaction::new(format!("Add {}", spec.label)).with(Edit::AddNode {
+        id,
+        node: node.clone(),
+    });
+    if let Some(e) = &wired {
+        tx.push(Edit::Connect(e.clone()));
     }
     let mut message = None;
     if let Some((a, _)) = prev.filter(|_| connect_all) {
@@ -515,6 +518,21 @@ mod tests {
             ..p
         };
         assert!(plan_preset(&doc.project.graph, &r, &empty, None, None).is_err());
+    }
+
+    #[test]
+    fn an_added_output_writes_its_wired_input() {
+        let mut r = Registry::new();
+        terrane_nodes::register_all(&mut r);
+        let mut doc = terrane_app_core::state::document::Document::default();
+        let g = &mut doc.project.graph;
+        let palette = g.add_node(NodeDoc::new("color.palette_map"));
+        let spec = r.spec("basic.output").unwrap();
+        let plan = plan_insert(g, &r, spec, Some(palette), None, true);
+        plan.tx.apply(&mut doc).unwrap();
+        let output = &doc.project.graph.nodes[&plan.id];
+        assert!(terrane_app_core::import::writes(output, "color"));
+        assert_eq!(doc.project.graph.incoming(plan.id)[0].to.port, "color");
     }
 
     #[test]

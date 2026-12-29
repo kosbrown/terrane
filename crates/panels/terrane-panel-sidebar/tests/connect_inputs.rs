@@ -155,3 +155,18 @@ fn a_node_gets_only_its_first_wire_while_a_lesson_runs() {
     assert_eq!(s.doc.project.graph.edges.len(), 4);
     assert!(s.pending_toasts().is_empty());
 }
+
+/// The button of a lesson adds an Output that writes the input with the wire.
+#[test]
+fn an_output_added_by_an_action_writes_its_wired_input() {
+    let d = tempfile::tempdir().expect("temp dir");
+    let mut s = terrain(d.path());
+    connect_types(&mut s, (WATER, "height"), (PALETTE, "value"));
+    connect_types(&mut s, (PALETTE, "color"), ("basic.output", "color"));
+    let g = &s.doc.project.graph;
+    let output = g.nodes.values().find(|n| n.type_id == "basic.output");
+    assert!(terrane_app_core::import::writes(
+        output.expect("added"),
+        "color"
+    ));
+}

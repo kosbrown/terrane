@@ -234,9 +234,9 @@ fn backend(
         .map_err(|e| CliError::Failed(format!("node {}: {e}", id.0)))?;
     let snap = GraphSnapshot::new(project.graph.clone(), 0);
     for inp in spec.inputs {
-        for src in snap.inputs(id, inp.id) {
+        for (slot, src) in snap.input_slots(id, inp.id) {
             let d = evaluate(project, setup, src, res)?;
-            b = b.input(inp.id, d);
+            b = b.input_at(inp.id, slot, d);
         }
     }
     Ok(b)

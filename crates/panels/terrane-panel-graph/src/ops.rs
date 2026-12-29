@@ -457,7 +457,24 @@ pub fn plan_add(
         plan.ops.extend(w.ops);
         plan.converted = w.converted;
     }
+    start_values(&mut plan, id);
     Ok(plan)
+}
+
+/// Give the node `id` that `plan` adds the values for its first wire
+/// ([`wiring::start_values`]).
+fn start_values(plan: &mut Plan, id: NodeId) {
+    let first = plan.ops.iter().find_map(|op| match op {
+        GraphOp::Connect(e) if e.to.node == id => Some(e.clone()),
+        _ => None,
+    });
+    let added = plan.ops.iter_mut().find_map(|op| match op {
+        GraphOp::AddNode { id: n, node } if *n == id => Some(node),
+        _ => None,
+    });
+    if let (Some(wire), Some(node)) = (first, added) {
+        wiring::start_values(node, &wire);
+    }
 }
 
 /// The nodes that the other inputs of a new node start to look from ([`connect_inputs`]): the
@@ -542,6 +559,7 @@ fn plan_add_wired(
     let wire = plan_connect(&after, reg, &from, &to)?;
     plan.ops.extend(wire.ops);
     plan.converted = wire.converted;
+    start_values(&mut plan, id);
     Ok(plan)
 }
 

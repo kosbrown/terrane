@@ -23,6 +23,7 @@
 //!   for a suggestion ("connect from ...").
 //! - [`Wiring::extra_wires`]: the wires for the other inputs of a new node. Only inputs with one
 //!   clear source get a wire. [`complete`] does the same from a graph and a planned patch.
+//! - [`start_values`]: what an added Output writes, from its first wire.
 //! - [`missing_inputs`] and [`message`]: what is still open, and the text for the user.
 //! - [`Wiring::suggestions`]: what the user can do next with a selected node, and
 //!   [`Wiring::connect_to`] and [`Wiring::connect_from`] for one port (see `suggest.rs`).
@@ -41,11 +42,13 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use terrane_core::data::{Connect, PortKind};
 use terrane_core::graph::{Edge, GraphDoc, GraphOp, GraphPatch, NodeDoc, NodeId, PortRef, links};
+use terrane_core::params::ParamValue;
 use terrane_core::registry::Registry;
 use terrane_core::spec::framework::FX_MASK;
 use terrane_core::spec::{InputSpec, NodeSpec, OutputSpec};
 
 use crate::guide::chains::Chains;
+use crate::import::OUTPUT_TYPE;
 
 mod suggest;
 
@@ -187,7 +190,8 @@ fn best_input(
 /// input of `to` in the order of [`first_input`]. The user picked no input here, so a control
 /// ([`is_control`]) and the framework mask get no wire: Hydraulic Erosion added after Slope must
 /// not take the mask as its Hardness. The primary input always counts, and so does an input that
-/// the node only hands on (Color of Output).
+/// the node only hands on (Color of Output). An `only` input of the table takes only an entry of
+/// the table or the same label: Water Tint must not read a height as the depth of the water.
 pub fn first_link(
     chains: &Chains,
     from: &NodeSpec,
@@ -196,7 +200,9 @@ pub fn first_link(
     let out = main_output(from)?;
     let allowed = |i: &InputSpec| {
         let primary = to.primary.is_some_and(|(p, _)| p == i.id);
-        primary || !is_control(to, i) || hands_on(to)
+        let clear = !chains.is_only(to.type_id, i.id)
+            || rank(chains, from, out, to, i).is_some_and(|r| r <= Match::Label);
+        clear && (primary || !is_control(to, i) || hands_on(to))
     };
     best_input(chains, from, out, to, allowed, None).map(|i| (out.id, i))
 }
@@ -400,6 +406,9 @@ impl<'a> Wiring<'a> {
     /// change. Of equal sources (same match, same number of wires) the later one wins; two that
     /// are not upstream of each other are not clear ([`Wiring::latest`]). A required
     /// input with nothing upstream takes the only node beside it that matches.
+    ///
+    /// Two keys of the table make this stricter for an input: `only` ([`Chains::is_only`]), and
+    /// `follow` ([`Chains::follows`]), which leaves the mask of a blend open until B has a wire.
     fn clear_source(&self, node: NodeId, input: &InputSpec, start: &[NodeId]) -> Option<PortRef> {
         let spec = self.spec(node)?;
         let takes_ground = matches!(input.kind, PortKind::Height | PortKind::Scalar)
@@ -411,7 +420,21 @@ impl<'a> Wiring<'a> {
                 .and_then(|s| s.output(&p.port))
                 .is_some_and(|o| o.kind == PortKind::Height && same_label(o.label, "Height"))
         };
-        let list = self.sources_for(&PortRef::new(node, input.id), start);
+        let mut list = self.sources_for(&PortRef::new(node, input.id), start);
+        if let Some(of) = self.chains.follows(spec.type_id, input.id) {
+            // the mask belongs to the shape in the other input, so no other node can give it
+            let leader = self
+                .graph
+                .edges
+                .iter()
+                .find(|e| e.to.node == node && e.to.port == of)?
+                .from
+                .node;
+            list.retain(|s| s.from.node == leader && s.rank == Match::Chain);
+        }
+        if self.chains.is_only(spec.type_id, input.id) {
+            list.retain(|s| s.rank <= Match::Label);
+        }
         let named = |s: &&Source| s.rank <= Match::Label;
         let above = || list.iter().filter(|s| s.upstream);
         if takes_ground {
@@ -498,6 +521,25 @@ pub fn add_patch(id: NodeId, node: NodeDoc, first: Option<&Edge>) -> GraphPatch 
     let mut ops = vec![GraphOp::AddNode { id, node }];
     ops.extend(first.cloned().map(GraphOp::Connect));
     GraphPatch { ops }
+}
+
+/// Set what an added Output writes to the input that `wire` goes to. Without this an Output
+/// added after a color, a mask or points still writes Height, which has no wire, and the build
+/// stops. A color file is 8-bit and points are a table, as Output has no other good start for
+/// them. Another node type, and an Output with Write already set, stays as it is.
+pub fn start_values(node: &mut NodeDoc, wire: &Edge) {
+    if node.type_id != OUTPUT_TYPE || node.params.get("port").is_some() {
+        return;
+    }
+    let more = match wire.to.port.as_str() {
+        "color" => Some(("depth", "u8")),
+        "points" => Some(("format", "csv")),
+        "mask" => None,
+        _ => return,
+    };
+    for (id, option) in [("port", wire.to.port.as_str())].into_iter().chain(more) {
+        node.params.set(id, ParamValue::Enum(option.into()));
+    }
 }
 
 /// The nodes that feed `node` directly: the start nodes for a new node that is put before it.

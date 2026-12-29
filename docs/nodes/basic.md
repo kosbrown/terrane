@@ -717,7 +717,8 @@ Tips:
 <!-- /example -->
 
 Picks one of several heights and passes it on unchanged. Index 1 picks A, 2 picks B, and 3 and
-up pick the wires of More in their order. Only the picked input is computed, so switching between
+up pick the wires of More in their order. An empty slot of More keeps its number: its index picks
+the next wire and gives a notice. Only the picked input is computed, so switching between
 two versions of a graph costs nothing for the version that is not shown. An index whose input has
 no wire is an error that names the input. Bypass passes A on.
 
@@ -805,7 +806,7 @@ through unchanged. Its settings (`terrane_pack_basic::output::ExportSettings`):
 | Rows Go North | `y_up` | tile rows counted from the south |
 | Naming | `naming` | tokens `{name} {channel} {x} {y} {row} {col} {lod}`; empty means `{name}` or `{name}_{x}_{y}` for tiles |
 | Height Scale | `normalization` | World height range, Measured range |
-| Skirt | `skirt` | walls around a mesh down to its lowest point |
+| Skirt | `skirt` | walls around a mesh down to its lowest point; no effect when Mask has a wire (the node gives a notice) |
 | Preset | `splat_preset` | Unity, Unreal, Godot (Splat RGBA only) |
 | Convention | `normal_convention` | OpenGL (Y up), DirectX (Y down) (Normal map only) |
 | Strength | `normal_strength` | 0 to 100 (slider 0 to 10), default 1 (Normal map only) |
@@ -814,7 +815,8 @@ through unchanged. Its settings (`terrane_pack_basic::output::ExportSettings`):
 | Up Axis | `usd_up_axis` | Z up, Y up (USD scene only) |
 
 Inputs: Height, Mask, Color, Points, **Layers** (any number of masks, in slot order; only
-the Splat RGBA layout reads them) and **Curves** (any number of paths, one per slot; only the USD
+the Splat RGBA layout reads them; the slot is the number of the material, also when a slot before
+it is empty, and a file with only empty slots is not written) and **Curves** (any number of paths, one per slot; only the USD
 scene layout reads them).
 
 Combinations that cannot be written are shown as notices (and the build refuses them): WebP and
@@ -823,6 +825,8 @@ colours only as PNG, WebP, TIFF (8-bit) or OpenEXR, depths a format cannot hold 
 TIFF 8/16/32-bit float, OpenEXR 16/32-bit float, RAW 16-bit or 32-bit float), tiles of meshes or
 points, tile names without `{x}` and `{y}` (or `{row}` and `{col}`), folders or unknown tokens in
 the naming pattern, and names with other characters than letters, digits, `-`, `_` and `.`.
+The build checks this before it calculates the terrain.
+An Output that you add with a wire to Color, Mask or Points writes that input.
 GLB mesh is written only with the Adaptive mesh layout, and Adaptive mesh only as GLB mesh or OBJ
 mesh of Height. USD scene writes Height (Format is hidden and not used: the file is `.usda`).
 Tempestarium writes Height (Name, Format, Depth, Naming and Height Scale are hidden and not used).

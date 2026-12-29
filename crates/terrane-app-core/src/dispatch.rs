@@ -1031,9 +1031,7 @@ fn connect_types(state: &mut AppState, from: &TypePort, to: &TypePort, add_to: b
             while g.nodes.values().any(|n| taken(node.pos, n)) {
                 node.pos[1] += ADD_TO_GAP[1];
             }
-            added = Some(node.clone());
-            tx =
-                Transaction::new(format!("Add {}", to_spec.label)).with(Edit::AddNode { id, node });
+            added = Some(node);
             id
         }
         None => return Outcome::Refused(format!("There is no {} node.", to_spec.label)),
@@ -1051,8 +1049,15 @@ fn connect_types(state: &mut AppState, from: &TypePort, to: &TypePort, add_to: b
         to: PortRef::new(to_id, &to.port),
         slot,
     };
-    tx.push(Edit::Connect(wire.clone()));
     let is_new = added.is_some();
+    if let Some(node) = &mut added {
+        wiring::start_values(node, &wire);
+        tx = Transaction::new(format!("Add {}", to_spec.label)).with(Edit::AddNode {
+            id: to_id,
+            node: node.clone(),
+        });
+    }
+    tx.push(Edit::Connect(wire.clone()));
     let mut message = None;
     if let Some(node) = added.filter(|_| !state.ui.lesson_running) {
         let patch = wiring::add_patch(to_id, node, Some(&wire));

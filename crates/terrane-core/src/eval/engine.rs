@@ -85,12 +85,21 @@ pub struct SourceRef {
     pub port: String,
 }
 
-/// The sources of one declared input region (one per variadic slot, in slot order).
+/// The sources of one declared input region (one per wired variadic slot, in slot order).
 #[derive(Clone, Debug, PartialEq)]
 pub struct InputBinding {
     pub input: String,
     pub region: Region,
     pub sources: Vec<SourceRef>,
+    /// The slot number of each source: an empty slot keeps its number.
+    pub slots: Vec<u32>,
+}
+
+impl InputBinding {
+    /// True when no slot below the last wired one is empty.
+    fn is_dense(&self) -> bool {
+        self.slots.iter().zip(0u32..).all(|(s, i)| *s == i)
+    }
 }
 
 /// What a step does.
@@ -384,6 +393,12 @@ impl<'a> Planner<'a> {
             h.str("input", &b.input);
             hash_region(&mut h, "in", &b.region);
             h.u64("slots", b.sources.len() as u64);
+            // Only an input with an empty slot adds its numbers, so all other keys stay.
+            if !b.is_dense() {
+                for s in &b.slots {
+                    h.u64("slot", u64::from(*s));
+                }
+            }
             for s in &b.sources {
                 src(&mut h, s);
             }
@@ -536,6 +551,17 @@ impl<'a> Planner<'a> {
             v.push(SourceRef { step, port: p.port });
         }
         Ok(v)
+    }
+
+    /// The slot numbers of the sources of input `port` of `id`, in the order of
+    /// [`Planner::sources`]. An input that takes one wire has slot 0 whatever the file says.
+    fn slots(&self, id: NodeId, spec: &NodeSpec, port: &str) -> Vec<u32> {
+        let wires = self.g.input_slots(id, port);
+        if spec.input(port).is_some_and(|i| i.variadic) {
+            wires.into_iter().map(|(slot, _)| slot).collect()
+        } else {
+            (0..).take(wires.len()).collect()
+        }
     }
 
     /// The sources of `port` on `p`, box-filtered from a 2x supersample when `ss`.
@@ -715,6 +741,7 @@ impl<'a> Planner<'a> {
             st.inputs.push(InputBinding {
                 input: input.to_string(),
                 region: r,
+                slots: self.slots(id, spec, input),
                 sources,
             });
         }
@@ -789,6 +816,7 @@ impl<'a> Planner<'a> {
             st.inputs.push(InputBinding {
                 input: q.input.to_string(),
                 region: q.region,
+                slots: self.slots(id, spec, q.input),
                 sources,
             });
         }
@@ -865,6 +893,7 @@ impl<'a> Planner<'a> {
             prep.inputs.push(InputBinding {
                 input: i.id.to_string(),
                 region: p,
+                slots: self.slots(id, spec, i.id),
                 sources,
             });
         }
@@ -935,6 +964,7 @@ struct StepBackend<'a> {
     quality: Quality,
     level: LevelInfo,
     fields: BTreeMap<String, Vec<Arc<Field>>>,
+    slots: BTreeMap<String, Vec<u32>>,
     paths: BTreeMap<String, Arc<PathSet>>,
     points: BTreeMap<String, Arc<PointSet>>,
     masks: BTreeMap<String, Arc<MaskSet>>,
@@ -976,6 +1006,9 @@ impl CtxBackend for StepBackend<'_> {
     }
     fn fields(&self, id: &str) -> &[Arc<Field>] {
         self.fields.get(id).map_or(&NO_FIELDS, |v| v.as_slice())
+    }
+    fn slots(&self, id: &str) -> &[u32] {
+        self.slots.get(id).map_or(&[], |v| v.as_slice())
     }
     fn paths(&self, id: &str) -> Option<&PathSet> {
         self.paths.get(id).map(|p| p.as_ref())
@@ -1082,6 +1115,7 @@ impl<'a> StepBackend<'a> {
             quality: opts.quality,
             level: st.level,
             fields: BTreeMap::new(),
+            slots: BTreeMap::new(),
             paths: BTreeMap::new(),
             points: BTreeMap::new(),
             masks: BTreeMap::new(),
@@ -1439,7 +1473,7 @@ fn bind_inputs(b: &mut StepBackend, st: &Step, slots: &[Option<Slot>]) -> Result
     for bind in &st.inputs {
         let first_req = !b.declared.iter().any(|(id, _, _)| *id == bind.input);
         let mut first_field = None;
-        for s in &bind.sources {
+        for (s, slot) in bind.sources.iter().zip(&bind.slots) {
             let d = outputs_of(slots, s).ok_or_else(|| missing_input(s))?;
             match d {
                 Data::Field(f) => {
@@ -1451,6 +1485,7 @@ fn bind_inputs(b: &mut StepBackend, st: &Step, slots: &[Option<Slot>]) -> Result
                             .entry(bind.input.clone())
                             .or_default()
                             .push(f.clone());
+                        b.slots.entry(bind.input.clone()).or_default().push(*slot);
                     }
                 }
                 Data::Paths(p) if first_req => {

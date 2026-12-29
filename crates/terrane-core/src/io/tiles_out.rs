@@ -676,6 +676,25 @@ pub fn export_tile_set<S: FieldSource + ?Sized>(
     Ok(report)
 }
 
+/// Checks before a build that a tile set of `width` x `height` pixels can be cut and that each
+/// tile gets its own name. A set of one row needs no `{y}`, and a set of one tile no position.
+pub fn check_tile_names(spec: &TileSetSpec, width: u32, height: u32) -> IoResult<()> {
+    let grid = TileGrid::new(width, height, spec.tile_px, spec.shared_edge, spec.y_up)?;
+    // A name differs along a side by its token alone, so the first two tiles of each side show
+    // the fault: a list of all tiles can have millions of entries.
+    let mut tiles = vec![grid.tile(0, 0)];
+    if grid.cols() > 1 {
+        tiles.push(grid.tile(1, 0));
+    }
+    if grid.rows() > 1 {
+        tiles.push(grid.tile(0, 1));
+    }
+    if grid.cols() > 1 && grid.rows() > 1 {
+        tiles.push(grid.tile(1, 1));
+    }
+    unique_tile_names(spec, &tiles, 0).map(|_| ())
+}
+
 /// The file names of every tile, in the order of `tiles`; an error if two are equal.
 fn unique_tile_names(spec: &TileSetSpec, tiles: &[Tile], lod: u8) -> IoResult<Vec<String>> {
     let names: Vec<String> = tiles.iter().map(|t| spec.file_name(t, lod)).collect();
