@@ -5,6 +5,8 @@
 //! hides it: debug mode stays on, and the button "Debug" in the status bar opens it again. It
 //! never asks for a frame of its own, because that would change what it measures.
 
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use egui::{Align, Context, Layout, Ui};
@@ -12,9 +14,9 @@ use serde_json::json;
 use terrane_app_core::action::Action;
 use terrane_app_core::automation::probes::ScriptProbes;
 use terrane_app_core::ctx::GpuHandles;
-use terrane_app_core::debug::{CacheUse, ErrorEntry, report, slowest};
+use terrane_app_core::debug::{ErrorEntry, local_clock, report, slowest};
 use terrane_app_core::engine_bridge::short_time;
-use terrane_app_core::failure::{node_name, utc};
+use terrane_app_core::failure::node_name;
 use terrane_app_core::file_browser::{FileBrowser, FileFilter, home_dir};
 use terrane_app_core::panel::{AppCtx, Panel, PanelId, Slot};
 use terrane_app_core::state::AppState;
@@ -47,9 +49,16 @@ const FACT_HEIGHT: f32 = 16.0;
 type Saving = (String, IoTicket<std::io::Result<()>>);
 
 /// The panel that draws the window.
-#[derive(Default)]
 pub struct DebugPanel {
     saving: Option<Saving>,
+    /// The program that shows a folder.
+    opener: PathBuf,
+}
+
+impl Default for DebugPanel {
+    fn default() -> Self {
+        Self::with_opener("xdg-open")
+    }
 }
 
 /// What the user asked for in a frame.
@@ -89,6 +98,28 @@ impl Panel for DebugPanel {
 }
 
 impl DebugPanel {
+    /// A panel that shows folders with `opener` (tests).
+    pub fn with_opener(opener: impl Into<PathBuf>) -> Self {
+        Self {
+            saving: None,
+            opener: opener.into(),
+        }
+    }
+
+    /// Show the log folder. A thread of its own waits for the opener: it can run as long as the
+    /// file manager, and on an IO thread of the app that would hold up saving.
+    fn show_folder(&self, dir: PathBuf) {
+        let mut command = Command::new(&self.opener);
+        command
+            .arg(dir)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        let _ = std::thread::Builder::new()
+            .name("terrane-open-folder".into())
+            .spawn(move || command.status());
+    }
+
     fn run(&mut self, ask: Ask, ctx: &Context, cx: &mut AppCtx<'_>) {
         match ask {
             Ask::Select(id) => cx.app.queue(Action::Select(vec![id])),
@@ -105,20 +136,14 @@ impl DebugPanel {
                 cx.open_file_browser(SAVE_TAG, browser);
             }
             Ask::Folder => {
-                let Some(dir) = cx.app.log_dir.clone() else {
-                    return;
-                };
-                if let Some(io) = cx.app.io() {
-                    // the app does not wait for the file manager
-                    drop(
-                        io.submit(move || std::process::Command::new("xdg-open").arg(dir).status()),
-                    );
+                if let Some(dir) = cx.app.log_dir.clone() {
+                    self.show_folder(dir);
                 }
             }
         }
     }
 
-    fn save(&mut self, ctx: &Context, cx: &mut AppCtx<'_>, path: std::path::PathBuf) {
+    fn save(&mut self, ctx: &Context, cx: &mut AppCtx<'_>, path: PathBuf) {
         let text = report_text(ctx, cx);
         let name = path.file_name().unwrap_or_default();
         let name = name.to_string_lossy().into_owned();
@@ -229,13 +254,12 @@ fn body(ui: &mut Ui, app: &mut AppState, gpu: &GpuHandles) -> Option<NodeId> {
     section_header(ui, "Slowest nodes");
     let select = slow_nodes(ui, app);
 
-    let c = CacheUse::of(app);
+    let c = app.bridge.engine().cache().stats();
     section_header(ui, "Cache");
     fact(ui, "Size", &format_bytes(c.bytes));
     fact(ui, "Entries", &c.entries.to_string());
     fact(ui, "Hits", &c.hits.to_string());
-    fact(ui, "Misses", &c.misses.to_string());
-    fact(ui, "Removed", &c.removed.to_string());
+    fact(ui, "Removed", &c.evictions.to_string());
 
     section_header(ui, "Memory");
     if let Some(m) = memory {
@@ -307,8 +331,7 @@ fn gpu_facts(ui: &mut Ui, gpu: &GpuHandles) {
 fn error_row(ui: &mut Ui, e: &ErrorEntry) {
     let t = tokens(ui.ctx());
     // not "12 s ago": the window does not draw itself again when nothing else changes
-    let at = utc(e.at);
-    let clock = at.split_once(' ').map_or(at.as_str(), |(_, clock)| clock);
+    let clock = local_clock(e.at);
     let color = match e.status {
         Status::Error => t.error,
         _ => t.warn,

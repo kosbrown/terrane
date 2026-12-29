@@ -26,7 +26,8 @@ All notable changes to Terrane are in this file. The format follows
   an error text, so read the report before you send it. Terrane sends nothing by itself.
 - **A crash leaves a record.** When Terrane stops because of a mistake in the program, it writes
   `crash.log` in `~/.local/state/terrane/logs/`. The file stays on your computer. Names
-  are removed from it in the same way.
+  are removed from it in the same way. When the system stops Terrane at once, for example because
+  the memory is full, there is no file.
 - **Rill depth** in Rill Lines: By pixel cuts deeper on large pixels, as before. In metres keeps the
   depth much more alike in the preview and in the build. Old projects stay on By pixel.
 - **A notice for a stretched image.** When the world has another shape than an imported image, the

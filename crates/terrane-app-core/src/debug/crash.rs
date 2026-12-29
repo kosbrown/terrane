@@ -5,7 +5,9 @@
 //!
 //! The panic hook only remembers the panic: the app catches some panics (a node, the start of a
 //! GPU driver) and goes on, and they are no crash. The file is written when a panic leaves
-//! [`guard`], the outermost call of `main`; then the panic goes on as before.
+//! [`guard`], the outermost call of `main`; then the panic goes on as before. An abort (a panic
+//! during a panic, a stack overflow, a signal, no memory) ends the process at once and leaves no
+//! file.
 
 use std::backtrace::Backtrace;
 use std::io::Write;

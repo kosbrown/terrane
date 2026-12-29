@@ -756,8 +756,10 @@ impl AppState {
         }
     }
 
-    /// Remember the names in the document as private. This runs also with debug mode off: a crash
-    /// can name them.
+    /// Remember the names in the document as private. This runs also with debug mode off, after
+    /// each edit and not at the crash: then the document can be half changed, it can be gone
+    /// already, and a name that was changed since is not in it. It takes about 0.3 ms with 1000
+    /// nodes.
     pub fn note_private(&mut self) {
         self.private_revision = self.doc.revision();
         private::with(&self.private, |p| {
