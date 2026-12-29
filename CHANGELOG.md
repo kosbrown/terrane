@@ -69,6 +69,8 @@ All notable changes to Terrane are in this file. The format follows
   of Output: the slot is the number of the layer, of the wire or of the material. A graph without
   an empty slot gives the same result as before.
 - A build that writes only points no longer stops with "manifest: no layers".
+- A world that reaches past 100,000 km is refused with a message. Before, the app saved it, and the
+  project did not open again.
 - **A color TIFF is always a color file.** With 16-bit or 32-bit float, Output wrote only the red
   channel. A color TIFF now has 8 bits for each channel, like a color PNG.
 - The build refuses a color as RAW, and a color or a mask as a mesh. Before, it wrote only one
