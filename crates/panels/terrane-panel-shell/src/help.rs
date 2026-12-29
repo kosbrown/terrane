@@ -153,6 +153,7 @@ impl HelpPanel {
             pane: "node_reference",
             width: REFERENCE_WIDTH,
             max_height: MAX_HEIGHT,
+            close_on_escape: true,
         };
         let mut ask = None;
         let r = window.show(ctx, |ui| ask = self.reference_body(ui, app));
@@ -271,6 +272,7 @@ impl HelpPanel {
             pane: "about",
             width: ABOUT_WIDTH,
             max_height: MAX_HEIGHT,
+            close_on_escape: true,
         };
         let mut check = false;
         let r = window.show(ctx, |ui| check = about_body(ui));

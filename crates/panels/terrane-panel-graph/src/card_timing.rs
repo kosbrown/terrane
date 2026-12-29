@@ -1,27 +1,24 @@
 //! The time badge of a node card (HL11; own design).
 //!
 //! After a preview rung, the right end of a card's info line shows how long the node's steps took
-//! and how often it ran in this session ("42 ms · 3×"); a node that failed adds the error count
-//! in the error colour ("1 failed"). The badge is drawn only from the zoom where card titles are
+//! and how often it ran in this session ("42 ms · 3×"). A node that failed shows its reason there
+//! in place of the badge; the count of its errors is in the tooltip. The badge is drawn only from the zoom where card titles are
 //! drawn ([`crate::view::TEXT_MIN_ZOOM`]); below it the card shows only its status dot. The
 //! numbers come from [`NodeStatusInfo`], which the engine bridge fills when a rung arrives: the
 //! card only formats them. Times are of a preview rung, not of a build, so the card's tooltip
 //! names the rung's resolution ([`CardTiming::tooltip`]).
 
-use egui::{Align2, FontFamily, FontId, Painter, Pos2, Rect, Ui, pos2};
+use egui::{Align2, FontFamily, FontId, Painter, Pos2, Rect, Ui};
 use terrane_app_core::engine_bridge::{NodeStatusInfo, short_time};
 use terrane_core::graph::NodeId;
 use terrane_ui_kit::hit::{HitEntry, HitRegistry, HitRole};
 use terrane_ui_kit::theme::tokens;
-use terrane_ui_kit::tokens::{Status, metrics};
+use terrane_ui_kit::tokens::metrics;
 
 use crate::canvas::PANE;
 
 /// HitRegistry label of a drawn badge (its value is the badge text, its node the card's node).
 pub const BADGE_LABEL: &str = "Node time";
-
-/// Gap between the error count and the time, in canvas pixels at 100 % zoom.
-const ERROR_GAP: f32 = 6.0;
 
 /// What a card says about the node's last preview runs.
 #[derive(Clone, Debug, PartialEq)]
@@ -56,20 +53,6 @@ impl CardTiming {
             .map(|ms| format!("{} · {}×", short_time(ms), self.runs))
     }
 
-    /// The error count in words, e.g. "2 failed"; `None` without errors.
-    pub fn errors_text(&self) -> Option<String> {
-        (self.errors > 0).then(|| format!("{} failed", self.errors))
-    }
-
-    /// The badge as one line (time, then errors), for the HitRegistry value and the dump.
-    pub fn badge_text(&self) -> String {
-        [self.time_text(), self.errors_text()]
-            .into_iter()
-            .flatten()
-            .collect::<Vec<_>>()
-            .join(" · ")
-    }
-
     /// One sentence for the card's tooltip that says which rung the time is from.
     pub fn tooltip(&self) -> String {
         let time = match (self.time_ms, self.res) {
@@ -83,8 +66,9 @@ impl CardTiming {
     }
 }
 
-/// Draw `timing` right-aligned at `right_center` of a card at zoom `z` and register the visible
-/// part of the badge in the HitRegistry (pane "editor"). Returns the drawn rect.
+/// Draw the time of `timing` right-aligned at `right_center` of a card at zoom `z` and register the
+/// visible part of the badge in the HitRegistry (pane "editor"). Returns the drawn rect, which is
+/// empty while the node never computed.
 pub fn paint(
     ui: &Ui,
     painter: &Painter,
@@ -93,38 +77,23 @@ pub fn paint(
     timing: &CardTiming,
     node: NodeId,
 ) -> Rect {
-    let tokens = tokens(ui.ctx());
-    let font = FontId::new(metrics::TEXT_CAPTION * z, FontFamily::Monospace);
-    let mut drawn = Rect::from_min_max(right_center, right_center);
-    let mut right = right_center.x;
-    if let Some(text) = timing.time_text() {
-        let r = painter.text(
-            pos2(right, right_center.y),
-            Align2::RIGHT_CENTER,
-            text,
-            font.clone(),
-            tokens.text_secondary,
-        );
-        drawn = drawn.union(r);
-        right = r.left() - ERROR_GAP * z;
-    }
-    if let Some(text) = timing.errors_text() {
-        let r = painter.text(
-            pos2(right, right_center.y),
-            Align2::RIGHT_CENTER,
-            text,
-            font,
-            tokens.status_text(Status::Error),
-        );
-        drawn = drawn.union(r);
-    }
+    let Some(text) = timing.time_text() else {
+        return Rect::from_min_max(right_center, right_center);
+    };
+    let drawn = painter.text(
+        right_center,
+        Align2::RIGHT_CENTER,
+        &text,
+        FontId::new(metrics::TEXT_CAPTION * z, FontFamily::Monospace),
+        tokens(ui.ctx()).text_secondary,
+    );
     let visible = drawn.intersect(painter.clip_rect());
     if visible.is_positive() {
         HitRegistry::register(
             ui.ctx(),
             HitEntry::new(BADGE_LABEL, HitRole::Label, visible)
                 .with_node(node.0)
-                .with_value(timing.badge_text())
+                .with_value(text)
                 .with_pane(PANE),
         );
     }
@@ -163,23 +132,22 @@ mod tests {
     fn the_badge_shows_time_and_runs() {
         let t = CardTiming::of(&info(Some(42.4), Some(1024), 3, 0)).expect("badge");
         assert_eq!(t.time_text().as_deref(), Some("42 ms · 3×"));
-        assert_eq!(t.errors_text(), None);
-        assert_eq!(t.badge_text(), "42 ms · 3×");
     }
 
     #[test]
     fn a_time_below_a_millisecond_is_not_shown_as_zero() {
         let t = CardTiming::of(&info(Some(0.2), Some(256), 1, 0)).expect("badge");
-        assert_eq!(t.badge_text(), "<1 ms · 1×");
+        assert_eq!(t.time_text().as_deref(), Some("<1 ms · 1×"));
     }
 
+    /// The card gives the reason, so the badge has only the time; the tooltip has the count.
     #[test]
-    fn a_failed_node_shows_its_error_count() {
-        let t = CardTiming::of(&info(None, None, 0, 2)).expect("badge");
+    fn the_badge_of_a_failed_node_has_no_error_count() {
+        let t = CardTiming::of(&info(None, None, 0, 2)).expect("timing");
         assert_eq!(t.time_text(), None);
-        assert_eq!(t.badge_text(), "2 failed");
+        assert!(t.tooltip().contains("2 errors"));
         let t = CardTiming::of(&info(Some(1500.0), Some(512), 1, 1)).expect("badge");
-        assert_eq!(t.badge_text(), "1.5 s · 1× · 1 failed");
+        assert_eq!(t.time_text().as_deref(), Some("1.5 s · 1×"));
     }
 
     #[test]

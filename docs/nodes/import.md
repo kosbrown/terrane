@@ -33,7 +33,7 @@ effect fit: Stretch to world fills the world and can change the shape. Fit insid
 effect width: Only when Fit is Set width. A lower value makes the imported area smaller. The ground around it is at Low.
 effect transform: Moves, turns or scales the import after Fit. Empty parts of the world show what Edge gives.
 effect edge: Only when the file does not fill the world. Cut gives flat ground at Low, with a steep step at the border. Clamp pulls the border out in long stripes. Mirror and Wrap repeat the image. Wrap can show a seam.
-effect filter: You see it only when the image has fewer pixels than the view. Nearest shows square blocks. Bilinear and Bicubic are smooth. Bicubic is the smoothest, but it can go a little above High and below Low.
+effect filter: You see it only when the image has fewer pixels than the view. Nearest shows square blocks. Bilinear and Bicubic are smooth. Bicubic is the smoothest.
 effect deband: Removes the small steps from an image with few height levels. You see it on gentle slopes: the steps become a smooth ramp. A 16-bit image almost does not change.
 effect deband_radius: Only when Deband is not Off. A higher value removes wider steps. When it is much larger than the steps, small bumps can come back.
 effect svg_px: Only for an SVG file. A low value gives soft, uneven edges. A high value gives sharp edges and takes more time.
@@ -80,8 +80,8 @@ try low: 400
   Outside the world (the margin that simulations such as Hydraulic Erosion read around the
   world), Cut reads the nearest point on the world border, so an image that fills the world
   continues into the margin instead of ending in a cliff down to Low.
-- **Filter**: Bicubic (default, smooth), Bilinear, Nearest (hard pixel steps). Bicubic can go a
-  little below Low and above High.
+- **Filter**: Bicubic (default, smooth), Bilinear, Nearest (hard pixel steps). A height
+  never goes below the lowest or above the highest value of the image.
 - **Coarse views**: when one output pixel covers two or more image pixels, the image is read from
   a box-averaged level (`2^n` pixels per level pixel), so a small preview of a large image does
   not flicker.

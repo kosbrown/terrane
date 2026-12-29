@@ -50,6 +50,12 @@ pub fn is_valid_key(key: &str) -> bool {
         })
 }
 
+/// Why `key` is not a mask key; `None` for a valid one. The preview shows it as a notice, and a
+/// build stops with it.
+pub fn key_problem(key: &str) -> Option<String> {
+    (!is_valid_key(key)).then(|| format!("`{key}` is not a mask key (a fixed key or user.<name>)"))
+}
+
 /// Named mask fields, ordered by key.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct MaskSet {

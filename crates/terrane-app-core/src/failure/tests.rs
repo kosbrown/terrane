@@ -384,7 +384,7 @@ fn copied_details_have_every_row_the_time_and_the_message() {
     if let Some(f) = r.statuses.get_mut(&first).and_then(|s| s.failure.as_mut()) {
         f.tile = Some([2048, 1024]);
     }
-    let text = details(&r.g, &r.reg, &r.statuses, first).expect("details");
+    let text = details(&r.g, &r.reg, &r.statuses, first, str::to_string).expect("details");
     let version = env!("CARGO_PKG_VERSION");
     assert_eq!(
         text,
@@ -399,10 +399,13 @@ fn copied_details_have_every_row_the_time_and_the_message() {
         )
     );
     // a blocked node reports the first node that failed
-    let text = details(&r.g, &r.reg, &r.statuses, second).expect("details");
+    let text = details(&r.g, &r.reg, &r.statuses, second, str::to_string).expect("details");
     assert!(text.contains("Where: Shape, before this node\n"), "{text}");
     assert!(text.contains(&format!("node {}, CPU", first.0)), "{text}");
-    assert_eq!(details(&r.g, &r.reg, &r.statuses, r.ids[3]), None);
+    assert_eq!(
+        details(&r.g, &r.reg, &r.statuses, r.ids[3], str::to_string),
+        None
+    );
 }
 
 #[test]
@@ -416,4 +419,60 @@ fn ages_and_dates() {
     assert_eq!(utc(UNIX_EPOCH + s(951_782_399)), "2000-02-28 23:59:59 UTC");
     assert_eq!(utc(UNIX_EPOCH + s(951_782_400)), "2000-02-29 00:00:00 UTC");
     assert_eq!(gigabytes(1), 0.1);
+}
+
+/// The picture of a card fails outside the main preview: the texts are the same.
+#[test]
+fn a_failed_card_picture_has_the_same_texts() {
+    let mut r = rig();
+    let [a, b, ..] = r.ids;
+    let run = CardRun {
+        res: 256,
+        backend: Backend::Cpu,
+        at: UNIX_EPOCH,
+        since: Instant::now(),
+    };
+    let missing = NodeError::MissingInput("height".into());
+    let add = |r: &mut Rig, id, e: &EvalError| {
+        r.statuses.clear();
+        add_card_failure(&mut r.statuses, &r.g, &r.reg, id, e, run);
+    };
+    let own = EvalError::Node {
+        node: a,
+        error: missing.clone(),
+    };
+    add(&mut r, a, &own);
+    let e = r.explain(a).expect("the node failed");
+    assert_eq!(
+        (e.short.as_str(), e.status),
+        ("No Height input", Status::Error)
+    );
+    assert_eq!(e.when.as_deref(), Some("0 s ago, in the 256 px preview"));
+    // a node before it: both are explained
+    add(&mut r, b, &own);
+    assert_eq!(
+        r.explain(a).map(|e| e.short).as_deref(),
+        Some("No Height input")
+    );
+    let e = r.explain(b).expect("the node waits");
+    assert_eq!(
+        (e.short.as_str(), e.status),
+        ("Shape failed", Status::Warning)
+    );
+    assert!(
+        e.why.ends_with("The input Height has no wire."),
+        "{}",
+        e.why
+    );
+    // the engine did not say why the first one failed
+    add(&mut r, b, &EvalError::Blocked { node: b, by: a });
+    let why = r.explain(b).expect("the node waits").why;
+    assert_eq!(why, "Shape failed, so this node has no result.");
+    // an error of the request, and a cancelled one
+    add(&mut r, a, &EvalError::NoNode(a));
+    let e = r.explain(a).expect("no result");
+    assert_eq!(e.short, "Cannot compute");
+    assert!(!e.why.contains("NodeId"), "{}", e.why);
+    add(&mut r, a, &EvalError::Cancelled);
+    assert_eq!(r.explain(a), None);
 }

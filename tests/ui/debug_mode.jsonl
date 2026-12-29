@@ -1,0 +1,68 @@
+# Debug mode: Help > Debug mode by keyboard opens the Debug window; its sections and buttons; Escape
+# keeps it, because the user works in the graph beside it; Close hides it and the button in the
+# status bar opens it again; a click on a slow node selects it; an error stays in Last errors after
+# the repair; Copy report; mode off removes the window and the button. Dark and light pictures.
+# Fixture m2/N09: node 3 is an Import node; its file is set to one that does not exist.
+# Run: tests/ui/_harness/run.sh tests/ui/debug_mode.jsonl (tiers A and B).
+{"caption": "Open a document", "seconds": 2}
+{"action": "file.open_path", "args": {"path": "${fixtures}/m2/N09.terrane"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 8}}, "timeout": 30}
+{"wait": {"until": {"state": "/panels/welcome/open", "eq": false}}, "timeout": 10}
+{"wait": {"idle": true}, "timeout": 90}
+{"assert": {"all": [{"state": "/panels/debug/on", "eq": false}, {"target": {"label": "Debug", "role": "button"}, "exists": false}]}}
+{"caption": "Turn debug mode on with the command palette", "seconds": 2}
+{"key": "Ctrl+K"}
+{"wait": {"frames": 3}}
+{"type": "Debug mode"}
+{"wait": {"frames": 3}}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/debug/open", "eq": true}}, "timeout": 5}
+{"assert": {"all": [{"state": "/panels/debug/on", "eq": true}, {"state": "/panels/debug/log_path_set", "eq": true}, {"state": "/panels/debug/errors", "eq": 0}]}}
+{"assert": {"all": [{"label": "Copy report", "role": "button", "pane": "debug"}, {"label": "Save report...", "role": "button", "pane": "debug"}, {"label": "Show log folder", "role": "button", "pane": "debug"}, {"label": "Last", "pane": "debug"}, {"label": "Median", "pane": "debug"}, {"label": "Slowest 10 %", "pane": "debug"}]}}
+{"caption": "Escape clears the selection and keeps the window", "seconds": 2}
+{"action": "graph.select", "args": {"nodes": [4]}}
+{"wait": {"frames": 3}}
+{"key": "Escape"}
+{"wait": {"frames": 3}}
+{"assert": {"all": [{"state": "/panels/debug/open", "eq": true}, {"state": "/selection/nodes", "eq": []}]}}
+{"caption": "A missing file: the error is in the window", "seconds": 2}
+{"action": "graph.set_param", "args": {"node": 3, "param": "file", "value": {"t": "FilePath", "v": "tests/fixtures/m2/N09-files/no-such-drawing.svg"}}}
+{"action": "graph.view_node", "args": {"node": 4}}
+{"wait": {"until": {"state": "/panels/debug/errors", "eq": 1}}, "timeout": 60}
+{"wait": {"idle": true}, "timeout": 60}
+{"screenshot": "debug_dark.png"}
+{"caption": "The pointer on a cut value shows all of it", "seconds": 2}
+{"scroll": {"at": {"pane": "debug", "uv": [0.7, 0.665]}, "delta": [0, 0]}, "comment": "only moves the pointer"}
+{"wait": {"seconds": 1}}
+{"screenshot": "driver_dark.png"}
+{"caption": "The error stays after the repair", "seconds": 2}
+{"action": "edit.undo"}
+{"wait": {"idle": true}, "timeout": 60}
+{"wait": {"frames": 5}}
+{"assert": {"state": "/panels/debug/errors", "eq": 1}}
+{"caption": "Close hides the window; Debug in the status bar opens it again", "seconds": 2}
+{"click": {"label": "Close", "pane": "debug"}}
+{"wait": {"frames": 3}}
+{"assert": {"all": [{"state": "/panels/debug/open", "eq": false}, {"state": "/panels/debug/on", "eq": true}]}}
+{"click": {"label": "Debug", "role": "button"}}
+{"wait": {"frames": 3}}
+{"assert": {"state": "/panels/debug/open", "eq": true}}
+{"action": "view.theme"}
+{"wait": {"frames": 5}}
+{"screenshot": "debug_light.png"}
+{"caption": "Copy report", "seconds": 2}
+{"click": {"label": "Copy report", "role": "button", "pane": "debug"}}
+{"wait": {"until": {"label": "Report copied."}}, "timeout": 5}
+{"caption": "Save report opens the file dialog", "seconds": 2}
+{"click": {"label": "Save report...", "role": "button", "pane": "debug"}}
+{"wait": {"until": {"label": "Save report", "role": "sheet"}}, "timeout": 10}
+{"screenshot": "debug_save.png"}
+{"key": "Escape"}
+{"wait": {"until": {"target": {"label": "Save report", "role": "sheet"}, "exists": false}}, "timeout": 10}
+{"caption": "Turn debug mode off in the Help menu", "seconds": 2}
+{"click": {"label": "Help", "role": "menu_button"}}
+{"wait": {"frames": 3}}
+{"screenshot": "debug_menu.png"}
+{"click": {"label": "Debug mode", "role": "menu_item"}}
+{"wait": {"frames": 3}}
+{"assert": {"all": [{"state": "/panels/debug/on", "eq": false}, {"state": "/panels/debug/open", "eq": false}, {"target": {"label": "Debug", "role": "button"}, "exists": false}, {"target": {"label": "Copy report", "role": "button"}, "exists": false}]}}

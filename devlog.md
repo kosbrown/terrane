@@ -163,9 +163,73 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-29
 
+- **10:30** `d69f5bd` Approved words of 1.1.4: debug line, Mask Split notice, Assist route (5 files)
+- **10:26** `226d93b` Merge the last corrections of the debug mode for 1.1.4 (3 files)
+- **10:26** `e685b94` Debug window: the whole error with the name of the node (5 files)
+  - Last errors shows the text with the names of the user; the log and the report keep the clean text. The window is higher, so the first errors are in view, and in a small main window the buttons stay on the screen.
+- **10:13** `8d10436` Copy details: without private names, as the report (7 files)
+  - The text goes into a problem report. The pop-up and the properties keep the full names. Only the values are cleaned, not the row labels: a project with the name "Why" must not remove the label.
+- **10:02** `de73ec8` Merge the corrections of the debug mode for 1.1.4 (2 files)
+- **10:02** `fc974af` Merge narrow worlds and the notice of a stretched image for 1.1.4 (8 files)
+  - The button of the notice is now in AppState::run_fix, beside the other fixes.
+- **09:44** `b4405f5` Debug: local time, a first line in the report, no count of misses (12 files)
+  - The window shows the time of the computer and the report UTC. The report says first that a private name can remain. The line Misses is gone: nothing counts them. Tests press Show log folder with a program in place of the file manager. The docs say that an abort leaves no crash file. libc was in the lock file already; app-core uses it for the local time.
+- **09:40** `ee1c616` UI script and changelog for narrow worlds and stretched images (2 files)
+- **09:40** `7fde761` Import: a notice when the world stretches the image, with Fit inside world (its words wait for approval) (9 files)
+- **09:40** `6e43abe` Very narrow worlds show in the 3D view: a preview keeps two pixels on the short side (7 files)
+- **09:38** `f757206` Merge the last test change of the 1.1.3 repairs (1 files)
+- **09:38** `a7b1785` Merge the import range and the depth choice of Rill Lines for 1.1.4 (1 files)
+- **09:38** `ffeee5e` Rill Lines: choose the depth by pixel or in metres (4 files)
+  - By pixel is the old rule and the default, so old projects keep their bits.
+- **09:38** `ea8ad78` Import: Bicubic stays in the range of the image (6 files)
+  - Bicubic went past both sides of a hard edge. The value is now cut to the lowest and highest value of the image. A build with a Bicubic import gets a new key.
+- **09:24** `fbd538a` Merge the repairs of climate, plants, masks and roads for 1.1.4 (1 files)
+- **09:24** `fe55984` Merge dragged wires, failure on the card and debug mode for 1.1.4 (0 files)
+- **09:24** `e25363b` Merge main (cb7a708, version 1.1.3) into claude/v114-graph (0 files)
+- **09:23** `69777a0` Debug mode: the switch, the Debug window and the report (33 files)
+  - Help > Debug mode, --debug and TERRANE_DEBUG=1 show frame time, slowest nodes, cache, memory, GPU and the last errors, and write the log file. Copy report and Save report make one text without personal data. Errors come from the failure record of the node card and stay after the repair. FrameTimer moves to the UI kit; the graph crate exports it again.
+- **10:14** `cb7a708` Merge pull request #44 from kosbrown/claude/release-fetch (0 files)
+  - Release build: load every crate before the licence list
+- **09:03** `3c2c1cb` Release build: load every crate before the licence list (2 files)
+  - With the version already right in Cargo.toml, set-version.sh changes nothing and no longer loads all crates, so the offline licence list failed on the tag v1.1.3. The check of a pull request now builds the same version as the tag, so that it takes the same way.
+- **08:51** `43fb12e` Debug: the log file, the removal of personal data and the crash record (15 files)
+  - The sink writes clean JSON lines from one thread and drops lines instead of waiting. Names, folders, files, e-mails and addresses are removed before a line leaves the caller. A panic that ends the app writes crash.log, also without debug mode; a panic that is caught does not.
+- **09:50** `49cbbc2` Merge pull request #43 from kosbrown/claude/v1.1.3 (0 files)
+  - Version 1.1.3: tutorials, filters, missing nodes, combine and image size
+- **08:50** `5fd296f` Merge the corrected end-to-end script (0 files)
+- **08:49** `d13801e` UI script verify_app_e2e: Shift replaces the wire, as a plain drop combines now (1 files)
+- **08:44** `15b8ca8` Merge claude/v1.1.3 (6135b0c) into claude/v114-graph (10 files)
+  - The marks of a held wire use the new rules of the second wire. The pop-up "Why it failed" uses the Escape rule: one press closes it and keeps the selection.
+- **08:42** `68dfc5e` Test of the freed memory: no unwrap in a helper (1 files)
+- **08:39** `5c611e8` Build: a Mask Split with a wrong Key is refused before the start (F5) (5 files)
+- **08:39** `f116bba` UI script of the road: Assist route makes the wire itself (1 files)
+- **08:39** `9a26345` Climate: the comment of the climb gives its reason only (1 files)
+- **08:39** `797e8f7` Merge the final head of 1.1.3 (3 files)
+- **08:37** `004c876` Merge the new pictures of the Settings window (0 files)
+- **08:37** `ae26620` Settings goldens: the window has the section Graph with Add missing nodes now (4 files)
+- **08:25** `890798c` UI script: only move the pointer to the reason (1 files)
+- **08:21** `b062d22` Graph: a failed node says why on its card (15 files)
+  - The info line and the picture give the reason in simple words. A click, the card menu or the action opens "Why it failed" beside the card, with the fix and Copy details. The reason goes when the node is repaired.
+- **08:21** `30ad9dd` Failures: one source for the properties and the node card (10 files)
+  - A failure of a card picture has the same texts as one of the main preview. The action graph.failure asks for the reasons of the selected node. An old failure goes also when there is nothing to show.
+- **08:17** `6135b0c` Merge two test corrections (0 files)
+- **08:17** `1176b87` Test of the memory setting: allow unwrap in its helpers, as in the other test files (1 files)
 - **08:16** `4f6846a` CHANGELOG: the memory of a large build, as measured (1 files)
+- **08:14** `774101c` Assist route: the test node has an output, so the registry takes it (1 files)
+- **08:08** `d57b2e1` Assist route: the new Path node gets its wire (F7) (3 files)
+- **08:08** `49350c8` Mask Split: a half-typed Key gives a notice, not an error (F5) (2 files)
+- **08:08** `791d8bb` Plant Cover: an enlarged canopy height stays at 0 or above (F2) (6 files)
+  - New rule Upsample::SmoothFromZero, for outputs that cannot be negative. Only the canopy height uses it. A build that enlarges such an output gets a new key.
+- **07:56** `445f0bd` Climate: new pictures of the examples and templates with the corrected rain (4 files)
 - **07:55** `74d1340` Merge claude/v1.1.3 (413b211) into claude/v113-faults (0 files)
+- **07:53** `537935e` Climate: the air goes around high mountains, so they get a believable amount of rain (14 files)
+  - All air above a mountain counted as lifted from the sea level to the ground, so a mountain of 2,500 m on the equator got 18,400 mm in a year and one of 5,000 m got 42,600 mm. Now the air climbs only as far as its wind can lift it in stable air (wind speed / 0.0106 per second), and follows the slope of that lower mountain: 4,200 and 5,400 mm. In one step it cannot rise by more than the ground that 
 - **07:53** `b97ac44` A build counts the copies of a block, and gives smaller freed blocks back (2 files)
+- **07:51** `9ec080e` Graph: a dragged wire shows where it fits (9 files)
+  - A ring marks each port that takes the wire, also a wired input whose two sources come together, and the folded row for folded ports. Ports and cards that do not take the wire are weak.
+- **07:51** `dbc1c92` Wiring: where a held wire fits, from the rules of the drop (4 files)
+  - The choice of a drop (free, combine, take the place, replace) is one function now. The plan of the drop and the new map of all ports use it, so they cannot differ. The map walks the graph one time for each drag.
+- **07:51** `200aa85` UI script of the 3D picture lesson: the inspector scrolls to Haze by itself (1 files)
 - **07:49** `b7a374d` Version 1.1.3, and the rule of the version numbers (6 files)
 - **07:49** `cf83f35` Merge the approved words (1 files)
 - **07:49** `86d598f` Merge the last repairs of combine and missing nodes (4 files)

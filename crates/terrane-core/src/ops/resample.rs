@@ -179,6 +179,13 @@ pub fn upsample(
 ) -> Result<Field, NodeError> {
     match rule {
         Upsample::Smooth => Ok(resample_smooth(coarse, dst)),
+        Upsample::SmoothFromZero => {
+            let mut out = resample_smooth(coarse, dst);
+            for v in out.data_mut() {
+                *v = v.max(0.0);
+            }
+            Ok(out)
+        }
         Upsample::Nearest => Ok(resample(coarse, dst, Filter::Nearest)),
         Upsample::DeltaOf(id) => {
             let hi = delta_input.ok_or_else(|| NodeError::MissingInput(id.to_string()))?;

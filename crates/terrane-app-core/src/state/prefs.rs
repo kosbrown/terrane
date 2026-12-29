@@ -117,6 +117,8 @@ pub struct UiPrefs {
     /// The graph hints (Help > Graph hints): the Start here card, "Connect to" in port
     /// tooltips and the Add next chips. On by default; a prefs file without the key reads as on.
     pub graph_hints: bool,
+    /// Debug mode (Help > Debug mode, [`crate::debug`]). `--debug` does not change it.
+    pub debug_mode: bool,
     /// Whether a new node gets the nodes that it needs: `ask`, `always` or `never`. This does not
     /// belong to `graph_hints`: with the hints off the line under the card still shows.
     pub add_missing: MissingNodes,
@@ -135,6 +137,7 @@ impl Default for UiPrefs {
             increase_contrast: false,
             accent: None,
             graph_hints: true,
+            debug_mode: false,
             add_missing: MissingNodes::Ask,
             layout: LayoutPrefs::default(),
         }
@@ -457,6 +460,7 @@ mod tests {
         assert!(old.graph_hints, "a missing key reads as on");
         let off: UiPrefs = serde_json::from_str(r#"{"graph_hints": false}"#).expect("parses");
         assert!(!off.graph_hints);
+        assert!(!old.debug_mode && !UiPrefs::default().debug_mode);
     }
 
     #[test]

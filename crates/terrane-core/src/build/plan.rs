@@ -38,9 +38,10 @@ use crate::eval::tiled::WORLD_FIELD_MAX_RES;
 use crate::field::FieldKind;
 use crate::gpu::types::{ComputePolicy, GpuSetup};
 use crate::graph::{GraphSnapshot, NodeId, PortRef};
-use crate::params::Params;
+use crate::maskset::key_problem;
+use crate::params::{ParamValue, Params};
 use crate::region::Region;
-use crate::spec::{Locality, NodeSpec};
+use crate::spec::{Locality, NodeSpec, OutputSpec, Upsample};
 use crate::world::WorldInfo;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -49,6 +50,8 @@ use thiserror::Error;
 
 /// Largest edge of one block of the sweep (the direct-request limit, plan 2.4).
 pub const BLOCK_PX: u32 = crate::eval::request::DIRECT_MAX_PX;
+/// The node type whose Key names one mask ([`wrong_mask_key`]).
+const MASK_SPLIT: &str = "life.mask_split";
 /// Ratio between refine levels (plan 2.5 point 5: S x 4, S x 16 ...).
 pub const REFINE_RATIO: u32 = 4;
 /// File bytes of one mesh vertex and one triangle in binary PLY (3 + 2 floats; 1 + 3 x 4 bytes).
@@ -71,6 +74,13 @@ pub enum PlanError {
     MissingOutput(NodeId),
     #[error("Output {node:?}: {msg}")]
     Output { node: NodeId, msg: String },
+    /// A setting of a node, by the name on its card.
+    #[error("{label}: {msg}")]
+    Node {
+        node: NodeId,
+        label: String,
+        msg: String,
+    },
     #[error("planning failed: {0}")]
     Eval(String),
 }
@@ -260,11 +270,15 @@ impl BuildPlan {
             Region::on_grid(region.px, 0, 0, largest.w, largest.h),
         );
         let reference = reference_tile(&tiles);
-        let (nodes, enlarges_mask) =
+        let (nodes, mut marks) =
             plan_nodes(input, &outputs, &opts, &snap, reference, &mut notices)?;
+        wrong_mask_key(input.graph, &nodes)?;
         let device = device_info(input.compute.as_ref());
         let estimate = estimate_build(input, &region, &tiles, tile_px, &outputs, &nodes);
-        let key = build_key(input, &world, &region, enlarges_mask);
+        marks.climate = (nodes.values()).any(|n| CLIMATE_NODES.contains(&n.type_id.as_str()));
+        marks.bicubic_import = (nodes.iter())
+            .any(|(id, n)| n.type_id == IMPORT && reads_with_bicubic(input.graph, *id));
+        let key = build_key(input, &world, &region, marks);
         Ok(Self {
             profile: p.clone(),
             region,
@@ -436,6 +450,29 @@ fn output_nodes(input: &BuildInput<'_>) -> Result<Vec<PlannedOutput>, PlanError>
     Ok(outputs)
 }
 
+/// Refuses a Mask Split with a Key that no mask can have. In the preview this is a notice and an
+/// empty mask, because a person can be typing. The files of a build would be wrong.
+fn wrong_mask_key(
+    graph: &GraphSnapshot,
+    nodes: &BTreeMap<NodeId, NodePlan>,
+) -> Result<(), PlanError> {
+    for (id, plan) in nodes.iter().filter(|(_, n)| n.type_id == MASK_SPLIT) {
+        let doc = graph.node(*id).filter(|n| !n.bypass);
+        let Some(ParamValue::Text(key)) = doc.and_then(|n| n.params.get("key")) else {
+            continue;
+        };
+        let key = key.trim();
+        if let Some(msg) = key_problem(key).filter(|_| !key.is_empty()) {
+            return Err(PlanError::Node {
+                node: *id,
+                label: plan.label.clone(),
+                msg,
+            });
+        }
+    }
+    Ok(())
+}
+
 /// The Tempestarium files have fixed names (plan 5.1), so a build writes at most one.
 fn one_tempestarium_output(outputs: &[PlannedOutput]) -> Result<(), PlanError> {
     match outputs.iter().filter(|o| is_tempestarium(o)).nth(1) {
@@ -562,8 +599,7 @@ fn points_region(region: &Region, outputs: &[PlannedOutput], notices: &mut Vec<S
 }
 
 /// Collects node facts from the plans of one reference tile per raster layer (and the points
-/// region for point outputs). The second value is true when a node enlarges a mask
-/// ([`enlarges_a_mask`]).
+/// region for point outputs). The second value says what the nodes enlarge ([`enlarges`]).
 fn plan_nodes(
     input: &BuildInput<'_>,
     outputs: &[PlannedOutput],
@@ -571,9 +607,9 @@ fn plan_nodes(
     snap: &BackendSnapshot,
     reference: Region,
     notices: &mut Vec<String>,
-) -> Result<(BTreeMap<NodeId, NodePlan>, bool), PlanError> {
+) -> Result<(BTreeMap<NodeId, NodePlan>, KeyMarks), PlanError> {
     let mut nodes = BTreeMap::new();
-    let mut enlarges_mask = false;
+    let mut marks = KeyMarks::default();
     let mut seen_steps = BTreeSet::new();
     let mut seen_notices = BTreeSet::new();
     for out in outputs {
@@ -600,33 +636,33 @@ fn plan_nodes(
                     notices.push(n.clone());
                 }
             }
-            enlarges_mask |= enlarges_a_mask(input, &plan);
+            marks.enlarges_mask |= enlarges(input, &plan, |o| {
+                matches!(o.kind, PortKind::Mask | PortKind::Masks)
+            });
+            marks.enlarges_from_zero |=
+                enlarges(input, &plan, |o| o.upsample == Upsample::SmoothFromZero);
             merge_plan(input, &plan, &reference, &mut nodes);
             add_world_fields(input, &plan, &reference, &mut nodes, &mut seen_steps);
         }
     }
     mark_materialised(input, outputs, &mut nodes);
     add_world_fields_of_tiles(input, opts, snap, reference, &mut nodes, &mut seen_steps);
-    Ok((nodes, enlarges_mask))
+    Ok((nodes, marks))
 }
 
-/// True when a step of the plan brings a mask from larger to smaller pixels: a node with a
-/// resolution of its own, or a node whose halo is too wide for the build resolution. A refine
+/// True when a step of the plan brings an output that `which` names from larger to smaller
+/// pixels: a node with a resolution of its own, or a node whose halo is too wide for the build
+/// resolution. A refine
 /// level of a Global node does not count: it can read the enlarged height of the level below, but
 /// no node of the package reads a mask of it, so its result is the one of version 1.1.2.
-fn enlarges_a_mask(input: &BuildInput<'_>, plan: &Plan) -> bool {
+fn enlarges(input: &BuildInput<'_>, plan: &Plan, which: fn(&OutputSpec) -> bool) -> bool {
     let reg = input.engine.registry();
     plan.steps.iter().any(|step| {
         let StepKind::Resample { source, .. } = &step.kind else {
             return false;
         };
         let enlarges = (plan.steps.get(*source)).is_some_and(|s| s.region.px > step.region.px);
-        enlarges
-            && reg.spec(&step.type_id).is_some_and(|spec| {
-                spec.outputs
-                    .iter()
-                    .any(|o| matches!(o.kind, PortKind::Mask | PortKind::Masks))
-            })
+        enlarges && (reg.spec(&step.type_id)).is_some_and(|spec| spec.outputs.iter().any(which))
     })
 }
 
@@ -1028,13 +1064,40 @@ fn has_empty_slot(input: &BuildInput<'_>) -> bool {
     })
 }
 
+/// The nodes that run the climate model.
+const CLIMATE_NODES: [&str; 2] = ["climate.climate", "climate.weather_state"];
+
+/// The node that reads an image or a mesh, and its Filter ([`reads_with_bicubic`]).
+const IMPORT: &str = "import.import";
+
+/// True when the Filter of an Import node is Bicubic. A node without a value has the default,
+/// which is Bicubic.
+fn reads_with_bicubic(graph: &GraphSnapshot, id: NodeId) -> bool {
+    let filter = graph.node(id).and_then(|n| n.params.get("filter"));
+    !matches!(filter, Some(ParamValue::Enum(f)) if f != "bicubic")
+}
+
+/// What a build uses that gave another result in an earlier version. Only such a build gets
+/// another key; every other build goes on after an update.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct KeyMarks {
+    /// A node of the build enlarges a mask.
+    pub enlarges_mask: bool,
+    /// A node of the build enlarges an output that cannot go below 0
+    /// ([`Upsample::SmoothFromZero`]).
+    pub enlarges_from_zero: bool,
+    /// The build has a climate node.
+    pub climate: bool,
+    /// The build reads a file with Bicubic.
+    pub bicubic_import: bool,
+}
+
 /// blake3 over everything that changes the results of a build.
-/// `enlarges_mask`: a node of the build enlarges a mask.
 pub(crate) fn build_key(
     input: &BuildInput<'_>,
     world: &WorldInfo,
     region: &Region,
-    enlarges_mask: bool,
+    marks: KeyMarks,
 ) -> String {
     let p = input.profile;
     let mut h = blake3::Hasher::new();
@@ -1057,8 +1120,20 @@ pub(crate) fn build_key(
         put(b"empty slots keep their number");
     }
     // Up to version 1.1.2 an enlarged mask could go outside 0 to 1. Same reason.
-    if enlarges_mask {
+    if marks.enlarges_mask {
         put(b"enlarged masks stay between 0 and 1");
+    }
+    // Up to version 1.1.3 an enlarged canopy height could go below 0. Same reason.
+    if marks.enlarges_from_zero {
+        put(b"enlarged heights stay above 0");
+    }
+    // Up to version 1.1.3 high mountains got far too much rain. Same reason.
+    if marks.climate {
+        put(b"air goes around high mountains");
+    }
+    // Up to version 1.1.3 Bicubic went outside the heights of the image. Same reason.
+    if marks.bicubic_import {
+        put(b"an import stays in the range of its image");
     }
     h.finalize().to_hex().to_string()
 }

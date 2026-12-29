@@ -153,10 +153,11 @@ pub fn locality_json(l: Locality) -> Value {
     }
 }
 
-/// `Smooth`, `Nearest` or `DeltaOf:<input>`.
+/// `Smooth`, `SmoothFromZero`, `Nearest` or `DeltaOf:<input>`.
 pub fn upsample_name(u: Upsample) -> String {
     match u {
         Upsample::Smooth => "Smooth".into(),
+        Upsample::SmoothFromZero => "SmoothFromZero".into(),
         Upsample::Nearest => "Nearest".into(),
         Upsample::DeltaOf(i) => format!("DeltaOf:{i}"),
     }

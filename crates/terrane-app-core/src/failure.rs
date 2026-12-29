@@ -1,8 +1,9 @@
 //! Why a node has no result, in plain English: what, where, when, why and how to fix.
 //!
 //! This is the only place that turns a [`NodeError`] into text for the user. The inspector, the
-//! Issues popover and the copied text use it, so they always say the same. It is pure: it reads
-//! the graph, the registry and the bridge's [`NodeStatusInfo`], and it draws nothing.
+//! node card, the Issues popover and the copied text use it, so they always say the same. It is
+//! pure: it reads the graph, the registry and the bridge's [`NodeStatusInfo`], and it draws
+//! nothing.
 //!
 //! Port and setting ids become the labels of the [`NodeSpec`]. A message of a node can hold text
 //! made for developers (`Region { ... }`, `NodeId(3)`, "(os error 2)"); [`plain`] removes it.
@@ -20,8 +21,21 @@ use terrane_core::registry::Registry;
 use terrane_core::spec::{NodeSpec, framework};
 use terrane_ui_kit::tokens::Status;
 
-use crate::engine_bridge::{Backend, Issue, NodeState, NodeStatusInfo};
+use crate::engine_bridge::{Backend, Issue, NodeState, NodeStatusInfo, node_signature};
 use crate::guide::pages::kind_word;
+use crate::import::STRETCHED_NOTICE;
+
+/// The button of [`STRETCHED_NOTICE`]: the choice of Fit that it sets.
+const FIT_INSIDE: &str = "Fit inside world";
+
+/// Title of the place with all answers, and label of what opens it.
+pub const TITLE: &str = "Why it failed";
+/// Label of the button that copies [`details`].
+pub const COPY: &str = "Copy details";
+/// Label of the row that says what to do.
+pub const FIX_ROW: &str = "How to fix";
+/// Toast after a copy.
+pub const COPIED: &str = "Details copied.";
 
 /// The last failure of a node in the preview.
 #[derive(Clone, Debug, PartialEq)]
@@ -49,6 +63,8 @@ pub enum FixAction {
     ResetParams,
     /// Select the node that failed first.
     Select(NodeId),
+    /// Fit the image of an Import node inside the world, so that it keeps its shape.
+    FitInside,
 }
 
 /// Why a node has no result.
@@ -75,7 +91,7 @@ impl Explanation {
             ("Where", Some(&self.place)),
             ("When", self.when.as_ref()),
             ("Why", Some(&self.why)),
-            ("How to fix", self.fix.as_ref()),
+            (FIX_ROW, self.fix.as_ref()),
         ]
         .into_iter()
         .filter_map(|(label, text)| Some((label, text?.as_str())))
@@ -185,12 +201,15 @@ pub fn issue_summary(g: &GraphDoc, reg: &Registry, issue: &Issue) -> String {
     }
 }
 
-/// The text of "Copy details": the rows, with the UTC time, and a line for a problem report.
-pub fn details(
+/// The text of "Copy details": the rows, with the UTC time, and a line for a problem report. `clean`
+/// removes private names from the values; the labels are ours, also when a project has the name
+/// "Why".
+pub(crate) fn details(
     g: &GraphDoc,
     reg: &Registry,
     statuses: &BTreeMap<NodeId, NodeStatusInfo>,
     id: NodeId,
+    clean: impl Fn(&str) -> String,
 ) -> Option<String> {
     let e = explain(g, reg, statuses, id)?;
     // A blocked node has no failure of its own: the report is about the first node that failed.
@@ -201,7 +220,7 @@ pub fn details(
     let failure = statuses.get(&from).and_then(|s| s.failure.as_ref());
     let mut out = String::new();
     for (label, text) in e.rows() {
-        out += &format!("{label}: {text}");
+        out += &format!("{label}: {}", clean(text));
         if label == "When"
             && let Some(f) = failure
         {
@@ -209,18 +228,75 @@ pub fn details(
         }
         out.push('\n');
     }
-    let type_id = g.nodes.get(&from).map_or("", |n| n.type_id.as_str());
+    // an unknown type comes from a file and can be any text
+    let known = g.nodes.get(&from).and_then(|n| reg.spec(&n.type_id));
+    let type_id = known.map_or("unknown type", |s| s.type_id);
     out += &format!(
         "Terrane {}, {type_id}, node {}",
         env!("CARGO_PKG_VERSION"),
         from.0
     );
     if let Some(f) = failure {
-        let raw = plain(g, reg, &f.error.to_string());
+        let raw = clean(&plain(g, reg, &f.error.to_string()));
         out += &format!(", {}: {raw}", f.backend.label());
     }
     out.push('\n');
     Some(out)
+}
+
+/// When and how a small preview of a card failed ([`add_card_failure`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CardRun {
+    pub res: u32,
+    pub backend: Backend,
+    pub at: SystemTime,
+    pub since: Instant,
+}
+
+/// Put the failure of the card preview of node `id` in `out`, in the form that [`explain`] reads.
+/// The main preview knows only the nodes before the viewed one; a card also shows its picture
+/// when it is not there, and its reason must have the same words. A failure of a node before `id`
+/// also explains that node.
+pub fn add_card_failure(
+    out: &mut BTreeMap<NodeId, NodeStatusInfo>,
+    g: &GraphDoc,
+    reg: &Registry,
+    id: NodeId,
+    error: &EvalError,
+    run: CardRun,
+) {
+    let failed = |node: NodeId, error: NodeError| NodeStatusInfo {
+        state: NodeState::Error(error.to_string()),
+        backend: run.backend,
+        failure: Some(FailureInfo {
+            error,
+            res: run.res,
+            tile: None,
+            backend: run.backend,
+            at: run.at,
+            since: run.since,
+            signature: node_signature(g, node),
+        }),
+        ..NodeStatusInfo::default()
+    };
+    let (first, own) = match error {
+        EvalError::Cancelled => return,
+        EvalError::Node { node, error } => (*node, Some(error.clone())),
+        EvalError::Gpu { node, error } => (*node, Some(NodeError::Failed(error.to_string()))),
+        EvalError::Blocked { by, .. } => (*by, None),
+        e => (id, Some(NodeError::Failed(request_reason(g, reg, e)))),
+    };
+    if let Some(error) = own {
+        out.insert(first, failed(first, error));
+    }
+    if first != id {
+        let waits = NodeStatusInfo {
+            state: NodeState::Blocked(first),
+            backend: run.backend,
+            ..NodeStatusInfo::default()
+        };
+        out.insert(id, waits);
+    }
 }
 
 /// The reason of a preview that could not run and names no node.
@@ -389,7 +465,13 @@ fn action_label(g: &GraphDoc, reg: &Registry, a: FixAction) -> String {
         FixAction::Retry => TRY_AGAIN.into(),
         FixAction::ResetParams => "Reset parameters".into(),
         FixAction::Select(n) => format!("Select {}", node_name(g, reg, n)),
+        FixAction::FitInside => FIT_INSIDE.into(),
     }
+}
+
+/// The button for a notice of a node that has a result, when one step can end it.
+pub fn notice_action(issue: &Issue) -> Option<(String, FixAction)> {
+    (issue.text == STRETCHED_NOTICE).then(|| (FIT_INSIDE.into(), FixAction::FitInside))
 }
 
 fn no_result(name: &str) -> String {
@@ -552,7 +634,7 @@ fn printed_structure(t: &str) -> Option<(&str, &str, &str)> {
 }
 
 /// "2026-12-27 10:11:12 UTC".
-fn utc(t: SystemTime) -> String {
+pub fn utc(t: SystemTime) -> String {
     let secs = t.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
     let (mut day, clock) = (secs / 86_400, secs % 86_400);
     let leap = |y: u64| y.is_multiple_of(4) && (!y.is_multiple_of(100) || y.is_multiple_of(400));

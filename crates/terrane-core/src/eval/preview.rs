@@ -419,7 +419,7 @@ fn ladder_opts(opts: &EvalOpts, rungs: &[u32]) -> EvalOpts {
     if opts.largest_job.is_none()
         && let Some(top) = rungs.iter().copied().filter(|r| *r <= DIRECT_MAX_PX).max()
     {
-        let r = opts.world.grid_region(top);
+        let r = opts.world.preview_region(top);
         opts.largest_job = Some(JobSize::new(r.w, r.h));
     }
     opts
@@ -447,7 +447,7 @@ impl RungJob<'_> {
     /// Evaluate the rung at `res` px: tiled above [`DIRECT_MAX_PX`] (each tile is sent as it is
     /// ready), else direct with the `also` outputs and the companions.
     fn evaluate(&self, res: u32) -> RungOut {
-        let region = self.opts.world.grid_region(res);
+        let region = self.opts.world.preview_region(res);
         if res <= DIRECT_MAX_PX {
             let (o, also, companions) = self.engine.evaluate_with_companions(
                 &self.req.graph,

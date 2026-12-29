@@ -535,8 +535,10 @@ menu label in lower case with hyphens; its start is enough (`map:3d`). Action id
 ## Words for a failed node
 
 The user approved these words on 2026-12-27 ("Approve words and plan"). The texts are in
-`crates/terrane-app-core/src/failure.rs`. The card line, the pop-up and the action
-`graph.failure` come with the change of the node card.
+`crates/terrane-app-core/src/failure.rs`. The card line and the pop-up are in
+`crates/panels/terrane-panel-graph/src/canvas/why.rs`. The action `graph.failure` is also in the
+Graph menu, because the command palette lists the items of the menus. Probe key
+`/panels/graph/failure` (`node`, `rows`, `fix`).
 
 | Name | Where | Status |
 |---|---|---|
@@ -588,6 +590,24 @@ The user approved the first two texts on 2026-12-28 ("Approve all for v1.1.3").
 | "Preserve volume lifts the ground by <n> m. Much material goes into the sea." | Notice of Hydraulic Erosion; the second sentence only when the ground reaches the sea level | approved |
 | "Skirt has no effect when Mask has a wire." | Notice of Output | approved |
 | "Index asks for wire <n> of More, which is empty; wire <m> is used" | Notice of Switch, as the notice for an index after the last wire | approved |
+
+## Words of version 1.1.4
+
+The user approved these words on 2026-12-29 ("Approve all words"). The words for a failed node,
+for a dragged wire and for the debug mode have their own sections.
+
+| Text | Where | Status |
+|---|---|---|
+| Deepest cut | Setting of River Channel; new nodes start with 30 m, a missing value is 0 | approved |
+| "The river follows the ground and does not cut deeper than this, except where a guide crosses a high rim. 0 is the river of older projects." | Help of Deepest cut | approved |
+| "The guide crosses a rim. The river cuts <n> m deeper than Deepest cut." | Notice of River Channel | approved |
+| Rill depth: By pixel, In metres | Setting of Rill Lines; new nodes start with In metres, a missing value is By pixel | approved |
+| "By pixel: large pixels give deeper rills. In metres: the depth changes much less with the pixel size, so a preview is nearer to the build." | Help of Rill depth | approved |
+| "The world has another shape than this image, so the image is stretched." | Notice of Import | approved |
+| Fit inside world | Button of that notice; the choice of the setting Fit | approved |
+| "No mask has the name <name>. Selected is empty." | Notice of Mask Split | approved |
+| "The button adds a new Path node and connects it to Route." | Node Guide: Assist route of Route Grade | approved |
+| The lines of the debug report, the log and the crash file, for example "Memory: 733 MB now" | `crates/terrane-app-core/src/debug/` | approved |
 
 ## Missing nodes
 
@@ -648,3 +668,31 @@ The user approved these words on 2026-12-28 ("Approve all for v1.1.3"). The rule
 
 New probe `/panels/graph/combine`: `bar` (`combine`, `replace` or null: the choice that is
 present under the card), `node` (the card that has the bar) and `label` (the lines at the pointer).
+
+## Debug mode
+
+The user approved these words with the plan of version 1.1.4. The texts are in
+`crates/panels/terrane-panel-shell/src/debug.rs` and `crates/terrane-app-core/src/debug/`.
+
+| Name | Where | Status |
+|---|---|---|
+| Debug mode; `help.debug_mode`; `ui.debug_mode` | Help menu item with a check mark, command palette; action id; pref | approved |
+| "Show times, memory and errors, and write a log file." | Help text of Debug mode | approved |
+| Debug; `debug` | Title of the window, button in the status bar; panel, pane and probe | approved |
+| "Open the Debug window." | Tooltip of the button in the status bar | approved |
+| Frame time: Last, Median, Slowest 10 % | Section and its rows | approved |
+| Slowest nodes: Last preview, "No node has run yet." | Section, its row, its text without data | approved |
+| Cache: Size, Entries, Hits, Removed (Misses is approved too, but has no use: nothing counts them) | Section and its rows | approved |
+| Memory: Now, Highest, Limit for nodes | Section and its rows | approved |
+| GPU: Display adapter, Compute adapter, Driver, GPU memory, Jobs, Device losses | Section and its rows | approved |
+| Last errors, "No errors." | Section, its text without errors | approved |
+| Copy report, Save report..., Show log folder | Buttons | approved |
+| "Private names are removed. Read the report before you send it." | Line above the buttons | approved |
+| "Report copied.", "Saved <file>.", "Cannot save the report: <reason>", "Cannot write the log file: <reason>" | Toasts; the last one one time for each run | approved |
+| Save report, Text files, Save | Title, file type and button of the file dialog | approved |
+| "Turn debug mode on for this run."; `--debug`; `TERRANE_DEBUG=1` | Help of the flag; the flag; the variable | approved |
+| "Read this report before you send it: Terrane removes the private names that it knows, but one can remain." | First line of the report | approved |
+| `<path>`, `<removed>` | In place of personal data in the log and the report | approved |
+| `terrane.log`, `terrane.1.log`, `crash.log`, `terrane-debug-report.txt` | File names | approved |
+
+Probe `/panels/debug`: `on`, `open`, `log_path_set`, `errors` (how many) and `slowest_node_type`.

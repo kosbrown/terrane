@@ -13,10 +13,18 @@ that may be made of the Copernicus information or data it contains.
 **Limits.** This is a worldbuilding model on a coarse grid, not a forecast and not a full
 climate model. Ocean currents and tides are not in it yet (package N21c). A terrain under
 200 km wide is read as 200 km wide (the smallest Tempestarium map, as the Tempestarium export
-does). Near high mountains, the rain can be much too high. The model is made for maps of 200 to 5000 km; on much smaller cells steep terrain made its slope
+does). The model is made for maps of 200 to 5000 km; on much smaller cells steep terrain made its slope
 terms run away (seasonal means of 30 to 135 degC on rough worlds of 2 to 16 km). The default
 Terrane world is 16.4 km wide; make the world larger (Project settings) for a climate that
 changes across the map.
+
+**Rain on mountains.** Air rises at a mountain, cools and loses water. Wind can lift stable air
+only by about its speed over 0.0106 per second: about 950 m for a wind of 10 m/s. On a higher
+mountain, the rest of the air goes around it. So more height gives more rain only up to that
+rise. Measured on a round mountain in the sea (200 km map, equator, grid 100), wettest place in a
+year: 2,080 mm at 500 m high, 4,240 mm at 2,500 m and 5,400 mm at 5,000 m. Up to version 1.1.3 the
+model lifted all air to the top: 18,370 mm at 2,500 m and 42,600 mm at 5,000 m, where the wettest
+places of the Earth get 11,000 to 12,000 mm.
 
 **Where it runs.** On the CPU only, multithreaded. Results do not depend on the thread count
 (bit-equal for 1, 2, 4 and 7 threads) or on the tiling (bit-equal tiles).

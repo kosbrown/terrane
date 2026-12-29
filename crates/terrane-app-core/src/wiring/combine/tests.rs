@@ -7,6 +7,7 @@ use terrane_core::eval::engine::Engine;
 use terrane_core::eval::request::{CancelToken, EvalOpts};
 use terrane_core::field::Field;
 use terrane_core::graph::GraphSnapshot;
+use terrane_core::project::format::Project;
 
 use super::*;
 use crate::wiring::tests::registry;
@@ -1333,4 +1334,162 @@ fn a_new_shape_on_the_ground_keeps_its_height() {
     t.drop("peak:height", "to:height");
     let both = top(&t.picture("new:height"));
     assert!((both - peak).abs() < 60.0, "{both} of {peak}");
+}
+
+// ---- where a held wire fits -----------------------------------------------------------------
+
+/// What the plan of a drop says about a port, in the words of the marks.
+fn fit_of_plan(plan: &Result<CombinePlan, String>) -> Fit {
+    match plan {
+        Err(_) => Fit::No,
+        Ok(p) if p.outcome == Outcome::Replaced => Fit::Replaces,
+        Ok(p) if p.converted.is_some() => Fit::Converts,
+        Ok(_) => Fit::Fits,
+    }
+}
+
+/// Compares the marks of a wire from `anchor` with the plan for each port; returns how many
+/// ports have each answer.
+fn same_as_the_plans(
+    g: &GraphDoc,
+    reg: &Registry,
+    anchor: &PortRef,
+    from_output: bool,
+    moved: Option<&Edge>,
+) -> BTreeMap<Fit, usize> {
+    let fits = port_fits(g, reg, anchor, from_output, moved, |_| false);
+    let mut seen = BTreeMap::new();
+    for (id, n) in &g.nodes {
+        let spec = reg.spec(&n.type_id).expect("installed");
+        let ports: Vec<&str> = if from_output {
+            all_inputs(spec).map(|i| i.id).collect()
+        } else {
+            spec.outputs.iter().map(|o| o.id).collect()
+        };
+        for port in ports {
+            let p = PortRef::new(*id, port);
+            let (from, to) = if from_output {
+                (anchor, &p)
+            } else {
+                (&p, anchor)
+            };
+            let fit = fits.of(*id, port);
+            if moved.is_some_and(|m| m.to == *to) {
+                // the canvas puts the wire back there and asks for no plan
+                assert_eq!(fit, Fit::Fits, "{to:?} takes its wire back");
+            } else {
+                let plan = move_plan(g, reg, from, to, moved, Choice::Auto);
+                assert_eq!(fit, fit_of_plan(&plan), "{from:?} -> {to:?}: {plan:?}");
+            }
+            *seen.entry(fit).or_default() += 1;
+        }
+    }
+    seen
+}
+
+#[test]
+fn the_marks_of_a_held_wire_agree_with_the_drop_on_every_port() {
+    let reg = registry();
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/templates");
+    let mut seen: BTreeMap<Fit, usize> = BTreeMap::new();
+    let mut files = 0;
+    for file in std::fs::read_dir(dir).expect("the templates") {
+        let path = file.expect("a file").path();
+        if path.extension().is_none_or(|e| e != "terrane") {
+            continue;
+        }
+        files += 1;
+        let g = Project::load(&path).expect("a template").project.graph;
+        let mut add = |m: BTreeMap<Fit, usize>| {
+            for (fit, n) in m {
+                *seen.entry(fit).or_default() += n;
+            }
+        };
+        for (id, n) in &g.nodes {
+            let spec = reg.spec(&n.type_id).expect("installed");
+            for o in spec.outputs {
+                add(same_as_the_plans(
+                    &g,
+                    &reg,
+                    &PortRef::new(*id, o.id),
+                    true,
+                    None,
+                ));
+            }
+            for i in all_inputs(spec) {
+                let p = PortRef::new(*id, i.id);
+                // a wired input that takes one wire gives its wire to the hand
+                if i.variadic || !g.edges.iter().any(|e| e.to == p) {
+                    add(same_as_the_plans(&g, &reg, &p, false, None));
+                }
+            }
+        }
+        for e in &g.edges {
+            add(same_as_the_plans(&g, &reg, &e.from, true, Some(e)));
+        }
+    }
+    assert!(files >= 13, "{files}");
+    for fit in [Fit::Fits, Fit::Converts, Fit::Replaces, Fit::No] {
+        assert!(seen.get(&fit).is_some_and(|n| *n > 50), "{fit:?}: {seen:?}");
+    }
+}
+
+#[test]
+fn a_wired_input_still_fits_when_the_two_sources_come_together() {
+    let t = Test::new(
+        &[
+            "land=landform.landform",
+            "noise=basic.noise",
+            "erosion=erosion.thermal_erosion",
+            "slope=datamaps.slope",
+            "end=erosion.thermal_erosion",
+        ],
+        &[
+            "land:height -> erosion:height",
+            "erosion:height -> end:height",
+            "land:height -> slope:height",
+        ],
+    );
+    let fit = |from: &str, to: &str| {
+        let fits = port_fits(&t.g, &t.reg, &t.at(from), true, None, |_| false);
+        fits.of(t.id(to.split_once(':').unwrap().0), &t.at(to).port)
+    };
+    assert_eq!(fit("noise:height", "erosion:height"), Fit::Fits);
+    // an earlier step takes the place of the later one: that wire is lost
+    assert_eq!(fit("land:height", "end:height"), Fit::Replaces);
+    // the same wire again, a loop, the node itself, another side
+    assert_eq!(fit("land:height", "erosion:height"), Fit::No);
+    assert_eq!(fit("end:height", "erosion:height"), Fit::No);
+    assert_eq!(fit("noise:height", "noise:fx.mask"), Fit::No);
+    assert_eq!(fit("noise:height", "land:height"), Fit::No);
+    assert_eq!(fit("slope:mask", "end:area"), Fit::Fits);
+}
+
+#[test]
+fn a_wire_that_is_picked_up_fits_where_it_was_and_a_lesson_input_fits() {
+    let t = Test::new(
+        &[
+            "land=landform.landform",
+            "a=erosion.thermal_erosion",
+            "b=erosion.thermal_erosion",
+        ],
+        &["land:height -> a:height", "a:height -> b:height"],
+    );
+    let (land, a, b) = (t.at("land:height"), t.id("a"), t.id("b"));
+    let moved = &t.g.edges[0];
+    let fits = port_fits(&t.g, &t.reg, &land, true, Some(moved), |_| false);
+    assert_eq!(fits.of(a, "height"), Fit::Fits);
+    let wanted = t.at("b:height");
+    let plain = port_fits(&t.g, &t.reg, &land, true, None, |_| false);
+    assert_eq!(plain.of(b, "height"), Fit::Replaces);
+    let lesson = port_fits(&t.g, &t.reg, &land, true, None, |p| *p == wanted);
+    assert_eq!(lesson.of(b, "height"), Fit::Fits);
+    assert_eq!(lesson.of(t.id("land"), "height"), Fit::No);
+    // a wire that is not in the graph any more
+    let gone = Edge {
+        slot: 7,
+        ..moved.clone()
+    };
+    let none = port_fits(&t.g, &t.reg, &land, true, Some(&gone), |_| false);
+    assert_eq!(none, Fits::default());
 }

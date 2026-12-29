@@ -21,6 +21,7 @@ use std::process::ExitCode;
 
 use clap::Parser;
 use terrane_app_core::ctx::{HostInfo, HostKind, policy_name};
+use terrane_app_core::debug;
 use terrane_core::eval::threads::{Role, ThreadPlan, ThreadRequest};
 use terrane_core::gpu::types::ComputePolicy;
 
@@ -40,6 +41,15 @@ fn main() -> ExitCode {
     terrane_core::eval::threads::init_global_pool();
     let args = Args::parse();
     log::set_json(args.log_json);
+    let private = debug::private::process();
+    debug::crash::install_hook(private.clone());
+    debug::crash::guard(debug::log::default_dir().as_deref(), || run(args))
+}
+
+fn run(args: Args) -> ExitCode {
+    if args.simulate_crash {
+        panic!("Simulated crash (--simulate-crash) of {:?}", args.file);
+    }
     for f in args.not_available() {
         log::warn(&format!("{f}: not available yet; ignored"));
     }

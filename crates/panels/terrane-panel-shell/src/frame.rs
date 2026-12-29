@@ -35,6 +35,8 @@ pub struct DialogWindow<'a> {
     /// Largest content height in points (the body scrolls beyond it); never more than the main
     /// window leaves below [`FIRST_POSITION`] and the window's own title row and margins.
     pub max_height: f32,
+    /// Escape closes it. Not for a window that stays open while the user works beside it.
+    pub close_on_escape: bool,
 }
 
 /// What the window did this frame.
@@ -47,6 +49,16 @@ pub struct WindowResponse {
 impl DialogWindow<'_> {
     /// Show the window with `body` under the title row.
     pub fn show(self, ctx: &Context, body: impl FnOnce(&mut egui::Ui)) -> WindowResponse {
+        self.show_with_footer(ctx, body, |_| {})
+    }
+
+    /// [`Self::show`], with `footer` under the part that scrolls.
+    pub fn show_with_footer(
+        self,
+        ctx: &Context,
+        body: impl FnOnce(&mut egui::Ui),
+        footer: impl FnOnce(&mut egui::Ui),
+    ) -> WindowResponse {
         let t = tokens(ctx);
         let mut out = WindowResponse::default();
         let frame = Frame::new()
@@ -55,10 +67,12 @@ impl DialogWindow<'_> {
             .corner_radius(CornerRadius::same(metrics::RADIUS_DIALOG))
             .inner_margin(Margin::same(DIALOG_MARGIN))
             .shadow(ctx.style_of(ctx.theme()).visuals.window_shadow);
-        let max_height = self
-            .max_height
-            .min(ctx.content_rect().height() - FIRST_POSITION.y - CHROME_HEIGHT)
-            .max(CHROME_HEIGHT);
+        // the footer keeps its place: the part that scrolls gives way (its size is known after
+        // the first frame)
+        let footer_id = Id::unique(("terrane-shell-footer", self.pane));
+        let footer_height: f32 = ctx.data(|d| d.get_temp(footer_id)).unwrap_or(0.0);
+        let room = ctx.content_rect().height() - FIRST_POSITION.y - CHROME_HEIGHT;
+        let max_height = self.max_height.min(room - footer_height).max(CHROME_HEIGHT);
         let shown = egui::Window::new(self.title)
             .id(Id::unique(("terrane-shell-window", self.pane)))
             .title_bar(false)
@@ -74,6 +88,11 @@ impl DialogWindow<'_> {
                     .max_height(max_height)
                     .auto_shrink([false, true])
                     .show(ui, body);
+                let height = ui.scope(footer).response.rect.height();
+                if height != footer_height {
+                    ui.data_mut(|d| d.insert_temp(footer_id, height));
+                    ui.ctx().request_repaint();
+                }
             });
         if let Some(r) = shown {
             let rect = r.response.rect;
@@ -83,7 +102,7 @@ impl DialogWindow<'_> {
                 HitEntry::new(self.pane, HitRole::Pane, rect).with_pane(self.pane),
             );
         }
-        if terrane_ui_kit::escape::closes(ctx) {
+        if self.close_on_escape && terrane_ui_kit::escape::closes(ctx) {
             out.closed = true;
         }
         out
