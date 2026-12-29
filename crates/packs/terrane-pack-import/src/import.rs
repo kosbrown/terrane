@@ -55,6 +55,11 @@ pub const MAX_SVG_PX: f64 = 16384.0;
 pub const EIGHT_BIT_NOTICE: &str =
     "This image has 8 bits: 256 height levels give terraces on gentle slopes.";
 
+/// The notice of an image that the world stretches: the user changed the shape of the world, or
+/// added the image to a world of another shape.
+pub const STRETCHED_NOTICE: &str =
+    "The world has another shape than this image, so the image is stretched.";
+
 const fn float(
     id: &'static str,
     label: &'static str,
@@ -565,6 +570,9 @@ fn eval_image(ctx: &mut EvalCtx, s: &Settings, src: Source) -> Result<(), NodeEr
     let world = ctx.world().clone();
     let img = &src.image;
     let pl = Placement::new(s.fit, s.width, src.size, &world, &s.transform)?;
+    if pl.is_stretched() {
+        ctx.warn(STRETCHED_NOTICE.into());
+    }
     // Source pixels per output pixel along the denser axis: the reading level.
     let mpu = pl.metres_per_unit();
     let level = raster::level_for_ratio(r.px / mpu.x.max(mpu.y));

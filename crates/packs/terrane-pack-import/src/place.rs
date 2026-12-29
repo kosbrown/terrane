@@ -26,6 +26,9 @@ use terrane_core::world::WorldInfo;
 
 /// Smallest absolute scale; smaller scales (and 0) are raised to it, keeping their sign.
 pub const MIN_SCALE: f64 = 1e-3;
+/// A difference between the two axes up to this share is no stretch: an image size is a whole
+/// number of pixels, so its shape is seldom exactly the shape of the world.
+pub const STRETCH_TOLERANCE: f64 = 0.01;
 
 /// How the source is fitted to the world before the transform.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -187,6 +190,13 @@ impl Placement {
         self.rect.size() / self.src * self.scale.abs()
     }
 
+    /// The world gives the source another shape. Not when the scale of the transform makes up
+    /// for it, and not when only that scale changes the shape: the user chose it.
+    pub fn is_stretched(&self) -> bool {
+        let uneven = |m: DVec2| (m.x / m.y).max(m.y / m.x) > 1.0 + STRETCH_TOLERANCE;
+        uneven(self.fit_metres_per_unit()) && uneven(self.metres_per_unit())
+    }
+
     /// Metres per source unit of the fit alone (the uniform factor of `Contain` and `Size`).
     pub fn fit_metres_per_unit(&self) -> DVec2 {
         self.rect.size() / self.src
@@ -226,6 +236,29 @@ mod tests {
         assert!(Placement::new(Fit::Stretch, 1.0, DVec2::ZERO, &w, &t).is_err());
         assert!(Fit::parse("nope").is_err());
         assert_eq!(Fit::parse("contain").unwrap(), Fit::Contain);
+    }
+
+    #[test]
+    fn a_world_of_another_shape_stretches_the_source() {
+        let stretched = |fit, src: [f64; 2], scale| {
+            let t = Transform2D {
+                scale,
+                ..Transform2D::default()
+            };
+            let p = Placement::new(fit, 300.0, DVec2::from(src), &world(), &t);
+            p.unwrap().is_stretched()
+        };
+        let one = [1.0, 1.0];
+        // the world is 2 : 1
+        assert!(stretched(Fit::Stretch, [100.0, 100.0], one));
+        assert!(stretched(Fit::Stretch, [100.0, 400.0], one));
+        assert!(!stretched(Fit::Stretch, [100.0, 50.0], one));
+        assert!(!stretched(Fit::Stretch, [301.0, 150.0], one), "one pixel");
+        assert!(!stretched(Fit::Contain, [100.0, 100.0], one));
+        assert!(!stretched(Fit::Size, [100.0, 100.0], one));
+        // the scale makes up for it, or is the only reason
+        assert!(!stretched(Fit::Stretch, [100.0, 100.0], [0.5, 1.0]));
+        assert!(!stretched(Fit::Stretch, [100.0, 50.0], [0.5, 1.0]));
     }
 
     #[test]

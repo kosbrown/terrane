@@ -22,6 +22,10 @@ use terrane_ui_kit::tokens::Status;
 
 use crate::engine_bridge::{Backend, Issue, NodeState, NodeStatusInfo};
 use crate::guide::pages::kind_word;
+use crate::import::STRETCHED_NOTICE;
+
+/// The button of [`STRETCHED_NOTICE`]: the choice of Fit that it sets.
+const FIT_INSIDE: &str = "Fit inside world";
 
 /// The last failure of a node in the preview.
 #[derive(Clone, Debug, PartialEq)]
@@ -49,6 +53,8 @@ pub enum FixAction {
     ResetParams,
     /// Select the node that failed first.
     Select(NodeId),
+    /// Fit the image of an Import node inside the world, so that it keeps its shape.
+    FitInside,
 }
 
 /// Why a node has no result.
@@ -389,7 +395,13 @@ fn action_label(g: &GraphDoc, reg: &Registry, a: FixAction) -> String {
         FixAction::Retry => TRY_AGAIN.into(),
         FixAction::ResetParams => "Reset parameters".into(),
         FixAction::Select(n) => format!("Select {}", node_name(g, reg, n)),
+        FixAction::FitInside => FIT_INSIDE.into(),
     }
+}
+
+/// The button for a notice of a node that has a result, when one step can end it.
+pub fn notice_action(issue: &Issue) -> Option<(String, FixAction)> {
+    (issue.text == STRETCHED_NOTICE).then(|| (FIT_INSIDE.into(), FixAction::FitInside))
 }
 
 fn no_result(name: &str) -> String {

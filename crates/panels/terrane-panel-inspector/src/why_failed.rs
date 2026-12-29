@@ -10,10 +10,12 @@ use std::time::Duration;
 use egui::{Align, Layout, Ui, vec2};
 use serde_json::{Value, json};
 use terrane_app_core::action::Action;
+use terrane_app_core::edits::{Edit, Transaction};
 use terrane_app_core::engine_bridge::Issue;
 use terrane_app_core::failure::{self, Explanation, FixAction};
 use terrane_app_core::panel::AppCtx;
 use terrane_core::graph::NodeId;
+use terrane_core::params::ParamValue;
 use terrane_core::registry::Registry;
 use terrane_ui_kit::fonts::TextRole;
 use terrane_ui_kit::hit::{HitEntry, HitRegistry, HitRole};
@@ -79,6 +81,15 @@ fn run_fix(cx: &mut AppCtx<'_>, id: NodeId, fix: FixAction) {
         }
         FixAction::Select(n) => cx.app.queue(Action::Select(vec![n])),
         FixAction::Retry => cx.app.schedule_preview(false),
+        FixAction::FitInside => {
+            let fit = Edit::SetParam {
+                node: id,
+                param: "fit".into(),
+                value: Some(ParamValue::Enum("contain".into())),
+            };
+            cx.app.history.seal();
+            cx.app.queue(Action::Apply(Transaction::single(fit)));
+        }
     }
 }
 
