@@ -178,7 +178,7 @@ pub fn read_terrain(ctx: &mut PrepareCtx, pl: &Placement) -> Result<TerrainWorld
     let t = terrain_world(height, ctx.field("water"), &world, pl).map_err(climate_error)?;
     if pl.width_km() < MIN_WIDTH_KM {
         ctx.warn(format!(
-            "The world is {:.1} km wide. Under {MIN_WIDTH_KM:.0} km the model reads it as a map \
+            "The world is {:.1} km wide. A terrain under {MIN_WIDTH_KM:.0} km wide is read as \
              {MIN_WIDTH_KM:.0} km wide. Make the world larger for a climate that changes across \
              the map.",
             pl.width_km()
