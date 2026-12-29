@@ -281,6 +281,20 @@ impl Cache {
         true
     }
 
+    /// Evict unpinned entries until the budget is not over its limit (the limit became lower).
+    /// Returns the bytes freed.
+    pub fn evict_to_limit(&self) -> u64 {
+        let mut g = self.lock();
+        let mut freed = 0;
+        while self.budget.used() > self.budget.limit() {
+            match g.evict_one(&self.budget) {
+                Some(b) => freed += b,
+                None => break,
+            }
+        }
+        freed
+    }
+
     /// Charge `bytes` to the budget, evicting least recently used unpinned entries first.
     /// False if they do not fit with every unpinned entry gone.
     pub fn charge_evicting(&self, bytes: u64) -> bool {

@@ -17,6 +17,8 @@ pub const FALLBACK_LIMIT: u64 = 4 << 30;
 
 struct Inner {
     limit: AtomicU64,
+    /// The memory watch's cap (`u64::MAX`: none).
+    cap: AtomicU64,
     used: AtomicU64,
     peak: AtomicU64,
 }
@@ -49,15 +51,26 @@ impl Budget {
         Self {
             inner: Arc::new(Inner {
                 limit: AtomicU64::new(limit),
+                cap: AtomicU64::new(u64::MAX),
                 used: AtomicU64::new(0),
                 peak: AtomicU64::new(0),
             }),
         }
     }
 
-    /// The limit in bytes.
+    /// The limit in bytes: the set limit, or the cap while it is lower.
     pub fn limit(&self) -> u64 {
-        self.inner.limit.load(Ordering::Acquire)
+        self.inner.limit.load(Ordering::Acquire).min(self.cap())
+    }
+
+    /// What the free memory of the computer permits now (`u64::MAX`: no memory watch).
+    pub fn cap(&self) -> u64 {
+        self.inner.cap.load(Ordering::Acquire)
+    }
+
+    /// Set the cap ([`crate::eval::memory`]). As with the limit, used bytes are not touched.
+    pub fn set_cap(&self, cap: u64) {
+        self.inner.cap.store(cap, Ordering::Release);
     }
 
     /// Change the limit (the app gives the build child its share). Used bytes are not touched;
@@ -187,8 +200,13 @@ pub fn default_limit() -> u64 {
 
 /// `MemTotal` of a `/proc/meminfo` text in bytes.
 pub fn parse_mem_total(meminfo: &str) -> Option<u64> {
-    let line = meminfo.lines().find(|l| l.starts_with("MemTotal:"))?;
-    let mut it = line["MemTotal:".len()..].split_whitespace();
+    parse_mem_line(meminfo, "MemTotal:")
+}
+
+/// The line `name` (with its colon) of a `/proc/meminfo` text in bytes.
+pub(crate) fn parse_mem_line(meminfo: &str, name: &str) -> Option<u64> {
+    let line = meminfo.lines().find_map(|l| l.strip_prefix(name))?;
+    let mut it = line.split_whitespace();
     let n: u64 = it.next()?.parse().ok()?;
     let unit = it.next().unwrap_or("kB");
     let mul = match unit {

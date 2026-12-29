@@ -39,6 +39,7 @@ use terrane_core::error::NodeError;
 use terrane_core::eval::backend::{BackendSnapshot, JobSize, NodeQuery};
 use terrane_core::eval::budget::{Budget, default_limit};
 use terrane_core::eval::engine::Engine;
+use terrane_core::eval::memory::MemoryWatch;
 use terrane_core::eval::preview::{
     DEBOUNCE, PreviewConfig, PreviewEvent, PreviewRequest, PreviewSession,
 };
@@ -445,6 +446,8 @@ pub struct EngineBridge {
     registry: Arc<Registry>,
     budget: Budget,
     engine: Arc<Engine>,
+    /// Keeps the budget under what the computer has free ([`EngineBridge::watch_memory`]).
+    memory: Option<MemoryWatch>,
     engine_threads: u32,
     session: Option<PreviewSession>,
     session_cap: u32,
@@ -533,6 +536,7 @@ impl EngineBridge {
             engine: Arc::new(Engine::new(registry.clone(), budget.clone())),
             registry,
             budget,
+            memory: None,
             engine_threads: 0,
             session: None,
             session_cap: 0,
@@ -735,11 +739,23 @@ impl EngineBridge {
         }
         let old_session = self.session.take();
         let old_engine = std::mem::replace(&mut self.engine, Arc::new(e));
+        if self.memory.is_some() {
+            self.watch_memory();
+        }
         retire(old_session, Some(old_engine));
         self.engine_threads = t;
         self.engine_builds += 1;
         self.in_flight = None;
         self.squares.cancel();
+    }
+
+    /// From now on leave room for the other programs of the computer: the cache drops old
+    /// results when the free memory runs out. The window host calls this; a test does not, so
+    /// its cache does not depend on the computer.
+    pub fn watch_memory(&mut self) {
+        // The old watch ends first: two watches of one budget would disagree.
+        self.memory = None;
+        self.memory = MemoryWatch::start(self.engine.cache());
     }
 
     fn ensure_session(&mut self) -> bool {

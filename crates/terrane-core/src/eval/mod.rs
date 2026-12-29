@@ -12,6 +12,7 @@ pub mod global;
 pub mod heap;
 pub mod levels;
 pub mod mask_blend;
+pub mod memory;
 pub mod preview;
 pub mod progress;
 pub mod request;

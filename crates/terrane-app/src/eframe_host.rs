@@ -279,6 +279,7 @@ pub fn run(args: Args, host: HostInfo, notes: &mut Vec<String>) -> i32 {
             }
             core.set_theme(theme_settings(&args));
             let mut core = prepare_core(core, &args);
+            core.app.bridge.watch_memory();
             if args.dump_ui.is_some() || args.script.is_some() {
                 core.enable_accesskit(&cc.egui_ctx);
             }
