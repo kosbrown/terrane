@@ -158,9 +158,10 @@ impl FilterBar {
     /// Take the keys of the pop-ups. Call it before anything else in the panel reads Escape: a
     /// pop-up closes first, one level for each press.
     pub fn take_keys(&mut self, ui: &mut Ui) {
-        if !self.open || !ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+        if !self.open || !terrane_ui_kit::escape::closes(ui.ctx()) {
             return;
         }
+        ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
         match self.menu.take() {
             Some(f) => self.to_menu = Some(f),
             None => {

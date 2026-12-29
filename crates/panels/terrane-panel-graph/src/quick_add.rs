@@ -123,12 +123,12 @@ pub fn show(ui: &mut Ui, qa: &mut QuickAdd, reg: &Registry, g: &GraphDoc) -> Out
     // a pop-up opened from a menu item this frame must not take that click as a click elsewhere
     let was_open = qa.focused;
     let t = tokens(ui.ctx());
-    let (down, up, enter, esc) = ui.input(|i| {
+    let esc = terrane_ui_kit::escape::closes(ui.ctx());
+    let (down, up, enter) = ui.input(|i| {
         (
             i.key_pressed(Key::ArrowDown),
             i.key_pressed(Key::ArrowUp),
             i.key_pressed(Key::Enter),
-            i.key_pressed(Key::Escape),
         )
     });
     if down && !list.is_empty() {

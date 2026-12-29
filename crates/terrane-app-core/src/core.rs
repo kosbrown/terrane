@@ -1025,6 +1025,10 @@ impl AppCore {
         };
         let mut ids = self.keymap.actions_for(&plain, context(focused));
         ids.extend(self.keymap.actions_for(&chords, context(text_field)));
+        // Escape closes an open menu or popover, and does not also clear the selection
+        if egui::Popup::is_any_open(ctx) {
+            ids.retain(|id| *id != "edit.escape");
+        }
         // a shortcut of a disabled action does nothing, as its greyed-out menu item
         for id in ids {
             if crate::dispatch::is_enabled(&self.app, id) {
@@ -1070,6 +1074,14 @@ impl AppCore {
                 path.set_extension("terrane");
             }
             self.app.queue(Action::SaveTo(path));
+        }
+        // the Escape that closed a window has had its use
+        if terrane_ui_kit::escape::was_used(ctx) {
+            for a in self.app.take_queue() {
+                if !matches!(a, Action::Escape) {
+                    self.app.queue(a);
+                }
+            }
         }
         let before = self.app.clipboard.clone();
         self.app.end_frame();
@@ -2410,6 +2422,68 @@ mod tests {
         let _ = frame(&ctx, &mut core, &gpu);
         assert!(core.app().selection.is_empty());
     }
+
+    /// A window that closes on Escape, or a menu of egui.
+    struct Opened {
+        window: bool,
+        menu: bool,
+    }
+
+    impl Panel for Opened {
+        fn id(&self) -> PanelId {
+            PanelId("opened")
+        }
+        fn title(&self) -> &str {
+            "Opened"
+        }
+        fn slot(&self) -> Slot {
+            Slot::Inspector
+        }
+        fn ui(&mut self, ui: &mut Ui, _cx: &mut AppCtx<'_>) {
+            if self.window && terrane_ui_kit::escape::closes(ui.ctx()) {
+                self.window = false;
+            }
+            let r = ui.button("Menu");
+            let menu = egui::Popup::menu(&r);
+            let menu = match std::mem::take(&mut self.menu) {
+                true => menu.open_memory(Some(egui::SetOpenCommand::Bool(true))),
+                false => menu,
+            };
+            menu.show(|ui| ui.label("Row"));
+        }
+    }
+
+    #[test]
+    fn one_escape_closes_a_window_or_a_menu_and_the_next_clears_the_selection() {
+        for (window, menu) in [(true, false), (false, true)] {
+            let ctx = egui::Context::default();
+            let mut core =
+                AppCore::new(vec![Box::new(Opened { window, menu })], HostInfo::default());
+            for _ in 0..3 {
+                let _ = frame(&ctx, &mut core, &GpuHandles::none());
+            }
+            assert_eq!(egui::Popup::is_any_open(&ctx), menu);
+            core.app_mut()
+                .selection
+                .select(terrane_core::graph::NodeId(7));
+            press(&ctx, &mut core, egui::Key::Escape);
+            assert!(!core.app().selection.is_empty(), "window {window}");
+            assert!(!egui::Popup::is_any_open(&ctx));
+            // the key goes up, or the next press counts as a held key
+            let mut up = input(1600.0, 1000.0);
+            up.events = vec![egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed: false,
+                repeat: false,
+                modifiers: Default::default(),
+            }];
+            let _ = step(&ctx, up, &mut core, &GpuHandles::none());
+            press(&ctx, &mut core, egui::Key::Escape);
+            assert!(core.app().selection.is_empty(), "window {window}");
+        }
+    }
+
     #[test]
     fn a_shortcut_of_a_disabled_action_does_nothing() {
         let ctx = egui::Context::default();

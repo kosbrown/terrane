@@ -100,6 +100,8 @@ All notable changes to Terrane are in this file. The format follows
 
 ### Fixed
 
+- **One press of Esc does one thing.** Esc closed a window or a menu and also cleared the selection
+  of the node. Now it only closes, and the node stays selected.
 - A large graph in which many wires leave the same nodes no longer waits for seconds before each
   preview.
 - **An empty layer slot no longer moves the layers after it.** When you removed the mask of layer
