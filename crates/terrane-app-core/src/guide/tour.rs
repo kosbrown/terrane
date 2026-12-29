@@ -66,6 +66,9 @@ pub struct Tour {
     pub chapters: Vec<Chapter>,
     /// The nodes with small shapes, which you see only from near.
     pub closer: BTreeMap<String, Closer>,
+    /// The output that the view shows, for a node whose main output looks the same before and
+    /// after it: Climate passes the height on, and its map has the rain.
+    pub show: BTreeMap<String, String>,
 }
 
 impl Tour {
@@ -83,6 +86,7 @@ impl Tour {
                 project: String::new(),
                 chapters: Vec::new(),
                 closer: BTreeMap::new(),
+                show: BTreeMap::new(),
             })
         })
     }
@@ -117,6 +121,15 @@ impl Tour {
     /// The step of a node type.
     pub fn index_of(&self, type_id: &str) -> Option<usize> {
         self.nodes().position(|n| n == type_id)
+    }
+
+    /// The output that the view shows for the node `id`: the one of [`Tour::show`], else the main
+    /// output. `None` for a node without an output.
+    pub fn output_of(&self, graph: &GraphDoc, reg: &Registry, id: NodeId) -> Option<PortRef> {
+        let type_id = &graph.nodes.get(&id)?.type_id;
+        let own = self.show.get(type_id).map(String::as_str);
+        let port = own.or_else(|| crate::engine_bridge::output_of(graph, reg, id))?;
+        Some(PortRef::new(id, port))
     }
 
     /// The step of the first node of a chapter.
@@ -325,7 +338,7 @@ mod tests {
 
     fn small() -> Tour {
         Tour::parse(
-            r#"{"version": 1, "project": "p", "closer": {}, "chapters": [
+            r#"{"version": 1, "project": "p", "closer": {}, "show": {}, "chapters": [
                 {"title": "One", "nodes": ["basic.noise", "basic.blur"]},
                 {"title": "Two", "nodes": ["basic.clamp"]},
                 {"title": "Three", "nodes": ["basic.output", "basic.switch"]}]}"#,

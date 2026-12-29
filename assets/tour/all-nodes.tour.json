@@ -171,5 +171,18 @@
       ]
     }
   ],
-  "closer": {}
+  "closer": {
+    "life.fragment_scatter": { "at": [11936, 6288, 828], "height": 700 },
+    "life.rock_scatter": { "at": [11408, 6368, 1182], "height": 700 },
+    "surface.fine_detail": { "at": [12176, 7744, 604], "height": 700 },
+    "surface.rock_joints": { "at": [12384, 2448, 514], "height": 900 }
+  },
+  "show": {
+    "basic.convert": "mask",
+    "climate.climate": "map",
+    "climate.weather_state": "map",
+    "render.camera_view": "color",
+    "water.water_bodies": "water",
+    "water.water_flow": "water"
+  }
 }

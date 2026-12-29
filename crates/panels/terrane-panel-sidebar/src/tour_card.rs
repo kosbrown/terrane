@@ -18,7 +18,7 @@ use terrane_app_core::guide::chains::Chains;
 use terrane_app_core::guide::pages::{self, NodeDocs};
 use terrane_app_core::guide::tour::{self, Tour, TourPlace};
 use terrane_app_core::state::AppState;
-use terrane_core::graph::{GraphDoc, NodeId};
+use terrane_core::graph::{GraphDoc, NodeId, PortRef};
 use terrane_core::project::format::Project;
 use terrane_core::spec::NodeSpec;
 use terrane_panel_graph::model::category_color;
@@ -234,7 +234,8 @@ impl TourHost {
         if let Some((id, _)) = tour::node_of(&app.doc.project.graph, type_id) {
             app.queue(Action::Select(vec![id]));
             app.ui.graph_reveal = Some(id);
-            view(app, id, false);
+            let output = tour_output(self.tour.as_ref(), app, id);
+            view(app, id, output, false);
         }
         let type_id = type_id.to_string();
         if self.place.as_mut().is_some_and(|p| p.show(&type_id)) {
@@ -352,8 +353,8 @@ impl TourHost {
         focus: &mut bool,
     ) {
         let reg = app.registry().clone();
-        let has_output = app.output_port(id).is_some();
-        let before = tour::before(&app.doc.project.graph, &reg, id).filter(|_| has_output);
+        let output = tour_output(self.tour.as_ref(), app, id);
+        let before = tour::before(&app.doc.project.graph, &reg, id).filter(|_| output.is_some());
         let closer = self.tour.as_ref().and_then(|t| t.closer.get(type_id));
         let (Some(run), true) = (self.run.as_mut(), before.is_some() || closer.is_some()) else {
             return;
@@ -364,7 +365,7 @@ impl TourHost {
                 let r = ui.add(Segmented::new(BEFORE_AFTER, &mut at, &[BEFORE, AFTER]));
                 if r.changed() {
                     run.before = at == 0;
-                    view(app, id, run.before);
+                    view(app, id, output, run.before);
                 }
             }
             if let Some(c) = closer
@@ -386,12 +387,19 @@ fn leave_ground(app: &mut AppState, run: &Run) {
     }
 }
 
-/// Show the node `id` in the 3D view, or what comes into it. A node without an output (Output
-/// has one, Color on Write has none) shows what comes in.
-fn view(app: &mut AppState, id: NodeId, before: bool) {
+fn tour_output(tour: Option<&Tour>, app: &AppState, id: NodeId) -> Option<PortRef> {
+    tour?.output_of(&app.doc.project.graph, app.registry(), id)
+}
+
+/// Show the `output` of the node `id` in the 3D view, or what comes into the node. A node
+/// without an output shows what comes in.
+fn view(app: &mut AppState, id: NodeId, output: Option<PortRef>, before: bool) {
     let input = tour::before(&app.doc.project.graph, app.registry(), id);
-    let own = app.output_port(id);
-    let port = if before { input.or(own) } else { own.or(input) };
+    let port = if before {
+        input.or(output)
+    } else {
+        output.or(input)
+    };
     if port.is_some() {
         // a pinned view would hide the step
         app.pinned = None;
