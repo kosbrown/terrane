@@ -24,6 +24,7 @@ use terrane_app_core::dispatch::Forwarded;
 use terrane_app_core::panel::{AppCtx, Panel, PanelId, Slot};
 use terrane_app_core::state::prefs::Prefs;
 use terrane_panel_sidebar::statusbar::SettingsPage;
+use terrane_ui_kit::press::click_pending;
 use terrane_ui_kit::widgets::segmented::Segmented;
 
 use crate::frame::DialogWindow;
@@ -195,7 +196,7 @@ impl Panel for SettingsPanel {
 
     fn tick(&mut self, ctx: &Context, cx: &mut AppCtx<'_>) {
         self.take_actions(cx);
-        if self.gpu.poll(cx) {
+        if !click_pending(ctx) && self.gpu.poll(cx) {
             ctx.request_repaint();
         }
         if self.open {

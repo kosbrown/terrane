@@ -1537,6 +1537,12 @@ impl EngineBridge {
         )
     }
 
+    /// Whether results wait that [`EngineBridge::poll`] did not take yet.
+    pub fn has_waiting_results(&self) -> bool {
+        let session = self.session.as_ref();
+        session.is_some_and(|s| !s.events().is_empty())
+    }
+
     /// Milliseconds from the request to its latest rung (the status bar's preview time).
     pub fn preview_ms(&self) -> Option<f64> {
         self.preview_ms

@@ -26,6 +26,7 @@ use terrane_core::project::format::{Project, autosave_dir, autosave_path};
 use terrane_ui_kit::fonts::TextRole;
 use terrane_ui_kit::hit::{HitEntry, HitExt, HitRegistry, HitRole};
 use terrane_ui_kit::icons::Icon;
+use terrane_ui_kit::press::click_pending;
 use terrane_ui_kit::theme::controls::{self, Button, IconButton, key_cap};
 use terrane_ui_kit::theme::{Theme, ThemeSettings, tokens};
 use terrane_ui_kit::tokens::{Status, Tokens, metrics};
@@ -1007,10 +1008,9 @@ impl AppCore {
     fn begin_frame_a1(&mut self, ctx: &egui::Context, gpu: &GpuHandles) {
         ctx.options_mut(|o| o.zoom_with_keyboard = false);
         self.app.bridge.set_compute(gpu.compute.as_ref());
-        match self.virtual_clock {
-            Some(t) => self.app.frame_at(t),
-            None => self.app.frame(),
-        }
+        let now = self.virtual_clock;
+        let now = now.unwrap_or_else(|| self.app.wall_clock());
+        self.app.frame_with(now, !click_pending(ctx));
         // the appearance prefs (loaded at start-up, with the command line's `--theme` and
         // `--ui-scale` put in by the host, then changed by the keys and Settings) drive the theme
         // (the saved layout in the same prefs does not count)

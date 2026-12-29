@@ -793,18 +793,30 @@ impl AppState {
         self.clock
     }
 
+    /// Seconds since the app started.
+    pub(crate) fn wall_clock(&self) -> f64 {
+        self.epoch.elapsed().as_secs_f64()
+    }
+
     /// Once per frame with the wall clock: see [`AppState::frame_at`].
     pub fn frame(&mut self) {
-        let now = self.epoch.elapsed().as_secs_f64();
-        self.frame_at(now);
+        self.frame_at(self.wall_clock());
     }
 
     /// Once per frame, before the panels: preview events, finished node actions and file jobs,
     /// the autosave timer. `now` is the app clock in seconds (the automation's virtual clock).
     pub fn frame_at(&mut self, now: f64) {
+        self.frame_with(now, true);
+    }
+
+    /// [`AppState::frame_at`]; without `take_results` the finished work waits for a later frame
+    /// ([`terrane_ui_kit::press`]).
+    pub(crate) fn frame_with(&mut self, now: f64, take_results: bool) {
         self.clock = now;
-        self.bridge.poll();
-        crate::dispatch::poll_jobs(self);
+        if take_results {
+            self.bridge.poll();
+            crate::dispatch::poll_jobs(self);
+        }
         if self.io.is_some() || self.doc.is_dirty() {
             let ev = match self.io() {
                 Some(_) => {
