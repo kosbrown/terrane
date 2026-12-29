@@ -66,15 +66,22 @@ pub enum Condition {
         #[serde(rename = "type")]
         type_id: String,
     },
-    /// The primary selection is a node (of this type).
+    /// The primary selection is a node (of this type). A `key` here and below names one node of a
+    /// map graph, where a type can stand two times (see [`Facts::keys`]).
     NodeSelected {
         #[serde(default, rename = "type")]
         type_id: Option<String>,
+        #[serde(default)]
+        key: Option<String>,
     },
+    /// The node of a map graph with this key is bypassed, or it is not.
+    BypassIs { key: String, on: bool },
     /// A node of this type has another value of the parameter than at the baseline.
     ParamChanged {
         #[serde(rename = "type")]
         type_id: String,
+        #[serde(default)]
+        key: Option<String>,
         param: String,
     },
     /// A node of this type has this parameter value: the plain value (`"custom"`, `200.0`,
@@ -83,6 +90,8 @@ pub enum Condition {
     ParamIs {
         #[serde(rename = "type")]
         type_id: String,
+        #[serde(default)]
+        key: Option<String>,
         param: String,
         value: Value,
     },
@@ -97,6 +106,8 @@ pub enum Condition {
     NodeViewed {
         #[serde(default, rename = "type")]
         type_id: Option<String>,
+        #[serde(default)]
+        key: Option<String>,
     },
     /// The 3D view turned or zoomed.
     CameraMoved { how: CameraMove },
@@ -109,10 +120,13 @@ pub enum Condition {
     /// A pane shows this tab.
     TabIs { pane: String, tab: String },
     /// An action ran after the baseline (and did not fail, with `ok`).
+    /// With `finished`, the action of a node with this id ended without an error.
     ActionRan {
         id: String,
         #[serde(default)]
         ok: bool,
+        #[serde(default)]
+        finished: Option<String>,
     },
     /// A build started after the baseline finished without an error.
     BuildFinished,
@@ -135,7 +149,12 @@ pub struct LoggedAction {
     pub id: String,
     /// Done or Started (not refused, failed or not available).
     pub ok: bool,
+    /// The action of a node that finished without an error.
+    pub finished: Option<String>,
 }
+
+/// The action that shows a node in the 3D view.
+const VIEW_NODE: &str = "graph.view_node";
 
 /// One wire of the graph in [`Facts::edges`], by node types and port ids.
 #[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -179,8 +198,15 @@ pub struct Facts {
     /// Values of the watched parameters ([`Condition::watched_params`]), one per node of the
     /// type in id order, keyed by `"<type>/<param>"`.
     pub params: BTreeMap<String, Vec<Value>>,
-    /// The type of the primary selected node.
+    /// The type and the id of the primary selected node.
     pub selected_type: Option<String>,
+    pub selected_node: Option<u64>,
+    /// The nodes of a map graph by their key (`guide::maps::keys`).
+    pub keys: BTreeMap<String, u64>,
+    /// The bypassed nodes.
+    pub bypassed: BTreeSet<u64>,
+    /// A picture, a node action or a build is not ready: a step waits before it goes on.
+    pub calculating: bool,
     /// World rectangle (min x, min y, max x, max y) and height range (low, high).
     pub world: [f64; 6],
     /// The document is in a file and has no unsaved changes.
@@ -219,6 +245,38 @@ impl Facts {
         self.edges.iter().filter(|e| e.matches(from, to)).count()
     }
 
+    /// Whether node `id` is the one that `key` names. A key that this graph does not know names
+    /// each node: the user can have opened another graph.
+    /// An action like this ran after the baseline.
+    fn ran_after(&self, base: Option<&Facts>, like: impl Fn(&LoggedAction) -> bool) -> bool {
+        let after = base.map_or(0, Facts::last_action);
+        self.actions.iter().any(|a| a.seq > after && like(a))
+    }
+
+    fn is_key(&self, id: Option<u64>, key: Option<&String>) -> bool {
+        let want = key.and_then(|k| self.keys.get(k));
+        want.is_none_or(|w| id == Some(*w))
+    }
+
+    /// The values of a watched parameter: of every node of the type, or of the node with `key`.
+    fn values(&self, type_id: &str, param: &str, key: Option<&String>) -> Vec<&Value> {
+        let all = self.params.get(&param_key(type_id, param));
+        let mut values: Vec<&Value> = all.into_iter().flatten().collect();
+        let known = key.is_some_and(|k| self.keys.contains_key(k));
+        if known {
+            // the values are in the order of the nodes of the type
+            let of_type = self.nodes.iter().filter(|(_, t)| t == type_id);
+            let at = of_type
+                .map(|(id, _)| *id)
+                .position(|id| self.is_key(Some(id), key));
+            values = at
+                .and_then(|i| values.get(i).copied())
+                .into_iter()
+                .collect();
+        }
+        values
+    }
+
     /// The highest action sequence number seen (0 when none).
     pub fn last_action(&self) -> u64 {
         self.actions.last().map_or(0, |a| a.seq)
@@ -249,34 +307,53 @@ impl Condition {
             NodeAdded { type_id } => now.count(type_id) > base.map_or(0, |b| b.count(type_id)),
             NodeExists { type_id } => now.count(type_id) > 0,
             NodeMissing { type_id } => now.count(type_id) == 0,
-            NodeSelected { type_id } => match (&now.selected_type, type_id) {
-                (Some(t), Some(want)) => t == want,
-                (selected, None) => selected.is_some(),
-                (None, Some(_)) => false,
-            },
-            ParamChanged { type_id, param } => base.is_some_and(|b| {
-                let key = param_key(type_id, param);
-                now.count(type_id) > 0 && now.params.get(&key) != b.params.get(&key)
+            NodeSelected { type_id, key } => {
+                let of_type = match (&now.selected_type, type_id) {
+                    (Some(t), Some(want)) => t == want,
+                    (selected, None) => selected.is_some(),
+                    (None, Some(_)) => false,
+                };
+                of_type && now.is_key(now.selected_node, key.as_ref())
+            }
+            BypassIs { key, on } => now
+                .keys
+                .get(key)
+                .is_some_and(|id| now.bypassed.contains(id) == *on),
+            ParamChanged {
+                type_id,
+                key,
+                param,
+            } => base.is_some_and(|b| {
+                let of = |f: &Facts| -> Vec<Value> {
+                    let values = f.values(type_id, param, key.as_ref());
+                    values.into_iter().cloned().collect()
+                };
+                now.count(type_id) > 0 && of(now) != of(b)
             }),
             ParamIs {
                 type_id,
+                key,
                 param,
                 value,
             } => now
-                .params
-                .get(&param_key(type_id, param))
-                .is_some_and(|values| values.iter().any(|v| same_value(v.get("v"), value))),
+                .values(type_id, param, key.as_ref())
+                .iter()
+                .any(|v| same_value(v.get("v"), value)),
             EdgeAdded { from, to } => {
                 now.count_edges(from, to) > base.map_or(0, |b| b.count_edges(from, to))
             }
             WorldChanged => base.is_some_and(|b| b.world != now.world),
             DocumentSaved => now.saved,
-            NodeViewed { type_id } => {
-                let changed = base.is_none_or(|b| b.viewed != now.viewed);
+            NodeViewed { type_id, key } => {
+                // a node that is viewed already can be viewed again: the user did the step
+                let again = |a: &LoggedAction| a.id == VIEW_NODE && a.ok;
+                let changed =
+                    base.is_none_or(|b| b.viewed != now.viewed) || now.ran_after(base, again);
                 let of_type = type_id
                     .as_ref()
                     .is_none_or(|t| now.viewed.as_ref().is_some_and(|(_, v)| v == t));
-                changed && now.viewed.is_some() && of_type
+                let id = now.viewed.as_ref().map(|(id, _)| *id);
+                changed && id.is_some() && of_type && now.is_key(id, key.as_ref())
             }
             CameraMoved { how } => match (base.and_then(|b| b.camera), now.camera) {
                 (Some(a), Some(b)) => camera_moved(*how, &a, &b),
@@ -288,12 +365,10 @@ impl Condition {
             }),
             DisplayModeIs { mode } => now.display_mode.as_deref() == Some(mode.as_str()),
             TabIs { pane, tab } => now.tabs.get(pane) == Some(tab),
-            ActionRan { id, ok } => {
-                let after = base.map_or(0, Facts::last_action);
-                now.actions
-                    .iter()
-                    .any(|a| a.seq > after && a.id == *id && (a.ok || !ok))
-            }
+            ActionRan { id, ok, finished } => now.ran_after(base, |a| {
+                let ended = finished.is_none() || a.finished == *finished;
+                a.id == *id && (a.ok || !ok) && ended
+            }),
             BuildFinished => {
                 base.is_none_or(|b| now.builds_started > b.builds_started) && now.build_ok
             }
@@ -325,7 +400,7 @@ impl Condition {
         self.walk()
             .into_iter()
             .filter_map(|c| match c {
-                Condition::ParamChanged { type_id, param }
+                Condition::ParamChanged { type_id, param, .. }
                 | Condition::ParamIs { type_id, param, .. } => {
                     Some((type_id.clone(), param.clone()))
                 }
@@ -427,6 +502,7 @@ mod tests {
         let base = facts();
         let mut now = base.clone();
         let changed = Condition::ParamChanged {
+            key: None,
             type_id: "landform.landform".into(),
             param: "height".into(),
         };
@@ -465,12 +541,68 @@ mod tests {
         now.nodes.push((3, "import.import".into()));
         assert!(!missing.holds(&now, None));
         let selected = Condition::NodeSelected {
+            key: None,
             type_id: Some("landform.landform".into()),
         };
         assert!(!selected.holds(&now, Some(&base)));
         now.selected_type = Some("landform.landform".into());
         assert!(selected.holds(&now, Some(&base)));
-        assert!(Condition::NodeSelected { type_id: None }.holds(&now, None));
+        assert!(
+            Condition::NodeSelected {
+                type_id: None,
+                key: None
+            }
+            .holds(&now, None)
+        );
+    }
+
+    /// A type that stands two times in the graph: only the node with the key counts.
+    #[test]
+    fn a_key_names_one_node_of_a_type() {
+        let mut now = Facts {
+            nodes: vec![(3, "basic.blur".into()), (5, "basic.blur".into())],
+            keys: [("cover".to_string(), 5)].into(),
+            ..Facts::default()
+        };
+        let radius = param_key("basic.blur", "radius");
+        now.params
+            .insert(radius.clone(), vec![json!({"v": 10.0}), json!({"v": 20.0})]);
+        let base = now.clone();
+        let c = |v: Value| parse(v).expect("parses");
+        let selected = c(json!({"kind": "node_selected", "type": "basic.blur", "key": "cover"}));
+        let viewed = c(json!({"kind": "node_viewed", "type": "basic.blur", "key": "cover"}));
+        let changed = c(
+            json!({"kind": "param_changed", "type": "basic.blur", "key": "cover", "param": "radius"}),
+        );
+        let is = c(
+            json!({"kind": "param_is", "type": "basic.blur", "key": "cover",
+                          "param": "radius", "value": 10.0}),
+        );
+        let off = c(json!({"kind": "bypass_is", "key": "cover", "on": true}));
+        let on = c(json!({"kind": "bypass_is", "key": "cover", "on": false}));
+        assert!(!is.holds(&now, None), "10 is the radius of the other one");
+        assert!(on.holds(&now, None) && !off.holds(&now, None));
+        now.selected_type = Some("basic.blur".into());
+        now.selected_node = Some(3);
+        now.viewed = Some((3, "basic.blur".into()));
+        now.bypassed.insert(3);
+        now.params
+            .insert(radius.clone(), vec![json!({"v": 11.0}), json!({"v": 20.0})]);
+        for c in [&selected, &viewed, &changed, &off] {
+            assert!(!c.holds(&now, Some(&base)), "{c:?} for the other one");
+        }
+        now.selected_node = Some(5);
+        now.viewed = Some((5, "basic.blur".into()));
+        now.bypassed.insert(5);
+        now.params
+            .insert(radius, vec![json!({"v": 10.0}), json!({"v": 10.0})]);
+        for c in [&selected, &viewed, &changed, &is, &off] {
+            assert!(c.holds(&now, Some(&base)), "{c:?}");
+        }
+        // another graph has no keys: each node of the type counts, but no bypass
+        now.keys.clear();
+        now.selected_node = Some(3);
+        assert!(selected.holds(&now, Some(&base)) && !off.holds(&now, None));
     }
 
     #[test]
@@ -487,13 +619,22 @@ mod tests {
         assert!(opened.holds(&now, Some(&base)));
         assert!(opened.holds(&now, None));
         let viewed = Condition::NodeViewed {
+            key: None,
             type_id: Some("landform.landform".into()),
         };
         now.viewed = Some((0, "basic.noise".into()));
         assert!(!viewed.holds(&now, Some(&base)), "another type");
         now.viewed = Some((1, "landform.landform".into()));
         assert!(viewed.holds(&now, Some(&base)));
-        assert!(!viewed.holds(&now, Some(&now.clone())), "no change");
+        let before = now.clone();
+        assert!(!viewed.holds(&now, Some(&before)), "no change");
+        now.actions.push(LoggedAction {
+            seq: before.last_action() + 1,
+            id: VIEW_NODE.into(),
+            ok: true,
+            finished: None,
+        });
+        assert!(viewed.holds(&now, Some(&before)), "viewed again");
         assert!(!Condition::WorldChanged.holds(&now, Some(&base)));
         now.world[2] = 8192.0;
         assert!(Condition::WorldChanged.holds(&now, Some(&base)));
@@ -559,12 +700,14 @@ mod tests {
         let ran = Condition::ActionRan {
             id: "edit.undo".into(),
             ok: true,
+            finished: None,
         };
         let mut base2 = base.clone();
         base2.actions.push(LoggedAction {
             seq: 4,
             id: "edit.undo".into(),
             ok: true,
+            finished: None,
         });
         now.actions = base2.actions.clone();
         assert!(!ran.holds(&now, Some(&base2)), "it ran before the step");
@@ -572,14 +715,31 @@ mod tests {
             seq: 5,
             id: "edit.undo".into(),
             ok: false,
+            finished: None,
         });
         assert!(!ran.holds(&now, Some(&base2)), "it failed");
         now.actions.push(LoggedAction {
             seq: 6,
             id: "edit.undo".into(),
             ok: true,
+            finished: None,
         });
         assert!(ran.holds(&now, Some(&base2)));
+        let render = Condition::ActionRan {
+            id: "graph.run_action".into(),
+            ok: true,
+            finished: Some("render".into()),
+        };
+        for (seq, finished) in [(7, None), (8, Some("viewport_sun")), (9, Some("render"))] {
+            now.actions.push(LoggedAction {
+                seq,
+                id: "graph.run_action".into(),
+                ok: true,
+                finished: finished.map(String::from),
+            });
+            let end = finished == Some("render");
+            assert_eq!(render.holds(&now, Some(&base2)), end, "{finished:?}");
+        }
         now.build_ok = true;
         assert!(
             !Condition::BuildFinished.holds(&now, Some(&base)),
@@ -703,6 +863,7 @@ mod tests {
         );
         assert!(c.holds(&now, None), "the second node has it");
         let num = Condition::ParamIs {
+            key: None,
             type_id: "basic.noise".into(),
             param: "amplitude".into(),
             value: json!(300),

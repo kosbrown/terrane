@@ -24,9 +24,9 @@ use crate::new_node_previews;
 use crate::node_actions::{self, ActionRequest, Applied};
 use crate::panel::PanelId;
 use crate::state::document::Document;
-use crate::state::prefs::{PREVIEW_RES_RANGE, UI_SCALE_STEP, clamp_scale};
-use crate::state::{AppState, Confirm, ConfirmThen, FileRequest, IoJob, PANES};
-use crate::wiring;
+use crate::state::prefs::{MissingNodes, PREVIEW_RES_RANGE, UI_SCALE_STEP, clamp_scale};
+use crate::state::{AppState, Combined, Confirm, ConfirmThen, FileRequest, IoJob, PANES};
+use crate::wiring::{self, AddRules, Choice, Wiring};
 
 /// Clipboard format id of copied nodes.
 pub const CLIPBOARD_FORMAT: &str = "terrane.nodes";
@@ -86,13 +86,13 @@ pub fn owner_panel(a: &Action) -> Option<PanelId> {
         Frame | TopView | ToggleProjection | ToggleGlobe | CameraPreset(_) | ToggleLayer(_)
         | ReferenceOverlay | Variations => "viewport",
         Render => "render",
-        AddNodeDialog | LibrarySearch => "sidebar",
+        AddNodeDialog | LibrarySearch | LibraryFilter(_) => "sidebar",
         Build | CancelBuild | BuildPlan | OpenBuildFolder => "build",
         Settings => "settings",
         NodeHelp | NodeReference(_) | Shortcuts | About => "help",
         Welcome => "welcome",
         CheckUpdates => "update",
-        Tutorials | StartLesson { .. } | TutorialStep(_) => "tutorial",
+        Tutorials | StartLesson { .. } | Tour(_) | TutorialStep(_) => "tutorial",
         Import | ImportPath { .. } => "import",
         Generate | GenerateHeightmap(_) | SaveHeightmap | SaveHeightmapTo(_) => "generate",
         Export | ExportColorImage | ExportColorImageTo(_) => {
@@ -138,6 +138,10 @@ pub fn is_enabled(state: &AppState, id: &str) -> bool {
         "edit.paste" => state.clipboard.is_some(),
         "edit.select_all" => !state.doc.project.graph.nodes.is_empty(),
         "graph.pin" => has_sel || state.pinned.is_some(),
+        "graph.add_missing" => state.selection.primary().is_some_and(|n| {
+            let w = Wiring::new(&state.doc.project.graph, state.registry());
+            !w.needs(n).is_empty()
+        }),
         "file.revert" => state.doc.path.is_some() && state.doc.is_dirty(),
         "build.cancel" => state.bridge.build_running(),
         // The Globe view does not wrap the Flat 2D map (the viewport says why).
@@ -491,8 +495,10 @@ fn view_action(state: &mut AppState, action: Action) -> Routed {
 fn graph_action(state: &mut AppState, action: Action) -> Routed {
     use Action::*;
     Routed::Handled(match action {
-        InsertNode { type_id, pos } => insert_node(state, &type_id, pos),
+        InsertNode { type_id, pos } => insert_node(state, &type_id, pos, false),
+        InsertComplete { type_id, pos } => insert_node(state, &type_id, pos, true),
         ConnectTypes { from, to, add_to } => connect_types(state, &from, &to, add_to),
+        AddMissing => add_missing(state),
         ToggleBypass => edit_selected_nodes(state, "Bypass", |id, n| {
             vec![Edit::SetBypass {
                 node: id,
@@ -554,7 +560,18 @@ fn graph_action(state: &mut AppState, action: Action) -> Routed {
             Outcome::Done
         }
         Connect(e) => connect(state, e),
-        Disconnect(e) => tx_outcome(state, Transaction::single(Edit::Disconnect(e))),
+        Combine {
+            from,
+            to,
+            moved,
+            choice,
+        } => combine(state, from, to, moved, choice),
+        Disconnect(e) => {
+            let label = Edit::Disconnect(e.clone()).label();
+            let mut ops = vec![GraphOp::Disconnect(e)];
+            wiring::clean_up(&state.doc.project.graph, state.registry(), &mut ops);
+            tx_outcome(state, graph_tx(label, ops))
+        }
         MoveNodes { moves, drag } => {
             gesture_tx(state, Transaction::single(Edit::MoveNodes(moves)), drag)
         }
@@ -753,7 +770,10 @@ pub fn poll_jobs(state: &mut AppState) {
         };
         let job = state.jobs.remove(i);
         match r {
-            Ok(result) => apply_action_result(state, job.node, &job.label, result),
+            Ok(result) => {
+                apply_action_result(state, job.node, &job.label, result);
+                state.action_log.record_finished(job.action);
+            }
             Err(e) => state.toast(Status::Error, format!("{}: {e}", job.label)),
         }
     }
@@ -922,6 +942,69 @@ fn run_node_action(
     }
 }
 
+fn graph_tx(label: impl Into<String>, ops: Vec<GraphOp>) -> Transaction {
+    Transaction::new(label).with(Edit::Graph(GraphPatch { ops }))
+}
+
+/// `graph.combine`: a wire onto an input as a drop on the graph makes it ([`wiring::move_plan`]),
+/// in one undo step. After a drop on a wired input the user can take the other choice: the same
+/// action again, before any other edit, takes the place of the first one, so that Undo still
+/// gives the graph before the drop.
+fn combine(
+    state: &mut AppState,
+    from: PortRef,
+    to: PortRef,
+    moved: Option<Edge>,
+    choice: Choice,
+) -> Outcome {
+    let revision = state.doc.revision();
+    let last = state.ui.combined.take();
+    let last = last.filter(|c| c.revision == revision && c.from == from && c.to == to);
+    if let Some(last) = &last {
+        if choice != Choice::Auto && last.replaced == (choice == Choice::Replace) {
+            state.ui.combined = Some(last.clone());
+            return Outcome::Done;
+        }
+        if let Err(e) = state.history.undo(&mut state.doc) {
+            return Outcome::Failed(format!("Undo failed: {e}"));
+        }
+    }
+    let swap = last.is_some();
+    let moved = last.map_or(moved, |c| c.moved);
+    let lesson = choice == Choice::Auto && state.ui.lesson_waits_for(&to);
+    let choice = if lesson { Choice::Replace } else { choice };
+    let g = &state.doc.project.graph;
+    let plan = wiring::move_plan(g, state.registry(), &from, &to, moved.as_ref(), choice);
+    let mut plan = match plan {
+        Ok(p) => p,
+        Err(e) => {
+            if swap {
+                // the first choice stays
+                let _ = state.history.redo(&mut state.doc);
+            }
+            return Outcome::Refused(e);
+        }
+    };
+    state.history.seal();
+    let tx = graph_tx(plan.label(), std::mem::take(&mut plan.ops));
+    let outcome = tx_outcome(state, tx);
+    if outcome == Outcome::Done && plan.outcome != wiring::Outcome::Free {
+        state.selection.select(plan.node);
+        // the card and the choice under it come into view
+        let new = plan.converted.into_iter().collect();
+        state.ui.reveal_nodes(plan.node, new);
+        state.ui.combined = plan.other.then(|| Combined {
+            from,
+            to,
+            moved,
+            replaced: plan.outcome == wiring::Outcome::Replaced,
+            node: plan.node,
+            revision: state.doc.revision(),
+        });
+    }
+    outcome
+}
+
 fn connect(state: &mut AppState, e: Edge) -> Outcome {
     let g = &state.doc.project.graph;
     if g.would_create_cycle(e.from.node, e.to.node) {
@@ -944,7 +1027,14 @@ fn connect(state: &mut AppState, e: Edge) -> Outcome {
     tx_outcome(state, tx)
 }
 
-fn insert_node(state: &mut AppState, type_id: &str, pos: Option<[f32; 2]>) -> Outcome {
+/// `graph.insert`: add a node without a wire. With `complete` the nodes that it needs come in the
+/// same undo step, as with [`MissingNodes::Always`].
+fn insert_node(
+    state: &mut AppState,
+    type_id: &str,
+    pos: Option<[f32; 2]>,
+    complete: bool,
+) -> Outcome {
     let Some(spec) = state.registry().spec(type_id) else {
         return Outcome::Refused(format!("The node type `{type_id}` is not installed."));
     };
@@ -966,13 +1056,32 @@ fn insert_node(state: &mut AppState, type_id: &str, pos: Option<[f32; 2]>) -> Ou
     let id = NodeId(g.next_id);
     let mut node = NodeDoc::new(spec.type_id);
     node.pos = pos;
-    let tx = Transaction::new(format!("Add {}", spec.label)).with(Edit::AddNode { id, node });
+    let more = if complete {
+        let rules = AddRules {
+            mode: MissingNodes::Always,
+            ..AddRules::of(state)
+        };
+        let reg = state.registry();
+        let patch = wiring::add_patch(id, node.clone(), None);
+        wiring::complete(g, reg, &patch, id, &[], &rules)
+    } else {
+        wiring::Completion::default()
+    };
+    let label = wiring::add_label(spec.label, &more.added());
+    let mut tx = Transaction::new(label).with(Edit::AddNode { id, node });
+    let ops: Vec<GraphOp> = more.ops().collect();
+    if !ops.is_empty() {
+        tx.push(Edit::Graph(GraphPatch { ops }));
+    }
     let outcome = commit_with_previews(state, tx);
     if outcome == Outcome::Done {
+        if let Some(text) = more.message.clone() {
+            state.toast(Status::Info, text);
+        }
         state.selection.select(id);
         state.prefs.push_recent_node(spec.type_id);
         // a card with its preview is tall: pan the graph so the new card is in view
-        state.ui.graph_reveal = Some(id);
+        state.ui.reveal_nodes(id, more.added());
     }
     outcome
 }
@@ -1031,9 +1140,7 @@ fn connect_types(state: &mut AppState, from: &TypePort, to: &TypePort, add_to: b
             while g.nodes.values().any(|n| taken(node.pos, n)) {
                 node.pos[1] += ADD_TO_GAP[1];
             }
-            added = Some(node.clone());
-            tx =
-                Transaction::new(format!("Add {}", to_spec.label)).with(Edit::AddNode { id, node });
+            added = Some(node);
             id
         }
         None => return Outcome::Refused(format!("There is no {} node.", to_spec.label)),
@@ -1051,16 +1158,25 @@ fn connect_types(state: &mut AppState, from: &TypePort, to: &TypePort, add_to: b
         to: PortRef::new(to_id, &to.port),
         slot,
     };
-    tx.push(Edit::Connect(wire.clone()));
     let is_new = added.is_some();
+    if let Some(node) = &mut added {
+        wiring::start_values(node, &wire);
+        tx = Transaction::new(format!("Add {}", to_spec.label)).with(Edit::AddNode {
+            id: to_id,
+            node: node.clone(),
+        });
+    }
+    tx.push(Edit::Connect(wire.clone()));
     let mut message = None;
     if let Some(node) = added.filter(|_| !state.ui.lesson_running) {
         let patch = wiring::add_patch(to_id, node, Some(&wire));
-        let (wires, text) = wiring::complete(g, &reg, &patch, to_id, &[from_id]);
-        for e in wires {
+        // a script names each node, so no other node comes with it
+        let rules = AddRules::wires_only(state.doc.project.world.rect);
+        let more = wiring::complete(g, &reg, &patch, to_id, &[from_id], &rules);
+        for e in more.wires {
             tx.push(Edit::Connect(e));
         }
-        message = text;
+        message = more.message;
     }
     let outcome = tx_outcome(state, tx);
     if is_new && outcome == Outcome::Done {
@@ -1072,18 +1188,62 @@ fn connect_types(state: &mut AppState, from: &TypePort, to: &TypePort, add_to: b
     outcome
 }
 
-fn delete_nodes(state: &mut AppState, ids: Vec<NodeId>, label: &str) -> Outcome {
-    let mut tx = Transaction::new(label);
-    for id in ids {
-        if state.doc.has_node(id) {
-            tx.push(Edit::RemoveNode { id });
+/// `graph.add_missing`: the nodes and wires of [`Wiring::missing_plan`] for the selected node, in
+/// one undo step. The node stays selected.
+fn add_missing(state: &mut AppState) -> Outcome {
+    let reg = state.registry().clone();
+    let Some(node) = state.selection.primary() else {
+        return Outcome::Refused("Select a node in the graph first.".into());
+    };
+    let g = &state.doc.project.graph;
+    let world = state.doc.project.world.rect;
+    let Some(plan) = Wiring::new(g, &reg).missing_plan(node, &[], world) else {
+        return Outcome::Done;
+    };
+    if plan.is_empty() && plan.unclear.is_empty() {
+        return Outcome::Refused("No node can supply this input. Connect it yourself.".into());
+    }
+    let nodes = wiring::placed_nodes(g, &reg, node, &plan);
+    let added: Vec<NodeId> = nodes.iter().map(|(id, _)| *id).collect();
+    let mut tx = Transaction::new("Add missing nodes");
+    let mut after = g.clone();
+    for (id, doc) in nodes {
+        after.nodes.insert(id, doc.clone());
+        tx.push(Edit::AddNode { id, node: doc });
+    }
+    for e in &plan.wires {
+        after.edges.push(e.clone());
+        tx.push(Edit::Connect(e.clone()));
+    }
+    // nothing to add or to connect: the user asked, so the message is the answer
+    let line = AddRules::of(state).line && !tx.is_empty();
+    let message = wiring::missing_message(&after, &reg, node, &plan, line);
+    let outcome = if tx.is_empty() {
+        Outcome::Done
+    } else {
+        state.history.seal();
+        tx_outcome(state, tx)
+    };
+    if outcome == Outcome::Done {
+        if !added.is_empty() {
+            state.ui.reveal_nodes(node, added);
+        }
+        if let Some(text) = message {
+            state.toast(Status::Info, text);
         }
     }
-    if tx.is_empty() {
+    outcome
+}
+
+fn delete_nodes(state: &mut AppState, ids: Vec<NodeId>, label: &str) -> Outcome {
+    let there = ids.into_iter().filter(|id| state.doc.has_node(*id));
+    let mut ops: Vec<GraphOp> = there.map(|id| GraphOp::RemoveNode { id }).collect();
+    if ops.is_empty() {
         return Outcome::Done;
     }
+    wiring::clean_up(&state.doc.project.graph, state.registry(), &mut ops);
     state.history.seal();
-    tx_outcome(state, tx)
+    tx_outcome(state, graph_tx(label, ops))
 }
 
 /// The selected nodes and the wires between them as clipboard JSON.
@@ -1231,6 +1391,134 @@ mod tests {
         }
     }
 
+    /// A second color on an input keeps both; the other choice takes the place of the first one
+    /// in the same undo step.
+    #[test]
+    fn combine_swaps_in_one_undo_step() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let mut r = Registry::new();
+        terrane_nodes::register_all(&mut r);
+        let mut s = AppState::new(Arc::new(r)).with_config_dir(Some(dir.path().join("config")));
+        let [a, b, out] =
+            ["color.palette_map", "color.palette_map", "basic.output"].map(|t| insert(&mut s, t));
+        let first = wire_ports(a, "color", out, "color");
+        assert_eq!(dispatch(&mut s, Action::Connect(first)), Outcome::Done);
+        let graph = |s: &AppState| {
+            (
+                s.doc.project.graph.nodes.clone(),
+                s.doc.project.graph.edges.clone(),
+            )
+        };
+        let (before, steps) = (graph(&s), s.history.len());
+        let combine = |s: &mut AppState, choice: &str| {
+            let args = json!({"from": {"node": b.0, "port": "color"},
+                "to": {"node": out.0, "port": "color"}, "choice": choice});
+            dispatch(s, Action::from_id("graph.combine", &args).expect("parses"))
+        };
+        assert_eq!(combine(&mut s, "auto"), Outcome::Done);
+        assert_eq!(s.doc.project.graph.nodes.len(), 4);
+        let new = s.selection.primary().expect("the new node is selected");
+        let last = s.ui.combined.clone().expect("the bar");
+        assert_eq!((last.node, last.replaced), (new, false));
+        assert_eq!(s.ui.graph_reveal, Some(new));
+        assert_eq!(s.history.undo_label(), Some("Combine"));
+
+        // what is there already changes nothing
+        let there = graph(&s);
+        assert_eq!(combine(&mut s, "combine"), Outcome::Done);
+        assert_eq!((graph(&s), s.history.len()), (there, steps + 1));
+        // the swap, and back
+        for (choice, nodes, replaced) in [
+            ("replace", 3, true),
+            ("combine", 4, false),
+            ("replace", 3, true),
+        ] {
+            assert_eq!(combine(&mut s, choice), Outcome::Done);
+            assert_eq!(s.doc.project.graph.nodes.len(), nodes);
+            assert_eq!(s.history.len(), steps + 1);
+            assert_eq!(s.ui.combined.as_ref().map(|c| c.replaced), Some(replaced));
+        }
+        assert_eq!(s.selection.primary(), Some(out));
+        assert_eq!(
+            s.doc.project.graph.edges,
+            [wire_ports(b, "color", out, "color")]
+        );
+        assert_eq!(s.history.undo_label(), Some("Replace"));
+        dispatch(&mut s, Action::Undo);
+        assert_eq!(graph(&s), before);
+
+        // after another edit the same drop is a new step
+        combine(&mut s, "auto");
+        dispatch(&mut s, Action::ToggleBypass);
+        assert!(
+            s.ui.combined
+                .is_some_and(|c| c.revision != s.doc.revision())
+        );
+    }
+
+    #[test]
+    fn a_drop_replaces_when_the_lesson_waits_for_it() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let mut r = Registry::new();
+        terrane_nodes::register_all(&mut r);
+        let mut s = AppState::new(Arc::new(r)).with_config_dir(Some(dir.path().join("config")));
+        let [a, b, out] =
+            ["basic.noise", "landform.landform", "basic.output"].map(|t| insert(&mut s, t));
+        dispatch(&mut s, Action::Connect(wire(a, out)));
+        s.ui.lesson_running = true;
+        let drop = |s: &mut AppState| {
+            let combine = Action::Combine {
+                from: PortRef::new(b, "height"),
+                to: PortRef::new(out, "height"),
+                moved: None,
+                choice: Choice::Auto,
+            };
+            assert_eq!(dispatch(s, combine), Outcome::Done);
+            s.doc.project.graph.nodes.len()
+        };
+        assert_eq!(drop(&mut s), 4, "the step waits for something else");
+        dispatch(&mut s, Action::Undo);
+        s.ui.graph_ports = vec![(out, "in:height".into())];
+        assert_eq!(drop(&mut s), 3);
+        assert_eq!(s.doc.project.graph.edges, [wire(b, out)]);
+    }
+
+    /// A deleted source takes the node between it and the input with it, in one undo step.
+    #[test]
+    fn delete_and_disconnect_clean_up() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let mut r = Registry::new();
+        terrane_nodes::register_all(&mut r);
+        let mut s = AppState::new(Arc::new(r)).with_config_dir(Some(dir.path().join("config")));
+        let [a, b, out] =
+            ["basic.noise", "landform.landform", "basic.output"].map(|t| insert(&mut s, t));
+        dispatch(&mut s, Action::Connect(wire(a, out)));
+        let combine = Action::Combine {
+            from: PortRef::new(b, "height"),
+            to: PortRef::new(out, "height"),
+            moved: None,
+            choice: Choice::Auto,
+        };
+        dispatch(&mut s, combine);
+        let stack = s.selection.primary().expect("the new node");
+        let there = s.doc.project.graph.edges.clone();
+        for action in [
+            Action::DeleteNodes(vec![b]),
+            Action::Disconnect(wire_ports(b, "height", stack, "layers")),
+        ] {
+            assert_eq!(dispatch(&mut s, action), Outcome::Done);
+            assert_eq!(s.doc.project.graph.edges, [wire(a, out)]);
+            assert!(!s.doc.has_node(stack));
+            dispatch(&mut s, Action::Undo);
+            let mut edges = s.doc.project.graph.edges.clone();
+            let mut want = there.clone();
+            for v in [&mut edges, &mut want] {
+                v.sort_by_key(|e| (e.to.clone(), e.slot));
+            }
+            assert_eq!(edges, want);
+        }
+    }
+
     #[test]
     fn connect_types_wires_the_first_nodes_and_can_add_the_target() {
         let dir = tempfile::tempdir().expect("tmp");
@@ -1342,6 +1630,58 @@ mod tests {
                 "{added} at {p:?} is clear of the other cards"
             );
         }
+    }
+
+    #[test]
+    fn add_missing_makes_the_selected_node_complete_in_one_undo_step() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let mut r = Registry::new();
+        terrane_nodes::register_all(&mut r);
+        let mut s = AppState::new(Arc::new(r)).with_config_dir(Some(dir.path().join("config")));
+        assert!(!is_enabled(&s, "graph.add_missing"), "no node");
+        let tint = insert(&mut s, "color.water_tint");
+        assert!(is_enabled(&s, "graph.add_missing"));
+        let before = s.doc.project.clone();
+
+        assert_eq!(dispatch(&mut s, Action::AddMissing), Outcome::Done);
+        let g = &s.doc.project.graph;
+        let types: Vec<&str> = g.nodes.values().map(|n| n.type_id.as_str()).collect();
+        for t in [
+            "color.palette_map",
+            "water.water_bodies",
+            "landform.landform",
+        ] {
+            assert!(types.contains(&t), "{types:?}");
+        }
+        assert_eq!(g.check(s.registry()), [], "a complete graph");
+        assert_eq!(s.selection.primary(), Some(tint));
+        assert!(!is_enabled(&s, "graph.add_missing"), "it needs nothing");
+        let toast = s.pending_toasts().last().expect("a message").1.clone();
+        assert!(toast.starts_with("Added: Landform"), "{toast}");
+
+        assert_eq!(dispatch(&mut s, Action::Undo), Outcome::Done);
+        assert_eq!(s.doc.project.graph.nodes, before.graph.nodes);
+        assert_eq!(s.doc.project.graph.edges, before.graph.edges);
+    }
+
+    #[test]
+    fn add_missing_says_which_input_the_user_must_connect() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let mut r = Registry::new();
+        terrane_nodes::register_all(&mut r);
+        let mut s = AppState::new(Arc::new(r)).with_config_dir(Some(dir.path().join("config")));
+        assert_eq!(
+            dispatch(&mut s, Action::AddMissing),
+            Outcome::Refused("Select a node in the graph first.".into())
+        );
+        insert(&mut s, "path.path");
+        insert(&mut s, "path.path");
+        insert(&mut s, "path.region_mask");
+        let (undo, revision) = (s.history.can_undo(), s.doc.revision());
+        assert_eq!(dispatch(&mut s, Action::AddMissing), Outcome::Done);
+        assert_eq!((s.history.can_undo(), s.doc.revision()), (undo, revision));
+        let toast = s.pending_toasts().last().expect("a message").1.clone();
+        assert_eq!(toast, "Not connected: Path.");
     }
 
     /// Lesson 4 wires Landform and Noise into the one Layers input of Layer Stack.

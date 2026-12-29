@@ -247,9 +247,9 @@ impl StyleChain {
     }
 
     /// Give a full mask to every Color Layers layer that has no mask below a layer that has
-    /// one. The engine gives a node the sources of a variadic input in slot order without the
-    /// empty slots, so without this the masks of the upper layers move down to the lower
-    /// layers. One Constant node (mask 1) feeds all the empty slots of the chain.
+    /// one. Since version 1.1.3 an empty mask slot is a full mask for the engine too. The masks
+    /// stay in the file for version 1.1.2 and older, where the masks of the upper layers moved
+    /// down into the empty slots. One Constant node (mask 1) feeds all the empty slots of the chain.
     pub fn fill_mask_gaps(&mut self) {
         let targets: BTreeSet<usize> = self
             .wires

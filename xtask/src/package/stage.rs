@@ -3,7 +3,7 @@
 //! ```text
 //! terrane-<version>-linux-<arch>/
 //!   bin/terrane, bin/terrane-app          the CLI and the app (debug info stripped)
-//!   assets/templates/, assets/examples/   share data read at run time
+//!   assets/templates/, examples/, tour/   share data read at run time
 //!   share/applications/terrane.desktop    menu entry (install.sh writes the absolute path)
 //!   share/icons/hicolor/scalable/apps/terrane.svg
 //!   docs/gpu-benchmark.md                 how to measure a GPU (docs/perf/gpu/README.md)
@@ -12,8 +12,8 @@
 //!   install.sh, README.md, LICENSE, THIRD-PARTY.md
 //! ```
 //!
-//! The app finds `assets/templates` by walking up from its own executable (or through
-//! `TERRANE_ASSETS`), so `assets/` sits next to `bin/`. Fonts, icons, palettes and presets are
+//! The app finds `assets/templates`, `assets/examples` and `assets/tour` by walking up from its
+//! own executable (or through `TERRANE_ASSETS`), so `assets/` sits next to `bin/`. Fonts, icons, palettes and presets are
 //! compiled into the binaries and are not copied.
 //!
 //! The archive is reproducible: entries sorted by name, owner 0, one fixed modification time
@@ -27,7 +27,7 @@ use std::process::Command;
 pub const BINARIES: &[&str] = &["terrane", "terrane-app"];
 
 /// Asset folders copied as they are (relative to the workspace root and to the package).
-const ASSET_DIRS: &[&str] = &["assets/templates", "assets/examples"];
+const ASSET_DIRS: &[&str] = &["assets/templates", "assets/examples", "assets/tour"];
 
 /// Files copied from the workspace: (source, place in the package).
 const COPIED_FILES: &[(&str, &str)] = &[
@@ -222,6 +222,8 @@ mod tests {
         let stage = dir.path().join("out").join(package_name("0.1.0", "x86_64"));
         fill(dir.path(), &bin, &stage).unwrap();
         assert!(stage.join("assets/templates/sub/a.terrane").is_file());
+        // the tour of all nodes opens its project from here
+        assert!(stage.join("assets/tour/sub/a.terrane").is_file());
         assert!(stage.join("share/applications/terrane.desktop").is_file());
         let mode = fs::metadata(stage.join("bin/terrane-app"))
             .unwrap()

@@ -369,10 +369,24 @@ pub(crate) fn button_at(
     );
 }
 
-fn paint_button(
+/// Paint a button of `kind` on the target `resp` and register it; the rest as [`button_at`].
+pub(crate) fn paint_button(
     ui: &Ui,
     resp: &egui::Response,
     galley: Arc<Galley>,
+    name: &str,
+    value: &str,
+    kind: ButtonKind,
+    paint_h: f32,
+) {
+    paint_button_at(ui, resp, (galley, 0.0), name, value, kind, paint_h);
+}
+
+/// [`paint_button`] with the text moved right from the middle by the second number.
+pub(crate) fn paint_button_at(
+    ui: &Ui,
+    resp: &egui::Response,
+    (galley, right): (Arc<Galley>, f32),
     name: &str,
     value: &str,
     kind: ButtonKind,
@@ -401,7 +415,7 @@ fn paint_button(
         );
     }
     p.galley(
-        body.center() - galley.size() * 0.5,
+        body.center() - galley.size() * 0.5 + vec2(right, 0.0),
         galley,
         Color32::PLACEHOLDER,
     );

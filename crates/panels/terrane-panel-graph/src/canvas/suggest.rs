@@ -17,6 +17,8 @@ use terrane_core::graph::{Edge, GraphDoc, NodeDoc, NodeId, PortRef, links};
 use terrane_core::registry::Registry;
 use terrane_ui_kit::tokens::{Tokens, metrics};
 
+use super::combine::{self, CombineInput};
+use super::missing::{Missing, MissingKey};
 use super::{Gesture, GraphPanel, MIN_CHROME_ZOOM, PORT_HIT};
 use crate::card_preview::PreviewModes;
 use crate::hints::{self, StartPick};
@@ -66,8 +68,32 @@ pub(super) struct Shown {
     ghosts: OnceCell<Vec<Ghost>>,
 }
 
+/// Ghosts for `wires` (each with its key), with their paths. They come from the function of the
+/// real wires, so they go around the cards too; that function also keeps them apart.
+pub(super) fn ghosts_of(
+    wires: Vec<(String, Edge)>,
+    geo: &Geometry<'_>,
+    reg: &Registry,
+) -> Vec<Ghost> {
+    let edges: Vec<Edge> = wires.iter().map(|(_, e)| e.clone()).collect();
+    let routes = route::routes(geo, &edges);
+    wires
+        .into_iter()
+        .zip(routes)
+        .filter_map(|((key, e), route)| {
+            Some(Ghost {
+                key,
+                kind: ops::port_kind(geo.graph(), reg, &e.from, Side::Out)?,
+                from: e.from,
+                to: e.to,
+                route: route?,
+            })
+        })
+        .collect()
+}
+
 impl Shown {
-    fn of(groups: Vec<Group>) -> Rc<Self> {
+    pub(super) fn of(groups: Vec<Group>) -> Rc<Self> {
         Rc::new(Self {
             groups,
             ghosts: OnceCell::new(),
@@ -78,8 +104,7 @@ impl Shown {
         self.groups.iter().flat_map(|g| &g.entries)
     }
 
-    /// The wires that are suggested. Their paths come from the function of the real wires, so
-    /// they go around the cards too; that function also keeps them apart from each other.
+    /// The wires that are suggested.
     pub(super) fn ghosts(&self, geo: &Geometry<'_>, reg: &Registry) -> &[Ghost] {
         self.ghosts.get_or_init(|| {
             let wires: Vec<(String, Edge)> = self
@@ -94,21 +119,7 @@ impl Shown {
                     Some((s.key(), e))
                 })
                 .collect();
-            let edges: Vec<Edge> = wires.iter().map(|(_, e)| e.clone()).collect();
-            let routes = route::routes(geo, &edges);
-            wires
-                .into_iter()
-                .zip(routes)
-                .filter_map(|((key, e), route)| {
-                    Some(Ghost {
-                        key,
-                        kind: ops::port_kind(geo.graph(), reg, &e.from, Side::Out)?,
-                        from: e.from,
-                        to: e.to,
-                        route: route?,
-                    })
-                })
-                .collect()
+            ghosts_of(wires, geo, reg)
         })
     }
 }
@@ -163,6 +174,13 @@ pub(super) struct Suggest {
     /// The key of the chip under the pointer (or with the focus) in the last frame, and the
     /// other card of its wire.
     chip: Option<(String, Option<NodeId>)>,
+    /// What the selected node still needs.
+    pub(super) missing: Option<(MissingKey, Rc<Missing>)>,
+    /// The pointer (or the focus) was on the button that adds the missing nodes in the last
+    /// frame.
+    pub(super) on_button: bool,
+    /// The inputs of a node that can combine, for the card menu.
+    combine: HashMap<NodeId, Rc<Vec<CombineInput>>>,
     /// How many times suggestions were made (for the performance test).
     made: u64,
 }
@@ -194,6 +212,8 @@ impl Suggest {
         }
         self.nodes.clear();
         self.ports.clear();
+        self.combine.clear();
+        self.missing = None;
         self.seen = Some(Seen {
             document,
             nodes: g
@@ -223,6 +243,22 @@ impl Suggest {
             .or_insert_with(|| {
                 *made += 1;
                 Shown::of(Wiring::new(g, reg).suggestions(id, lesson))
+            })
+            .clone()
+    }
+
+    pub(super) fn combine_of(
+        &mut self,
+        g: &GraphDoc,
+        reg: &Registry,
+        id: NodeId,
+    ) -> Rc<Vec<CombineInput>> {
+        let made = &mut self.made;
+        self.combine
+            .entry(id)
+            .or_insert_with(|| {
+                *made += 1;
+                Rc::new(wiring::combine_inputs(g, reg, id))
             })
             .clone()
     }
@@ -277,23 +313,36 @@ impl GraphPanel {
         (ctx.layer_id_at(p) == Some(suggest_area::layer())).then_some(p)
     }
 
-    /// Whether suggestions can show: the hints are on, names can be read, and no gesture, pop-up
-    /// or field is open.
-    fn hints_ready(&self, app: &AppState) -> bool {
-        app.prefs.ui.graph_hints
-            && matches!(self.gesture, Gesture::None)
+    /// Whether something can show under the card: no gesture, pop-up or field is open.
+    fn area_ready(&self) -> bool {
+        matches!(self.gesture, Gesture::None)
             && self.quick_add.is_none()
             && self.note_editor.is_none()
             && self.renaming.is_none()
     }
 
     /// The one selected node.
-    fn sole_selected(app: &AppState) -> Option<NodeId> {
+    pub(super) fn sole_selected(app: &AppState) -> Option<NodeId> {
         let sel = app.selection.nodes();
         (sel.len() == 1).then(|| sel.first().copied()).flatten()
     }
 
-    /// The suggestions of node `id`, for the area and the card menu; none with the hints off.
+    /// The suggestions of node `id`, for the area and the card menu. When two nodes are equally
+    /// good for an input that it needs, the choice comes first, also with the hints off.
+    pub(super) fn area_suggestions(
+        &mut self,
+        app: &AppState,
+        reg: &Registry,
+        id: NodeId,
+    ) -> Rc<Shown> {
+        let missing = self.missing_of(app, reg, id);
+        match missing.and_then(|m| m.shown.clone()) {
+            Some(shown) => shown,
+            None => self.node_suggestions(app, reg, id),
+        }
+    }
+
+    /// The suggestions of the graph hints for node `id`; none with the hints off.
     pub(super) fn node_suggestions(
         &mut self,
         app: &AppState,
@@ -318,15 +367,20 @@ impl GraphPanel {
     /// The suggestions whose ghost wires show in this frame: those of the port under the pointer,
     /// else those of the selected node. A lesson shows none: it has marks of its own.
     pub(super) fn ghost_source(&mut self, app: &AppState, reg: &Registry) -> Option<Rc<Shown>> {
-        if !self.hints_ready(app) || !self.view.show_text() || app.ui.lesson_running {
+        if !self.area_ready() || !self.view.show_text() || app.ui.lesson_running {
             return None;
         }
         let g = &app.doc.project.graph;
-        if let Some((side, port)) = self.suggest.port.clone() {
+        if let Some((side, port)) = self
+            .suggest
+            .port
+            .clone()
+            .filter(|_| app.prefs.ui.graph_hints)
+        {
             return Some(self.suggest.of_port(g, reg, side, &port));
         }
         let id = Self::sole_selected(app)?;
-        Some(self.node_suggestions(app, reg, id))
+        Some(self.area_suggestions(app, reg, id))
     }
 
     /// The ghost wires, under the cards: dotted, so that they look different from the dashes of a
@@ -407,14 +461,19 @@ impl GraphPanel {
     /// The Start here card on an empty graph and the suggestions under the selected card.
     pub(super) fn hints_ui(&mut self, ui: &Ui, rect: Rect, app: &mut AppState, reg: &Registry) {
         let hovered_before = self.suggest.chip.take();
+        let button_before = std::mem::take(&mut self.suggest.on_button);
         self.hints.start_card = false;
         self.hints.connect.clear();
         self.hints.chips.clear();
         self.hints.connect_chips.clear();
         self.hints.place = None;
-        if self.hints_ready(app) {
+        self.hints.missing = None;
+        self.combine.bar = false;
+        if self.area_ready() {
             if app.doc.project.graph.nodes.is_empty() {
-                self.start_card(ui, rect, app, reg);
+                if app.prefs.ui.graph_hints {
+                    self.start_card(ui, rect, app, reg);
+                }
             } else if let Some(n) = Self::sole_selected(app)
                 && self.view.show_text()
             {
@@ -422,7 +481,7 @@ impl GraphPanel {
             }
         }
         // the ghost and the outline of the chip are drawn before the chips are
-        if self.suggest.chip != hovered_before {
+        if self.suggest.chip != hovered_before || self.suggest.on_button != button_before {
             ui.ctx().request_repaint();
         }
     }
@@ -447,20 +506,25 @@ impl GraphPanel {
         reg: &Registry,
         n: NodeId,
     ) {
-        let shown = self.node_suggestions(app, reg, n);
+        let lines = self.lines_of(app, reg, n);
+        let shown = self.area_suggestions(app, reg, n);
         let wires = shown.entries().filter(|s| s.wire().is_some());
         self.hints.connect = wires.map(Suggestion::key).collect();
-        if shown.groups.is_empty() {
+        if shown.groups.is_empty() && lines.is_empty() {
             return;
         }
-        let sizes = suggest_area::measure(ui, &shown.groups);
+        let sizes = suggest_area::measure(ui, &lines, &shown.groups);
         let Some(at) = self.around(rect, app, n, self.view) else {
             return;
         };
         let Some(place) = suggest_area::place(&sizes, rect, at.card, &at.others) else {
             return;
         };
-        for (g, count) in shown.groups.iter().zip(&place.form.chips) {
+        let drawn = place.form.chips.len().min(lines.len());
+        self.hints.missing = lines[..drawn].iter().find(|l| !l.text.is_empty()).cloned();
+        self.combine.bar = lines[..drawn].iter().any(|l| l.text.is_empty());
+        let chips = &place.form.chips[drawn..];
+        for (g, count) in shown.groups.iter().zip(chips) {
             for s in &g.entries[..*count] {
                 match (&s.step, g.kind) {
                     (Step::AddAfter { type_id, .. }, _) => self.hints.chips.push(type_id),
@@ -472,15 +536,28 @@ impl GraphPanel {
             }
         }
         self.hints.place = Some(place.form.shape.word());
-        let picked = suggest_area::show(ui, &place, &sizes, &shown.groups);
+        let focus = self.combine.bar && std::mem::take(&mut self.combine.focus);
+        let picked = suggest_area::show(ui, &place, &sizes, &lines, &shown.groups, focus);
         self.suggest.chip = picked.hovered.map(|s| {
             let ends = s.wire().map(|(from, to)| [from.node, to.node]);
             let other = ends.and_then(|e| e.into_iter().find(|id| *id != n));
             (s.key(), other)
         });
+        self.suggest.on_button = picked.on_add;
         if let Some(s) = picked.clicked {
             self.take_suggestion(app, reg, rect, n, &s);
+        } else if let Some(act) = picked.pressed {
+            self.take_line(app, n, act);
         }
+    }
+
+    /// The lines above the suggestions of node `n`: the bar after a drop on a wired input, and
+    /// what the node still needs.
+    fn lines_of(&mut self, app: &AppState, reg: &Registry, n: NodeId) -> Vec<suggest_area::Line> {
+        let bar = combine::open_choice(app).filter(|c| c.node == n);
+        let bar = bar.map(|c| suggest_area::choice_bar(c.replaced));
+        let missing = self.missing_of(app, reg, n).map(|m| m.line.clone());
+        bar.into_iter().chain(missing).collect()
     }
 
     /// The card of node `n` and what is around it, as `view` shows them.
@@ -598,7 +675,8 @@ impl GraphPanel {
     /// Pan the view as little as possible so that the card of node `id` and the area under it are
     /// in view: the best area that fits together with the card, else the best one at the bottom
     /// of the view. Other cards and the edge of the view decide the form of the area, so each
-    /// form is tried where the pan would put it.
+    /// form is tried where the pan would put it. The nodes `with` that came with it are in view
+    /// too when there is room for them.
     pub(super) fn reveal_new(
         &mut self,
         ui: &Ui,
@@ -606,16 +684,38 @@ impl GraphPanel {
         app: &AppState,
         reg: &Registry,
         id: NodeId,
+        with: &[NodeId],
     ) {
+        let all = with.iter().chain([&id]);
+        let cards = all.filter_map(|n| self.geo(app).rect_of(*n));
+        let around = cards.reduce(|a, b| {
+            [
+                a[0].min(b[0]),
+                a[1].min(b[1]),
+                a[2].max(b[2]),
+                a[3].max(b[3]),
+            ]
+        });
+        if let Some(r) = around.filter(|_| !with.is_empty()) {
+            // the new node itself comes last, so it is in view also when there is no room for all
+            self.view.reveal(rect, r);
+        }
         let selected = Self::sole_selected(app) == Some(id) && app.ui.graph_ports.is_empty();
-        if !selected || !self.view.show_text() {
+        if !selected {
             return self.reveal_node(rect, app, id);
         }
-        let shown = self.node_suggestions(app, reg, id);
-        let sizes = suggest_area::measure(ui, &shown.groups);
-        match self.view_with_area(rect, app, id, &sizes) {
+        let lines = self.lines_of(app, reg, id);
+        let shown = self.area_suggestions(app, reg, id);
+        let sizes = suggest_area::measure(ui, &lines, &shown.groups);
+        let view = self.view_with_area(rect, app, id, &sizes);
+        match view.filter(|v| v.show_text()) {
             Some(v) => self.view = v,
-            None => self.reveal_node(rect, app, id),
+            None => {
+                self.reveal_node(rect, app, id);
+                // a message has the text and the button of the line
+                let missing = lines.iter().any(|l| !l.text.is_empty());
+                self.no_place = missing.then_some(id);
+            }
         }
     }
 

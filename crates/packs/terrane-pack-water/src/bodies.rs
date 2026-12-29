@@ -42,7 +42,7 @@ use crate::flood::{self, Body, BodyKind, CANDS, Cands, Coarse, DILATE};
 use glam::DVec2;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
-use terrane_core::ctx::{EvalCtx, PrepareCtx};
+use terrane_core::ctx::{EvalCtx, NO_SEA_NOTICE, PrepareCtx};
 use terrane_core::data::PortKind;
 use terrane_core::error::NodeError;
 use terrane_core::field::{Field, FieldKind, Unit};
@@ -62,7 +62,7 @@ use terrane_core::ops::sdf::{Polyline, SegmentGrid};
 use terrane_core::params::{Cond, CondValue, ParamKind, ParamSpec, Params};
 use terrane_core::paths::{PathSet, draw_tolerance};
 use terrane_core::region::{DRect, Region};
-use terrane_core::spec::{InputSpec, Locality, NodeCost, NodeSpec, OutputSpec, Upsample};
+use terrane_core::spec::{Combine, InputSpec, Locality, NodeCost, NodeSpec, OutputSpec, Upsample};
 
 /// Largest shore band in pixels (the halo pays for it).
 pub const SHORE_MAX_PX: u32 = 63;
@@ -125,6 +125,10 @@ static PARAMS: &[ParamSpec] = &[
         0.0,
     )
     .group("Sea")
+    .visible_when(Cond::Is {
+        param: "sea",
+        value: CondValue::Enum("custom"),
+    })
     .help("The sea level when Sea is set to Custom level."),
     ParamSpec::new(
         "flood",
@@ -259,7 +263,9 @@ pub static SPEC: NodeSpec = NodeSpec {
     params: PARAMS,
     inputs: &[
         InputSpec::new("height", "Height", PortKind::Height),
-        InputSpec::new("dam", "Dam", PortKind::Height).optional(),
+        InputSpec::new("dam", "Dam", PortKind::Height)
+            .optional()
+            .combine(Combine::Max),
         InputSpec::new("rain", "Rain", PortKind::Mask).optional(),
         InputSpec::new("lake_shapes", "Lake shapes", PortKind::Path).optional(),
         InputSpec::new("flood_mask", "Flood mask", PortKind::Mask).optional(),
@@ -596,6 +602,13 @@ fn prepare_impl(ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError> {
         cancel.as_deref(),
     )?;
     let Table { bodies, label, .. } = table;
+    let is_dry =
+        bodies.is_empty() && shapes.is_empty() && lines.is_empty() && flood_surface.is_none();
+    // low ground that no sea reaches is dry too, but the text would not be true for it
+    let no_low_ground = |level: f32| !h.iter().any(|v| *v < level);
+    if is_dry && s.sea_level.is_some_and(no_low_ground) {
+        ctx.warn(NO_SEA_NOTICE.into());
+    }
     let lakes = bodies.iter().filter(|b| b.kind == BodyKind::Lake).count();
     let dam_lakes = bodies.iter().filter(|b| b.dam).count();
     ctx.stat("lakes", lakes as f64);

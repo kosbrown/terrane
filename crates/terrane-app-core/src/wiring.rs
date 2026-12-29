@@ -22,10 +22,16 @@
 //! - [`Wiring::sources_for`]: every output that can feed an input, best first. This is the list
 //!   for a suggestion ("connect from ...").
 //! - [`Wiring::extra_wires`]: the wires for the other inputs of a new node. Only inputs with one
-//!   clear source get a wire. [`complete`] does the same from a graph and a planned patch.
+//!   clear source get a wire. [`complete`] does the same from a graph and a planned patch, and
+//!   adds the missing nodes when the user's setting says so ([`AddRules`]).
+//! - [`start_values`]: what an added Output writes, from its first wire.
 //! - [`missing_inputs`] and [`message`]: what is still open, and the text for the user.
 //! - [`Wiring::suggestions`]: what the user can do next with a selected node, and
 //!   [`Wiring::connect_to`] and [`Wiring::connect_from`] for one port (see `suggest.rs`).
+//! - [`Wiring::missing_plan`]: the nodes and wires that a node still needs to give a result (see
+//!   `missing.rs`).
+//! - [`combine_plan`]: what a second wire on an input that takes one wire does, and [`clean_up`]
+//!   when one of the two goes again (see `combine.rs`).
 //!
 //! # What gets no wire by itself
 //!
@@ -35,21 +41,42 @@
 //!   A selected node may connect to one of the last two: a bundle goes to Mask Split.
 //! - An input with two equal sources: the same match, as many wires away, and neither of them
 //!   upstream of the other (else the later one is the clear source).
+//! - A second ground input, from the ground that the node reads already: Mask Blend of a
+//!   terrain with an earlier stage of the same terrain shows almost nothing.
 //! - An input that has a wire. No function here replaces a wire or makes a loop.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use terrane_core::data::{Connect, PortKind};
 use terrane_core::graph::{Edge, GraphDoc, GraphOp, GraphPatch, NodeDoc, NodeId, PortRef, links};
+use terrane_core::params::ParamValue;
+use terrane_core::region::DRect;
 use terrane_core::registry::Registry;
 use terrane_core::spec::framework::FX_MASK;
 use terrane_core::spec::{InputSpec, NodeSpec, OutputSpec};
 
 use crate::guide::chains::Chains;
+use crate::import::OUTPUT_TYPE;
+use crate::state::AppState;
+use crate::state::prefs::MissingNodes;
 
+mod combine;
+mod convert;
+mod missing;
+mod slots;
 mod suggest;
 
+pub use combine::{
+    Choice, CombineInput, CombinePlan, Outcome, clean_up, combine_inputs, combine_plan,
+    combine_text, full_layer, is_step_before, move_plan, open_mask_slot,
+};
+pub use convert::{CONVERT_TAG, ConvertPick, Link, find_convert, kind_word, link};
+pub use missing::{MissingPlan, card_height, missing_message, place_missing, placed_nodes};
+pub use slots::{ListOp, remap_slots};
 pub use suggest::{Group, GroupKind, MAX_SUGGESTIONS, Step, Suggestion};
+
+/// The message of a refused loop (plan 4).
+pub const LOOP_MESSAGE: &str = "This would create a loop";
 
 /// How well an output fits an input, best first (see the module text).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -88,6 +115,11 @@ pub fn fits(from: PortKind, to: PortKind) -> bool {
 /// Same words, without regard to case or to the spelling of "color". The label "Mask" says only
 /// the kind of a port, not what it is for, so two ports with it are not the same.
 fn same_label(a: &str, b: &str) -> bool {
+    // most pairs differ in the first letter; this is called for each output of the graph
+    let first = |s: &str| s.bytes().next().map(|b| b.to_ascii_lowercase());
+    if first(a) != first(b) {
+        return false;
+    }
     let plain = |s: &str| s.to_lowercase().replace("colour", "color");
     let a = plain(a);
     a == plain(b) && a != "mask"
@@ -187,7 +219,8 @@ fn best_input(
 /// input of `to` in the order of [`first_input`]. The user picked no input here, so a control
 /// ([`is_control`]) and the framework mask get no wire: Hydraulic Erosion added after Slope must
 /// not take the mask as its Hardness. The primary input always counts, and so does an input that
-/// the node only hands on (Color of Output).
+/// the node only hands on (Color of Output). An `only` input of the table takes only an entry of
+/// the table or the same label: Water Tint must not read a height as the depth of the water.
 pub fn first_link(
     chains: &Chains,
     from: &NodeSpec,
@@ -196,7 +229,9 @@ pub fn first_link(
     let out = main_output(from)?;
     let allowed = |i: &InputSpec| {
         let primary = to.primary.is_some_and(|(p, _)| p == i.id);
-        primary || !is_control(to, i) || hands_on(to)
+        let clear = !chains.is_only(to.type_id, i.id)
+            || rank(chains, from, out, to, i).is_some_and(|r| r <= Match::Label);
+        clear && (primary || !is_control(to, i) || hands_on(to))
     };
     best_input(chains, from, out, to, allowed, None).map(|i| (out.id, i))
 }
@@ -249,6 +284,70 @@ struct Reach {
     down: BTreeSet<NodeId>,
 }
 
+/// The nodes before and after each node, with the hidden links of Send and Receive.
+struct Links {
+    before: BTreeMap<NodeId, Vec<NodeId>>,
+    after: BTreeMap<NodeId, Vec<NodeId>>,
+}
+
+impl Links {
+    fn of(graph: &GraphDoc) -> Self {
+        let mut all = Self {
+            before: BTreeMap::new(),
+            after: BTreeMap::new(),
+        };
+        for e in graph.edges.iter().chain(&links::hidden_edges(graph)) {
+            let (from, to) = (e.from.node, e.to.node);
+            all.before.entry(to).or_default().push(from);
+            all.after.entry(from).or_default().push(to);
+        }
+        all
+    }
+
+    /// How far each node is from `node`; `start` as in [`Wiring::sources_for`].
+    fn reach(&self, node: NodeId, start: &[NodeId]) -> Reach {
+        let of = |m: &BTreeMap<NodeId, Vec<NodeId>>, n| m.get(&n).cloned().unwrap_or_default();
+        let seeds = || {
+            let near = start.iter().filter(|s| **s != node).map(|s| (*s, 1));
+            std::iter::once((node, 0)).chain(near)
+        };
+        Reach {
+            up: distances(seeds(), |n| of(&self.before, n)),
+            any: distances(seeds(), |n| {
+                let mut v = of(&self.before, n);
+                v.extend(of(&self.after, n));
+                v
+            }),
+            down: self.all_after(node),
+        }
+    }
+
+    /// `node` and all nodes before it.
+    fn all_before(&self, node: NodeId) -> BTreeSet<NodeId> {
+        walk(&self.before, [node])
+    }
+
+    /// `node` and all nodes after it.
+    fn all_after(&self, node: NodeId) -> BTreeSet<NodeId> {
+        walk(&self.after, [node])
+    }
+}
+
+/// `from` and every node that `next` leads to from there.
+fn walk(
+    next: &BTreeMap<NodeId, Vec<NodeId>>,
+    from: impl IntoIterator<Item = NodeId>,
+) -> BTreeSet<NodeId> {
+    let mut seen = BTreeSet::new();
+    let mut todo: Vec<NodeId> = from.into_iter().collect();
+    while let Some(n) = todo.pop() {
+        if seen.insert(n) {
+            todo.extend(next.get(&n).into_iter().flatten());
+        }
+    }
+    seen
+}
+
 /// Breadth-first distances from `seeds` along `next`.
 fn distances(
     seeds: impl IntoIterator<Item = (NodeId, usize)>,
@@ -284,28 +383,7 @@ impl<'a> Wiring<'a> {
     }
 
     fn reach(&self, node: NodeId, start: &[NodeId]) -> Reach {
-        let mut before: BTreeMap<NodeId, Vec<NodeId>> = BTreeMap::new();
-        let mut after: BTreeMap<NodeId, Vec<NodeId>> = BTreeMap::new();
-        for e in self.graph.edges_with_links() {
-            before.entry(e.to.node).or_default().push(e.from.node);
-            after.entry(e.from.node).or_default().push(e.to.node);
-        }
-        let of = |m: &BTreeMap<NodeId, Vec<NodeId>>, n| m.get(&n).cloned().unwrap_or_default();
-        let seeds = || {
-            let near = start.iter().filter(|s| **s != node).map(|s| (*s, 1));
-            std::iter::once((node, 0)).chain(near)
-        };
-        Reach {
-            up: distances(seeds(), |n| of(&before, n)),
-            any: distances(seeds(), |n| {
-                let mut v = of(&before, n);
-                v.extend(of(&after, n));
-                v
-            }),
-            down: distances([(node, 0)], |n| of(&after, n))
-                .into_keys()
-                .collect(),
-        }
+        Links::of(self.graph).reach(node, start)
     }
 
     /// Every output of the graph that can feed input `to`, best first (see the module text).
@@ -392,6 +470,30 @@ impl<'a> Wiring<'a> {
         last.next().is_none().then(|| first.from.clone())
     }
 
+    /// True for an output with the ground itself, not a height of something else (Debris).
+    fn is_ground(&self, p: &PortRef) -> bool {
+        self.spec(p.node)
+            .and_then(|s| s.output(&p.port))
+            .is_some_and(|o| o.kind == PortKind::Height && same_label(o.label, "Height"))
+    }
+
+    /// The nodes of the terrain that another input of `node` reads already, at each of its
+    /// stages: the source of that wire and all nodes before and after it. Empty when `input`
+    /// reads no height or number.
+    fn same_ground(&self, links: &Links, node: NodeId, input: &InputSpec) -> BTreeSet<NodeId> {
+        let mut line = BTreeSet::new();
+        if !matches!(input.kind, PortKind::Height | PortKind::Scalar) {
+            return line;
+        }
+        for e in &self.graph.edges {
+            if e.to.node == node && e.to.port != input.id && self.is_ground(&e.from) {
+                line.extend(links.all_before(e.from.node));
+                line.extend(links.all_after(e.from.node));
+            }
+        }
+        line
+    }
+
     /// The one clear source of `input` of `node`, or `None`.
     ///
     /// The best source upstream wins, when it is from the chains table or has the same label. The
@@ -400,18 +502,33 @@ impl<'a> Wiring<'a> {
     /// change. Of equal sources (same match, same number of wires) the later one wins; two that
     /// are not upstream of each other are not clear ([`Wiring::latest`]). A required
     /// input with nothing upstream takes the only node beside it that matches.
+    ///
+    /// Two keys of the table make this stricter for an input: `only` ([`Chains::is_only`]), and
+    /// `follow` ([`Chains::follows`]), which leaves the mask of a blend open until B has a wire.
     fn clear_source(&self, node: NodeId, input: &InputSpec, start: &[NodeId]) -> Option<PortRef> {
         let spec = self.spec(node)?;
         let takes_ground = matches!(input.kind, PortKind::Height | PortKind::Scalar)
             && open_inputs(spec)
                 .find(|i| i.required)
                 .is_some_and(|i| i.id == input.id);
-        let is_ground = |p: &PortRef| {
-            self.spec(p.node)
-                .and_then(|s| s.output(&p.port))
-                .is_some_and(|o| o.kind == PortKind::Height && same_label(o.label, "Height"))
-        };
-        let list = self.sources_for(&PortRef::new(node, input.id), start);
+        let is_ground = |p: &PortRef| self.is_ground(p);
+        let mut list = self.sources_for(&PortRef::new(node, input.id), start);
+        let same = self.same_ground(&Links::of(self.graph), node, input);
+        list.retain(|s| !(same.contains(&s.from.node) && is_ground(&s.from)));
+        if let Some(of) = self.chains.follows(spec.type_id, input.id) {
+            // the mask belongs to the shape in the other input, so no other node can give it
+            let leader = self
+                .graph
+                .edges
+                .iter()
+                .find(|e| e.to.node == node && e.to.port == of)?
+                .from
+                .node;
+            list.retain(|s| s.from.node == leader && s.rank == Match::Chain);
+        }
+        if self.chains.is_only(spec.type_id, input.id) {
+            list.retain(|s| s.rank <= Match::Label);
+        }
         let named = |s: &&Source| s.rank <= Match::Label;
         let above = || list.iter().filter(|s| s.upstream);
         if takes_ground {
@@ -447,6 +564,11 @@ impl<'a> Wiring<'a> {
     /// `start` as in [`Wiring::sources_for`]. The wires fit together: none
     /// replaces a wire, needs a Convert node or makes a loop.
     pub fn extra_wires(&self, node: NodeId, start: &[NodeId]) -> Vec<Edge> {
+        self.extra_wires_but(node, start, &[])
+    }
+
+    /// [`Wiring::extra_wires`] without the inputs `skip`.
+    fn extra_wires_but(&self, node: NodeId, start: &[NodeId], skip: &[&str]) -> Vec<Edge> {
         let Some(spec) = self.spec(node) else {
             return Vec::new();
         };
@@ -454,6 +576,9 @@ impl<'a> Wiring<'a> {
         let mut wires = Vec::new();
         for input in open_inputs(spec) {
             if input.variadic || input.kind == PortKind::Masks || is_control(spec, input) {
+                continue;
+            }
+            if skip.contains(&input.id) {
                 continue;
             }
             let to = PortRef::new(node, input.id);
@@ -473,24 +598,116 @@ impl<'a> Wiring<'a> {
     }
 }
 
-/// [`Wiring::extra_wires`] for a node that `patch` adds to `graph`, with the message for the
-/// user: `None` for the message when there is nothing to say. Call it with the patch that adds
-/// the node and its first wire, and put the new wires into the same undo step.
+/// What an add does about the other inputs of the new node ([`complete`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AddRules {
+    /// Settings > Appearance > Add missing nodes.
+    pub mode: MissingNodes,
+    /// The line under the card of the new node will say which inputs are open, so the message
+    /// does not say it again.
+    pub line: bool,
+    /// The world, for the first path of an added node.
+    pub world: DRect,
+}
+
+impl AddRules {
+    /// Only the wires with one clear source, and a message with each open input.
+    pub fn wires_only(world: DRect) -> Self {
+        Self {
+            mode: MissingNodes::Never,
+            line: false,
+            world,
+        }
+    }
+
+    /// The rules of the user's settings, for a node that is added in `state`.
+    pub fn of(state: &AppState) -> Self {
+        let mode = state.prefs.ui.add_missing;
+        Self {
+            mode,
+            line: mode != MissingNodes::Never && state.ui.canvas_drawn("editor"),
+            world: state.doc.project.world.rect,
+        }
+    }
+
+    /// Where the inputs of a new node start to look from: `start`, or nothing for a loose node
+    /// (`None`), which stays as it is. With Always the first node of an empty graph gets its
+    /// missing nodes too: there is nothing else that it could be meant for.
+    pub fn start(&self, graph: &GraphDoc, start: Option<Vec<NodeId>>) -> Option<Vec<NodeId>> {
+        let first = self.mode == MissingNodes::Always && graph.nodes.is_empty();
+        start.or_else(|| first.then(Vec::new))
+    }
+}
+
+/// What [`complete`] adds to the step that adds a node.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Completion {
+    /// The missing nodes at their places (only with [`MissingNodes::Always`]).
+    pub nodes: Vec<(NodeId, NodeDoc)>,
+    /// The wires, in the order to make them, after the nodes are there.
+    pub wires: Vec<Edge>,
+    /// What to tell the user; `None` when there is nothing to say.
+    pub message: Option<String>,
+}
+
+impl Completion {
+    /// The operations for the undo step of the add.
+    pub fn ops(&self) -> impl Iterator<Item = GraphOp> + '_ {
+        let nodes = self.nodes.iter().map(|(id, node)| GraphOp::AddNode {
+            id: *id,
+            node: node.clone(),
+        });
+        nodes.chain(self.wires.iter().cloned().map(GraphOp::Connect))
+    }
+
+    /// The ids of [`Completion::nodes`].
+    pub fn added(&self) -> Vec<NodeId> {
+        self.nodes.iter().map(|(id, _)| *id).collect()
+    }
+}
+
+/// The name of the undo step that adds a node of this label together with `more` missing nodes.
+pub fn add_label(label: &str, more: &[NodeId]) -> String {
+    if more.is_empty() {
+        format!("Add {label}")
+    } else {
+        format!("Add {label} and missing nodes")
+    }
+}
+
+/// The other wires for a node that `patch` adds to `graph`, and with [`MissingNodes::Always`]
+/// the nodes that it needs. Call it with the patch that adds the node and its first wire, and
+/// put the result into the same undo step.
 pub fn complete(
     graph: &GraphDoc,
     registry: &Registry,
     patch: &GraphPatch,
     node: NodeId,
     start: &[NodeId],
-) -> (Vec<Edge>, Option<String>) {
+    rules: &AddRules,
+) -> Completion {
     let mut after = graph.clone();
     if patch.apply(&mut after).is_err() {
-        return (Vec::new(), None);
+        return Completion::default();
     }
-    let wires = Wiring::new(&after, registry).extra_wires(node, start);
-    after.edges.extend(wires.iter().cloned());
-    let text = message(&after, registry, node);
-    (wires, text)
+    let wiring = Wiring::new(&after, registry);
+    let plan = match rules.mode {
+        MissingNodes::Always => wiring.missing_plan(node, start, rules.world),
+        MissingNodes::Ask | MissingNodes::Never => None,
+    };
+    // the plan has the wires with one clear source too
+    let plan = plan.unwrap_or_else(|| MissingPlan {
+        wires: wiring.extra_wires(node, start),
+        ..MissingPlan::default()
+    });
+    let nodes = placed_nodes(&after, registry, node, &plan);
+    after.nodes.extend(nodes.iter().cloned());
+    after.edges.extend(plan.wires.iter().cloned());
+    Completion {
+        message: missing_message(&after, registry, node, &plan, rules.line),
+        nodes,
+        wires: plan.wires,
+    }
 }
 
 /// The patch that adds `node` with its first wire, for [`complete`].
@@ -498,6 +715,25 @@ pub fn add_patch(id: NodeId, node: NodeDoc, first: Option<&Edge>) -> GraphPatch 
     let mut ops = vec![GraphOp::AddNode { id, node }];
     ops.extend(first.cloned().map(GraphOp::Connect));
     GraphPatch { ops }
+}
+
+/// Set what an added Output writes to the input that `wire` goes to. Without this an Output
+/// added after a color, a mask or points still writes Height, which has no wire, and the build
+/// stops. A color file is 8-bit and points are a table, as Output has no other good start for
+/// them. Another node type, and an Output with Write already set, stays as it is.
+pub fn start_values(node: &mut NodeDoc, wire: &Edge) {
+    if node.type_id != OUTPUT_TYPE || node.params.get("port").is_some() {
+        return;
+    }
+    let more = match wire.to.port.as_str() {
+        "color" => Some(("depth", "u8")),
+        "points" => Some(("format", "csv")),
+        "mask" => None,
+        _ => return,
+    };
+    for (id, option) in [("port", wire.to.port.as_str())].into_iter().chain(more) {
+        node.params.set(id, ParamValue::Enum(option.into()));
+    }
 }
 
 /// The nodes that feed `node` directly: the start nodes for a new node that is put before it.
@@ -529,8 +765,9 @@ fn has_wire(graph: &GraphDoc, node: NodeId, port: &str) -> bool {
 
 /// What the user reads after an add: "Connected: Value, Flow.", and "Not connected: B." when a
 /// required input has no source. `None` when one input at most has a wire and no required input
-/// is open: the user sees that wire.
-pub fn message(graph: &GraphDoc, registry: &Registry, node: NodeId) -> Option<String> {
+/// is open: the user sees that wire. With `line` the line under the card names the open inputs,
+/// so the message leaves them out.
+pub fn message(graph: &GraphDoc, registry: &Registry, node: NodeId, line: bool) -> Option<String> {
     let spec = graph
         .nodes
         .get(&node)
@@ -542,7 +779,10 @@ pub fn message(graph: &GraphDoc, registry: &Registry, node: NodeId) -> Option<St
     if spec.maskable && has_wire(graph, node, FX_MASK) {
         wired.push("Mask");
     }
-    let missing = missing_inputs(graph, registry, node);
+    let missing = match line {
+        true => Vec::new(),
+        false => missing_inputs(graph, registry, node),
+    };
     if wired.len() < 2 && missing.is_empty() {
         return None;
     }

@@ -52,7 +52,7 @@ static PARAMS: &[ParamSpec] = &[
         150.0,
         Unit::Metres,
     )
-    .help("A hollow or crest bent this tightly (radius in metres) counts half. Smaller values make the effect stronger."),
+    .help("A hollow or crest bent this tightly (radius in metres) counts half. Larger values make the effect stronger."),
     number("flow_weight", "Flow", (0.0, 2.0), (0.0, 1.0), 0.5, Unit::None)
         .help("How much soil the wired flow map adds along water courses."),
     number("full", "Full Value", (1e-6, 1e6), (0.1, 10.0), 1.0, Unit::None)
@@ -60,7 +60,7 @@ static PARAMS: &[ParamSpec] = &[
 ];
 
 pub static SPEC: NodeSpec = NodeSpec {
-    help: "Estimates where loose soil lies: on gentle slopes, in hollows and along water courses, not on steep rock or sharp crests. A wired sediment or soil flow map replaces the estimate.",
+    help: "Estimates where loose soil lies: on gentle slopes, in hollows and along water courses, not on steep rock or sharp crests. A wired sediment or soil flow map replaces the estimate. Then only Full Value has an effect.",
     params: PARAMS,
     inputs: &[
         InputSpec::new("height", "Height", PortKind::Height),

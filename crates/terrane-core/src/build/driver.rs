@@ -29,7 +29,7 @@
 //! it between requests and returns [`BuildOutcome::Cancelled`] with a resumable journal and
 //! `"complete": false` in the manifest.
 
-use crate::build::estimate::{Preflight, preflight};
+use crate::build::estimate::{Estimate, Preflight, preflight};
 use crate::build::export::{
     ExportError, ExportSource, OutputInputs, PlannedOutput, WrittenFile, export_output_with,
 };
@@ -39,11 +39,12 @@ use crate::build::journal::{self, JOURNAL_VERSION, Journal, JournalState, Record
 use crate::build::plan::{Block, BuildPlan, DeviceInfo};
 use crate::build::profile::OnGpuFailure;
 use crate::data::Data;
+use crate::eval::budget::Budget;
 use crate::eval::exec::ParallelExecutor;
 use crate::eval::request::{CancelToken, EvalError};
 use crate::eval::threads::{EvalPool, IoThreads, enter_low_priority};
 use crate::eval::tiled::{self, TiledOpts};
-use crate::field::Field;
+use crate::field::{Field, FieldKind};
 use crate::graph::{GraphSnapshot, NodeId, PortRef};
 use crate::io::common::IoError;
 use crate::io::manifest::ExportManifest;
@@ -184,9 +185,70 @@ pub fn run_build(
     opts: &BuildOptions,
     cancel: &CancelToken,
 ) -> Result<BuildReport, BuildError> {
+    let _limit = EngineLimit::set(
+        exec.engine().budget(),
+        engine_limit(&plan.estimate, block_copies(plan)),
+    );
     let mut run = Run::start(exec, graph, plan, opts, cancel)?;
     let outcome = run.sweep()?;
     run.finish(outcome)
+}
+
+/// Memory inside the nodes that the engine does not count (450 MiB measured with 4 workers).
+const SHORT_LIVED_BYTES: u64 = 768 << 20;
+
+/// Bytes of the two copies of one block at the end of its request: the tiles and the field that
+/// is put together from them. The driver holds them while the engine still holds its results.
+fn block_copies(plan: &BuildPlan) -> u64 {
+    let px = plan
+        .blocks
+        .iter()
+        .map(|b| {
+            b.tiles
+                .iter()
+                .map(|&i| plan.tiles[i].region.pixel_count())
+                .sum::<u64>()
+        })
+        .max()
+        .unwrap_or(0);
+    let channels = plan.layers().map(|(_, l)| l.kind.channels()).max();
+    2 * px * 4 * u64::from(channels.unwrap_or(0))
+}
+
+/// The bytes that the engine may use in a build. It does not count the tiles that the tile store
+/// keeps in memory, the copies of a block, and the short-lived memory inside the nodes, so these
+/// parts are taken from the budget. The prepare states and one worker always fit, as in the plan.
+fn engine_limit(e: &Estimate, block_copies: u64) -> u64 {
+    let store = e.tile_cache_bytes.min(e.scratch_bytes);
+    let least = e.prepare_bytes.saturating_add(e.peak_worker_bytes);
+    let short_lived = (e.budget / 8).min(SHORT_LIVED_BYTES);
+    e.budget
+        .saturating_sub(store + short_lived + block_copies)
+        .max(least.min(e.budget))
+}
+
+/// The lower limit of the engine's budget while a build runs.
+struct EngineLimit {
+    budget: Budget,
+    before: u64,
+}
+
+impl EngineLimit {
+    /// Never raises the limit that the process was given.
+    fn set(budget: &Budget, limit: u64) -> Self {
+        let before = budget.limit();
+        budget.set_limit(limit.min(before));
+        Self {
+            budget: budget.clone(),
+            before,
+        }
+    }
+}
+
+impl Drop for EngineLimit {
+    fn drop(&mut self) {
+        self.budget.set_limit(self.before);
+    }
 }
 
 /// One run of the driver.
@@ -924,14 +986,25 @@ fn open_store(plan: &BuildPlan, scratch: &Path, resume: bool) -> Result<TileStor
     Ok(TileStore::create(&dir, manifest, opts)?)
 }
 
-/// The store layout of a plan: one lossless layer per output layer.
+/// The one layer of the store of a build without raster outputs ([`store_manifest`]).
+const NO_RASTER_LAYER: &str = "none";
+
+/// The store layout of a plan: one lossless layer per output layer. A store needs a layer, so a
+/// build that writes only points gets one that holds no tile.
 pub fn store_manifest(plan: &BuildPlan) -> StoreManifest {
-    let layers = plan
+    let mut layers: Vec<LayerSpec> = plan
         .layers()
         .map(|(_, l)| {
             LayerSpec::new(&l.layer, l.kind, SCRATCH_CODEC).with_channels(l.kind.channels())
         })
         .collect();
+    if layers.is_empty() {
+        layers.push(LayerSpec::new(
+            NO_RASTER_LAYER,
+            FieldKind::Mask,
+            SCRATCH_CODEC,
+        ));
+    }
     StoreManifest::new(plan.region, plan.tile_px, layers)
 }
 
@@ -942,13 +1015,12 @@ mod tests {
     use crate::build::plan::BuildInput;
     use crate::build::profile::BuildProfile;
     use crate::ctx::EvalCtx;
+    use crate::ctx::PrepareCtx;
     use crate::data::PortKind;
     use crate::error::NodeError;
     use crate::eval::backend::MockExecutor;
-    use crate::eval::budget::Budget;
     use crate::eval::engine::Engine;
     use crate::eval::request::ResourceTable;
-    use crate::field::FieldKind;
     use crate::gpu::cost::StaticCost;
     use crate::gpu::registry::GpuRegistry;
     use crate::gpu::types::{
@@ -956,7 +1028,7 @@ mod tests {
         GpuKernel, GpuKernelSpec, GpuOutput, GpuSetup, GpuStatus, GpuTol, SelfTest, TolScale,
     };
     use crate::graph::{Edge, GraphDoc, NodeDoc};
-    use crate::node::{Node, halo_px};
+    use crate::node::{GlobalState, Node, SimState, halo_px};
     use crate::params::{ParamKind, ParamSpec, ParamValue, Params};
     use crate::registry::Registry;
     use crate::spec::{InputSpec, Locality, NodeSpec, OutputSpec};
@@ -989,6 +1061,42 @@ mod tests {
                 v + 0.25 * gx as f32 + 0.125 * gy as f32 + ((gx * 7 + gy * 3) % 11) as f32
             });
             ctx.set("height", f);
+            Ok(())
+        }
+    }
+
+    static SIM: NodeSpec = NodeSpec {
+        inputs: &[InputSpec::new("height", "Height", PortKind::Height)],
+        outputs: &[
+            OutputSpec::new("height", "Height", PortKind::Height),
+            OutputSpec::new("mask", "Mask", PortKind::Mask),
+        ],
+        locality: Locality::Global {
+            base_res: 64,
+            default_res: 256,
+            max_res: 8192,
+        },
+        ..NodeSpec::new("t.sim", "Sim", "t")
+    };
+    struct Nothing;
+    impl SimState for Nothing {
+        fn bytes(&self) -> u64 {
+            0
+        }
+    }
+    /// Global with a mask, like an erosion: a level of its own above the simulation resolution.
+    struct Sim;
+    impl Node for Sim {
+        fn spec(&self) -> &'static NodeSpec {
+            &SIM
+        }
+        fn prepare(&self, _ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError> {
+            Ok(GlobalState::new(Nothing))
+        }
+        fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError> {
+            let r = ctx.region();
+            ctx.set("height", Field::new(FieldKind::Height, r));
+            ctx.set("mask", Field::new(FieldKind::Mask, r));
             Ok(())
         }
     }
@@ -1264,6 +1372,7 @@ mod tests {
         reg.add(Blur);
         reg.add(Pts);
         reg.add(Out);
+        reg.add(Sim);
         assert!(reg.problems().is_empty(), "{:?}", reg.problems());
         ParallelExecutor::new(Arc::new(Engine::new(Arc::new(reg), Budget::new(GB))))
     }
@@ -1354,6 +1463,46 @@ mod tests {
     }
 
     // ---- tests ----
+
+    #[test]
+    fn the_engine_leaves_the_share_of_the_tile_store() {
+        let mib = |n: u64| n << 20;
+        let e = Estimate {
+            budget: mib(8000),
+            tile_cache_bytes: mib(1000),
+            scratch_bytes: mib(4000),
+            prepare_bytes: mib(300),
+            peak_worker_bytes: mib(900),
+            ..Estimate::default()
+        };
+        assert_eq!(engine_limit(&e, mib(500)), mib(5732));
+        // a small build fills only a part of the store
+        let small = Estimate {
+            scratch_bytes: mib(100),
+            ..e.clone()
+        };
+        assert_eq!(engine_limit(&small, 0), mib(7132));
+        // one worker always fits, but never more than the budget
+        let wide = Estimate {
+            peak_worker_bytes: mib(7200),
+            ..e.clone()
+        };
+        assert_eq!(engine_limit(&wide, 0), mib(7500));
+        let too_wide = Estimate {
+            peak_worker_bytes: mib(9000),
+            ..e
+        };
+        assert_eq!(engine_limit(&too_wide, 0), mib(8000));
+
+        let b = Budget::new(1000);
+        {
+            let _l = EngineLimit::set(&b, 700);
+            assert_eq!(b.limit(), 700);
+        }
+        assert_eq!(b.limit(), 1000);
+        let _l = EngineLimit::set(&b, 2000);
+        assert_eq!(b.limit(), 1000, "never raised");
+    }
 
     #[test]
     fn a_cpu_build_writes_every_output_and_a_complete_manifest() {
@@ -1565,6 +1714,87 @@ mod tests {
         assert!(matches!(r, Err(BuildError::KeyChanged)), "{r:?}");
     }
 
+    /// Version 1.1.2 did not cut an enlarged mask to 0 to 1. A build that it started must not go
+    /// on here, but only when the rule changes something: other builds keep their key.
+    #[test]
+    fn only_a_build_that_enlarges_a_mask_gets_a_new_key() {
+        let ex = executor();
+        let key_and_marks = |port: &str, own_resolution: Option<u32>| {
+            let mut g = GraphDoc::new();
+            let k = g.add_node(NodeDoc::new("t.konst"));
+            let o = output(&mut g, "land", &[("port", port)]);
+            g.nodes.get_mut(&o).unwrap().override_res = own_resolution;
+            wire(&mut g, k, "height", o, port);
+            let g = GraphSnapshot::new(g, 1);
+            let profile = profile(512, 256);
+            let input = BuildInput {
+                engine: ex.engine(),
+                graph: &g,
+                world: WorldInfo::default(),
+                resources: Arc::new(ResourceTable::new()),
+                profile: &profile,
+                threads: 1,
+                compute: None,
+                budget: GB,
+                variant: 0,
+            };
+            let plan = BuildPlan::new(&input).unwrap();
+            let mut world = WorldInfo::default();
+            world.seed = profile.effective_seed(world.seed, 0);
+            let key = |mark| crate::build::plan::build_key(&input, &world, &plan.region, mark);
+            (plan.key.clone(), key(false), key(true))
+        };
+        for own in [None, Some(512), Some(1024)] {
+            let (key, old, new) = key_and_marks("mask", own);
+            assert_ne!(old, new);
+            assert_eq!(key, old, "{own:?}");
+        }
+        let (key, _, new) = key_and_marks("mask", Some(128));
+        assert_eq!(key, new);
+    }
+
+    /// A Global node above its simulation resolution has a refine level, which has the level below
+    /// it as its parent. No mask is enlarged there, so the build goes on after an update.
+    #[test]
+    fn a_refine_level_keeps_the_key_of_the_build() {
+        let ex = executor();
+        let mut g = GraphDoc::new();
+        let k = g.add_node(NodeDoc::new("t.konst"));
+        let sim = g.add_node(NodeDoc::new("t.sim"));
+        let o = output(&mut g, "land", &[("port", "mask")]);
+        wire(&mut g, k, "height", sim, "height");
+        wire(&mut g, sim, "mask", o, "mask");
+        let key_and_marks = |own: Option<u32>| {
+            let mut g = g.clone();
+            g.nodes.get_mut(&sim).unwrap().override_res = own;
+            let g = GraphSnapshot::new(g, 1);
+            let profile = profile(2048, 256);
+            let input = BuildInput {
+                engine: ex.engine(),
+                graph: &g,
+                world: WorldInfo::default(),
+                resources: Arc::new(ResourceTable::new()),
+                profile: &profile,
+                threads: 1,
+                compute: None,
+                budget: GB,
+                variant: 0,
+            };
+            let plan = BuildPlan::new(&input).unwrap();
+            let mut world = WorldInfo::default();
+            world.seed = profile.effective_seed(world.seed, 0);
+            let key = |mark| crate::build::plan::build_key(&input, &world, &plan.region, mark);
+            let levels = plan.nodes.values().any(|n| !n.refine_levels.is_empty());
+            (plan.key.clone(), key(false), key(true), levels)
+        };
+        let (key, old, _, levels) = key_and_marks(None);
+        assert!(levels, "the build has no refine level");
+        assert_eq!(key, old);
+        // with a resolution of its own, the mask is enlarged
+        let (key, _, new, _) = key_and_marks(Some(256));
+        assert_eq!(key, new);
+    }
+
     #[test]
     fn preflight_refuses_without_force() {
         let g = GraphSnapshot::new(graph(), 1);
@@ -1623,6 +1853,97 @@ mod tests {
         assert_eq!(names, ["land.obj", "water.ply", "trees.csv"]);
         let csv = std::fs::read_to_string(tmp.path().join("trees.csv")).unwrap();
         assert_eq!(csv.lines().count(), 1 + 16, "header + 4 x 4 points");
+    }
+
+    #[test]
+    fn a_build_of_points_only_is_written() {
+        let mut g = GraphDoc::new();
+        let p = g.add_node(NodeDoc::new("t.pts"));
+        let pts = output(&mut g, "trees", &[("port", "points"), ("format", "csv")]);
+        wire(&mut g, p, "points", pts, "points");
+        let g = GraphSnapshot::new(g, 1);
+        let ex = executor();
+        let plan = plan_for(&ex, &g, &profile(64, 32), 2, None);
+        let tmp = tempfile::tempdir().unwrap();
+        for resume in [false, true] {
+            let opts = BuildOptions {
+                resume,
+                keep_scratch: true,
+                ..build_opts(tmp.path())
+            };
+            let rep = run_build(&ex, &g, &plan, &opts, &CancelToken::new()).unwrap();
+            assert_eq!(rep.outcome, BuildOutcome::Complete);
+            assert_eq!(rep.tiles_total, 0);
+            let names: Vec<String> = rep.files.iter().map(|f| f.rel.clone()).collect();
+            assert_eq!(names, ["trees.csv"]);
+        }
+    }
+
+    /// The plan refuses what the export cannot write, so nobody waits for the sweep first.
+    #[test]
+    fn the_plan_refuses_settings_that_the_export_cannot_write() {
+        let refused = |res: u32, naming: &str, set: &[(&str, &str)]| -> Option<String> {
+            let mut g = GraphDoc::new();
+            let k = g.add_node(NodeDoc::new("t.konst"));
+            let o = output(&mut g, "land", set);
+            let params = &mut g.nodes.get_mut(&o).unwrap().params;
+            params.set("naming", ParamValue::Text(naming.into()));
+            params.set("tile_size", ParamValue::Int(64));
+            wire(&mut g, k, "height", o, "height");
+            let ex = executor();
+            BuildPlan::new(&BuildInput {
+                engine: ex.engine(),
+                graph: &GraphSnapshot::new(g, 1),
+                world: WorldInfo::default(),
+                resources: Arc::new(ResourceTable::new()),
+                profile: &profile(res, 32),
+                threads: 1,
+                compute: None,
+                budget: GB,
+                variant: 0,
+            })
+            .err()
+            .map(|e| e.to_string())
+        };
+        let says = |r: Option<String>, text: &str| {
+            assert!(r.as_ref().is_some_and(|e| e.contains(text)), "{r:?}");
+        };
+        says(
+            refused(64, "", &[("depth", "f32")]),
+            "PNG is 8-bit or 16-bit",
+        );
+        says(
+            refused(64, "", &[("format", "raw"), ("depth", "u8")]),
+            "RAW is 16-bit or 32-bit float",
+        );
+        says(
+            refused(64, "", &[("port", "points")]),
+            "points are written as CSV or PLY points",
+        );
+        let color = "Color cannot be written as RAW.";
+        for depth in ["u16", "f32"] {
+            for layout in ["single", "tiles"] {
+                let raw = [("port", "color"), ("format", "raw")];
+                let how = [("depth", depth), ("layout", layout)];
+                says(refused(128, "", &[raw, how].concat()), color);
+            }
+        }
+        for (port, name) in [("color", "Color"), ("mask", "Mask")] {
+            for (format, mesh) in [("obj", "OBJ mesh"), ("ply_mesh", "PLY mesh")] {
+                says(
+                    refused(64, "", &[("port", port), ("format", format)]),
+                    &format!("{name} cannot be written as {mesh}."),
+                );
+            }
+        }
+        let tiles = |depth| [("layout", "tiles"), ("depth", depth)];
+        says(refused(128, "", &tiles("f16")), "png tiles cannot hold f16");
+        says(refused(128, "{name}_{x}", &tiles("u16")), "two tiles");
+        says(refused(128, "{name}_{z}", &tiles("u16")), "unknown token");
+        assert_eq!(refused(128, "", &tiles("u16")), None);
+        assert_eq!(refused(128, "{row}-{col}", &tiles("u16")), None);
+        // one tile needs no position in its name
+        assert_eq!(refused(64, "{name}", &tiles("u16")), None);
     }
 
     fn gpu_graph() -> GraphDoc {

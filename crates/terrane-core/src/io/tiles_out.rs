@@ -676,6 +676,26 @@ pub fn export_tile_set<S: FieldSource + ?Sized>(
     Ok(report)
 }
 
+/// Checks before a build that a tile set of `width` x `height` pixels can be cut and that each
+/// tile gets its own name. A set of one row needs no `{y}`, and a set of one tile no position.
+pub fn check_tile_names(spec: &TileSetSpec, width: u32, height: u32) -> IoResult<()> {
+    let grid = TileGrid::new(width, height, spec.tile_px, spec.shared_edge, spec.y_up)?;
+    // The tiles with low numbers show the fault, and a list of all tiles can have millions of
+    // entries. Numbers of one, two and three digits must be there: without a separator tile 1, 11
+    // and tile 11, 1 have the same name.
+    let (cols, rows) = (grid.cols(), grid.rows());
+    let low = |n: u32| 0..n.min(NAME_CHECK_SIDE);
+    let file_row = |row: u32| if spec.y_up { rows - 1 - row } else { row };
+    let tiles: Vec<Tile> = low(rows)
+        .flat_map(|r| low(cols).map(move |c| (c, r)))
+        .map(|(c, r)| grid.tile(c, file_row(r)))
+        .collect();
+    unique_tile_names(spec, &tiles, 0).map(|_| ())
+}
+
+/// The tiles of each side that [`check_tile_names`] compares.
+const NAME_CHECK_SIDE: u32 = 128;
+
 /// The file names of every tile, in the order of `tiles`; an error if two are equal.
 fn unique_tile_names(spec: &TileSetSpec, tiles: &[Tile], lod: u8) -> IoResult<Vec<String>> {
     let names: Vec<String> = tiles.iter().map(|t| spec.file_name(t, lod)).collect();
@@ -2018,6 +2038,35 @@ mod tests {
         let grid = TileGrid::new(40, 40, 16, false, false).unwrap();
         let err = unique_tile_names(&s, &grid.tiles(), 0).unwrap_err();
         assert!(err.to_string().contains("terrain_0.png"), "{err}");
+    }
+
+    #[test]
+    fn numbers_that_touch_are_refused_before_the_build() {
+        let check = |pattern: &str, cols: u32, rows: u32, y_up: bool| {
+            let mut s = spec(ExportFormat::Png16 { norm: HEIGHT_NORM }, 16, false, y_up);
+            s.naming = NamingTemplate::parse(pattern).unwrap();
+            let early = check_tile_names(&s, cols * 16, rows * 16);
+            // the early check says the same as the names of all tiles
+            let grid = TileGrid::new(cols * 16, rows * 16, 16, false, y_up).unwrap();
+            assert_eq!((grid.cols(), grid.rows()), (cols, rows));
+            let all = unique_tile_names(&s, &grid.tiles(), 0);
+            assert_eq!(early.is_ok(), all.is_ok(), "{pattern} {cols} x {rows}");
+            early.is_ok()
+        };
+        for y_up in [false, true] {
+            for pattern in ["{name}{x}{y}", "{name}{col}{row}", "{x}1{y}"] {
+                assert!(!check(pattern, 12, 12, y_up), "{pattern}");
+                assert!(!check(pattern, 12, 11, y_up), "{pattern}: 1, 10 and 11, 0");
+            }
+            assert!(!check("{row}{col}", 12, 12, y_up));
+            assert!(check("{x}{y}", 10, 10, y_up), "one digit each");
+            assert!(check("{x}{y}", 200, 1, y_up), "one row");
+            assert!(check("{x}_{y}", 140, 130, y_up));
+        }
+        // the longest list to check is short, also for a set with a million tiles
+        let mut s = spec(ExportFormat::Png16 { norm: HEIGHT_NORM }, 16, false, true);
+        s.naming = NamingPreset::XY.template();
+        check_tile_names(&s, 16_000, 16_000).unwrap();
     }
 
     #[test]

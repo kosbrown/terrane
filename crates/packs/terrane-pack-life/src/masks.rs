@@ -20,7 +20,7 @@ use terrane_core::node::Node;
 use terrane_core::ops::par;
 use terrane_core::params::{ParamKind, ParamSpec};
 use terrane_core::region::Region;
-use terrane_core::spec::{InputSpec, NodeCost, NodeSpec, OutputSpec};
+use terrane_core::spec::{Combine, InputSpec, NodeCost, NodeSpec, OutputSpec};
 
 /// Number of mask set inputs of Mask Collector.
 pub const COLLECT_INPUTS: usize = 6;
@@ -35,14 +35,28 @@ pub static COLLECTOR_SPEC: NodeSpec = NodeSpec {
     help: "Merges several mask sets into one. Masks with the same key take the largest value; \
            depths are added.",
     inputs: &[
-        InputSpec::new("masks", "Masks 1", PortKind::Masks).optional(),
-        InputSpec::new("masks_2", "Masks 2", PortKind::Masks).optional(),
-        InputSpec::new("masks_3", "Masks 3", PortKind::Masks).optional(),
-        InputSpec::new("masks_4", "Masks 4", PortKind::Masks).optional(),
-        InputSpec::new("masks_5", "Masks 5", PortKind::Masks).optional(),
-        InputSpec::new("masks_6", "Masks 6", PortKind::Masks).optional(),
+        InputSpec::new("masks", "Masks 1", PortKind::Masks)
+            .optional()
+            .combine(Combine::Own),
+        InputSpec::new("masks_2", "Masks 2", PortKind::Masks)
+            .optional()
+            .combine(Combine::Own),
+        InputSpec::new("masks_3", "Masks 3", PortKind::Masks)
+            .optional()
+            .combine(Combine::Own),
+        InputSpec::new("masks_4", "Masks 4", PortKind::Masks)
+            .optional()
+            .combine(Combine::Own),
+        InputSpec::new("masks_5", "Masks 5", PortKind::Masks)
+            .optional()
+            .combine(Combine::Own),
+        InputSpec::new("masks_6", "Masks 6", PortKind::Masks)
+            .optional()
+            .combine(Combine::Own),
     ],
     outputs: &[OutputSpec::new("masks", "Masks", PortKind::Masks)],
+    primary: Some(("masks", "masks")),
+    tags: &["combine"],
     cost: NodeCost {
         ns_per_px: 8.0, // Q1b: measured, docs/perf/final/node-costs.json
         mem_layers: 1,
@@ -80,7 +94,7 @@ impl Node for MaskCollector {
 }
 
 static SPLIT_PARAMS: &[ParamSpec] = &[ParamSpec::new("key", "Key", ParamKind::Text)
-    .help("An extra key to take out of the set, for example user.species.oak.")];
+    .help("The key to take out of the set: a standard key, or user. and a name, for example user.species.oak.")];
 
 macro_rules! outs {
     ($($id:literal, $label:literal, $kind:ident;)*) => {

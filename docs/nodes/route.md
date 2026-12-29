@@ -113,6 +113,42 @@ Tips:
 - Use the Surface mask to color the road.
 <!-- /guide-tips -->
 
+<!-- guide-page -->
+how: The node puts a road on the ground along each line. It makes the road smooth and not too steep. Where the ground is higher, it cuts into the ground. Where the ground is lower, it fills the ground. Banks join the road to the land.
+effect width: A higher value makes a wider road. More ground is cut and filled.
+effect shoulder: A higher value makes a wider strip at each side of the road. More ground is cut. The Surface mask does not change.
+effect crossfall: A higher value makes the sides of the road lower than its centre. The road becomes like a low roof. With 0 the road is flat from side to side.
+effect max_grade: A low value makes the road less steep, so it cuts and fills more ground. A value above the real slope of the road changes nothing.
+effect smooth_length: A high value makes the road go more evenly over the bumps, with deeper cuts and higher banks. With 0 the road follows small bumps.
+effect follow: With 1 the road follows the ground and cuts little. With 0 the road goes in a straight slope from end to end. Then the cuts become very deep. In the example they were up to 34 m.
+effect corner_round: A higher value makes sharp corners of the road rounder. It changes nothing on a line that is already smooth.
+effect cut_slope: A low value makes a wide, gentle bank above the road. A high value makes a narrow, steep bank.
+effect fill_slope: A low value makes a wide, gentle bank below the road. A high value makes a narrow, steep bank.
+effect ditch_depth: A higher value makes a deeper ditch at the side of the road where it cuts into the ground. 0 gives no ditch. You see it only in a near view.
+effect ditch_width: A higher value makes a wider ditch and moves the bank away from the road. With 0 the bank starts at the road.
+effect max_influence: The ground does not change farther from the road than this. It matters only for deep cuts and high banks. A low value then stops the bank early and makes a steep step.
+effect assist_curve: Only for the Assist route button. It selects the line, when the route has more than one. The button adds a new Path node. Connect that node to Route to see the new road.
+effect assist_from: Only for the Assist route button. The new way starts at this point of the line. The ground does not change before you use the button.
+effect assist_to: Only for the Assist route button. The new way ends at this point of the line. The ground does not change before you use the button.
+port height: The ground for the road.
+port route: The lines of the roads. Connect Path, or Roads of Road Network.
+port fx.mask: The ground changes only where the mask is white. The Surface, Shoulder, Cut and Fill masks still show the full road.
+port height: The ground with the road in it.
+port surface: White on the road. Use it to color the road.
+port shoulder: White on the strips at the two sides of the road.
+port cut: White where the node took ground away. It is fully white from a depth of 0.5 m.
+port fill: White where the node added ground. It is fully white from a depth of 0.5 m.
+port route_out: The line of the road with its new heights. Connect it to another node that uses lines.
+when: Use it after Path or Road Network, to build roads that fit into the ground. Use the Surface mask to color the roads.
+not: Do not use it for a river. River Channel does that. Do not expect bridges or tunnels. Do not look for a narrow road in a far view. It is smaller than one pixel there.
+similar path.profile_sweep: Puts a shape that you draw along a line, for example a wall or a ditch.
+similar path.flatten_area: Makes the ground flat inside a closed line.
+look: Go closer. The road is a smooth strip, with a bank where it cuts into a hill.
+try width: 60
+try follow: 0
+try max_grade: 3
+<!-- /guide-page -->
+
 ## Road Network
 
 <!-- example: route.road_network -->
@@ -124,6 +160,7 @@ Tips:
 Grows a road network that links towns. Big towns are linked first; a new road is not built when
 the roads already give a short enough way, and new roads join and follow old ones. The roads
 avoid steep ground and water. Connect the Roads to Route Grade to build them into the terrain.
+More towns can give shorter roads, because other links are then built first.
 
 Inputs: **Towns** (points, optional: each point is a town, its scale is the town size) and
 **Height** (optional: the terrain; without it the ground is flat). Output: **Roads** (curves from
@@ -177,3 +214,24 @@ Tips:
 - Connect Roads to Route of Route Grade to build the roads into the terrain.
 - A larger Detour gives fewer roads.
 <!-- /guide-tips -->
+
+<!-- guide-page -->
+how: The node links the towns, and large and near towns come first. It finds an easy way that goes around steep ground and water. A new road uses an old road when that is cheaper. The result is lines. Route Grade makes the road surface from them.
+effect drawn_towns: Each point that you draw is a town. The width of the point is the size of the town. Each new town gets a road, and the other roads can then take another way. More towns do not always give longer roads. Without towns there are no roads.
+effect neighbours: A low value gives fewer links. In the example, 1 gave almost the same roads as 3. With 8 the roads became almost two times longer. All towns stay connected.
+effect detour: A higher value gives fewer roads, because a longer way over old roads is good enough. A low value lets the node build more short ways. In the example, 0 and 30 gave the same roads.
+effect reuse: A low value makes new roads join the old ones. With 1 each link can get its own road, and many roads run side by side. In the example the roads became almost three times longer.
+effect max_grade: A low value makes long roads with many bends around steep ground. A high value lets the roads go more directly over the hills. With 2 the roads were almost three times longer than with 20.
+effect grid_res: A low value gives rough roads that can miss a good way. A high value follows the ground better and takes more time. The ways can change.
+port towns: Points that are towns. The size of a point is the size of the town. You can use it together with Drawn towns.
+port height: The ground for the roads. Without a wire the ground is flat, and the roads are almost straight.
+port roads: The lines of the roads. Connect them to Route of Route Grade.
+when: Use it to connect many towns without drawing each road. Use it before Route Grade.
+not: Do not use it for one road with a fixed way. Draw that road with Path. Do not expect a change of the ground, because this node only makes lines.
+similar path.path: You draw each line yourself.
+similar route.route_grade: Makes the road surface in the ground from these lines.
+look: The roads go around the mountains, and small roads join the main roads.
+try max_grade: 20
+try reuse: 1
+try neighbours: 8
+<!-- /guide-page -->

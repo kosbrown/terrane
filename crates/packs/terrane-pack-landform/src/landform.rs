@@ -89,6 +89,12 @@ const IS_CUSTOM_PROFILE: Cond = Cond::Is {
     value: CondValue::Enum("custom"),
 };
 
+/// Add puts the landform on top of the base as it is, so it never reads Conform.
+const NOT_ADD: Cond = Cond::IsNot {
+    param: "mode",
+    value: CondValue::Enum("add"),
+};
+
 static PARAMS: &[ParamSpec] = &[
     ParamSpec::new(
         "kind",
@@ -130,7 +136,7 @@ static PARAMS: &[ParamSpec] = &[
         Unit::Metres,
     )
     .group("Geometry")
-    .help("Height of the landform in metres. Gorge and Basin use it as a depth.")
+    .help("Height of the landform in metres. Gorge and Basin use it as a depth. The highest point can be lower than this.")
     .mutation(0.2),
     num(
         "base_level",
@@ -141,7 +147,7 @@ static PARAMS: &[ParamSpec] = &[
         Unit::Metres,
     )
     .group("Geometry")
-    .help("The ground level the landform stands on when no base is connected."),
+    .help("The ground level the landform stands on when no base is connected. With a base, it has no effect in Add mode."),
     ParamSpec::new(
         "footprint",
         "Footprint",
@@ -281,7 +287,7 @@ static PARAMS: &[ParamSpec] = &[
         Unit::Metres,
     )
     .group("Blend")
-    .help("Width of the soft fade outside the footprint edge, in metres."),
+    .help("Width of the soft fade outside the footprint edge, in metres. It has no effect on the height in Add, Max and Smooth max, but it always changes the Mask."),
     num(
         "inner_feather",
         "Inner feather",
@@ -301,9 +307,10 @@ static PARAMS: &[ParamSpec] = &[
         Unit::Ratio,
     )
     .group("Blend")
+    .visible_when(NOT_ADD)
     .help(
         "How much the landform follows the large shapes of the base. Used by Max, Smooth \
-             max, Replace and Min.",
+             max, Replace and Min. It needs a wire on Base.",
     ),
     num(
         "roughness",

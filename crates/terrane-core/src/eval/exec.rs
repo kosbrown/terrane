@@ -1289,6 +1289,12 @@ fn merge_records(
     exec: &mut ExecStats,
 ) -> BTreeMap<NodeId, NodeError> {
     let mut errors: BTreeMap<NodeId, NodeError> = BTreeMap::new();
+    for u in 0..records.len() {
+        let step = shared.step(u);
+        if matches!(step.kind, StepKind::Eval) {
+            report.note_px(step.node, step.region.px);
+        }
+    }
     for (u, r) in records.into_iter().enumerate() {
         let node = shared.step(u).node;
         if !needed[u] {
@@ -1394,7 +1400,8 @@ fn results_from_sinks(
 }
 
 /// Add the warnings, stats and notices of `from` to `into` (statuses merge, counters add).
-fn merge_report(into: &mut EvalReport, from: EvalReport) {
+fn merge_report(into: &mut EvalReport, mut from: EvalReport) {
+    into.merge_warnings(&mut from);
     for (n, s) in from.status {
         into.set_status(n, s);
     }
@@ -1406,7 +1413,6 @@ fn merge_report(into: &mut EvalReport, from: EvalReport) {
         }
     }
     into.gpu_notices.extend(from.gpu_notices);
-    into.warnings.extend(from.warnings);
     into.stats.extend(from.stats);
     into.computed += from.computed;
     into.cache_hits += from.cache_hits;
@@ -1484,6 +1490,7 @@ mod tests {
                 step: 0,
                 port: "height".into(),
             }],
+            slots: vec![0],
         };
         // Outputs: height (1 ch) + color (4 ch) on the region; the path output has no bytes.
         // Scratch: 3 layers x 4 channels (widest output) on the padded region.
@@ -1540,6 +1547,7 @@ mod tests {
                 step: i,
                 port: "height".into(),
             }],
+            slots: vec![0],
         };
         let mut s0 = step(StepKind::Eval, r, Vec::new());
         s0.node = NodeId(1);

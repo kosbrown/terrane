@@ -25,9 +25,9 @@ use terrane_core::error::NodeError;
 use terrane_core::field::{Field, FieldKind};
 use terrane_core::node::{ConformanceCfg, GlobalState, Node, SimState, StructuralTest};
 use terrane_core::ops::fmath;
-use terrane_core::params::{ParamKind, ParamSpec, Params};
+use terrane_core::params::{Cond, CondValue, ParamKind, ParamSpec, Params};
 use terrane_core::region::Region;
-use terrane_core::spec::{InputSpec, Locality, NodeCost, NodeSpec, OutputSpec, Upsample};
+use terrane_core::spec::{Combine, InputSpec, Locality, NodeCost, NodeSpec, OutputSpec, Upsample};
 
 /// Local pyramid factors of the tile phase (plan 3.11: 1/4, 1/2, full).
 const LEVELS: [u32; 3] = [4, 2, 1];
@@ -42,6 +42,18 @@ pub enum Variant {
 }
 
 static MODES: &[(&str, &str)] = &[("talus", "Talus"), ("collapse", "Collapse")];
+
+/// Collapse does not weather the rock, and without Erode bedrock no rock breaks.
+const WEATHERS: Cond = Cond::All(&[
+    Cond::Is {
+        param: "mode",
+        value: CondValue::Enum("talus"),
+    },
+    Cond::Is {
+        param: "erode_bedrock",
+        value: CondValue::Bool(true),
+    },
+]);
 
 static THERMAL_PARAMS: &[ParamSpec] = &[
     int("iterations", "Iterations", 1, 2000, 80)
@@ -70,6 +82,7 @@ static THERMAL_PARAMS: &[ParamSpec] = &[
         .help("Off: the bedrock stays as it is and only the debris input moves."),
     number("weathering", "Weathering", (0.0, 1.0), (0.05, 1.0), 0.5)
         .group("Solve")
+        .visible_when(WEATHERS)
         .help("How fast steep rock turns into debris in Talus mode."),
     number("rate", "Rate", (0.01, 0.2), (0.05, 0.2), 0.15)
         .group("Solve")
@@ -79,6 +92,10 @@ static THERMAL_PARAMS: &[ParamSpec] = &[
         .help("How much the material prefers to move in the direction below."),
     angle("direction", "Direction", 90.0)
         .group("Direction")
+        .visible_when(Cond::Greater {
+            param: "anisotropy",
+            value: 0.0,
+        })
         .help("Preferred direction of motion, in degrees clockwise from north."),
     number("removal_rate", "Removal rate", (0.0, 1.0), (0.0, 1.0), 0.5)
         .group("Solve")
@@ -127,7 +144,9 @@ pub static THERMAL_SPEC: NodeSpec = NodeSpec {
     params: THERMAL_PARAMS,
     inputs: &[
         InputSpec::new("height", "Height", PortKind::Height),
-        InputSpec::new("debris", "Debris", PortKind::Height).optional(),
+        InputSpec::new("debris", "Debris", PortKind::Height)
+            .optional()
+            .combine(Combine::Add),
         InputSpec::new("area", "Area", PortKind::Mask).optional(),
         InputSpec::new("removal", "Removal", PortKind::Mask).optional(),
         InputSpec::new("masks", "Masks", PortKind::Masks).optional(),
@@ -281,6 +300,9 @@ pub fn halo_px(detail: u32) -> u32 {
 
 fn prepare_impl(ctx: &mut PrepareCtx, v: Variant) -> Result<GlobalState, NodeError> {
     let s = settings(ctx.p(), v)?;
+    if v == Variant::TalusApron && ctx.p().angle_deg("talus")? > ctx.p().angle_deg("cliff_angle")? {
+        ctx.warn("Talus angle is above Cliff angle, so it is used for both.".into());
+    }
     let h = ctx
         .field("height")
         .ok_or_else(|| NodeError::MissingInput("height".into()))?;

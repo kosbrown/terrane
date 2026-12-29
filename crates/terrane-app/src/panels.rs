@@ -55,8 +55,12 @@ pub fn install_tabs(ext: &mut Extensions) {
     ext.get_or_default::<InspectorTabs>().view = Some(Box::new(|ui, cx| {
         // HA1: the View tab names the node whose water is on screen
         let note = cx.app.bridge.water_note(&cx.app.doc);
-        let _ =
-            terrane_panel_viewport::view_tab::shared_view_tab_ui_with(ui, cx.ext, note.as_deref());
+        let _ = terrane_panel_viewport::view_tab::shared_view_tab_ui_with(
+            ui,
+            cx.ext,
+            note.as_deref(),
+            cx.app.ui.inspector_reveal.take(),
+        );
     }));
     ext.get_or_default::<InspectorTabs>().build = Some(Box::new(terrane_panel_build::tab_ui));
     ext.insert(node_presets());
@@ -135,7 +139,11 @@ mod tests {
                 "import-and-refine",
                 "color-and-render",
                 "from-scratch",
-                "how-nodes-work"
+                "how-nodes-work",
+                "topographic-map",
+                "3d-picture",
+                "weather-map",
+                "life-and-civilization"
             ]
         );
     }
@@ -159,6 +167,7 @@ mod tests {
                 &doc.project.graph,
                 &reg,
                 p,
+                None,
                 None,
                 None,
             )

@@ -550,6 +550,9 @@ impl CtxBackend for Holding<'_> {
     fn fields(&self, id: &str) -> &[Arc<Field>] {
         self.inner.fields(id)
     }
+    fn slots(&self, id: &str) -> &[u32] {
+        self.inner.slots(id)
+    }
     fn paths(&self, id: &str) -> Option<&PathSet> {
         self.inner.paths(id)
     }
@@ -589,6 +592,9 @@ impl CtxBackend for Holding<'_> {
     }
     fn warn(&mut self, msg: String) {
         self.inner.warn(msg)
+    }
+    fn warn_unless_finer(&mut self, limit_px: f64, msg: String) {
+        self.inner.warn_unless_finer(limit_px, msg)
     }
     fn is_cancelled(&self) -> bool {
         self.inner.is_cancelled()

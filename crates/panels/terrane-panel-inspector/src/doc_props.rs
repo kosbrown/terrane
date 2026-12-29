@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use terrane_app_core::action::Action;
 use terrane_app_core::edits::{Edit, Transaction};
 use terrane_app_core::panel::AppCtx;
-use terrane_core::world::WorldInfo;
+use terrane_core::world::{MAX_WORLD_COORD_M, WorldInfo};
 use terrane_ui_kit::fonts::TextRole;
 use terrane_ui_kit::hit::{HitEntry, HitExt, HitRegistry, HitRole};
 use terrane_ui_kit::icons::Icon;
@@ -23,19 +23,22 @@ use crate::param_ui::buffered_text;
 /// Smallest world edge in metres.
 pub const MIN_WORLD_M: f64 = 1.0;
 
-/// The world with a new size, keeping its origin; sizes below [`MIN_WORLD_M`] are raised.
+/// The world with a new size, keeping its origin; sizes below [`MIN_WORLD_M`] are raised, and the
+/// world stops at the limit of the coordinates.
 pub fn with_size(w: &WorldInfo, size: [f64; 2]) -> WorldInfo {
     let mut n = w.clone();
-    n.rect.max.x = n.rect.min.x + size[0].max(MIN_WORLD_M);
-    n.rect.max.y = n.rect.min.y + size[1].max(MIN_WORLD_M);
+    let end = |min: f64, size: f64| (min + size.max(MIN_WORLD_M)).min(MAX_WORLD_COORD_M);
+    n.rect.max.x = end(n.rect.min.x, size[0]);
+    n.rect.max.y = end(n.rect.min.y, size[1]);
     n
 }
 
-/// The world moved to a new origin, keeping its size.
+/// The world moved to a new origin, keeping its size, inside the limit of the coordinates.
 pub fn with_origin(w: &WorldInfo, origin: [f64; 2]) -> WorldInfo {
     let mut n = w.clone();
     let size = n.rect.max - n.rect.min;
-    n.rect.min = glam::DVec2::new(origin[0], origin[1]);
+    let start = |v: f64, size: f64| v.min(MAX_WORLD_COORD_M - size).max(-MAX_WORLD_COORD_M);
+    n.rect.min = glam::DVec2::new(start(origin[0], size.x), start(origin[1], size.y));
     n.rect.max = n.rect.min + size;
     n
 }
@@ -112,6 +115,7 @@ pub(crate) fn document_ui(p: &mut InspectorPanel, ui: &mut Ui, cx: &mut AppCtx<'
     ui.add_space(6.0);
 
     controls::section_header(ui, "World");
+    let image_size = p.image_size_ui(ui, cx, false);
     let size = w.rect.max - w.rect.min;
     let mut sz = [size.x, size.y];
     labelled(ui, "Width", |ui| {
@@ -224,6 +228,7 @@ pub(crate) fn document_ui(p: &mut InspectorPanel, ui: &mut Ui, cx: &mut AppCtx<'
     }
     json!({
         "mode": "document",
+        "image_size": image_size,
         "name": name,
         "world": [w.rect.min.x, w.rect.min.y, w.rect.max.x, w.rect.max.y],
         "heights": [w.height_range.0, w.height_range.1],
@@ -246,6 +251,9 @@ mod tests {
         assert_eq!(a.rect.max.y - a.rect.min.y, MIN_WORLD_M);
         let b = with_origin(&w, [10.0, -5.0]);
         assert_eq!(b.rect.min, glam::DVec2::new(10.0, -5.0));
+        for far in [with_size(&w, [1e12, 1e12]), with_origin(&w, [1e12, -1e12])] {
+            assert_eq!(far.validate(), Ok(()), "a file with this world opens again");
+        }
         assert_eq!(b.rect.max - b.rect.min, w.rect.max - w.rect.min);
         let c = with_heights(&w, 100.0, 50.0);
         assert_eq!(c.height_range, (100.0, 101.0));

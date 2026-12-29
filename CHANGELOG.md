@@ -1,29 +1,143 @@
 # Changelog
 
 All notable changes to Terrane are in this file. The format follows
-[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version numbers follow
-[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The version numbers follow the rule in
+[docs/dev/versions.md](docs/dev/versions.md).
 
-## Unreleased
+## 1.1.3 - 2026-12-29
 
 ### Added
 
+- **Tour of all nodes** (Help > Tutorials...). One graph has an example of each node type, in 13
+  chapters. A card tells what the node does and what to look for, and shows the ground before and
+  after it. "Try" changes a setting. The tour keeps your place.
+- **Longer pages in the Node guide.** Each page tells how the node works, what each setting
+  changes, and when to use another node.
+- **Image size.** A project has one image size, Width x Height in pixels, from 16 to 262,144 px for
+  each side, for example 800 x 600 or 8000 x 16000. It is the first row of Landform and Noise, a
+  row of the World section, and it replaces the Resolution list of the Build tab (the old sizes are
+  in the menu Presets and keep the shape). The world keeps its width in metres, and its depth
+  follows the shape of the image. `terrane build` and `terrane plan` use it when you name no profile
+  and no `--res`. A project without an image size gives the same result as before.
+- **A lesson finds its control.** When the control of a tutorial step is out of view in the
+  inspector, the inspector scrolls to it one time.
 - **Suggestions under the selected node.** Buttons under the card show the next steps: "Connect
   from:" and "Connect to:" make a wire to a card that is already in the graph, and "Add next:" adds
   a node with its wire. When the graph has no source for a required input, "Connect from:" offers
   a node that the click adds with its wire. A dotted line shows each suggested wire. Hold the pointer over a button to
   see its wire more clearly, or over a port to see the wires of that port only. Each click is one
   undo step. The same entries are in the menu of the card.
+- **Filters for the node list.** The Filter button beside the search field finds nodes by graph
+  type, function, use, inputs, outputs and needs. After and Before show the nodes that fit the
+  selected node, and add a node with its wire. "Ready in this graph" shows the nodes whose
+  required inputs have a source. Search words such as `map:3d` or `out:mask` do the same, also in
+  quick-add and in the Node guide.
 - Every node type now has a next step. Before, some node types had none, for example Plane. An
   Output with a wire offers "Open Build tab".
+- **Add missing nodes.** A selected node that needs other nodes says so under its card, for
+  example "Missing: Color, Water Depth.", with a button that adds these nodes, connects them and
+  gives them good start values, in one undo step. Hold the pointer over the button to see the new
+  cards and wires first. A node that is in the graph is used before a new one is added. When two
+  nodes are equally good for an input, you choose with "Connect from:". A node that needs a file,
+  a path, strokes or towns has a button for that. The command is also in the Graph menu, in the
+  menu of the card and in the command palette.
+- **Settings > Appearance > Graph > Add missing nodes.** *Ask* shows the button (default).
+  *Always* adds the missing nodes together with each new node, in one undo step. *Never* shows
+  nothing; the command stays in the menus. `graph.insert` has a new option `add_missing` for
+  scripts.
+- **A second wire on an input keeps both sources.** Drop a wire on an input that has one, and
+  Terrane adds the node that combines them: Layer Stack for shapes and depths, Color Layers for
+  colors, Combine Masks for masks. A third wire becomes one more layer of the same
+  node. While you hold the wire, a text at the pointer says what the drop does. Under the card you
+  can take Replace instead of Combine, and Shift while you drop always replaces. All of this is one
+  undo step. From the keyboard: the menu of the card, then "Combine input". A wire that would be
+  the same ground once more, or a later step of the same chain, replaces the old wire as before.
+- **Combine Masks**, a new node: joins two or more masks into one with Union, Overlap, Subtract or
+  Average.
+- Coastline Shaper, Coastal Fetch and Pack Ice give a notice when no ground is below the sea level,
+  because then they change nothing. Water Bodies gives it only when it also finds no water.
+- **Four map templates and four lessons:** Topographic Map, 3D Picture, Weather Map, and Life and
+  Civilization. The lesson card shows which nodes the map needs, which are optional and which it
+  does not need. "Try without it" takes an optional node out of the map, and "Use it again" brings
+  it back. The Node guide shows the part of a node in each type of map.
 
 ### Changed
 
+- **Camera View** reads its inputs at 1,024 px for a picture of 1,280 px or less, so Render needs
+  much less memory and time (an example of 1,280 x 720 px: 1.4 GB and 25 s, before 6.3 GB and
+  118 s). A larger picture reads 2,048 px as before.
+- **Eight groups in the node list.** Groups such as "Make ground" and "Erosion and rock" take the
+  place of the 20 headings. They are closed at the start. The Node guide has the same groups, and
+  all node searches now give the same order.
+- The map of the build region has the shape of the world. Before, it was always a square.
+- The preview of a world that is more than 4 times as deep as it is wide has fewer pixels.
+- When you delete a source or a wire of a Layer Stack, a Color Layers or a Combine Masks node, no
+  empty layer stays, and a node of this kind with only one source left goes away when you did not
+  change it. A layer that you changed stays a layer, also when the Base is empty then.
+- "Paint…" shows in the properties also for a mask that has a wire: what you paint is added to it.
+- "Add next:" offers an Output as its last button while the graph has no Output.
 - **A new node comes into view with its suggestions.** The graph moves, if necessary, so that you
   see the new card and the buttons under it.
+- **The Tutorials window works better with the keyboard.** The first lesson has the focus when the
+  window opens, and one press of Up or Down moves one lesson. Before, it moved two.
+- A lesson step with a render or an export ends when the file is written, not when the work starts.
+  It does not end when the render fails.
+- An Output that you add after a color, a mask or points writes that input. Before, it wrote
+  Height, which had no wire, and you had to set Write.
+- Water Tint no longer takes a height as its Water Depth when you add it after a height node. A
+  wire that you pull there still works.
+- The Mask of Mask Blend and Gradient Blend gets a wire by itself only from the node in B. Before,
+  it could get the mask of the ground in A.
+- Hydraulic Erosion gives a notice when Preserve volume lifts the ground by more than 10 % of its
+  height range. Output gives a notice when Skirt is on and Mask has a wire.
+- A build checks the format, the depth and the tile names of each Output before it calculates the
+  terrain.
 - The Menu key and Shift+F10 open the menu of the selected card also when the graph does not have
   the keyboard focus, and the menu opens at the card. A pane that you choose with F6 gets these
   keys until you move the pointer.
+- The properties hide a setting that has no effect because of another setting, for example Sea level
+  of Water Bodies when Sea is not Custom level.
+
+### Fixed
+
+- **One press of Esc does one thing.** Esc closed a window or a menu and also cleared the selection
+  of the node. Now it only closes, and the node stays selected.
+- A large graph in which many wires leave the same nodes no longer waits for seconds before each
+  preview.
+- **An empty layer slot no longer moves the layers after it.** When you removed the mask of layer
+  2 in Color Layers, the mask of each layer above it moved one layer down, and the last layer
+  covered all of the map. The same is correct now in Layer Stack, in Switch and in the splat maps
+  of Output: the slot is the number of the layer, of the wire or of the material. A graph without
+  an empty slot gives the same result as before.
+- A mask that you drop on Layer Masks goes to the highest layer without a mask, as with "Connect
+  from:". Before, it could go to a slot without a layer, where it did nothing.
+- A build that writes only points no longer stops with "manifest: no layers".
+- A world stops at 100,000 km from the origin. Before, the app saved a larger world, and the
+  project did not open again.
+- **The estimate of a build counts the real pixels.** Before, it counted a square of the longer side
+  for a simulation, a mesh or a texture. A long world then showed too much time, memory and disk,
+  and the build used fewer cores than possible.
+- **A large build uses less memory, and stays close to its budget.** Before, it could use much more
+  than the budget, because freed memory did not go back to the system. The estimated peak now also
+  counts the results that a build keeps.
+- **A color TIFF is always a color file.** With 16-bit or 32-bit float, Output wrote only the red
+  channel. A color TIFF now has 8 bits for each channel, like a color PNG.
+- The build refuses a color as RAW, and a color or a mask as a mesh. Before, it wrote only one
+  channel, without a message.
+- **Two Outputs no longer write over each other's files.** When two Outputs give the same file name,
+  the build stops before it starts and names the file. Before, one of the files was lost.
+- The build gives a notice when an Output writes an input that has no wire.
+- More nodes say when a setting or a wire has no effect: Point Stamp without a wire on Shape, Debris
+  Settle and Rill Lines on pixels above 64 m, Talus Apron with a Talus angle above its Cliff angle,
+  and a mask on a node that has no ground.
+- The help texts and the node pages say what the nodes really do. Many said too much about heights,
+  limits or inputs.
+- A mask stays between 0 and 1 when a node has a resolution of its own. Before, it went a little
+  below 0 and above 1 at hard edges. A build of such a project that an older version started must
+  start again.
+- A program that you build from the source shows the correct version. It said 1.0.0 for each
+  version after 1.0.0, and then offered an update that it already had. The packages of the releases
+  were correct.
 
 ## 1.1.2 - 2026-12-28
 

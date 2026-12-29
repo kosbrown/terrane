@@ -33,7 +33,7 @@ use terrane_core::node::{ActionResult, ConformanceCfg, Node};
 use terrane_core::ops::par;
 use terrane_core::params::{Cond, CondValue, ParamKind, ParamSpec, Params};
 use terrane_core::spec::{
-    ActionNeeds, ActionSpec, InputSpec, Locality, NodeCost, NodeSpec, OutputSpec,
+    ActionNeeds, ActionSpec, Combine, InputSpec, Locality, NodeCost, NodeSpec, OutputSpec,
 };
 
 /// Most pixels the extraction reads.
@@ -119,8 +119,10 @@ pub static SPEC: NodeSpec = NodeSpec {
     params: PARAMS,
     actions: ACTIONS,
     inputs: &[
-        InputSpec::new("value", "Value", PortKind::Scalar),
-        InputSpec::new("image", "Image", PortKind::Color).optional(),
+        InputSpec::new("value", "Value", PortKind::Scalar).combine(Combine::Choose),
+        InputSpec::new("image", "Image", PortKind::Color)
+            .optional()
+            .combine(Combine::Choose),
     ],
     outputs: &[OutputSpec::new("color", "Color", PortKind::Color)],
     locality: Locality::Pointwise,

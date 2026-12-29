@@ -26,7 +26,7 @@ use terrane_core::node::{ConformanceCfg, Node};
 use terrane_core::ops::{fmath, gradient, par};
 use terrane_core::params::{ParamKind, ParamSpec, Params, UiHint};
 use terrane_core::region::Region;
-use terrane_core::spec::{InputSpec, Locality, NodeCost, NodeSpec, OutputSpec};
+use terrane_core::spec::{Combine, InputSpec, Locality, NodeCost, NodeSpec, OutputSpec};
 
 use crate::common::{input, number, on_region};
 
@@ -135,7 +135,9 @@ pub static SPEC: NodeSpec = NodeSpec {
     inputs: &[
         InputSpec::new("height", "Height", PortKind::Height),
         InputSpec::new("color", "Color", PortKind::Color).optional(),
-        InputSpec::new("occlusion", "Occlusion", PortKind::Mask).optional(),
+        InputSpec::new("occlusion", "Occlusion", PortKind::Mask)
+            .optional()
+            .combine(Combine::Overlap),
     ],
     outputs: &[
         OutputSpec::new("color", "Color", PortKind::Color),

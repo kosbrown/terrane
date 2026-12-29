@@ -1,0 +1,127 @@
+# Worlds that are not square, after a new image size: the paint strokes stay at their place in
+# metres, a new stroke lands under the pointer, and the Top view, the side view and the globe show
+# the new shape. Then the limits: the largest and the smallest image, a very wide strip, and a
+# very deep one, whose width becomes the nearest one that a world can have.
+# Run: tests/ui/_harness/run.sh --tier a tests/ui/image_size_shapes.jsonl
+{"caption": "A stroke on a square world", "seconds": 1}
+{"action": "file.open_path", "args": {"path": "${fixtures}/../../assets/templates/dune-field.terrane"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 5}}, "timeout": 60}
+{"action": "graph.view_node", "args": {"node": 3}}
+{"action": "graph.select", "args": {"nodes": [1]}}
+{"action": "view.top"}
+{"wait": {"idle": true}, "timeout": 600}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/busy", "eq": false}, {"state": "/panels/viewport/camera/animating", "eq": false}]}}, "timeout": 600}
+{"scroll": {"at": {"pane": "inspector", "uv": [0.5, 0.6]}, "delta": [0, -3000]}}
+{"wait": {"frames": 20}}
+{"click": {"label": "Paint Block", "role": "button"}}
+{"wait": {"until": {"state": "/ui/tool", "eq": "paint"}}, "timeout": 30}
+{"drag": {"from": {"pane": "viewport", "uv": [0.42, 0.4]}, "to": {"pane": "viewport", "uv": [0.58, 0.45]}, "steps": 16}}
+{"wait": {"idle": true}, "timeout": 300}
+{"assert": {"state": "/panels/viewport/tool/detail/strokes", "eq": 1}}
+{"wait": {"seconds": 2.5}}
+{"screenshot": "shapes_paint_square.png"}
+{"key": "Escape"}
+{"wait": {"until": {"state": "/ui/tool", "eq": "navigate"}}, "timeout": 10}
+{"caption": "1600 x 800: the stroke stays at its place", "seconds": 1}
+{"action": "graph.select", "args": {"nodes": []}}
+{"wait": {"until": {"state": "/panels/inspector/mode", "eq": "document"}}, "timeout": 10}
+{"wait": {"frames": 20}}
+{"click": {"label": "Width, px", "role": "number_field"}}
+{"wait": {"frames": 2}}
+{"key": "Ctrl+A"}
+{"type": "1600"}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/inspector/image_size/0", "eq": 1600}}, "timeout": 5}
+{"click": {"label": "Height, px", "role": "number_field"}}
+{"wait": {"frames": 2}}
+{"key": "Ctrl+A"}
+{"type": "800"}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/inspector/image_size", "eq": [1600, 800]}}, "timeout": 5}
+{"wait": {"idle": true}, "timeout": 600}
+{"action": "view.top"}
+{"action": "view.frame"}
+{"wait": {"seconds": 2.5}}
+{"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 300}
+{"assert": {"state": "/panels/inspector/sea_view/terrain", "eq": true}}
+{"screenshot": "shapes_side_view_wide.png"}
+{"caption": "A new stroke on the wide world", "seconds": 1}
+{"action": "graph.select", "args": {"nodes": [5]}}
+{"wait": {"frames": 10}}
+{"key": "B"}
+{"wait": {"until": {"state": "/ui/tool", "eq": "paint"}}, "timeout": 10}
+{"drag": {"from": {"pane": "viewport", "uv": [0.2, 0.6]}, "to": {"pane": "viewport", "uv": [0.35, 0.6]}, "steps": 16}}
+{"wait": {"idle": true}, "timeout": 300}
+{"assert": {"state": "/panels/viewport/tool/detail/strokes", "eq": 2}}
+{"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 300}
+{"wait": {"seconds": 2.5}}
+{"screenshot": "shapes_paint_wide.png"}
+{"key": "Escape"}
+{"wait": {"until": {"state": "/ui/tool", "eq": "navigate"}}, "timeout": 10}
+{"caption": "The globe with a 2:1 image", "seconds": 1}
+{"action": "view.globe"}
+{"wait": {"until": {"state": "/panels/viewport/globe/nodes", "ge": 1}}, "timeout": 300}
+{"wait": {"seconds": 2.5}}
+{"screenshot": "shapes_globe_wide.png"}
+{"caption": "The globe with a tall image", "seconds": 1}
+{"action": "graph.select", "args": {"nodes": []}}
+{"wait": {"until": {"state": "/panels/inspector/mode", "eq": "document"}}, "timeout": 10}
+{"wait": {"frames": 20}}
+{"click": {"label": "Height, px", "role": "number_field"}}
+{"wait": {"frames": 2}}
+{"key": "Ctrl+A"}
+{"type": "3200"}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/inspector/image_size", "eq": [1600, 3200]}}, "timeout": 5}
+{"wait": {"idle": true}, "timeout": 600}
+{"wait": {"seconds": 2.5}}
+{"screenshot": "shapes_globe_tall.png"}
+{"action": "view.globe"}
+{"wait": {"until": {"state": "/panels/viewport/globe/on", "eq": false}}, "timeout": 10}
+{"action": "view.top"}
+{"action": "view.frame"}
+{"wait": {"seconds": 2.5}}
+{"screenshot": "shapes_top_tall.png"}
+{"caption": "A number past the limit becomes the limit", "seconds": 1}
+{"click": {"label": "Width, px", "role": "number_field"}}
+{"wait": {"frames": 2}}
+{"key": "Ctrl+A"}
+{"type": "999999999"}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/inspector/image_size", "eq": [262144, 3200]}}, "timeout": 5}
+{"wait": {"idle": true}, "timeout": 600}
+{"click": {"label": "Height, px", "role": "number_field"}}
+{"wait": {"frames": 2}}
+{"key": "Ctrl+A"}
+{"type": "0"}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/inspector/image_size", "eq": [262144, 16]}}, "timeout": 5}
+{"wait": {"idle": true}, "timeout": 600}
+{"action": "view.frame"}
+{"wait": {"seconds": 2.5}}
+{"screenshot": "shapes_strip.png"}
+{"click": {"label": "Height, px", "role": "number_field"}}
+{"wait": {"frames": 2}}
+{"key": "Ctrl+A"}
+{"type": "262144"}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/inspector/image_size", "eq": [262144, 262144]}}, "timeout": 5}
+{"wait": {"idle": true}, "timeout": 600}
+{"action": "window.build_tab"}
+{"wait": {"until": {"all": [{"state": "/panels/build/plan_current", "eq": true}, {"state": "/panels/build/plan/state", "eq": "ready"}]}}, "timeout": 120}
+{"wait": {"frames": 10}}
+{"screenshot": "shapes_largest_plan.png"}
+{"caption": "16 x 262144: the world would be too deep, so the width becomes the nearest one", "seconds": 1}
+{"action": "window.node_tab"}
+{"wait": {"until": {"state": "/panels/inspector/mode", "eq": "document"}}, "timeout": 5}
+{"wait": {"frames": 10}}
+{"click": {"label": "Width, px", "role": "number_field"}}
+{"wait": {"frames": 2}}
+{"key": "Ctrl+A"}
+{"type": "16"}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/inspector/image_size", "eq": [22, 262144]}}, "timeout": 5}
+{"wait": {"idle": true}, "timeout": 600}
+{"action": "view.frame"}
+{"wait": {"seconds": 2.5}}
+{"screenshot": "shapes_longest.png"}

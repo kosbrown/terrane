@@ -1,0 +1,200 @@
+{
+  "id": "life-and-civilization",
+  "version": 1,
+  "title": "Make a life and civilization map",
+  "minutes": 12,
+  "summary": [
+    "Show forests, towns, fields, roads and a border on one map."
+  ],
+  "steps": [
+    {
+      "id": "open",
+      "title": "Open the map",
+      "body": [
+        "Click Templates in the sidebar.",
+        "Double-click Life and Civilization.",
+        "The first view shows the finished map."
+      ],
+      "target": {"label": "Templates", "role": "tab"},
+      "look_for": "Templates, at the top of the sidebar.",
+      "done_when": {"kind": "document_opened", "template": "Life and Civilization"},
+      "checkpoint": true
+    },
+    {
+      "id": "top",
+      "title": "Look from above",
+      "body": [
+        "Press 5 on the 3D view, or click Top at its top right.",
+        "You now see the map as on paper.",
+        "Turn the mouse wheel to move nearer."
+      ],
+      "target": {"label": "Top", "role": "button", "pane": "viewport"},
+      "look_for": "Top, at the top right of the 3D view.",
+      "done_when": {"kind": "camera_moved", "how": "orbit"}
+    },
+    {
+      "id": "land",
+      "title": "Start with the land",
+      "body": [
+        "In the frame Land, double-click the Hydraulic Erosion node.",
+        "You see only the ground.",
+        "Mountains stand in the north, and low ground lies in the south.",
+        "People need flat ground near water."
+      ],
+      "target": {"node_type": "erosion.hydraulic_erosion", "key": "water"},
+      "look_for": "The Hydraulic Erosion node, in the frame Land.",
+      "done_when": {"kind": "node_viewed", "type": "erosion.hydraulic_erosion", "key": "water"}
+    },
+    {
+      "id": "see-map",
+      "title": "Go back to the map",
+      "body": [
+        "In the frame Map, double-click the Map Sheet node.",
+        "Keep this view for the next steps."
+      ],
+      "target": {"node_type": "carto.map_sheet", "key": "sheet"},
+      "look_for": "The Map Sheet node, in the frame Map.",
+      "done_when": {"kind": "node_viewed", "type": "carto.map_sheet", "key": "sheet"}
+    },
+    {
+      "id": "life",
+      "title": "See the life",
+      "body": [
+        "In the frame Life, click the Plant Cover node one time.",
+        "It decides where forest, bushes and grass grow.",
+        "A double-click shows only a mask: white where plants grow."
+      ],
+      "target": {"node_type": "life.plant_cover", "key": "plants"},
+      "look_for": "The Plant Cover node, in the frame Life.",
+      "done_when": {"kind": "node_selected", "type": "life.plant_cover", "key": "plants"}
+    },
+    {
+      "id": "biome",
+      "title": "Change the plants",
+      "body": [
+        "Set Biome to Boreal.",
+        "The land becomes dark green, as in a cold country.",
+        "You can select other plants at any time."
+      ],
+      "target": {"label": "Biome", "role": "menu_button", "pane": "inspector"},
+      "look_for": "Biome, in the inspector on the right.",
+      "done_when": {"kind": "param_is", "type": "life.plant_cover", "key": "plants", "param": "biome", "value": "boreal"}
+    },
+    {
+      "id": "towns",
+      "title": "Where are the towns",
+      "body": [
+        "In the frame Towns and roads, click the Fragment Scatter node.",
+        "Terrane has no town node yet, so this rock node is a stand-in.",
+        "The map uses only its points: each point is a town.",
+        "Band Select keeps the towns on low ground."
+      ],
+      "target": {"node_type": "life.fragment_scatter", "key": "towns"},
+      "look_for": "The Fragment Scatter node, in the frame Towns and roads.",
+      "done_when": {"kind": "node_selected", "type": "life.fragment_scatter", "key": "towns"}
+    },
+    {
+      "id": "move-towns",
+      "title": "Move the towns",
+      "body": [
+        "Set Seed to 6.",
+        "The towns are at other places, and the roads follow them.",
+        "With some other seeds, a long road goes over the mountains."
+      ],
+      "target": {"label": "Seed", "pane": "inspector"},
+      "look_for": "Seed, in the inspector on the right.",
+      "done_when": {"kind": "param_changed", "type": "life.fragment_scatter", "key": "towns", "param": "seed"}
+    },
+    {
+      "id": "roads",
+      "title": "Follow the roads",
+      "body": [
+        "Click the Road Network node.",
+        "It joins the towns with roads and goes around steep ground.",
+        "A road can cross the sea.",
+        "The map draws the water on top, so you do not see that part."
+      ],
+      "target": {"node_type": "route.road_network", "key": "roads"},
+      "look_for": "The Road Network node, in the frame Towns and roads.",
+      "done_when": {"kind": "node_selected", "type": "route.road_network", "key": "roads"}
+    },
+    {
+      "id": "more-roads",
+      "title": "Build more roads",
+      "body": [
+        "Set Road reuse to 1.",
+        "A new road does not have to join an old road now.",
+        "You see more roads between the towns."
+      ],
+      "target": {"label": "Road reuse", "pane": "inspector"},
+      "look_for": "Road reuse, in the inspector on the right.",
+      "done_when": {"kind": "param_is", "type": "route.road_network", "key": "roads", "param": "reuse", "value": 1.0}
+    },
+    {
+      "id": "fields",
+      "title": "Fields and houses",
+      "body": [
+        "In the frame Towns and roads, click the Point Stamp node.",
+        "It gives each town a circle: houses in the middle and fields around them.",
+        "The circles are a simple stand-in for fields and houses."
+      ],
+      "target": {"node_type": "compose.point_stamp", "key": "around"},
+      "look_for": "The Point Stamp node, in the frame Towns and roads.",
+      "done_when": {"kind": "node_selected", "type": "compose.point_stamp", "key": "around"}
+    },
+    {
+      "id": "border",
+      "title": "Move the border",
+      "body": [
+        "In the frame Border, click the Path node.",
+        "Press P, and drag one of the points in the 3D view.",
+        "The border and the country change with the line."
+      ],
+      "target": {"node_type": "path.path", "key": "border"},
+      "look_for": "The Path node, in the frame Border.",
+      "done_when": {"kind": "param_changed", "type": "path.path", "key": "border", "param": "paths"}
+    },
+    {
+      "id": "layers",
+      "title": "Hide one layer",
+      "body": [
+        "Click Done to end the drawing, then click the Color Layers node in the frame Map.",
+        "Click the eye next to Layer 2 to hide the fields and houses.",
+        "Click the eye again to show them.",
+        "Layer 1 is the plants, Layer 3 the country, Layer 4 the border and Layer 5 the roads."
+      ],
+      "target": {"node_type": "color.color_layers", "key": "layers"},
+      "look_for": "The Color Layers node, in the frame Map.",
+      "done_when": {
+        "kind": "sequence",
+        "of": [
+          {"kind": "param_changed", "type": "color.color_layers", "key": "layers", "param": "layers"},
+          {"kind": "param_changed", "type": "color.color_layers", "key": "layers", "param": "layers"}
+        ]
+      }
+    },
+    {
+      "id": "left-out",
+      "title": "Nodes you do not need",
+      "body": [
+        "Open Not in this graph on this card.",
+        "Rock Scatter also gives points, but it gives thousands of them.",
+        "For places that you choose, use Drawn towns of Road Network."
+      ],
+      "done_when": {"kind": "manual"}
+    },
+    {
+      "id": "build",
+      "title": "Build the map",
+      "body": [
+        "The 3D view shows a fast, coarse preview.",
+        "Click Build in the toolbar, and wait until the build is complete.",
+        "It writes the map as map.png and the ground as height.png.",
+        "Click Finish to end the lesson."
+      ],
+      "target": {"label": "Build", "role": "button", "pane": "toolbar"},
+      "look_for": "Build, at the right end of the toolbar.",
+      "done_when": {"kind": "build_finished"}
+    }
+  ]
+}

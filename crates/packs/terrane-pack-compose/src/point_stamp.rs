@@ -63,7 +63,7 @@ use terrane_core::params::{Cond, CondValue, ParamKind, ParamSpec, Params};
 use terrane_core::paths::{GLOBAL_TOLERANCE_M, PathSet};
 use terrane_core::points::PointSet;
 use terrane_core::region::Region;
-use terrane_core::spec::{InputSpec, Locality, NodeCost, NodeSpec, OutputSpec};
+use terrane_core::spec::{Combine, InputSpec, Locality, NodeCost, NodeSpec, OutputSpec};
 use terrane_core::world::WorldInfo;
 
 /// Crater: the rim lies at this share of the stamp radius (the ejecta blanket reaches one crater
@@ -155,7 +155,9 @@ pub static PARAMS: &[ParamSpec] = &[
         .group("Stamp")
         .help(
             "Radius of a stamp of scale 1, in metres. A point's scale multiplies it. A crater's \
-             rim lies at half this radius; its ejecta reaches the full radius.",
+             rim lies at half this radius; its ejecta reaches the full radius. The size of \
+             each point multiplies Radius and Height. Points from Plant Cover have sizes in \
+             metres, so use very small values with them.",
         )
         .mutation(0.2),
     metres(
@@ -227,7 +229,9 @@ pub static SPEC: NodeSpec = NodeSpec {
         InputSpec::new("height", "Height", PortKind::Height).optional(),
         InputSpec::new("points", "Points", PortKind::Points).optional(),
         InputSpec::new("path", "Path", PortKind::Path).optional(),
-        InputSpec::new("shape", "Shape", PortKind::Height).optional(),
+        InputSpec::new("shape", "Shape", PortKind::Height)
+            .optional()
+            .combine(Combine::Max),
     ],
     outputs: &[OutputSpec::new("height", "Height", PortKind::Height)],
     locality: Locality::Pull,
@@ -435,7 +439,11 @@ pub fn eval_with(ctx: &mut EvalCtx, p: &Params) -> Result<(), NodeError> {
     let shape = match s.shape {
         Shape::Input => {
             let (_, r) = s.shape_window(out.px, ctx.world());
-            fetch_opt(ctx, "shape", r)?
+            let shape = fetch_opt(ctx, "shape", r)?;
+            if shape.is_none() {
+                ctx.warn("Shape is Input, but nothing is connected to Shape.".into());
+            }
+            shape
         }
         _ => None,
     };

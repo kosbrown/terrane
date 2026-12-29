@@ -1,0 +1,74 @@
+# Terrane graph spec (docs/dev/graph-spec.md). Written by assets/templates/src/templates.py; edit that file, not this one.
+terrane-spec 1
+name "Topographic Map"
+world rect 0 0 16384 16384
+world height 0 2048
+world sea 0
+world seed 0
+settings {"graph.frames":[{"id":1,"title":"Ground","rect":[-24.0,-52.0,688.0,260.0],"nodes":[0,1,2]},{"id":2,"title":"Water","rect":[760.0,-52.0,992.0,340.0],"nodes":[3]},{"id":3,"title":"Map","rect":[1064.0,-52.0,1536.0,140.0],"nodes":[4,5]},{"id":4,"title":"Files","rect":[1608.0,-52.0,1840.0,416.0],"nodes":[6,7]}],"guide.graph":{"map":"topographic","nodes":{"hills":0,"range":1,"water":2,"lakes":3,"smooth":4,"sheet":5,"map_out":6,"height_out":7},"wires":[["hills.height","range.base",0],["range.height","water.height",0],["water.height","lakes.height",0],["lakes.water_surface","smooth.height",0],["smooth.height","sheet.height",0],["lakes.water","sheet.water",0],["sheet.color","map_out.color",0],["lakes.height","height_out.height",0]]}}
+
+hills: basic.noise
+  seed = 14
+  period = 6000.0
+  octaves = 7
+  amplitude = 500.0
+  base = 200.0
+  at 0 0
+  note "Rolling ground. It gives the map its valleys and low land."
+
+range: landform.landform
+  kind = range
+  size = 11000.0
+  height = 1100.0
+  seed = 3
+  placement = {"rotate_deg":35.0,"scale":[1.0,1.0],"translate":[0.0,0.0]}
+  at 240 0
+  note "One clear mountain range. A map with one main shape is easy to read."
+
+water: erosion.hydraulic_erosion
+  iterations = 30
+  seed = 4
+  at 480 0
+  note "Rivers cut valleys. The contour lines then bend at the streams."
+
+lakes: water.water_bodies
+  sea = none
+  min_depth = 4.0
+  stream_area = 1.5
+  stream_width = 14.0
+  at 784 0
+  note "Finds the lakes and the streams. Its Water output becomes the blue parts of the map."
+
+smooth: basic.blur
+  radius = 40.0
+  at 1088 0
+  note "Optional. Removes small bumps, so that the contour lines are calm. The height file does not change."
+
+sheet: carto.map_sheet
+  style = topographic
+  interval = 40.0
+  grid = true
+  at 1328 0
+  note "Draws the map: colors, relief shade, contour lines, heights, grid, scale bar and north arrow."
+
+map_out: basic.output
+  port = color
+  name = map
+  depth = u8
+  at 1632 0
+  note "Writes the map picture when you build."
+
+height_out: basic.output
+  port = height
+  name = height
+  at 1632 216
+  note "Optional. Writes the height map."
+
+hills.height -> range.base
+range.height -> water.height
+water.height -> lakes.height
+lakes.water_surface -> smooth.height
+smooth.height -> sheet.height
+lakes.water -> sheet.water
+sheet.color -> map_out.color
+lakes.height -> height_out.height

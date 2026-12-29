@@ -4,7 +4,9 @@
 //!
 //! - **Splat RGBA** (`splat`): the masks wired into the variadic `layers` input, in slot order,
 //!   become material weights. In every pixel the weights are made non-negative and normalised so
-//!   that they sum to 1; a pixel whose weights are all 0 goes wholly to the first layer. 8-bit
+//!   that they sum to 1; a pixel whose weights are all 0 goes wholly to the first layer with a
+//!   wire. The slot is the number of the material: it selects the file and the channel, and an
+//!   empty slot leaves its channel at 0 and writes no file of its own. 8-bit
 //!   and 16-bit files are quantised with the largest-remainder rule ([`largest_remainder`]), so
 //!   the integer values of a pixel sum to exactly 255 or 65535 over all files of the set; float
 //!   files (OpenEXR, 32-bit) sum to 1 within [`FLOAT_SUM_TOLERANCE`]. The presets only choose the
@@ -32,8 +34,8 @@
 //! ch. 4.1).
 
 use crate::build::export::{
-    ExportError, ExportSource, OutDepth, OutFormat, OutPort, PlannedOutput, WrittenFile,
-    settings_error,
+    ExportError, ExportSource, OutDepth, OutFormat, OutPort, OutputSettings, PlannedOutput,
+    WrittenFile, settings_error,
 };
 use crate::field::Field;
 use crate::io::common::{IoError, MAX_PNG_PX, write_file_atomic};
@@ -197,12 +199,14 @@ pub fn float_weights(w: &[f64], out: &mut [f32]) {
 
 // ---- file sets ----
 
-/// One file of a splat set: channel `c` holds layer `layers[c]` (channels past the end are 0).
+/// One file of a splat set. A channel without a layer is 0.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SplatImage {
     /// File name without extension.
     pub stem: String,
-    pub layers: Vec<usize>,
+    /// The channel and the index of each layer in the file. The index counts the wired layers
+    /// ([`PlannedOutput::layers`]).
+    pub layers: Vec<(usize, usize)>,
     /// RGBA (4 channels) or greyscale (1 channel).
     pub rgba: bool,
 }
@@ -211,6 +215,12 @@ impl SplatImage {
     /// Channels of the file.
     pub fn channels(&self) -> usize {
         if self.rgba { RGBA_LAYERS } else { 1 }
+    }
+
+    /// The slots of the layers in the file, in channel order.
+    fn slots(&self, out: &PlannedOutput) -> Vec<u32> {
+        let slot = |(_, k): &(usize, usize)| out.layers[*k].slot;
+        self.layers.iter().map(slot).collect()
     }
 
     /// The name of channel `c`.
@@ -223,27 +233,39 @@ impl SplatImage {
     }
 }
 
-/// The files a preset writes for `n_layers` layers with base name `name`.
-pub fn splat_images(preset: SplatPreset, name: &str, n_layers: usize) -> Vec<SplatImage> {
+/// The files a preset writes for the layers in the slots `slots` (increasing) with base name
+/// `name`. A slot is the number of a material: it gives the file and the channel, so an empty
+/// slot leaves its channel at 0 and no other layer moves. A file without a layer is not written.
+pub fn splat_images(preset: SplatPreset, name: &str, slots: &[u32]) -> Vec<SplatImage> {
     let packed = |word: &str| -> Vec<SplatImage> {
-        (0..n_layers)
-            .collect::<Vec<_>>()
-            .chunks(RGBA_LAYERS)
-            .enumerate()
-            .map(|(i, layers)| SplatImage {
-                stem: format!("{name}_{word}{i}"),
-                layers: layers.to_vec(),
-                rgba: true,
-            })
-            .collect()
+        let mut images: Vec<(u32, SplatImage)> = Vec::new();
+        for (layer, slot) in slots.iter().enumerate() {
+            let (file, channel) = (slot / RGBA_LAYERS as u32, *slot as usize % RGBA_LAYERS);
+            if images.last().is_none_or(|(f, _)| *f != file) {
+                images.push((
+                    file,
+                    SplatImage {
+                        stem: format!("{name}_{word}{file}"),
+                        layers: Vec::new(),
+                        rgba: true,
+                    },
+                ));
+            }
+            if let Some((_, image)) = images.last_mut() {
+                image.layers.push((channel, layer));
+            }
+        }
+        images.into_iter().map(|(_, image)| image).collect()
     };
     match preset {
         SplatPreset::Unity => packed("alphamap"),
         SplatPreset::Godot => packed("splat"),
-        SplatPreset::Unreal => (0..n_layers)
-            .map(|k| SplatImage {
-                stem: format!("{name}_layer{k}"),
-                layers: vec![k],
+        SplatPreset::Unreal => slots
+            .iter()
+            .enumerate()
+            .map(|(layer, slot)| SplatImage {
+                stem: format!("{name}_layer{slot}"),
+                layers: vec![(0, layer)],
                 rgba: false,
             })
             .collect(),
@@ -386,25 +408,57 @@ fn check_png_size(out: &PlannedOutput, r: &Region) -> Result<(), ExportError> {
 
 // ---- splat export ----
 
-/// Writes the splat set of `out` (layout Splat RGBA) and its JSON sidecar.
-pub fn export_splat(
-    src: &ExportSource<'_>,
-    out: &PlannedOutput,
-) -> Result<Vec<WrittenFile>, ExportError> {
+/// The settings and wires a splat set can be written with.
+pub(crate) fn check_splat(out: &PlannedOutput) -> Result<(), ExportError> {
     if out.layers.is_empty() {
         return Err(settings_error(
             out,
             "Splat RGBA needs at least one mask wired into Layers",
         ));
     }
-    let samples = splat_samples(out)?;
-    let s = &out.settings;
-    let images = splat_images(s.splat_preset, s.name_or_default(), out.layers.len());
-    let ext = if samples == Samples::F32 {
+    splat_samples(out).map(|_| ())
+}
+
+fn splat_sidecar_name(s: &OutputSettings) -> String {
+    format!("{}{SPLAT_SIDECAR_SUFFIX}", s.name_or_default())
+}
+
+/// The file of the Normal map layout.
+pub(crate) fn normal_file_name(s: &OutputSettings) -> String {
+    format!("{}{NORMAL_SUFFIX}.png", s.name_or_default())
+}
+
+/// The file extension of the splat images.
+fn splat_extension(samples: Samples) -> &'static str {
+    if samples == Samples::F32 {
         "exr"
     } else {
         "png"
+    }
+}
+
+/// The files of the Splat RGBA layout with the sidecar (none when the settings cannot be written).
+pub(crate) fn splat_file_names(out: &PlannedOutput) -> Vec<String> {
+    let Ok(samples) = splat_samples(out) else {
+        return Vec::new();
     };
+    let ext = splat_extension(samples);
+    out.splat_files()
+        .into_iter()
+        .map(|image| format!("{}.{ext}", image.stem))
+        .chain(std::iter::once(splat_sidecar_name(&out.settings)))
+        .collect()
+}
+
+/// Writes the splat set of `out` (layout Splat RGBA) and its JSON sidecar.
+pub fn export_splat(
+    src: &ExportSource<'_>,
+    out: &PlannedOutput,
+) -> Result<Vec<WrittenFile>, ExportError> {
+    check_splat(out)?;
+    let samples = splat_samples(out)?;
+    let images = out.splat_files();
+    let ext = splat_extension(samples);
     let r = src.region;
     let planes = match samples {
         Samples::F32 => write_splat_exr(src, out, &images)?,
@@ -436,7 +490,7 @@ pub fn export_splat(
                 ("node".into(), json!(out.node.0)),
                 ("width".into(), json!(r.w)),
                 ("height".into(), json!(r.h)),
-                ("splat_layers".into(), json!(img.layers)),
+                ("splat_layers".into(), json!(img.slots(out))),
             ],
         })
         .collect();
@@ -482,7 +536,7 @@ fn quantised_band(fields: &[Field], images: &[SplatImage], total: u32) -> Vec<Ve
                 largest_remainder(&wt, total, &mut q);
                 for (img, row) in images.iter().zip(out.iter_mut()) {
                     let base = x as usize * img.channels();
-                    for (c, &k) in img.layers.iter().enumerate() {
+                    for &(c, k) in &img.layers {
                         row[base + c] = q[k] as u16;
                     }
                 }
@@ -570,7 +624,7 @@ fn write_splat_exr(
         for row in rows {
             let base = north_row * r.w as usize;
             for (img, plane) in images.iter().zip(planes.iter_mut()) {
-                for (c, &k) in img.layers.iter().enumerate() {
+                for &(c, k) in &img.layers {
                     for x in 0..r.w as usize {
                         plane[c][base + x] = row[x * n + k];
                     }
@@ -593,10 +647,10 @@ fn write_sidecar(
     let s = &out.settings;
     let mut layers = Vec::new();
     for img in images {
-        for (c, &k) in img.layers.iter().enumerate() {
+        for &(c, k) in &img.layers {
             let source = out.layers[k].source.as_ref();
             layers.push(json!({
-                "index": k,
+                "index": out.layers[k].slot,
                 "file": format!("{}.{ext}", img.stem),
                 "channel": img.channel_name(c),
                 "source_node": source.map(|p| p.node.0),
@@ -617,7 +671,7 @@ fn write_sidecar(
         "empty_pixels": "first layer",
         "layers": layers,
     });
-    let rel = format!("{}{SPLAT_SIDECAR_SUFFIX}", s.name_or_default());
+    let rel = splat_sidecar_name(s);
     let text = serde_json::to_string_pretty(&doc)
         .map_err(|e| settings_error(out, format!("splat sidecar: {e}")))?;
     write_file_atomic(&src.out_dir.join(&rel), text.as_bytes())?;
@@ -671,30 +725,33 @@ fn derivative(i: u32, n: u32, step_m: f64, at: impl Fn(u32) -> f64) -> f64 {
     (at(hi) - at(lo)) / (f64::from(hi - lo) * step_m)
 }
 
+/// The settings a normal map can be written with.
+pub(crate) fn check_normal_map(out: &PlannedOutput) -> Result<(), ExportError> {
+    if !matches!(out.settings.port, OutPort::Height | OutPort::Color) {
+        return Err(settings_error(
+            out,
+            "a normal map is made from Height, or encodes a normal wired into Color",
+        ));
+    }
+    normal_samples(out).map(|_| ())
+}
+
 /// Writes the normal map of `out` (layout Normal map).
 pub fn export_normal_map(
     src: &ExportSource<'_>,
     out: &PlannedOutput,
 ) -> Result<Vec<WrittenFile>, ExportError> {
+    check_normal_map(out)?;
     let samples = normal_samples(out)?;
     let s = &out.settings;
-    let from_color = match s.port {
-        OutPort::Height => false,
-        OutPort::Color => true,
-        _ => {
-            return Err(settings_error(
-                out,
-                "a normal map is made from Height, or encodes a normal wired into Color",
-            ));
-        }
-    };
+    let from_color = s.port == OutPort::Color;
     let layer = out
         .layers
         .first()
         .ok_or_else(|| settings_error(out, "no raster layer"))?;
     let r = src.region;
     check_png_size(out, &r)?;
-    let rel = format!("{}{NORMAL_SUFFIX}.png", s.name_or_default());
+    let rel = normal_file_name(s);
     let mut png = LinearPng::create(&src.out_dir.join(&rel), r.w, r.h, 3, samples)?;
     let total = samples.total().unwrap_or(U8_TOTAL);
     let channels = if from_color { 4 } else { 1 };
@@ -855,17 +912,17 @@ mod tests {
 
     #[test]
     fn presets_write_their_file_sets() {
-        let unity = splat_images(SplatPreset::Unity, "t", 6);
+        let unity = splat_images(SplatPreset::Unity, "t", &[0, 1, 2, 3, 4, 5]);
         assert_eq!(
             unity.iter().map(|i| i.stem.as_str()).collect::<Vec<_>>(),
             ["t_alphamap0", "t_alphamap1"]
         );
-        assert_eq!(unity[1].layers, [4, 5]);
+        assert_eq!(unity[1].layers, [(0, 4), (1, 5)]);
         assert_eq!(unity[0].channels(), 4);
-        let godot = splat_images(SplatPreset::Godot, "t", 4);
+        let godot = splat_images(SplatPreset::Godot, "t", &[0, 1, 2, 3]);
         assert_eq!(godot.len(), 1);
         assert_eq!(godot[0].stem, "t_splat0");
-        let unreal = splat_images(SplatPreset::Unreal, "t", 3);
+        let unreal = splat_images(SplatPreset::Unreal, "t", &[0, 1, 2]);
         assert_eq!(
             unreal.iter().map(|i| i.stem.as_str()).collect::<Vec<_>>(),
             ["t_layer0", "t_layer1", "t_layer2"]
@@ -878,6 +935,23 @@ mod tests {
             assert_eq!(NormalConvention::parse(c.id()), Some(c));
         }
         assert_eq!(SplatPreset::parse("x"), None);
+    }
+
+    #[test]
+    fn an_empty_slot_keeps_its_file_and_channel() {
+        let unity = splat_images(SplatPreset::Unity, "t", &[0, 2, 9]);
+        let files: Vec<_> = unity.iter().map(|i| (i.stem.as_str(), &i.layers)).collect();
+        // slots 4 to 7 are empty: no `t_alphamap1`
+        assert_eq!(
+            files,
+            [
+                ("t_alphamap0", &vec![(0, 0), (2, 1)]),
+                ("t_alphamap2", &vec![(1, 2)])
+            ]
+        );
+        let unreal = splat_images(SplatPreset::Unreal, "t", &[0, 2]);
+        assert_eq!(unreal[1].stem, "t_layer2");
+        assert_eq!(unreal[1].layers, [(0, 1)]);
     }
 
     #[test]

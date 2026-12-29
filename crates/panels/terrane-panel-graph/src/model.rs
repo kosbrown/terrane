@@ -167,19 +167,7 @@ pub fn shape(kind: PortKind) -> PortShape {
     }
 }
 
-/// The word of a port kind (tooltips, labels, messages).
-pub fn kind_word(kind: PortKind) -> &'static str {
-    match kind {
-        PortKind::Height => "Height",
-        PortKind::Mask => "Mask",
-        PortKind::Scalar => "Scalar",
-        PortKind::Vector2 => "Vector",
-        PortKind::Color => "Color",
-        PortKind::Path => "Path",
-        PortKind::Points => "Points",
-        PortKind::Masks => "Mask set",
-    }
-}
+pub use terrane_app_core::wiring::kind_word;
 
 /// The colour of a port kind in the current token set.
 pub fn kind_color(t: &Tokens, kind: PortKind) -> egui::Color32 {
@@ -879,6 +867,17 @@ mod tests {
             category_color(&t, "landform"),
             t.category_color(Category::Landform)
         );
+    }
+
+    /// The planner of missing nodes keeps this much place for a new card.
+    #[test]
+    fn the_planner_knows_the_height_of_a_card() {
+        for spec in [None, Some(&WIDE)] {
+            assert_eq!(
+                terrane_app_core::wiring::card_height(spec),
+                max_height(spec, true)
+            );
+        }
     }
 
     #[test]

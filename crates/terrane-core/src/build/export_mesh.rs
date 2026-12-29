@@ -65,17 +65,23 @@ const OBJ_BYTES_PER_TRIANGLE: u64 = 96;
 /// Name of the material of the mesh.
 const MATERIAL_NAME: &str = "terrain";
 
-/// Writes the Adaptive mesh layout of `out`.
-pub fn export_adaptive_mesh(
-    src: &ExportSource<'_>,
-    out: &PlannedOutput,
-) -> Result<Vec<WrittenFile>, ExportError> {
+/// The settings an Adaptive mesh layout can be written with.
+pub(crate) fn check_adaptive_mesh(out: &PlannedOutput) -> Result<(), ExportError> {
     if !matches!(out.settings.format, OutFormat::Glb | OutFormat::Obj) {
         return Err(settings_error(
             out,
             "an adaptive mesh is written as GLB or OBJ",
         ));
     }
+    check_mesh_settings(out)
+}
+
+/// Writes the Adaptive mesh layout of `out`.
+pub fn export_adaptive_mesh(
+    src: &ExportSource<'_>,
+    out: &PlannedOutput,
+) -> Result<Vec<WrittenFile>, ExportError> {
+    check_adaptive_mesh(out)?;
     let built = build_adaptive_mesh(src, out)?;
     let mut files = write_mesh_files(src, out, &built.mesh, built.texture.as_ref())?;
     files[0].meta.extend(mesh_meta(
@@ -104,7 +110,7 @@ pub(crate) fn build_adaptive_mesh(
     src: &ExportSource<'_>,
     out: &PlannedOutput,
 ) -> Result<AdaptiveMesh, ExportError> {
-    check_settings(out)?;
+    check_mesh_settings(out)?;
     let height = out
         .layers
         .iter()
@@ -219,8 +225,7 @@ pub fn adaptive_mesh_file_bytes(settings: &OutputSettings, region: &Region, text
     };
     let triangles = settings.mesh_max_triangles.min(2 * region.pixel_count());
     let texture = if textured {
-        let side = u64::from(region.w.max(region.h).min(MAX_TEXTURE_PX));
-        side * side * 4
+        texture_region(region).pixel_count() * 4
     } else {
         0
     };
@@ -267,7 +272,8 @@ fn spans(n: u32, tile_px: u32) -> Vec<RangeInclusive<u32>> {
         .collect()
 }
 
-fn check_settings(out: &PlannedOutput) -> Result<(), ExportError> {
+/// The settings of the mesh itself, also for a USD scene.
+pub(crate) fn check_mesh_settings(out: &PlannedOutput) -> Result<(), ExportError> {
     let s = &out.settings;
     if s.port != OutPort::Height {
         return Err(settings_error(out, "an adaptive mesh is made from Height"));
@@ -447,6 +453,12 @@ pub(crate) struct Texture {
     pub png: Vec<u8>,
 }
 
+/// The grid of the colour texture of `region`: at most [`MAX_TEXTURE_PX`] pixels a side.
+pub(crate) fn texture_region(region: &Region) -> Region {
+    let side = region.w.max(region.h);
+    region.coarsen(side.div_ceil(MAX_TEXTURE_PX).max(1))
+}
+
 fn read_texture(
     src: &ExportSource<'_>,
     out: &PlannedOutput,
@@ -454,16 +466,16 @@ fn read_texture(
     let Some(layer) = out.layers.iter().find(|l| l.kind == FieldKind::Color) else {
         return Ok(None);
     };
-    let factor = src
-        .region
-        .w
-        .max(src.region.h)
-        .div_ceil(MAX_TEXTURE_PX)
-        .max(1);
-    let region = src.region.coarsen(factor);
+    let region = texture_region(&src.region);
     let color = src.store.read_region(&layer.layer, region, Filter::Area)?;
     let png = encode_field(&color, FieldEncoding::PngRgba8 { dither: false })?;
     Ok(Some(Texture { region, png }))
+}
+
+/// The material and the texture beside the OBJ file `rel`.
+pub(crate) fn texture_file_names(rel: &str) -> [String; 2] {
+    let stem = rel.strip_suffix(".obj").unwrap_or(DEFAULT_NAME);
+    [format!("{stem}.mtl"), format!("{stem}_color.png")]
 }
 
 fn write_mesh_files(
@@ -489,8 +501,7 @@ fn write_mesh_files(
         write_file_with(&path, |w| mesh.write_obj(w, None))?;
         return Ok(vec![main("obj")]);
     };
-    let stem = rel.strip_suffix(".obj").unwrap_or(DEFAULT_NAME);
-    let (mtl, png) = (format!("{stem}.mtl"), format!("{stem}_color.png"));
+    let [mtl, png] = texture_file_names(&rel);
     std::fs::write(src.out_dir.join(&png), &texture.png)
         .map_err(|e| IoError::os(&src.out_dir.join(&png), &e))?;
     write_file_with(&src.out_dir.join(&mtl), |w| write_mtl(w, &png))?;
@@ -538,6 +549,15 @@ fn mesh_meta(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_texture_is_counted_with_its_real_pixels() {
+        let long = Region::on_grid(1.0, 0, 0, 1000, 16_000);
+        let t = texture_region(&long);
+        assert_eq!((t.w, t.h), (500, 8000));
+        let square = texture_region(&Region::on_grid(1.0, 0, 0, 4096, 4096));
+        assert_eq!((square.w, square.h), (4096, 4096));
+    }
 
     #[test]
     fn spans_share_their_end_points_and_cover_the_build() {

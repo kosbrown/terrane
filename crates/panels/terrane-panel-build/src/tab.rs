@@ -1,14 +1,15 @@
 //! The inspector's Build tab (plan 5 "Build tab"): the profile editor, the estimate and the
 //! notices, and while a build runs its progress, tile grid, Cancel, Show log and Open folder.
 //!
-//! Layout, top to bottom: the running or last build (when there is one), Profile, Area,
-//! Resolution, Output, Compute, Memory, Estimate, Notices and the Build button. Labels sit in
-//! a fixed column so the controls line up; numbers use the monospace role through the kit's
+//! Layout, top to bottom: the running or last build (when there is one), Profile, Area, Image
+//! size, Resolution, Output, Compute, Memory, Estimate, Notices and the Build button. Labels sit
+//! in a fixed column so the controls line up; numbers use the monospace role through the kit's
 //! widgets. Every control is registered in the `HitRegistry` under its label for scripts.
 
 use egui::{Color32, CornerRadius, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use terrane_app_core::action::Action;
 use terrane_app_core::edits::Transaction;
+use terrane_app_core::image_size::{self, ProfileWidth};
 use terrane_app_core::panel::AppCtx;
 use terrane_core::build::profile::BuildProfile;
 use terrane_core::eval::threads::available_cores;
@@ -20,8 +21,10 @@ use terrane_ui_kit::theme::tokens;
 use terrane_ui_kit::tokens::{Status, metrics};
 use terrane_ui_kit::widgets::banner::Banner;
 use terrane_ui_kit::widgets::disclosure::Disclosure;
+use terrane_ui_kit::widgets::image_size_field::image_size_field;
 use terrane_ui_kit::widgets::popup_menu::PopupMenu;
 use terrane_ui_kit::widgets::progress::Progress;
+use terrane_ui_kit::widgets::reveal::scroll_into_view;
 use terrane_ui_kit::widgets::segmented::Segmented;
 use terrane_ui_kit::widgets::slider_field::SliderField;
 
@@ -66,6 +69,9 @@ pub fn tab_ui(ui: &mut Ui, cx: &mut AppCtx<'_>) {
         .auto_shrink([false, false])
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
+            if let Some(rect) = cx.app.ui.inspector_reveal.take() {
+                scroll_into_view(ui, rect);
+            }
             tab_contents(ui, cx, &mut st);
         });
     cx.ext.insert(st);
@@ -95,20 +101,17 @@ fn tab_contents(ui: &mut Ui, cx: &mut AppCtx<'_>, st: &mut BuildState) {
         let _ = Banner::new(Status::Warning, msg).show(ui);
         ui.add_space(8.0);
     }
-    let before = st.editor.profile.clone();
-    let loaded = profile_section(ui, cx, st);
+    profile_section(ui, cx, st);
     area_section(ui, cx, &mut st.editor);
     let current = st.plan_is_current(cx.app.doc.revision());
     let fresh_plan = plan_of(&st.plan).filter(|_| current).cloned();
-    resolution_section(ui, cx, &mut st.editor, fresh_plan.as_ref());
+    image_size_section(ui, cx, st);
+    resolution_section(ui, &mut st.editor, fresh_plan.as_ref());
     output_section(ui, cx, st);
     compute_section(ui, &mut st.editor);
     memory_section(ui, &mut st.editor, fresh_plan.as_ref());
     estimate_section(ui, &st.plan, current);
     notices_section(ui, st);
-    if !loaded && st.editor.profile != before {
-        st.editor.edited = true;
-    }
     ui.add_space(SECTION_GAP);
     build_button(ui, cx, st);
     ui.add_space(SECTION_GAP);
@@ -166,20 +169,20 @@ fn popup(ui: &mut Ui, label: &str, index: usize, options: &[String]) -> usize {
     i
 }
 
-/// The profile pop-up, its name and Save profile; returns true when another profile was loaded.
-fn profile_section(ui: &mut Ui, cx: &mut AppCtx<'_>, st: &mut BuildState) -> bool {
+/// The profile pop-up, its name and Save profile.
+fn profile_section(ui: &mut Ui, cx: &mut AppCtx<'_>, st: &mut BuildState) {
     controls::section_header(ui, "Profile");
     let saved = saved_profiles(&cx.app.doc.project.settings);
     let names = ProfileEditor::names(&saved);
     let picked = field_row(ui, "Profile", |ui| {
         popup(ui, "Profile", st.editor.selected, &names)
     });
-    let loaded = picked != st.editor.selected;
-    if loaded {
+    if picked != st.editor.selected {
         st.pick_profile(cx.app, cx.ext, picked);
+        st.keep_picked_width(cx.app);
     }
     text_row(ui, "Name", &mut st.editor.profile.name, "Profile name");
-    let can_save = st.editor.can_save() && st.editor.edited;
+    let can_save = st.editor.can_save() && st.editor.edited();
     field_row(ui, "", |ui| {
         let r = ui
             .add_enabled(can_save, Button::new("Save profile").dense(true))
@@ -190,7 +193,6 @@ fn profile_section(ui: &mut Ui, cx: &mut AppCtx<'_>, st: &mut BuildState) -> boo
         }
     });
     ui.add_space(SECTION_GAP);
-    loaded
 }
 
 fn save_profile(cx: &mut AppCtx<'_>, st: &mut BuildState, saved: &[BuildProfile]) {
@@ -203,7 +205,7 @@ fn save_profile(cx: &mut AppCtx<'_>, st: &mut BuildState, saved: &[BuildProfile]
                 .iter()
                 .position(|n| *n == st.editor.profile.name)
                 .unwrap_or(st.editor.selected);
-            st.editor.edited = false;
+            st.editor.mark_saved();
         }
         Err(e) => cx
             .app
@@ -264,14 +266,23 @@ fn map_background(p: &egui::Painter, rect: Rect, t: &terrane_ui_kit::tokens::Tok
     }
 }
 
-/// The world as a square map with the region on it; a drag draws a new region.
+/// The size of the area map in points: the shape of the world with `side` as its longer side. The
+/// shorter side of a long strip stays wide enough for the pointer.
+fn area_map_size(world: &terrane_core::region::DRect, side: f32) -> egui::Vec2 {
+    let s = world.max - world.min;
+    let long = s.x.max(s.y);
+    let part = |v: f64| (side * (v / long) as f32).max(metrics::MIN_TARGET.min(side));
+    vec2(part(s.x), part(s.y))
+}
+
+/// The world as a map with the region on it; a drag draws a new region.
 fn area_map(
     ui: &mut Ui,
     world: &terrane_core::region::DRect,
     region: &terrane_core::region::DRect,
 ) -> Option<terrane_core::region::DRect> {
     let side = ui.available_width().min(AREA_MAP_MAX);
-    let (rect, resp) = ui.allocate_exact_size(vec2(side, side), Sense::drag());
+    let (rect, resp) = ui.allocate_exact_size(area_map_size(world, side), Sense::drag());
     HitRegistry::register(
         ui.ctx(),
         HitEntry::from_response(AREA_MAP_LABEL, HitRole::Pane, &resp),
@@ -305,20 +316,46 @@ fn area_map(
     drawn
 }
 
-fn resolution_section(
-    ui: &mut Ui,
-    cx: &mut AppCtx<'_>,
-    ed: &mut ProfileEditor,
-    plan: Option<&PlanSummary>,
-) {
+/// The image size of the project (the same value as in the inspector) and the menu of presets,
+/// which keep the shape. The next tick gives the new width to the profile.
+fn image_size_section(ui: &mut Ui, cx: &mut AppCtx<'_>, st: &mut BuildState) {
+    controls::section_header(ui, "Image size");
+    let project = &cx.app.doc.project;
+    let size = image_size::shown(project, ProfileWidth(st.editor.profile.res));
+    let dragging = ui.input(|i| i.pointer.any_down());
+    let mut change = None;
+    if let Some([w, h]) = image_size_field(ui, [size.width, size.height], image_size::side_range())
+    {
+        change = image_size::set_field(project, size, [w, h], dragging);
+        st.size_drag |= dragging;
+    }
+    caption(ui, image_size::caption(project, size));
+    // A size of the user's own is the first entry, so the closed menu never names another size.
+    let mut sizes = image_size::presets(project, &RESOLUTIONS);
+    if !sizes.contains(&size) {
+        sizes.insert(0, size);
+    }
+    let labels: Vec<String> = sizes
+        .iter()
+        .map(|s| format!("{} x {} px", s.width, s.height))
+        .collect();
+    let now = sizes.iter().position(|s| *s == size).unwrap_or(0);
+    let picked = field_row(ui, "Presets", |ui| popup(ui, "Presets", now, &labels));
+    if picked != now {
+        change = image_size::set(project, sizes[picked], false);
+    }
+    if let Some(tx) = change {
+        cx.app.queue(Action::Apply(tx));
+    }
+    if st.size_drag && !dragging {
+        st.size_drag = false;
+        cx.app.queue(Action::EndGesture);
+    }
+    ui.add_space(SECTION_GAP);
+}
+
+fn resolution_section(ui: &mut Ui, ed: &mut ProfileEditor, plan: Option<&PlanSummary>) {
     controls::section_header(ui, "Resolution");
-    let res: Vec<String> = RESOLUTIONS.iter().map(|r| format!("{r} px")).collect();
-    let i = field_row(ui, "Resolution", |ui| {
-        popup(ui, "Resolution", ed.res_index(), &res)
-    });
-    ed.profile.res = RESOLUTIONS[i];
-    let world = &cx.app.doc.project.world;
-    caption(ui, format!("{:.2} m per pixel", ed.metres_per_px(world)));
     let tiles: Vec<String> = TILES.iter().map(|t| format!("{t} px")).collect();
     let i = field_row(ui, "Tile", |ui| popup(ui, "Tile", ed.tile_index(), &tiles));
     ed.profile.tile = TILES[i];
@@ -875,5 +912,23 @@ mod tests {
             ..PlanSummary::default()
         };
         assert!(tiling_readout(&e, Some(&s)).starts_with("16 tiles of 2048 px, halo up to 25 %"));
+    }
+}
+
+#[cfg(test)]
+mod area_map_tests {
+    use super::*;
+    use terrane_core::region::DRect;
+
+    #[test]
+    fn the_area_map_has_the_shape_of_the_world() {
+        let of = |w: f64, h: f64| {
+            let world = DRect::new(glam::DVec2::ZERO, glam::DVec2::new(w, h));
+            area_map_size(&world, 200.0)
+        };
+        assert_eq!(of(16_384.0, 16_384.0), vec2(200.0, 200.0));
+        assert_eq!(of(16_384.0, 12_288.0), vec2(200.0, 150.0));
+        assert_eq!(of(8000.0, 16_000.0), vec2(100.0, 200.0));
+        assert_eq!(of(16.0, 262_144.0), vec2(metrics::MIN_TARGET, 200.0));
     }
 }

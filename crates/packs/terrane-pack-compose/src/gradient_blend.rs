@@ -80,7 +80,7 @@ static PARAMS: &[ParamSpec] = &[ParamSpec::new(
     },
 )
 .help(
-    "Grid size across the world on which the slopes are joined. 0 uses the project setting. \
+    "Grid size across the world on which the slopes are joined. 0 uses the build setting. \
      Finer detail is blended by the mask at full resolution.",
 )];
 
@@ -102,6 +102,7 @@ pub static SPEC: NodeSpec = NodeSpec {
         max_res: MAX_SIM_RES,
     },
     primary: Some(("a", "height")),
+    tags: &["combine"],
     // Three reads, two bilinear lookups and a mix per pixel; `prepare` is a multigrid solve at S.
     cost: NodeCost {
         ns_per_px: 15.0,

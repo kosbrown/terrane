@@ -13,6 +13,7 @@ pub mod eval;
 pub mod field;
 pub mod gpu;
 pub mod graph;
+pub mod image_size;
 pub mod io;
 pub mod maskset;
 pub mod node;

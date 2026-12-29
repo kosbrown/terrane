@@ -102,10 +102,10 @@ fn the_start_card_and_the_chips_build_a_chain_with_clicks_only() {
         d.path(),
         r#"{"click": {"label": "Add Landform", "role": "button"}}
 {"assert": {"all": [{"state": "/doc/nodes", "eq": 1}, {"state": "/doc/types/0", "eq": "landform.landform"}, {"state": "/history/undo_label", "eq": "Add Landform"}, {"state": "/selection/nodes", "eq": [0]}, {"state": "/panels/graph/hints/start_card", "eq": false}]}}
-{"assert": {"state": "/panels/graph/hints/chips", "eq": ["erosion.hydraulic_erosion", "basic.field_math", "surface.surface_style"]}}
+{"assert": {"state": "/panels/graph/hints/chips", "eq": ["erosion.hydraulic_erosion", "basic.field_math", "basic.output"]}}
 {"click": {"label": "Add next: Hydraulic Erosion", "role": "button"}}
 {"assert": {"all": [{"state": "/doc/nodes", "eq": 2}, {"state": "/doc/edges", "eq": 1}, {"state": "/doc/types/1", "eq": "erosion.hydraulic_erosion"}, {"state": "/history/undo_label", "eq": "Add Hydraulic Erosion"}, {"state": "/selection/nodes", "eq": [1]}]}}
-{"assert": {"state": "/panels/graph/hints/chips", "eq": ["erosion.thermal_erosion", "water.coastline_shaper", "water.water_bodies"]}}
+{"assert": {"state": "/panels/graph/hints/chips", "eq": ["erosion.thermal_erosion", "water.coastline_shaper", "basic.output"]}}
 {"key": "Ctrl+Z"}
 {"assert": {"all": [{"state": "/doc/nodes", "eq": 1}, {"state": "/doc/edges", "eq": 0}, {"state": "/history/undo_label", "eq": "Add Landform"}]}}
 {"key": "Ctrl+Shift+Z"}
@@ -155,7 +155,7 @@ fn a_chip_near_the_edge_pans_the_new_card_into_view() {
         json!([
             "erosion.thermal_erosion",
             "water.coastline_shaper",
-            "water.water_bodies"
+            "basic.output"
         ]),
         "its own chips show next"
     );
@@ -450,7 +450,7 @@ fn tab_connects_to_the_selected_node_and_covers_no_card() {
 {"wait": {"frames": 2}}
 {"key": "Enter"}
 {"wait": {"frames": 3}}
-{"assert": {"all": [{"state": "/doc/nodes", "eq": 3}, {"state": "/doc/edges", "eq": 2}, {"state": "/history/len", "eq": 1}, {"state": "/panels/graph/message", "eq": "Connected: A, Mask. Not connected: B."}]}}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 3}, {"state": "/doc/edges", "eq": 1}, {"state": "/history/len", "eq": 1}, {"state": "/panels/graph/message", "eq": null}, {"state": "/panels/graph/hints/missing", "eq": "Missing: B, Mask."}]}}
 "#,
     );
     // clear of both cards by their places in the document (a card outside the view is not drawn)
@@ -474,7 +474,7 @@ fn tab_connects_to_the_selected_node_and_covers_no_card() {
 {"wait": {"frames": 2}}
 {"key": "Enter"}
 {"wait": {"frames": 3}}
-{"assert": {"state": "/doc/edges", "eq": 2}}
+{"assert": {"state": "/doc/edges", "eq": 1}}
 "#;
     let click = r#"{"click": {"pane": "editor", "uv": [0.9, 0.94]}}
 "#;

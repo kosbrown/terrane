@@ -48,6 +48,7 @@ use terrane_core::graph::{GraphDoc, GraphSnapshot, NodeId, PortRef};
 use terrane_core::project::format::Project;
 use terrane_core::region::Region;
 use terrane_core::registry::Registry;
+use terrane_core::world::WorldInfo;
 use terrane_ui_kit::fonts::{self, Weight};
 use terrane_ui_kit::hit::{HitEntry, HitRegistry, HitRole};
 use terrane_ui_kit::tokens::{Tokens, metrics};
@@ -325,7 +326,7 @@ impl CardPreviews {
         let work = JobWork {
             engine: app.bridge.engine().clone(),
             snapshot: app.doc.snapshot(),
-            region: app.doc.project.world.grid_region(PREVIEW_RES),
+            region: preview_region(&app.doc.project.world, PREVIEW_RES),
             opts: job_opts(app.bridge.opts(&app.doc), app.prefs.preview.res_cap),
             items,
         };
@@ -427,6 +428,12 @@ impl JobWork {
     }
 }
 
+/// The region of a preview of `res` pixels. A very long world has fewer pixels, as in the main
+/// preview, because its depth would need the memory of a very large image.
+fn preview_region(world: &WorldInfo, res: u32) -> Region {
+    world.grid_region(world.preview_res(res))
+}
+
 /// The preview's options for a job: one low-priority thread, and the largest job of the
 /// preview's ladder, as the preview session sets it (`eval::preview`), so the backend choice
 /// and therefore the cache keys are those of the preview's 256 px rung.
@@ -438,7 +445,7 @@ fn job_opts(mut opts: EvalOpts, res_cap: u32) -> EvalOpts {
     if opts.largest_job.is_none()
         && let Some(top) = top
     {
-        let r = opts.world.grid_region(top);
+        let r = preview_region(&opts.world, top);
         opts.largest_job = Some(JobSize::new(r.w, r.h));
     }
     opts.threads = Some(JOB_THREADS);

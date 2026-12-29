@@ -17,7 +17,8 @@ viewport uses wgpu.
 > model, six more GPU kernels, four more nodes and a live link to Blender (101 nodes in 21 packs).
 > After M5, **map styles** add one-click map looks (Natural, Old map, Inverse grey), Export color
 > image and two nodes, Relief Shade and Value Lines (103 nodes in 21 packs); see
-> [`docs/dev/map-styles/README.md`](docs/dev/map-styles/README.md).
+> [`docs/dev/map-styles/README.md`](docs/dev/map-styles/README.md). Version 1.1.3 adds the node
+> Combine Masks (104 nodes in 21 packs).
 > See [Built in M5](#built-in-m5) and [Status](#status).
 
 Contents: [Install](#install) · [Quick start](#quick-start) · [Command-line examples](#command-line-examples)
@@ -67,27 +68,27 @@ Contents: [Install](#install) · [Quick start](#quick-start) · [Command-line ex
 ### From the tar.gz (the guaranteed package)
 
 ```bash
-tar -xzf terrane-1.0.0-linux-x86_64.tar.gz
-cd terrane-1.0.0-linux-x86_64
+tar -xzf terrane-1.1.3-linux-x86_64.tar.gz
+cd terrane-1.1.3-linux-x86_64
 ./bin/terrane-app                 # run in place, or:
 ./install.sh                      # links terrane and terrane-app into ~/.local/bin, adds the menu entry
 ./install.sh --uninstall          # removes the links, the menu entry and the icon again
 ```
 
-The package holds `bin/terrane` (command line), `bin/terrane-app` (the app), `assets/templates`
-and `assets/examples` (share data the app reads next to `bin/`), the menu entry and icon under
-`share/`, the Blender add-on `share/terrane/blender/terrane_live_link-1.0.0.zip` (install it in
+The package holds `bin/terrane` (command line), `bin/terrane-app` (the app), `assets/templates`,
+`assets/examples` and `assets/tour` (share data the app reads next to `bin/`), the menu entry and icon under
+`share/`, the Blender add-on `share/terrane/blender/terrane_live_link-1.1.3.zip` (install it in
 Blender with Install from Disk; see [`tools/blender-addon`](tools/blender-addon/README.md)),
 `install.sh`, this README, `LICENSE`, `THIRD-PARTY.md` and the licence texts of every bundled
 component under `licenses/`. `install.sh` copies nothing out of the folder: keep the folder
-where it is. Check the download with `sha256sum -c terrane-1.0.0-linux-x86_64.tar.gz.sha256`.
+where it is. Check the download with `sha256sum -c terrane-1.1.3-linux-x86_64.tar.gz.sha256`.
 
 ### AppImage (best effort)
 
 `packaging/appimage.sh <package .tar.gz> [out dir]` makes an AppDir from the tar.gz and, when
-`appimagetool` is installed, `Terrane-1.0.0-x86_64.AppImage`. The AppImage starts the app; give
+`appimagetool` is installed, `Terrane-1.1.3-x86_64.AppImage`. The AppImage starts the app; give
 `terrane` as the first argument to run the command-line tool
-(`./Terrane-1.0.0-x86_64.AppImage terrane info my.terrane`). The tar.gz is the tested package; the
+(`./Terrane-1.1.3-x86_64.AppImage terrane info my.terrane`). The tar.gz is the tested package; the
 AppImage is not part of the definition of done.
 
 ### Updates
@@ -140,10 +141,14 @@ git push origin v1.1.0
 
 1. Start the app: `terrane-app` (or Terrane in the application menu after `./install.sh`).
 2. The **Welcome** sheet shows the templates. Double-click one, for example **Dune Field**.
+   Four map templates have a lesson of their own: **Help > Tutorials...**, group **Maps**.
 3. The graph is in the middle, the 3D view on the right. Click a node to see its parameters in the
    inspector; drag a slider and the view updates.
-4. Open the **Build** tab in the inspector, choose a profile (Draft 1K, Preview 4K, Final 8K, ...)
-   and press Build. The files go to the profile's output folder next to the project.
+4. Open the **Build** tab in the inspector and choose a profile (Draft 1K, Preview 4K, Final 8K,
+   ...). It also sets the width of the image.
+5. If you want another size, set the **Image size** below the profile, for example 800 x 600 px.
+   Landform and Noise show the same size, and all nodes use it.
+6. Press Build. The files go to the profile's output folder next to the project.
 
 The command line does the same without a window:
 
@@ -362,6 +367,7 @@ matrix. Each one is built, has tests and is merged.
 | No skirt walls | The terrain mesh in the 3D view has no vertical walls at its edges. | Built |
 | Contour casing | The contour overlay draws a light casing on both sides of each dark line, so the line reads on dark colours of the drape. The casing shows only when you zoom in. | Built |
 | Guided tutorial | Help > Tutorials... and the Welcome card "Take the tutorial": three short lessons (First terrain, Import a heightmap, Refine) with coach marks. | Built |
+| Tour of all nodes | Help > Tutorials...: one graph with an example of each node type, in 13 chapters. A card explains each node, and shows the ground before and after it. | Built |
 | Import heightmap | File > Import heightmap... (Ctrl+Shift+I), a Welcome button or a file drop. On an empty document Terrane makes a starter graph. | Built |
 | Refine | Chips in the inspector of the Import node add Blur, Surface Style, Hydraulic Erosion, Thermal Erosion or Palette Map, one undo step each. | Built |
 | Generate heightmap | File > Generate heightmap... (also on the Welcome sheet and in an empty Import node) makes a terrain from a seed and a size, with no image. Eleven kinds: Hills, Mountains, Ridged range, Dunes, Island, Uniform, Continent, Archipelago, Atoll, World map, Equirectangular (a planet map that wraps east-west). | Built |
@@ -395,7 +401,10 @@ video: [`docs/dev/layout`](docs/dev/layout/README.md).
 | Dark work theme, viewport toolbar, camera gizmo | Darker panels; one toolbar strip on the 3D view (display mode, Layers, Sun, Ortho / Persp, Frame All, Render...); a round camera gizmo. | Built |
 | New nodes connect their inputs | A node that you add after another node (Tab with a node selected, a wire dropped on an empty place, Add next, the node library, the stack) gets a wire for every input with one clear source. Inputs that change the terrain (Hardness, Rain, Area and similar) stay open. A message names the inputs. Click an empty place first to add a node without wires. | Built |
 | Suggestions under the selected node | Buttons under the card connect it to another card, add the next node or a missing source with its wire, or open the Build tab for an Output. Dotted lines show the suggested wires. The card menu has the same entries. Help > Graph hints turns them off. | Built |
+| Add missing nodes | A selected node that needs other nodes says what is missing under its card, with a button that adds and connects them with good start values, in one undo step. It uses the nodes of the graph first, and asks you to choose when two are equally good. Settings > Appearance > Graph: Ask, Always (together with each new node) or Never. Also in the Graph menu, the card menu and the command palette. | Built |
+| Second wire on an input | A wire that you drop on an input with a wire keeps both sources: Terrane adds the node that combines them (Layer Stack for ground and depths, Color Layers for colors, Combine Masks for masks), and a third wire becomes one more layer. The pointer says what the drop does. Under the card you can take Replace instead; Shift while you drop does the same. From the keyboard: card menu > Combine input. | Built |
 | Node cards, library and properties | Cards with the preview at the top and folded ports; graph header with Tidy layout, Frame All, Mini map, Maximize graph; library filter pills and "In graph" tags; properties header with tags, help and "Open in Node Guide". | Built |
+| Groups and filters of the node list | Eight function groups. The Filter button filters by graph type, function, use, inputs, outputs and needs, by what fits after or before the selected node, and by what is ready in the graph. Search words (`map:3d`, `out:mask`) work in the library, quick-add and the Node guide. | Built |
 | Why a node failed | The properties of a failed node say why it has no result and how to fix it. Open "Why it failed" for what, where, when, why and how to fix; Copy details copies the text for a problem report. A node that waits for a failed node names the first node that failed, with a button that selects it. The Issues list in the status bar names the node and gives the same reason, one row for one cause. | Built |
 
 ## Troubleshooting

@@ -2,7 +2,7 @@
 //!
 //! Inputs: `base` (optional; zero when not connected) and the two parallel variadic inputs
 //! `layers` (Height) and `layer_masks` (Mask), with one `LayerList` parameter over both:
-//! connection `i` of each belongs to item `i` (items missing from the list use the item
+//! slot `i` of each belongs to item `i`, also when a slot below it is empty (items missing from the list use the item
 //! defaults). Starting from the base, the layers are applied in list order (the first item is
 //! the bottom layer):
 //!
@@ -28,7 +28,6 @@ use crate::common::{Cancel, fetch_opt, metres, mix, number};
 use crate::xform::{
     self, EDGE_OPTIONS, EdgeMode, FILTER_OPTIONS, Filter, Grid, Sampler, Xform, pixel_centre,
 };
-use std::sync::Arc;
 use terrane_core::ctx::EvalCtx;
 use terrane_core::data::PortKind;
 use terrane_core::error::NodeError;
@@ -37,7 +36,7 @@ use terrane_core::node::{InputPlan, InputRequest, Node};
 use terrane_core::ops::par;
 use terrane_core::params::{ParamKind, ParamSpec, Params};
 use terrane_core::region::Region;
-use terrane_core::spec::{InputSpec, Locality, NodeCost, NodeSpec, OutputSpec};
+use terrane_core::spec::{Combine, InputSpec, Locality, NodeCost, NodeSpec, OutputSpec};
 use terrane_core::world::WorldInfo;
 
 /// Number of `coverage_*` outputs.
@@ -131,7 +130,8 @@ pub static ITEM: &[ParamSpec] = &[
     .help(
         "How the layer meets the layers below. Add raises, Subtract cuts, Max keeps the higher, \
          Min the lower, Replace puts the layer on top, Multiply scales the height below. The \
-         smooth modes round the seam.",
+         smooth modes round the seam. Multiply uses the metres of the layer as a factor, so use \
+         a very small Z scale.",
     ),
     ParamSpec::float("opacity", "Opacity", 0.0, 1.0, 1.0)
         .help("How much of the layer is used. 0 hides it.")
@@ -209,10 +209,13 @@ static OUTPUTS: &[OutputSpec] = &[
 pub static SPEC: NodeSpec = NodeSpec {
     help: "Builds a terrain from layers. Connect height layers and, if you like, a mask for each. \
            Every layer can be moved, turned, scaled and blended in its own way. The Coverage \
-           outputs show where each of the first eight layers is used.",
+           outputs give the strength of each of the first eight layers: its opacity, its mask and \
+           its Cut edge.",
     params: PARAMS,
     inputs: &[
-        InputSpec::new("base", "Base", PortKind::Height).optional(),
+        InputSpec::new("base", "Base", PortKind::Height)
+            .optional()
+            .combine(Combine::Own),
         InputSpec::new("layers", "Layers", PortKind::Height)
             .optional()
             .variadic(),
@@ -223,6 +226,7 @@ pub static SPEC: NodeSpec = NodeSpec {
     outputs: OUTPUTS,
     locality: Locality::Pull,
     primary: Some(("base", "height")),
+    tags: &["combine"],
     cost: NodeCost {
         ns_per_px: 540.0, // Q1b: measured, docs/perf/final/node-costs.json
         mem_layers: 10,
@@ -444,9 +448,10 @@ pub fn eval_with(ctx: &mut EvalCtx, p: &Params) -> Result<(), NodeError> {
     let stack = Stack::new(p, ctx.world())?;
     let (grid, r) = stack.plan(out, ctx.world());
     let base = fetch_opt(ctx, "base", out)?;
-    let fields: Vec<Arc<Field>> = ctx.fields("layers").to_vec();
-    let masks: Vec<Arc<Field>> = ctx.fields("layer_masks").to_vec();
-    for f in fields.iter().chain(&masks) {
+    // An empty slot keeps its number, so each layer keeps its own settings, mask and Coverage.
+    let fields = ctx.slot_fields("layers");
+    let masks = ctx.slot_fields("layer_masks");
+    for f in fields.values().chain(masks.values()) {
         if !f.region.contains_region(&r) {
             return Err(NodeError::Contract(format!(
                 "compose.layer_stack: a layer on {:?} does not cover {r:?}",
@@ -455,7 +460,7 @@ pub fn eval_with(ctx: &mut EvalCtx, p: &Params) -> Result<(), NodeError> {
         }
     }
     let mut inputs = Vec::with_capacity(fields.len());
-    for (slot, f) in fields.iter().enumerate() {
+    for (&slot, f) in &fields {
         let layer = *stack.layer(slot);
         if !stack.applied(&layer) {
             continue;
@@ -465,7 +470,7 @@ pub fn eval_with(ctx: &mut EvalCtx, p: &Params) -> Result<(), NodeError> {
             slot,
             height: Sampler::new(f, grid, layer.edge, stack.filter)?,
             mask: masks
-                .get(slot)
+                .get(&slot)
                 .map(|m| Sampler::new(m, grid, layer.edge, stack.filter))
                 .transpose()?,
         });

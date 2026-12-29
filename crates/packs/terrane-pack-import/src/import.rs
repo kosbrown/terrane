@@ -118,7 +118,8 @@ static PARAMS: &[ParamSpec] = &[
     .group("Image")
     .help(
         "Which part of the image becomes the height. Brightness is the grey value times the \
-         alpha, so clear parts are low. Red, Green and Blue read one colour channel.",
+         alpha, so clear parts are low. Red, Green and Blue read one colour channel. Only \
+         for images.",
     ),
     ParamSpec::new(
         "levels",
@@ -136,7 +137,7 @@ static PARAMS: &[ParamSpec] = &[
     .help(
         "How image values become heights. Black to white: black is Low and white is High. \
          Darkest to lightest: the darkest pixel is Low and the lightest is High. Values are \
-         metres: for EXR, float TIFF and r32 files that store real heights.",
+         metres: for EXR, float TIFF and r32 files that store real heights. Only for images.",
     ),
     float(
         "low",
@@ -186,7 +187,9 @@ static PARAMS: &[ParamSpec] = &[
         .group("Placement")
         .help(
             "Move, turn and scale the import after the fit. It turns and scales about the \
-             world centre. Use the Move tool to drag it in the viewport.",
+             world centre. Use the Move tool to drag it in the viewport. With \
+             Stretch to world, a mesh is fitted again, so Move and the vertical Scale have no \
+             effect.",
         ),
     ParamSpec::new(
         "edge",
@@ -212,7 +215,7 @@ static PARAMS: &[ParamSpec] = &[
     .group("Placement")
     .help(
         "How values between pixels are read. Bicubic is smooth. Bilinear is softer. Nearest \
-         keeps hard pixel steps.",
+         keeps hard pixel steps. Bicubic can go a little below Low and above High.",
     ),
     ParamSpec::new(
         "deband",
@@ -226,7 +229,8 @@ static PARAMS: &[ParamSpec] = &[
     .help(
         "Smooths the steps of 8-bit and 16-bit images into ramps on gentle slopes. Each \
          value moves by less than half a step, and steep or rough ground is left as it is, so \
-         real detail stays. Auto turns it on for 8-bit image files (not for SVG drawings).",
+         real detail stays. Auto turns it on for 8-bit image files (not for SVG drawings). Only \
+         for images.",
     ),
     float(
         "deband_radius",
@@ -248,7 +252,7 @@ static PARAMS: &[ParamSpec] = &[
         Unit::Pixels,
     )
     .group("Image")
-    .help("An SVG drawing is drawn at this many pixels on its long side."),
+    .help("An SVG drawing is drawn at this many pixels on its long side. Only for images."),
     ParamSpec::new(
         "up_axis",
         "Up axis",
@@ -258,10 +262,10 @@ static PARAMS: &[ParamSpec] = &[
         },
     )
     .group("Mesh")
-    .help("Which axis of the mesh points up. glTF files and many OBJ files use Y up."),
+    .help("Which axis of the mesh points up. glTF files and many OBJ files use Y up. Only for meshes."),
     ParamSpec::new("mesh_transform", "Mesh transform", ParamKind::Transform3D)
         .group("Mesh")
-        .help("Scale, turn and move the mesh in its own units before the fit."),
+        .help("Scale, turn and move the mesh in its own units before the fit. Only for meshes."),
     ParamSpec::new(
         "surface",
         "Surface",
@@ -273,7 +277,7 @@ static PARAMS: &[ParamSpec] = &[
     .group("Mesh")
     .help(
         "Which surface becomes the height. Top is the highest surface seen from above. \
-         Bottom is the lowest. Thickness is top minus bottom.",
+         Bottom is the lowest. Thickness is top minus bottom. Only for meshes.",
     ),
 ];
 

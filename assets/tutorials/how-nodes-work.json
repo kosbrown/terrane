@@ -101,7 +101,7 @@
       "body": [
         "Drag from Mask of Slope to Area of Thermal Erosion.",
         "Thermal Erosion now works only where the mask is white.",
-        "Most inputs take one wire, and a new wire replaces the old one.",
+        "An input takes one wire. A second wire adds a node that combines both.",
         "Layers of Layer Stack is an input that takes many wires."
       ],
       "target": {"node_type": "erosion.thermal_erosion", "port": "in:area"},

@@ -2,7 +2,13 @@
 
 use super::*;
 
-fn registry() -> Registry {
+/// A first path is made for this world.
+const WORLD: DRect = DRect {
+    min: glam::DVec2::ZERO,
+    max: glam::DVec2::splat(16384.0),
+};
+
+pub(in crate::wiring) fn registry() -> Registry {
     let mut r = Registry::new();
     terrane_nodes::register_all(&mut r);
     r
@@ -105,7 +111,9 @@ impl Graph {
     ) -> (Vec<String>, Option<String>) {
         let id = NodeId(self.g.next_id);
         let mut patch = add_patch(id, NodeDoc::new(new), first.as_ref());
-        let (wires, text) = complete(&self.g, &self.reg, &patch, id, start);
+        let rules = AddRules::wires_only(WORLD);
+        let more = complete(&self.g, &self.reg, &patch, id, start, &rules);
+        let (wires, text) = (more.wires, more.message);
         patch
             .ops
             .extend(wires.iter().cloned().map(GraphOp::Connect));
@@ -190,6 +198,91 @@ fn water_tint_gets_the_color_and_the_water() {
     );
 }
 
+/// A height is a number too, but it is not the depth of the water.
+#[test]
+fn water_tint_does_not_take_a_height_as_the_water_depth() {
+    let chains = Chains::builtin();
+    let r = registry();
+    let tint = r.spec(TINT).expect("installed");
+    let link = |t: &str| first_link(chains, r.spec(t).expect("installed"), tint);
+    for t in [LANDFORM, HYDRAULIC, "basic.noise", WATER] {
+        assert_eq!(link(t), None, "{t}");
+    }
+    // the same label is enough: Water Flow writes a Water Depth
+    let flow = r.spec("water.water_flow").expect("installed");
+    let depth = flow.outputs.iter().find(|o| o.label == "Water Depth");
+    assert!(
+        depth.is_none_or(
+            |o| best_input(chains, flow, o, tint, |_| true, None) == Some("water_depth")
+        )
+    );
+    // a wire that the user pulls always works
+    let land = r.spec(LANDFORM).expect("installed");
+    let height = land.output("height").expect("height");
+    assert_eq!(first_input(chains, land, height, tint), Some("water_depth"));
+    // after a height, the node takes only what is water
+    let g = Graph::new(&[LANDFORM], &[]);
+    is(
+        g.add(TINT, LANDFORM),
+        &[],
+        Some("Not connected: Color, Water Depth."),
+    );
+}
+
+/// The mask of a blend comes from the node in B, also when the node in A is as near.
+#[test]
+fn the_mask_of_a_blend_follows_b() {
+    for blend in [BLEND, "compose.gradient_blend"] {
+        let mut g = Graph::new(&["basic.noise", LANDFORM, blend], &[]);
+        let (noise, land, id) = (g.id("basic.noise"), g.id(LANDFORM), g.id(blend));
+        g.wire((land, "height"), (id, "a"));
+        g.wire((noise, "height"), (id, "b"));
+        assert_eq!(Wiring::new(&g.g, &g.reg).extra_wires(id, &[]), []);
+        let mut g = Graph::new(&["basic.noise", LANDFORM, blend], &[]);
+        g.wire((noise, "height"), (id, "a"));
+        g.wire((land, "height"), (id, "b"));
+        let wires = Wiring::new(&g.g, &g.reg).extra_wires(id, &[]);
+        assert!(wires.iter().all(|w| w.from == PortRef::new(land, "mask")));
+        assert!(blend != BLEND || wires.len() == 1, "{wires:?}");
+    }
+}
+
+#[test]
+fn an_added_output_writes_the_input_that_has_the_wire() {
+    let added = |port: &str| {
+        let mut n = NodeDoc::new("basic.output");
+        let wire = Edge {
+            from: PortRef::new(NodeId(0), "o"),
+            to: PortRef::new(NodeId(1), port),
+            slot: 0,
+        };
+        start_values(&mut n, &wire);
+        let of = |id: &str| match n.params.get(id) {
+            Some(ParamValue::Enum(v)) => v.clone(),
+            _ => String::new(),
+        };
+        [of("port"), of("depth"), of("format")].join(" ")
+    };
+    assert_eq!(added("height"), "  ");
+    assert_eq!(added("color"), "color u8 ");
+    assert_eq!(added("mask"), "mask  ");
+    assert_eq!(added("points"), "points  csv");
+    assert_eq!(added("layers"), "  ");
+    // another node keeps its values, and so does an Output with a choice of its own
+    let wire = Edge {
+        from: PortRef::new(NodeId(0), "o"),
+        to: PortRef::new(NodeId(1), "mask"),
+        slot: 0,
+    };
+    let mut other = NodeDoc::new(BLEND);
+    start_values(&mut other, &wire);
+    assert!(other.params.iter().next().is_none());
+    let mut set = crate::import::output_node("color", "map", [0.0, 0.0]);
+    let before = set.clone();
+    start_values(&mut set, &wire);
+    assert_eq!(set.params, before.params);
+}
+
 #[test]
 fn map_sheet_reads_the_water_and_the_color() {
     let mut g = Graph::lesson_chain();
@@ -247,14 +340,14 @@ fn soil_cover_gets_every_map_of_the_erosion() {
 #[test]
 fn mask_blend_keeps_b_open() {
     let mut g = Graph::lesson_chain();
-    is(
-        g.add(BLEND, LANDFORM),
-        &[
-            "a <- landform.landform:height",
-            "mask <- landform.landform:mask",
-        ],
-        Some("Connected: A, Mask. Not connected: B."),
-    );
+    // the mask of the ground in A does not say where B shows
+    for blend in [BLEND, "compose.gradient_blend"] {
+        is(
+            g.add(blend, LANDFORM),
+            &["a <- landform.landform:height"],
+            Some("Connected: A. Not connected: B, Mask."),
+        );
+    }
     let slope = g.g.add_node(NodeDoc::new(SLOPE));
     g.wire((g.id(THERMAL), "height"), (slope, "height"));
     is(
@@ -586,5 +679,5 @@ fn a_loose_node_needs_no_message_but_its_missing_inputs_are_known() {
     let g = Graph::new(&[BLEND], &[]);
     assert_eq!(missing_inputs(&g.g, &g.reg, NodeId(0)), ["A", "B", "Mask"]);
     assert_eq!(missing_inputs(&g.g, &g.reg, NodeId(9)), Vec::<&str>::new());
-    assert_eq!(message(&g.g, &g.reg, NodeId(9)), None);
+    assert_eq!(message(&g.g, &g.reg, NodeId(9), false), None);
 }

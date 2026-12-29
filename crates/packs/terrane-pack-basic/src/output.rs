@@ -554,6 +554,12 @@ impl ExportSettings {
         matches!(self.format, Format::Obj | Format::PlyMesh | Format::Glb)
     }
 
+    /// True when Skirt is on but the export leaves it out: with a wire on Mask the mesh is only
+    /// the part where the mask is above 0, and that part has no straight border.
+    fn skirt_is_off(&self, mask_has_a_wire: bool) -> bool {
+        mask_has_a_wire && self.skirt && self.is_mesh() && self.layout == Layout::Single
+    }
+
     /// The depths a format can write for the chosen port and layout (empty for meshes and
     /// points, and for formats a splat or normal map cannot use).
     pub fn depths(&self) -> &'static [Depth] {
@@ -843,6 +849,9 @@ impl Node for Output {
         for p in s.problems() {
             ctx.warn(p);
         }
+        if s.skirt_is_off(ctx.field("mask").is_some()) {
+            ctx.warn("Skirt has no effect when Mask has a wire.".into());
+        }
         for (id, f) in fields {
             ctx.set(id, f);
         }
@@ -897,6 +906,40 @@ mod tests {
             "Output writes Height but nothing is connected there. \
              Below Write in the inspector, click Color."
         );
+    }
+
+    #[test]
+    fn skirt_with_a_mask_gives_a_notice() {
+        let r = Region::on_grid(1.0, 0, 0, 8, 8);
+        let warnings = |skirt: bool, format: &str, mask: bool| {
+            let p = Params::defaults(PARAMS)
+                .with("skirt", ParamValue::Bool(skirt))
+                .with("format", ParamValue::Enum(format.into()));
+            let mut b = MemBackend::new(&SPEC, r)
+                .with_params(&p)
+                .unwrap()
+                .input("height", Field::filled(FieldKind::Height, r, 5.0));
+            if mask {
+                b = b.input("mask", Field::filled(FieldKind::Mask, r, 1.0));
+            }
+            b.run(&Output).unwrap();
+            b.warnings().to_vec()
+        };
+        assert_eq!(
+            warnings(true, "obj", true),
+            ["Skirt has no effect when Mask has a wire."]
+        );
+        for (skirt, format, mask) in [
+            (true, "obj", false),
+            (false, "obj", true),
+            (true, "png", true),
+        ] {
+            assert_eq!(
+                warnings(skirt, format, mask),
+                [""; 0],
+                "{skirt} {format} {mask}"
+            );
+        }
     }
 
     #[test]

@@ -54,6 +54,7 @@ The **label** is what you see in the app. The **type id** is the fixed internal 
 | Constant | `basic.constant` | approved |
 | Field Math | `basic.field_math` | approved |
 | Mask Blend | `basic.mask_blend` | approved |
+| Combine Masks | `basic.combine_masks` | approved |
 | Remap | `basic.remap` | approved |
 | Clamp | `basic.clamp` | approved |
 | Invert | `basic.invert` | approved |
@@ -260,6 +261,10 @@ The **label** is what you see in the app. The **type id** is the fixed internal 
 | Layered Construction | approved |
 | Layered Erosion | approved |
 | Planet / Material Tile | approved |
+| Topographic Map | approved |
+| 3D Picture | approved |
+| Weather Map | approved |
+| Life and Civilization | approved |
 
 ## Tools, views and panels
 
@@ -368,6 +373,7 @@ The user decided to keep the six approved labels that another free terrain tool 
 | Generate heightmap, review fixes (new) | High (the sheet's top-height field, was Height: the reused label of Import settings; the fields show their unit, "8192 m"); thumbnail states "Making preview..." (while it is computed, was "Preview") and "No preview" (it cannot be computed); toasts "<n> wire(s) from the Import node's Mask and Color were removed: the generated heightmap has no such output." and "Cannot generate: the Import node has a height image. Generate heightmap replaces an Import node without one."; node notes "Ridged foothills under the range." (Mountains), "The sea at the world's sea level, plus lakes inland." (Island's Water Bodies), "Sand colours from dark troughs to bright crests." (Dunes' Palette Map); the saved heightmap's sidecar `<file>.png.json` (keys `min`, `max`, `px_m`); probe key `saved/pixel_m`; tutorial condition kind `node_missing`; lesson 2 step texts "If you do not have an image, click Generate heightmap in that window.", "Select a kind and click Generate, or click Use the sample image.", "The 3D view shows your terrain with color.", "Blur removes noise and small steps from the surface." | M4 guide (Generate) | approved |
 | Guide 2 graph hints (new) | Graph hints (Help menu item with a check mark, its help "Show tips and suggestions on the graph."; action `help.graph_hints`, pref `ui.graph_hints`); card Start here with "Add a first node to make a shape." and "Or press Tab to find any node."; buttons Add Landform, Add Noise (approved node labels after "Add"), Start the lesson; port tooltip words "<port> input.", "<port> output.", "Optional.", "Takes one wire.", "Takes many wires.", "Takes Height and Mask wires too.", Connect to:, Connect from: and the kind sentences "Heights in metres.", "A value from 0 to 1 at each point. White is 1, black is 0.", "One number at each point.", "A direction at each point.", "A color at each point.", "Lines and curves, such as roads and rivers.", "Single points, such as trees and rocks.", "Many named masks in one wire."; chips Add next: and "Add next: <node>" (also the card menu submenu Add next); probe `/panels/graph/hints` (keys `on`, `start_card`, `chips`, `tooltip`); data file `assets/guide/chains.json` (its `why` sentences) | Guide 2 (graph hints) | approved |
 | Guide 2 lessons (new) | lesson titles Build a terrain from scratch (`from-scratch`) and How nodes work (`how-nodes-work`); their summaries "Make a terrain from an empty graph.", "Add nodes, connect them, add erosion, water and color, and build it.", "Learn how ports, wires, masks and seeds work.", "Learn what the preview and the build do."; step titles of lesson 4 Start an empty document, Add a Landform node, View the Landform, Change the kind, Add a Noise node, Make the hills lower, Add a Layer Stack node, Connect the Landform, Connect the Noise, View the layers, Add water erosion, Add rock slides, Add water, Raise the sea, Add color, Use natural colors, Color the water, Connect the water depth, Mark the height for the build, Mark the color for the build, View the result, Show the water, Save your terrain, Build the terrain; step titles of lesson 5 Open a template, Inputs and outputs, Kinds of data, Follow the data, One output, many wires, Read a mask, Use a mask, Change a seed, Viewed node and Output, Preview and build, Only changed nodes run, Read the help of a node; step button Do it for me (runs `graph.insert` or `graph.connect_types`); hidden action `graph.connect_types` (keys `from`, `to`, `add_to`) and its refusals "There is no <node> node.", "These ports need a Convert node.", "This wire makes a loop.", "The node type is not installed.", "The node type has no such port."; tutorial condition kinds `edge_added` (keys `from`, `to`, each with `type` and `port`) and `param_is` (keys `type`, `param`, `value`); lesson target key `port` (`in:<id>`, `out:<id>`) next to `node_type`; Welcome caption "Five lessons, about n min." (was "Three short lessons, about n min."); the end of the Output warning when another input of the Output has a wire: " Below Write in the inspector, click <port>." | Guide 2 (lessons) | approved |
+| Map lessons (new) | Maps (group of the Tutorials window); lesson titles Make a topographic map (`topographic-map`), Make a 3D picture (`3d-picture`), Make a weather map (`weather-map`), Make a life and civilization map (`life-and-civilization`) and their summaries; parts of the lesson card "Nodes in this graph (<n>)", "Not in this graph"; words Needed, Optional, "Other choice: <node>"; buttons Try without it, Use it again, "Replace with <node>" (the first two are also undo steps); words above the graph cards Optional, Other choice; In map types (Node guide); tutorial condition kind `bypass_is` (keys `key`, `on`); optional `key` in the conditions `node_selected`, `node_viewed`, `param_changed`, `param_is` and in the target `node_type`; document setting `guide.graph` (keys `map`, `nodes`, `wires`); data files `assets/guide/map_types.json`, `assets/guide/map_notes.json` | Map lessons | approved |
 | Generate heightmap kinds (new) | Six kinds after Island, with ids: Uniform (`uniform`), Continent (`continent`), Archipelago (`archipelago`), Atoll (`atoll`), World map (`world`; the label is not "World", which the app uses for the world settings), Equirectangular (`equirectangular`); their captions "Even relief over all of the world, with edges that join with no seam.", "A large land with mountains and lowlands, in the sea.", "Many islands of different sizes in the sea.", "A ring of low islands around a shallow lagoon, in a deep sea.", "Continents and islands in oceans, with east and west edges that join.", "A planet map in longitude and latitude, with east and west edges that join."; node notes "Even relief. Period sets the size of the hills, Amplitude their height.", "Joins the edges, so copies of the terrain fit side by side.", "The sea floor around the continent.", "The continent. Size and Height shape it; Seed gives another coast.", "The mountains of the continent. They stay on the land.", "The islands: the high points of the noise are above the sea.", "Lifts the middle, so the islands come together there.", "Keeps most islands low and makes the high ones into mountains.", "The deep sea floor.", "The reef ring. The curve makes the rim and the lagoon; Height puts the rim near the sea.", "The continents and oceans.", "Joins the edges, so the map wraps from east to west.", "Makes the coasts, the shelf and the mountains from the noise.", "Noise on a sphere: the map wraps and the poles are right."; the sheet's note "Use a world twice as wide as it is deep for true shapes."; probe keys `tiles` and `aspect_note` of `/panels/generate`. Change to the approved row "Generate heightmap command (new)": the Kind segmented control becomes a grid of tiles (kit Thumbnail, a picture of each kind), with the same Kind label | Generate kinds (owner request "add to the heightmap generator the next types") | approved |
 | Workspace layout (new) | Viewport toolbar, Camera gizmo, Node library, Properties (the panel title of the inspector; the tabs Node, Build and View stay), Sun (menu of the viewport toolbar; the word of the View tab section), Mini map, Maximize viewport, Maximize graph, Show graph panel, Reset layout, All (filter pill), In graph, Open in Node Guide, Changed, "+<n> inputs, +<n> outputs"; reused: Favourites, Recent, Frame All, Render..., Display mode, Lit, Layers, Ortho, Persp, NW, N, NE, W, Top, E, SW, S, SE; action ids `view.graph_panel`, `view.maximize_viewport`, `view.maximize_graph`, `view.minimap`, `view.reset_layout` (shortcuts Ctrl+Alt+G, Ctrl+Alt+V, Ctrl+Alt+E, Ctrl+Alt+M, Ctrl+Alt+0); prefs key `ui.layout` (keys `version`, `library` with `width` and `state` open, rail or hidden, `properties` with `width` and `visible`, `graph` with `height_frac` and `visible`, `maximized` viewport or graph, `minimap`) | Workspace layout (spec section 11; owner reply "Approve layout", 2026-12-24) | approved |
 | Workspace layout help texts (new) | command palette lines "Show or hide the node graph below the 3D view.", "Let the 3D view fill the centre, or restore the sizes.", "Let the node graph fill the centre, or restore the sizes.", "Show or hide the mini map of the node graph.", "Default panel sizes, with every panel shown."; AccessKit name of the document name in the menu bar "<name>, unsaved changes"; probe `/ui/layout` (keys `library`, `library_width`, `properties_width`, `graph_height`, `graph_visible`, `maximized`, `minimap`, `sheet`, `forced`, `saved`) | Workspace layout L1-L3; owner reply "Approve texts", 2026-12-25 | approved |
@@ -385,6 +391,8 @@ The user decided to keep the six approved labels that another free terrain tool 
 | Hydraulic Erosion droplet options (new) | Droplet flow (parameter) with Independent, Discharge and momentum (its options); River rounds (parameter) | HL23, M5 | approved |
 | Live link to Blender (new) | Live link to Blender... (File menu item, action id `file.live_link`); Live link to Blender (its window; panel id and probe `live_link`); Watched folder, Local socket, Status (section headers); Export to a folder, Serve a local socket (switches); Folder (row; Choose folder... is reused) and the browser title "Live link: choose a folder"; Socket (row) with Unix socket, 127.0.0.1; Copy token (button); status lines "Update <n> sent: <w> x <h> pixels with colour, in <t> ms.", "Waiting for a height in the 3D view.", "The 3D view does not show a height, so nothing is sent.", "Listening on <address>. <n> clients."; prefs key `live_link`; files `terrane-live.json`, `terrane-live-<n>.height.f32`, `terrane-live-<n>.color.png` (watched folder, default `$XDG_DATA_HOME/terrane/live-link`), `live-link.json` (connection file in the config folder), `live-link.sock`; hello line `TERRANE-LIVE/1 <token>`, frame mark `TLF1`; thread names `terrane-live-link`, `terrane-live-accept`; Blender add-on Terrane Live Link (`tools/blender-addon/terrane_live_link`) with its sidebar tab Terrane, settings Source (Watched folder, Local socket), Folder, Connection file, Scale, Max vertices per side, buttons Connect, Disconnect, the object and material Terrane Terrain and the image Terrane Color | HL31, M5 | approved |
 | Guide 2 node guide (new) | Node guide (window, Help menu item and its help "What each node does and how to connect it.", was "Node reference"; action ids `help.node_reference` and `graph.help` and pane `node_reference` unchanged); "Find in the node guide" (its search field); page headings What it does, Inputs, Outputs, Main settings, All settings (a disclosure), In a chain, Tips; lines "Comes after:", "Goes before:", "No common chain."; port words "required", "optional", "one wire", "many wires", "Takes Height and Mask wires too."; kind sentences "Heights in metres.", "A value from 0 to 1 at each point. White is 1, black is 0.", "One number at each point.", "A direction at each point.", "A color at each point.", "Lines and curves, such as roads and rivers.", "Single points, such as trees and rocks.", "Many named masks in one wire."; chain links "<node>: <output> to <input>"; Open example (button; hover text "Open a small project that uses this node."); "Node guide for <node>" (icon button "?" in the inspector Node tab header and in the help card of the Nodes tab); action argument `type_id` of `help.node_reference`; probe key `example` of `/panels/help`; docs markers `<!-- guide-tips -->`, `<!-- /guide-tips -->` and their heading "Tips:" in `docs/nodes/*.md` | Guide 2 (node guide) | approved |
+| Tour of all nodes (new) | Tour of all nodes (row of the Tutorials window; "See every node in one graph.", "Start at any chapter.", "<n> of <m> nodes seen", Find a node); its 13 chapter names (`assets/tour/all-nodes.tour.json`); card buttons Before, After, Go closer, Skip chapter, Open full page; action id `help.tour` (argument `type_id`), probe `/panels/tutorial/tour`, prefs key `tour` | plan 1.1.3 part 6 | approved |
+| Node page (new) | In this graph, Look for, How it works, Inputs and outputs, When to use it, When not to use it, Similar nodes (headings); Try <value>, Use default, Show in the tour (buttons); "Only when <condition>.", "Not described yet." | plan 1.1.3 part 6 | approved |
 | Globe view (new) | Globe (View menu item, viewport toolbar button, View tab section and switch); action id `view.globe`, shortcut Alt+G, palette text "Wrap the terrain onto a globe."; Relief (View tab slider; Auto is reused); hint "Best with a 2:1 planet map"; disabled and toast texts "Globe: not in the Flat 2D display mode.", "<Tool>: not in the Globe view.", "Relief: set by Auto."; caption "Not in the Globe view." (under Shadows); gesture hints "Drag to turn the globe · Scroll to zoom · Double-click to go to a point"; camera caption "Camera: globe, longitude 30° E, latitude 20.0° N"; hover texts "Wraps the terrain onto a globe.", "Wraps the terrain onto a globe (Alt+G).", "Sets the relief so the heights take 3 % of the globe radius."; project settings `viewport.view.globe`, `viewport.view.globe_relief`, `viewport.globe_camera`; probe `/panels/viewport/globe` | Globe view | approved |
 | Relief Shade lights (new) | Three (option of Lights, next to One, the approved Bounces label) | map styles NATURAL | approved |
 | Water Tint presets (new) | Night Sea, Bright Lake | map styles NATURAL | approved |
@@ -500,6 +508,30 @@ New keys of the probe `/panels/graph/hints`: `chips_place` (`row`, `column` or n
 `ghosts` (the dotted wires on the screen). A wire is written `<node>:out:<port>><node>:in:<port>`;
 a new node is written `+<type id>`. The key `chips` stays as it was: the type ids of Add next.
 
+## Groups and filters of the node list
+
+**Approved by the user with the plan of version 1.1.3.** The labels and help sentences of the
+groups, graph types and uses are in `assets/guide/catalog.json`.
+
+| Name | Where | Status |
+|---|---|---|
+| Make ground, Combine and edit, Erosion and rock, Water, weather and life, Masks and measures, Paths and roads, Color and light, Output and wires; Other (new) | headings of the Nodes tab and the Node guide, in place of the category headings; Other is for a node without an entry | approved |
+| Topographic map, 3D picture, Weather map, Life and civilization map, Planet or tile (new) | menu Graph type | approved |
+| Mountains and rock, Rivers and lakes, Coasts and islands, Deserts and canyons, Snow and ice, Plants, fields and roads, Imported terrain, Any terrain (new) | menu Used for | approved |
+| Filter, Graph type, Function, Used for, Inputs and outputs, Input, Output, Needs, Nothing, Two or more inputs, Fits the selected node, Off, After, Before, Ready in this graph, Clear filters, "<n> nodes" (new) | Filter button and its popover | approved |
+| "Select a node in the graph first.", "Each required input has a source in your graph.", "Nodes with this input", "Nodes with this output", "Search word: <word>" (new) | texts and hover texts of the popover | approved |
+| "After <node>", "Before <node>", "After: no node", "Before: no node", "Input: <kind>", "Output: <kind>", "Needs: <kind>", "Remove filter <name>" (new) | chips and their accessible names | approved |
+| Main nodes, Optional nodes, Usual next, Usual before, Other nodes that fit (new) | headings of a filtered list | approved |
+| "No node matches", "Remove a filter to see more nodes.", "Enter adds the filter", "No filter has this name." (new) | empty list and the line under the search field | approved |
+| "Needs: <inputs>.", "Needs: a Send node." (new) | help card of the Nodes tab | approved |
+| Any; "1 node" (new) | first entry of each menu; the count for one node | approved |
+
+Search words of the Nodes tab, the Node guide, quick-add and the stack: `map:`, `fn:`, `use:`,
+`in:`, `out:`, `needs:`, `pack:`, `after:selected`, `before:selected`, `ready:yes`. A value is a
+menu label in lower case with hyphens; its start is enough (`map:3d`). Action id
+`library.filter` (argument `words`). Probe keys `/panels/sidebar/nodes/filters` and
+`/panels/help/filters` (`words`, `count`, `chips`, `matches`, `open`, `menu`, `paused`).
+
 ## Words for a failed node
 
 The user approved these words on 2026-12-27 ("Approve words and plan"). The texts are in
@@ -545,4 +577,74 @@ only the height and the percentile, for example `120 m · 35%`.
 
 | Label | Where | Status |
 |---|---|---|
-| Sea level side view | Accessible name and script label of the view under Sea level | proposed |
+| Sea level side view | Accessible name and script label of the view under Sea level | approved |
+
+## Notices of version 1.1.3
+
+The user approved the first two texts on 2026-12-28 ("Approve all for v1.1.3").
+
+| Text | Where | Status |
+|---|---|---|
+| "Preserve volume lifts the ground by <n> m. Much material goes into the sea." | Notice of Hydraulic Erosion; the second sentence only when the ground reaches the sea level | approved |
+| "Skirt has no effect when Mask has a wire." | Notice of Output | approved |
+| "Index asks for wire <n> of More, which is empty; wire <m> is used" | Notice of Switch, as the notice for an index after the last wire | approved |
+
+## Missing nodes
+
+The user approved these words on 2026-12-28 ("Approve all for v1.1.3"). The rules are in
+`crates/terrane-app-core/src/wiring/missing.rs`, the line under the card in
+`crates/panels/terrane-panel-graph/src/canvas/missing.rs`.
+
+| Text | Where | Status |
+|---|---|---|
+| Add missing nodes | Graph menu, card menu, command palette, undo step; the action `graph.add_missing`; the setting in Settings > Appearance > Graph | approved |
+| Adds and connects the nodes that the selected node needs. | Help text of the action | approved |
+| "Added: <nodes>." | Message after the action; "Not connected: <inputs>." can follow it | approved |
+| "No node can supply this input. Connect it yourself." | Refusal of the action | approved |
+| "Select a node in the graph first." | Refusal of the action | approved |
+| "Palette Map turns the slope into colors." | Reason in the chains table (`why`), tooltip of a suggestion | approved |
+| "Missing: <inputs>." | Line under the card of a selected node that has an open required input | approved |
+| Add `<node>` / Add `<n>` missing nodes / Connect | Main button of the line: one new node, more new nodes, or only wires | approved |
+| "Adds <nodes>, and connects them." / "Connects <inputs> to nodes in the graph." | Tooltip of the button | approved |
+| "Adds <node>, and connects it." | The same tooltip for one node | approved |
+| "Missing: File." / "Path." / "Strokes." / "Channel." / "Towns." | The same line for what only the user can give (`content` in the chains table) | approved |
+| "Choose file..." (reused) / "Edit in viewport" (reused) | Button of the line for a file, a path, towns or strokes | approved |
+| "Missing: <inputs>. No node can supply this input. Connect it yourself." | The line when no node of the program fits | approved |
+| Add `<node>` and missing nodes | Undo step of a new node with the setting Always | approved |
+| Graph | Section in Settings > Appearance | approved |
+| Ask / Always / Never | Choices of the setting Add missing nodes | approved |
+| "A new node can need other nodes. Ask shows a button under its card." | Note under the setting | approved |
+| "No ground is below the sea level. This node changes nothing." | Notice of Coastline Shaper, Coastal Fetch and Pack Ice on ground that is all above the sea level; of Water Bodies only when it also finds no water | approved |
+| Image size | First row of Landform and Noise, World section, Build tab, undo step | approved |
+| Width, px / Height, px | Fields of the image size | approved (picture of the plan) |
+| "<n> m for each pixel" / "All nodes use this size." | Captions of the image size | approved |
+| Presets (reused) | Menu of image sizes in the Build tab | approved |
+
+New keys of the probe `/panels/graph/hints`: `missing` (the text of the line, or null) and
+`missing_buttons` (the labels of its buttons, or null). While the pointer is on the button,
+`ghosts` has the wires that it makes, each as `missing:<input>`. The probe `/panels/settings` has
+`add_missing`.
+
+## A wire on an input that has one
+
+The user approved these words on 2026-12-28 ("Approve all for v1.1.3"). The rules are in
+`crates/terrane-app-core/src/wiring/combine.rs`, the text at the pointer and the bar in
+`crates/panels/terrane-panel-graph/src/canvas/combine.rs`.
+
+| Text | Where | Status |
+|---|---|---|
+| Combine / Replace | The two choices under the card after a drop on a wired input; undo steps | approved |
+| "Combine with `<node>`" / "Adds a layer to `<node>`" / "Replaces `<node>`" | Text at the pointer while you hold the wire over the input | approved |
+| "Shift: replace" | Second line of that text | approved |
+| "Adds a mask to `<node>`" | The same text for one more wire on Combine Masks or Mask Collector | approved |
+| "Switch keeps both and shows one." | The same text when a Switch keeps the two sources | approved |
+| Combine input | Submenu of the card menu: the wired inputs, and for each the outputs that can come to it | approved |
+| "Joins two or more masks into one." | Help of Combine Masks | approved |
+| Operation: Union, Overlap, Subtract, Average | Setting of Combine Masks | approved |
+| "Union keeps all areas. Overlap keeps only the areas that all masks have. Subtract removes the other masks from the first one. Average takes the mean value." | Help of Operation | approved |
+| "An input takes one wire. A second wire adds a node that combines both." | Step "Use a mask" of the lesson How nodes work | approved |
+| "Combine Masks joins the steep areas with other masks." / "Combine Masks joins the area in the line with other masks." / "Mask Blend shows B in each area of the joined mask." | Reasons in the chains table (`why`), tooltips of suggestions | approved |
+| "Connect an output to an input and keep the source that is there." | Help text of the hidden action `graph.combine` (keys `from`, `to`, `moved`, `choice`: `auto`, `combine` or `replace`) | approved |
+
+New probe `/panels/graph/combine`: `bar` (`combine`, `replace` or null: the choice that is
+present under the card), `node` (the card that has the bar) and `label` (the lines at the pointer).

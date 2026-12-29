@@ -3,8 +3,9 @@
 //! Starting from `base` (transparent when not connected), each layer `i` of the `layers`
 //! inputs is blended over the result by its Blend mode, with coverage
 //! `a = layer alpha * Opacity * mask_i` (`mask_i` = slot `i` of `layer_masks`, 1 when empty).
-//! Hidden layers are skipped; when any visible layer is Solo, only Solo layers are drawn. At
-//! most [`MAX_LAYERS`] layers are used.
+//! An empty slot keeps its number: without a wire in layer 1, layer 2 still has its own settings
+//! and mask. Hidden layers are skipped; when any visible layer is Solo, only Solo layers are drawn. At
+//! most [`MAX_LAYERS`] wired layers are used.
 //!
 //! Compositing (W3C compositing, straight alpha, linear RGB): with base colour `b`, base alpha
 //! `ab` and layer colour `l`, the blended colour is `m = (1 - ab) l + ab B(b, l)`; the result
@@ -15,6 +16,7 @@
 
 use crate::common::{chan, color_field, on_region, opt_input_on, unit01};
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use terrane_core::ctx::EvalCtx;
 use terrane_core::data::PortKind;
@@ -24,7 +26,7 @@ use terrane_core::node::{ConformanceCfg, Node};
 use terrane_core::ops::par;
 use terrane_core::params::{ParamKind, ParamSpec, Params};
 use terrane_core::region::Region;
-use terrane_core::spec::{InputSpec, Locality, NodeCost, NodeSpec, OutputSpec};
+use terrane_core::spec::{Combine, InputSpec, Locality, NodeCost, NodeSpec, OutputSpec};
 
 /// Most layers one node blends.
 pub const MAX_LAYERS: usize = 16;
@@ -158,7 +160,9 @@ pub static SPEC: NodeSpec = NodeSpec {
            blend mode; up to 16 layers.",
     params: PARAMS,
     inputs: &[
-        InputSpec::new("base", "Base", PortKind::Color).optional(),
+        InputSpec::new("base", "Base", PortKind::Color)
+            .optional()
+            .combine(Combine::Own),
         InputSpec::new("layers", "Layers", PortKind::Color)
             .optional()
             .variadic(),
@@ -170,6 +174,7 @@ pub static SPEC: NodeSpec = NodeSpec {
     locality: Locality::Pointwise,
     maskable: true,
     primary: Some(("base", "color")),
+    tags: &["combine"],
     cost: NodeCost {
         ns_per_px: 22.0, // Q1b: measured, docs/perf/final/node-costs.json
         mem_layers: 1,
@@ -211,17 +216,19 @@ pub fn drawn(items: &[LayerItem]) -> Vec<usize> {
 /// A layer to draw: its settings, colour and optional mask, on the output region.
 type DrawnLayer<'a> = (LayerItem, Cow<'a, Field>, Option<Cow<'a, Field>>);
 
-/// The drawn layers (see [`drawn`]) with their masks, on `r`.
+/// The drawn layers (see [`drawn`]) with their masks, on `r`. `layers` has the wired slots with
+/// their numbers, and `items` one entry for each of them.
 fn drawn_layers_on<'a>(
     r: &Region,
-    layers: &'a [Arc<Field>],
-    masks: &'a [Arc<Field>],
+    layers: &'a [(usize, Arc<Field>)],
+    masks: &'a BTreeMap<usize, Arc<Field>>,
     items: &[LayerItem],
 ) -> Result<Vec<DrawnLayer<'a>>, NodeError> {
     let mut draw = Vec::new();
     for k in drawn(items) {
-        let l = on_region(&layers[k], r)?;
-        let m = match masks.get(k) {
+        let (slot, layer) = &layers[k];
+        let l = on_region(layer, r)?;
+        let m = match masks.get(slot) {
             Some(m) => Some(on_region(m, r)?),
             None => None,
         };
@@ -287,8 +294,9 @@ impl Node for ColorLayers {
     fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError> {
         ctx.cancelled()?;
         let r = ctx.region();
-        let layers: Vec<Arc<Field>> = ctx.fields("layers").to_vec();
-        let masks: Vec<Arc<Field>> = ctx.fields("layer_masks").to_vec();
+        // An empty slot keeps its number, so each layer keeps its own settings and mask.
+        let mut layers: Vec<(usize, Arc<Field>)> = ctx.slot_fields("layers").into_iter().collect();
+        let masks = ctx.slot_fields("layer_masks");
         if layers.len() > MAX_LAYERS {
             ctx.warn(format!(
                 "{} layers connected: only the first {MAX_LAYERS} are used",
@@ -296,8 +304,11 @@ impl Node for ColorLayers {
             ));
         }
         let list = ctx.p().list("layers")?.to_vec();
-        let n = layers.len().min(MAX_LAYERS);
-        let items: Vec<LayerItem> = (0..n).map(|i| item(&list, i)).collect::<Result<_, _>>()?;
+        layers.truncate(MAX_LAYERS);
+        let items: Vec<LayerItem> = layers
+            .iter()
+            .map(|(slot, _)| item(&list, *slot))
+            .collect::<Result<_, _>>()?;
         let draw = drawn_layers_on(&r, &layers, &masks, &items)?;
         let mut out = base_on(ctx, r)?;
         ctx.cancelled()?;

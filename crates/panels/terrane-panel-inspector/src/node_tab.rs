@@ -15,6 +15,7 @@ use terrane_app_core::edits::{Edit, Transaction};
 use terrane_app_core::engine_bridge::{Issue, NodeStatusInfo};
 use terrane_app_core::file_browser::{FileBrowser, home_dir};
 use terrane_app_core::guide::pages::guide_label;
+use terrane_app_core::image_size::NODES_WITH_IMAGE_SIZE;
 use terrane_app_core::import::ImportHighlight;
 use terrane_app_core::new_node_previews;
 use terrane_app_core::panel::AppCtx;
@@ -294,6 +295,9 @@ impl InspectorPanel {
             card_preview_ui(ui, cx, spec, id, &mut probe);
         });
         ui.add_space(6.0);
+        if NODES_WITH_IMAGE_SIZE.contains(&spec.type_id) {
+            probe["image_size"] = self.image_size_ui(ui, cx, true);
+        }
         resolution_ui(ui, cx, spec, id, &nd, &mut probe);
         if banner_ui(ui, cx, &issues, id, &mut probe) {
             ui.add_space(6.0);
@@ -321,7 +325,7 @@ impl InspectorPanel {
         probe
     }
 
-    /// The mask input rows (the source of a connected mask, or "Paint…") and the mask strength
+    /// The mask input rows (the source of a connected mask, and "Paint…") and the mask strength
     /// of a maskable node.
     fn mask_inputs_ui(
         &mut self,
@@ -342,12 +346,12 @@ impl InspectorPanel {
         let mut mprobe = Vec::new();
         for (port, label) in &masks {
             let wires = wires_into(&cx.app.doc.project.graph, id, port);
-            labelled(ui, label, |ui| match wires.first() {
-                Some(e) => {
+            labelled(ui, label, |ui| {
+                if let Some(e) = wires.first() {
                     let src = label_of_node(cx, &reg, e.from.node);
                     controls::label(ui, TextRole::Body.rich(&src).color(t.text));
                 }
-                None => paint_mask_button(ui, cx, &reg, id, port, label),
+                paint_mask_button(ui, cx, &reg, id, port, label);
             });
             mprobe.push(json!({"port": port, "connected": !wires.is_empty()}));
         }
@@ -946,8 +950,8 @@ fn resolution_ui(
     ui.add_space(6.0);
 }
 
-/// The "Paint…" button of an unconnected mask input: adds a paint node wired into the port,
-/// selects it and switches to the paint tool.
+/// The "Paint…" button of a mask input: adds a paint node wired into the port, joined with the
+/// mask that is there ([`paint_mask_plan`]), selects it and switches to the paint tool.
 fn paint_mask_button(
     ui: &mut Ui,
     cx: &mut AppCtx<'_>,

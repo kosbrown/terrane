@@ -51,7 +51,7 @@ use terrane_core::params::{ParamKind, ParamSpec, Params};
 use terrane_core::paths::{CurveKind, Knot, PathCurve, PathSet};
 use terrane_core::points::PointSet;
 use terrane_core::region::Region;
-use terrane_core::spec::{InputSpec, Locality, NodeCost, NodeSpec, OutputSpec};
+use terrane_core::spec::{Combine, InputSpec, Locality, NodeCost, NodeSpec, OutputSpec};
 use terrane_core::world::WorldInfo;
 
 /// Most towns the node links; the largest are kept (the search runs once per built link).
@@ -158,11 +158,14 @@ static PARAMS: &[ParamSpec] = &[
 pub static SPEC: NodeSpec = NodeSpec {
     help: "Grows a road network that links towns. Big towns are linked first; a new road is not \
            built when the roads already give a short enough way, and new roads join and follow \
-           old ones. The roads avoid steep ground and water. Connect the Roads to Route Grade.",
+           old ones. The roads avoid steep ground and water. Connect the Roads to Route Grade. \
+           More towns can give shorter roads, because other links are then built first.",
     params: PARAMS,
     inputs: &[
         InputSpec::new("towns", "Towns", PortKind::Points).optional(),
-        InputSpec::new("height", "Height", PortKind::Height).optional(),
+        InputSpec::new("height", "Height", PortKind::Height)
+            .optional()
+            .combine(Combine::Ground),
     ],
     outputs: &[OutputSpec::new("roads", "Roads", PortKind::Path)],
     locality: Locality::Vector,

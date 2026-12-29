@@ -19,8 +19,6 @@ use crate::guide::chains::Next;
 /// At most this many entries in one group, and for one port.
 pub const MAX_SUGGESTIONS: usize = 3;
 
-const OUTPUT_TYPE: &str = "basic.output";
-
 /// What a suggestion does.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Step {
@@ -173,7 +171,8 @@ impl Wiring<'_> {
     ///
     /// 1. "Connect from:" when a required input has no wire: outputs in the graph, or node types
     ///    of the chains table when the graph has none. The optional inputs come after them.
-    /// 2. "Add next:" for the first free output that has a next step, or "Open Build tab" for an
+    /// 2. "Add next:" for the first free output that has a next step (with Output while the graph
+    ///    has none), or "Open Build tab" for an
     ///    Output with a wire.
     /// 3. "Connect to:" for the free outputs.
     /// 4. "Connect from:" for the optional inputs, when group 1 is not there.
@@ -196,7 +195,8 @@ impl Wiring<'_> {
         let next = if spec.type_id == OUTPUT_TYPE {
             group(GroupKind::OpenBuild, self.open_build(node))
         } else {
-            group(GroupKind::AddNext, self.next_nodes(node, spec))
+            let next = self.with_output(node, spec, self.next_nodes(node, spec));
+            group(GroupKind::AddNext, next)
         };
         let to = group(GroupKind::ConnectTo, self.all_targets(node, spec, &reach));
         let (from, required) = self.all_sources(node, spec, &reach);
@@ -235,6 +235,52 @@ impl Wiring<'_> {
         let mut found = self.sources(to.node, input, &self.reach(to.node, &[]));
         found.truncate(MAX_SUGGESTIONS);
         found
+    }
+
+    /// "Connect from:" for these inputs of `node` only: the choice of the user when two nodes are
+    /// equally good ([`MissingPlan::unclear`]).
+    pub fn choices(&self, node: NodeId, inputs: &[&str]) -> Option<Group> {
+        let of = |port: &&str| {
+            let to = PortRef::new(node, port);
+            let good = self.connect_from(&to);
+            match good.is_empty() {
+                // an optional input that the node needs anyway, such as Color of an Output
+                true => self.same_kind(&to),
+                false => good,
+            }
+        };
+        let mut entries = in_turn(inputs.iter().map(of).collect(), &mut BTreeSet::new());
+        entries.truncate(MAX_SUGGESTIONS);
+        (!entries.is_empty()).then_some(Group {
+            kind: GroupKind::ConnectFrom,
+            entries,
+        })
+    }
+
+    /// The outputs with exactly the kind of input `to`, one of each node.
+    fn same_kind(&self, to: &PortRef) -> Vec<Suggestion> {
+        let input = self.spec(to.node).and_then(|s| s.input(&to.port));
+        let Some(input) = input else {
+            return Vec::new();
+        };
+        let mut nodes = BTreeSet::new();
+        let list = self.sources_for(to, &[]).into_iter();
+        list.filter_map(|s| {
+            let from = self.spec(s.from.node)?;
+            let out = from.output(&s.from.port)?;
+            let good = from.type_id != OUTPUT_TYPE && out.kind == input.kind;
+            (good && nodes.insert(s.from.node)).then(|| Suggestion {
+                text: format!("{}, {}", self.title(s.from.node), out.label),
+                why: None,
+                kind: GroupKind::ConnectFrom,
+                step: Step::Connect {
+                    from: s.from.clone(),
+                    to: to.clone(),
+                },
+            })
+        })
+        .take(MAX_SUGGESTIONS)
+        .collect()
     }
 
     /// The name on the card: the user's name for the node, else the one of its type.
@@ -471,6 +517,54 @@ impl Wiring<'_> {
             .map(once_for_each_type)
             .find(|v| !v.is_empty())
             .unwrap_or_default()
+    }
+
+    /// `next` with Output as the last of the entries that show, while the graph has no Output: a
+    /// terrain without one gives no file. It is not there for a node with nothing to write.
+    fn with_output(
+        &self,
+        node: NodeId,
+        spec: &NodeSpec,
+        mut next: Vec<Suggestion>,
+    ) -> Vec<Suggestion> {
+        let is_output = |s: &Suggestion| matches!(&s.step, Step::AddAfter { type_id, .. } if *type_id == OUTPUT_TYPE);
+        let mut nodes = self.graph.nodes.values();
+        if nodes.any(|n| n.type_id == OUTPUT_TYPE)
+            || next.iter().take(MAX_SUGGESTIONS).any(is_output)
+        {
+            return next;
+        }
+        let Some(output) = self.registry.spec(OUTPUT_TYPE) else {
+            return next;
+        };
+        // after the same output as the other entries
+        let from = next.first().and_then(|s| match &s.step {
+            Step::AddAfter { from, .. } => Some(from.port.clone()),
+            _ => None,
+        });
+        let mut outs = self.free_outputs(node, spec);
+        let write = outs.find_map(|out| {
+            let same = from.as_ref().is_none_or(|p| p == out.id) && !is_side_height(out);
+            let mut inputs = output.inputs.iter().filter(|i| !i.variadic);
+            let input = inputs.find(|i| same && i.kind == out.kind)?;
+            Some((out, input))
+        });
+        let Some((out, input)) = write else {
+            return next;
+        };
+        next.retain(|s| !is_output(s));
+        next.truncate(MAX_SUGGESTIONS - 1);
+        next.push(Suggestion {
+            text: output.label.to_string(),
+            why: self.why((spec, out.id), (output, input.id)),
+            kind: GroupKind::AddNext,
+            step: Step::AddAfter {
+                from: PortRef::new(node, out.id),
+                type_id: output.type_id,
+                to_port: input.id,
+            },
+        });
+        next
     }
 
     /// The next nodes as the lessons know them: the first output, and only from the table.

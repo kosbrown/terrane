@@ -1,0 +1,155 @@
+# Terrane graph spec (docs/dev/graph-spec.md). Written by assets/templates/src/templates.py; edit that file, not this one.
+terrane-spec 1
+name "Weather Map"
+world rect 0 0 409600 409600
+world height -2000 3500
+world sea 0
+world seed 0
+settings {"graph.frames":[{"id":1,"title":"Land","rect":[-24.0,-52.0,448.0,160.0],"nodes":[0,1]},{"id":2,"title":"Rain map","rect":[520.0,-52.0,992.0,300.0],"nodes":[2,3]},{"id":3,"title":"Clouds","rect":[1064.0,-52.0,2496.0,532.0],"nodes":[4,5,6,7,8,9,10,11,12]},{"id":4,"title":"Files","rect":[2568.0,-52.0,2800.0,416.0],"nodes":[13,14]}],"guide.graph":{"map":"weather","nodes":{"ground":0,"range":1,"climate":2,"sheet":3,"moment":4,"heights":5,"cover":6,"puffs":7,"shapes":8,"white":9,"land":10,"shaded":11,"clouds":12,"climate_out":13,"clouds_out":14},"wires":[["ground.height","range.base",0],["range.height","climate.height",0],["range.height","moment.height",0],["range.height","sheet.height",0],["climate.map","sheet.tint",0],["moment.cloud_cover","heights.mask",0],["heights.height","cover.height",0],["puffs.height","shapes.a",0],["cover.height","shapes.b",0],["shapes.height","white.value",0],["range.height","land.value",0],["range.height","shaded.height",0],["land.color","shaded.tint",0],["shaded.color","clouds.base",0],["white.color","clouds.layers",0],["sheet.color","climate_out.color",0],["clouds.color","clouds_out.color",0]]}}
+
+ground: basic.noise
+  seed = 11
+  period = 160000.0
+  octaves = 7
+  amplitude = 2000.0
+  base = -1050.0
+  at 0 0
+  note "Low land, islands and sea. The world is 410 km wide: weather needs a large world."
+
+range: landform.landform
+  kind = range
+  size = 175000.0
+  height = 2200.0
+  irregularity = 0.9
+  irregularity_scale = 60000.0
+  warp_amount = 10000.0
+  warp_scale = 90000.0
+  detail_scale = 30000.0
+  skirt = 45000.0
+  roughness = 0.6
+  placement = {"rotate_deg":70.0,"scale":[1.0,0.7],"translate":[10000.0,0.0]}
+  seed = 3
+  at 240 0
+  note "A long mountain range across the west wind. The air rises over it, so more rain falls there."
+
+climate: climate.climate
+  latitude = 45.0
+  wind = set
+  wind_from = 270.0
+  wind_strength = 1.8
+  full_rain = 4000.0
+  map = rainfall
+  at 544 0
+  note "One year of weather. Map selects what the colors show."
+
+sheet: carto.map_sheet
+  interval = 500.0
+  hillshade = 0.5
+  exaggeration = 12.0
+  labels = false
+  at 784 0
+  note "Puts the climate colors under contour lines, a scale bar and a north arrow."
+
+moment: climate.weather_state
+  season = autumn
+  day = 40
+  seed = 0
+  grid = 100
+  latitude = 45.0
+  wind = set
+  wind_from = 270.0
+  map = cloud_cover
+  at 1088 0
+  note "The weather of one moment. It says where the clouds are. Change Seed or Day for other clouds."
+
+heights: basic.convert
+  range = custom
+  low = 0.0
+  high = 1.0
+  at 1328 0
+  note "Turns the cloud cover from a mask into numbers from 0 to 1. Blur and Field Math need such numbers."
+
+cover: basic.blur
+  radius = 14000.0
+  at 1568 0
+  note "Optional. Makes the cloud cover soft. Without it, clouds have hard edges at the coast and on the mountains."
+
+puffs: basic.noise
+  seed = 8
+  period = 70000.0
+  octaves = 9
+  roughness = 0.58
+  warp = 22000.0
+  amplitude = 1.8
+  base = -0.9
+  at 1088 296
+  note "The small shapes of the clouds. The weather grid is too coarse for them."
+
+shapes: basic.field_math
+  operation = add
+  at 1808 0
+  note "Adds the cloud cover and the small shapes. A cloud stands where the sum is high."
+
+white: color.palette_map
+  range = manual
+  low = 0.62
+  high = 1.2
+  colors = {"stops":[{"color":[0.55,0.62,0.72,0.0],"pos":0.0},{"color":[0.6,0.67,0.76,0.5],"pos":0.25},{"color":[0.82,0.87,0.93,0.95],"pos":0.6},{"color":[1.0,1.0,1.0,1.0],"pos":1.0}]}
+  at 2048 0
+  note "White clouds with gray thin parts. The left end of the ramp is transparent, so you see the land between the clouds."
+
+land: color.palette_map
+  range = manual
+  low = -1500.0
+  high = 3000.0
+  colors = {"stops":[{"color":[0.01,0.05,0.14,1.0],"pos":0.0},{"color":[0.04,0.17,0.3,1.0],"pos":0.33},{"color":[0.1,0.2,0.06,1.0],"pos":0.335},{"color":[0.2,0.24,0.09,1.0],"pos":0.5},{"color":[0.34,0.27,0.16,1.0],"pos":0.7},{"color":[0.6,0.58,0.55,1.0],"pos":1.0}]}
+  at 1088 412
+  note "Blue sea and green land below the clouds. One ramp colors both, because the sea level is at 0 m."
+
+shaded: carto.map_sheet
+  contours = false
+  sea = false
+  labels = false
+  scale_bar = false
+  north_arrow = false
+  hillshade = 0.7
+  exaggeration = 12.0
+  at 1328 176
+  note "Adds relief shade and keeps your colors. This map has no lines, because the clouds go on top of it."
+
+clouds: color.color_layers
+  layers = [{"blend":{"t":"Enum","v":"normal"},"opacity":{"t":"Float","v":0.95},"solo":{"t":"Bool","v":false},"visible":{"t":"Bool","v":true}}]
+  at 2288 0
+  note "Puts the clouds over the land and the sea."
+
+climate_out: basic.output
+  port = color
+  name = "climate-map"
+  depth = u8
+  at 2592 0
+  note "Writes the climate map."
+
+clouds_out: basic.output
+  port = color
+  name = clouds
+  depth = u8
+  at 2592 216
+  note "Writes the cloud picture."
+
+ground.height -> range.base
+range.height -> climate.height
+range.height -> moment.height
+range.height -> sheet.height
+climate.map -> sheet.tint
+moment.cloud_cover -> heights.mask
+heights.height -> cover.height
+puffs.height -> shapes.a
+cover.height -> shapes.b
+shapes.height -> white.value
+range.height -> land.value
+range.height -> shaded.height
+land.color -> shaded.tint
+shaded.color -> clouds.base
+white.color -> clouds.layers
+sheet.color -> climate_out.color
+clouds.color -> clouds_out.color

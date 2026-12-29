@@ -18,8 +18,11 @@
 //! [`crate::build::export_usd`], the Tempestarium layout (X1) by
 //! [`crate::build::export_tempestarium`].
 
-use crate::build::export_mesh::export_adaptive_mesh;
-use crate::build::export_splat::{NormalConvention, SplatPreset, export_normal_map, export_splat};
+use crate::build::export_mesh::{check_adaptive_mesh, check_mesh_settings, export_adaptive_mesh};
+use crate::build::export_splat::{
+    NormalConvention, SplatImage, SplatPreset, check_normal_map, check_splat, export_normal_map,
+    export_splat, splat_images,
+};
 use crate::build::export_tempestarium::export_tempestarium;
 use crate::build::export_usd::{SceneCurveSet, export_usd_scene};
 use crate::field::{Field, FieldKind};
@@ -35,7 +38,8 @@ use crate::io::points_out::{write_points_csv, write_points_ply};
 use crate::io::raw::{RawFormat, RawSidecar, RawWriter};
 use crate::io::tempestarium::TempestariumExport;
 use crate::io::tiles_out::{
-    ExportFormat, ExportThreads, NamingTemplate, Samples, StoreSource, TileSetSpec, export_tile_set,
+    ExportFormat, ExportThreads, NamingTemplate, Samples, StoreSource, TileSetSpec,
+    check_tile_names, export_tile_set,
 };
 use crate::io::usda::{USDA_EXTENSION, UpAxis};
 use crate::ops::resample::Filter;
@@ -126,6 +130,34 @@ impl OutPort {
             OutPort::Mask => Some(FieldKind::Mask),
             OutPort::Color => Some(FieldKind::Color),
             OutPort::Points => None,
+        }
+    }
+
+    /// The name of the port in the app (the same as in the Output node).
+    pub fn label(self) -> &'static str {
+        match self {
+            OutPort::Height => "Height",
+            OutPort::Mask => "Mask",
+            OutPort::Color => "Color",
+            OutPort::Points => "Points",
+        }
+    }
+}
+
+impl OutFormat {
+    /// The name of the format in the app (the same as in the Output node).
+    pub fn label(self) -> &'static str {
+        match self {
+            OutFormat::Png => "PNG",
+            OutFormat::Webp => "WebP",
+            OutFormat::Tiff => "TIFF",
+            OutFormat::Exr => "OpenEXR",
+            OutFormat::Raw => "RAW",
+            OutFormat::Obj => "OBJ mesh",
+            OutFormat::PlyMesh => "PLY mesh",
+            OutFormat::Csv => "CSV points",
+            OutFormat::PlyPoints => "PLY points",
+            OutFormat::Glb => "GLB mesh",
         }
     }
 }
@@ -331,6 +363,8 @@ pub struct OutputLayer {
     /// `port`; the connected source for a splat layer (the Output node has no output per
     /// slot of a variadic input).
     pub source: Option<PortRef>,
+    /// The slot of a splat layer: the number of its material (0 for every other layer).
+    pub slot: u32,
 }
 
 impl OutputLayer {
@@ -341,13 +375,15 @@ impl OutputLayer {
             kind,
             layer: format!("n{}-{port}", node.0),
             source: None,
+            slot: 0,
         }
     }
 
     /// Splat layer `slot` of Output node `node`, read from the source connected to that slot.
-    pub fn splat(node: NodeId, slot: usize, source: PortRef) -> Self {
+    pub fn splat(node: NodeId, slot: u32, source: PortRef) -> Self {
         Self {
             source: Some(source),
+            slot,
             ..Self::new(node, &format!("{SPLAT_INPUT}{slot}"), FieldKind::Mask)
         }
     }
@@ -379,8 +415,45 @@ impl PlannedOutput {
     pub fn file_bytes_per_px(&self) -> u64 {
         let per_layer = self.settings.file_bytes_per_px();
         match self.settings.layout {
-            OutLayout::Splat => per_layer * self.layers.len().div_ceil(4) as u64 * 4,
+            OutLayout::Splat => {
+                let channels: usize = self.splat_files().iter().map(|f| f.channels()).sum();
+                per_layer * channels as u64
+            }
             _ => per_layer,
+        }
+    }
+
+    /// The files of the Splat RGBA layout.
+    pub fn splat_files(&self) -> Vec<SplatImage> {
+        let slots: Vec<u32> = self.layers.iter().map(|l| l.slot).collect();
+        splat_images(
+            self.settings.splat_preset,
+            self.settings.name_or_default(),
+            &slots,
+        )
+    }
+
+    /// Why the export would refuse the settings of this output for a build of `region`: the
+    /// format cannot hold the values, or two tiles get one name. The plan asks this before the
+    /// sweep, because the export itself comes after hours of evaluation.
+    pub fn settings_problem(&self, region: &Region) -> Option<String> {
+        self.check_settings(region).err().map(|e| match e {
+            ExportError::Settings { msg, .. } | ExportError::NotAvailable { msg, .. } => msg,
+            other => other.to_string(),
+        })
+    }
+
+    fn check_settings(&self, region: &Region) -> Result<(), ExportError> {
+        match self.settings.layout {
+            OutLayout::Splat => check_splat(self),
+            OutLayout::NormalMap => check_normal_map(self),
+            OutLayout::AdaptiveMesh => check_adaptive_mesh(self),
+            OutLayout::UsdScene => check_mesh_settings(self),
+            OutLayout::Tempestarium => Ok(()),
+            OutLayout::Tiles => check_tile_set(self, region),
+            OutLayout::Single if self.is_points() => check_points(self),
+            OutLayout::Single if self.settings.is_mesh() => check_grid_mesh(self),
+            OutLayout::Single => check_raster(self),
         }
     }
 
@@ -519,7 +592,39 @@ pub(crate) fn settings_error(out: &PlannedOutput, msg: impl Into<String>) -> Exp
     }
 }
 
+/// A port that the format cannot hold, in the words of the Output node.
+fn wrong_port(out: &PlannedOutput) -> ExportError {
+    let s = &out.settings;
+    settings_error(
+        out,
+        format!(
+            "{} cannot be written as {}.",
+            s.port.label(),
+            s.format.label()
+        ),
+    )
+}
+
+/// RAW has one channel, so a colour would lose two of its three.
+fn check_raw_port(out: &PlannedOutput) -> Result<(), ExportError> {
+    let s = &out.settings;
+    if s.format == OutFormat::Raw && s.port == OutPort::Color {
+        return Err(wrong_port(out));
+    }
+    Ok(())
+}
+
 // ---- points ----
+
+fn check_points(out: &PlannedOutput) -> Result<(), ExportError> {
+    match out.settings.format {
+        OutFormat::Csv | OutFormat::PlyPoints => Ok(()),
+        _ => Err(settings_error(
+            out,
+            "points are written as CSV or PLY points",
+        )),
+    }
+}
 
 fn write_points(
     path: &Path,
@@ -528,14 +633,11 @@ fn write_points(
 ) -> Result<u64, ExportError> {
     let empty = PointSet::default();
     let set = points.unwrap_or(&empty);
-    match out.settings.format {
-        OutFormat::Csv => Ok(write_points_csv(path, set)?),
-        OutFormat::PlyPoints => Ok(write_points_ply(path, set)?),
-        _ => Err(settings_error(
-            out,
-            "points are written as CSV or PLY points",
-        )),
-    }
+    check_points(out)?;
+    Ok(match out.settings.format {
+        OutFormat::Csv => write_points_csv(path, set)?,
+        _ => write_points_ply(path, set)?,
+    })
 }
 
 // ---- meshes ----
@@ -546,11 +648,21 @@ pub fn mesh_coarsen_factor(region: &Region) -> u32 {
     side.div_ceil(MAX_MESH_VERTS).max(1)
 }
 
+/// A grid mesh is made from heights: a mask or a colour is not in metres.
+fn check_grid_mesh(out: &PlannedOutput) -> Result<(), ExportError> {
+    if out.settings.port == OutPort::Height {
+        Ok(())
+    } else {
+        Err(wrong_port(out))
+    }
+}
+
 fn write_mesh(
     src: &ExportSource<'_>,
     out: &PlannedOutput,
     path: &Path,
 ) -> Result<[u64; 2], ExportError> {
+    check_grid_mesh(out)?;
     let height_layer = out
         .layers
         .first()
@@ -590,6 +702,38 @@ fn skirt_depth(height: &Field, world: &WorldInfo) -> f32 {
 }
 
 // ---- rasters ----
+
+/// One raster file: the format must hold the values. These are the pairs that the writers
+/// below take; a colour PNG or TIFF is always 8-bit, for every Depth.
+fn check_raster(out: &PlannedOutput) -> Result<(), ExportError> {
+    check_raw_port(out)?;
+    let s = &out.settings;
+    let (ok, msg) = match s.format {
+        OutFormat::Png => (
+            s.port == OutPort::Color || matches!(s.depth, OutDepth::U8 | OutDepth::U16),
+            "PNG is 8-bit or 16-bit".to_string(),
+        ),
+        OutFormat::Raw => (
+            matches!(s.depth, OutDepth::U16 | OutDepth::F32),
+            "RAW is 16-bit or 32-bit float".into(),
+        ),
+        OutFormat::Webp => (true, String::new()),
+        OutFormat::Tiff | OutFormat::Exr => {
+            let ok = match s.format {
+                OutFormat::Tiff => s.port == OutPort::Color || s.depth != OutDepth::F16,
+                _ => matches!(s.depth, OutDepth::F16 | OutDepth::F32),
+            };
+            let (f, d) = (s.format.id(), s.depth.id());
+            (ok, format!("{f} cannot hold {d} values"))
+        }
+        f => (false, format!("{} cannot hold a raster", f.id())),
+    };
+    if ok {
+        Ok(())
+    } else {
+        Err(settings_error(out, msg))
+    }
+}
 
 /// The value range a raster is written with.
 fn raster_norm(
@@ -632,6 +776,7 @@ fn write_raster(
         .layers
         .first()
         .ok_or_else(|| settings_error(out, "no raster layer"))?;
+    check_raster(out)?;
     let norm = raster_norm(src, out, &layer.layer)?;
     let s = &out.settings;
     match s.format {
@@ -771,7 +916,7 @@ fn write_in_memory(
         (OutFormat::Webp, _) => {
             encode_field(&as_rgba(&f, norm)?, FieldEncoding::WebP { dither: true })?
         }
-        (OutFormat::Tiff, OutDepth::U8) if s.port == OutPort::Color => {
+        (OutFormat::Tiff, _) if s.port == OutPort::Color => {
             ExportFormat::Tiff(Samples::Rgba8 { dither: true }).encode_file(&f)?
         }
         (OutFormat::Tiff, OutDepth::U8) => {
@@ -812,6 +957,7 @@ pub const DEFAULT_TILE_NAMING: &str = "{name}_{x}_{y}";
 /// The tile-set writer's format for the Output node's format and depth (B3 handoff, "Mapping
 /// from ExportSettings"); the samples are quantised as in single files.
 fn tile_format(out: &PlannedOutput, norm: Norm) -> Result<ExportFormat, ExportError> {
+    check_raw_port(out)?;
     let s = &out.settings;
     let colour = s.port == OutPort::Color;
     Ok(match (s.format, s.depth) {
@@ -846,6 +992,30 @@ fn tile_format(out: &PlannedOutput, norm: Norm) -> Result<ExportFormat, ExportEr
     })
 }
 
+/// The settings of the tile set of `out` with the value range `norm`.
+pub(crate) fn tile_set_spec(out: &PlannedOutput, norm: Norm) -> Result<TileSetSpec, ExportError> {
+    let s = &out.settings;
+    let naming = match s.naming.trim() {
+        "" => DEFAULT_TILE_NAMING,
+        n => n,
+    };
+    Ok(TileSetSpec {
+        name: s.name_or_default().to_string(),
+        channel: s.port.id().to_string(),
+        naming: NamingTemplate::parse(naming)?,
+        tile_px: s.tile_size,
+        shared_edge: s.shared_edge,
+        y_up: s.y_up,
+        format: tile_format(out, norm)?,
+    })
+}
+
+/// A tile set: the format must hold the values, and each tile of the build needs its own name.
+fn check_tile_set(out: &PlannedOutput, region: &Region) -> Result<(), ExportError> {
+    let spec = tile_set_spec(out, Norm::unit())?;
+    Ok(check_tile_names(&spec, region.w, region.h)?)
+}
+
 /// The Tiles layout: the stored layer cut into files by B3's tile-set writer. Every tile is
 /// listed with its placement (`col`, `row`, `x`, `y`, `w`, `h` in file pixels, `y` from the
 /// north), the node and the value range.
@@ -858,20 +1028,7 @@ fn write_tile_set(
         .first()
         .ok_or_else(|| settings_error(out, "no raster layer"))?;
     let norm = raster_norm(src, out, &layer.layer)?;
-    let s = &out.settings;
-    let naming = match s.naming.trim() {
-        "" => DEFAULT_TILE_NAMING,
-        n => n,
-    };
-    let spec = TileSetSpec {
-        name: s.name_or_default().to_string(),
-        channel: s.port.id().to_string(),
-        naming: NamingTemplate::parse(naming)?,
-        tile_px: s.tile_size,
-        shared_edge: s.shared_edge,
-        y_up: s.y_up,
-        format: tile_format(out, norm)?,
-    };
+    let spec = tile_set_spec(out, norm)?;
     let store_src = StoreSource::new(src.store, &layer.layer, 0)?.with_region(src.region)?;
     let mut manifest = ExportManifest::default();
     export_tile_set(&store_src, &spec, src.out_dir, src.threads, &mut manifest)?;
@@ -1237,6 +1394,23 @@ mod tests {
         }
         let rgba = crate::io::image_in::read_image(&out_dir.join("c.tif")).unwrap();
         assert_eq!((rgba.w, rgba.h, rgba.channels), (40, 24, 4));
+        // A colour TIFF is RGBA with 8 bits for every Depth, like a colour PNG.
+        let eight_bit = std::fs::read(out_dir.join("c.tif")).unwrap();
+        for depth in ["u16", "f16", "f32"] {
+            let mut colour = planned(
+                &[
+                    ("port", e("color")),
+                    ("format", e("tiff")),
+                    ("depth", e(depth)),
+                    ("name", text(depth)),
+                ],
+                false,
+            );
+            colour.layers = vec![OutputLayer::new(NodeId(1), "color", FieldKind::Color)];
+            let files = export_output(&src, &colour, None).unwrap();
+            let bytes = std::fs::read(out_dir.join(&files[0].rel)).unwrap();
+            assert!(bytes == eight_bit, "{depth}");
+        }
         let png = planned(
             &[
                 ("layout", e("tiles")),

@@ -241,6 +241,13 @@ EXAMPLES = {
          n("blend", "basic.mask_blend")],
         ["soft.height -> blend.a", "sharp.height -> blend.b", "pattern.height -> to_mask.height",
          "to_mask.mask -> blend.mask"], ("blend", "height")),
+    "basic.combine_masks": ex(
+        "Joins the steep ground and the high ground into one mask.",
+        [hills(), n("steep", "basic.band_select", by="slope", low=11.0, high=90.0, falloff=2.0),
+         n("high", "basic.band_select", low=660.0, high=3000.0, falloff=20.0),
+         n("both", "basic.combine_masks")],
+        ["ground.height -> steep.height", "ground.height -> high.height",
+         "steep.mask -> both.masks", "high.mask -> both.masks slot 1"], ("both", "mask")),
     "basic.mask_morphology": ex(
         "Opens the mask of the high ground: small specks go, the big areas stay.",
         [hills(), n("band", "basic.band_select", low=650.0, high=3000.0, falloff=20.0),
@@ -384,7 +391,7 @@ EXAMPLES = {
         [island(), n("fetch", "datamaps.coastal_fetch", max_fetch=6000.0)],
         ["ground.height -> fetch.height"], ("fetch", "fetch"), world=WORLD_COAST),
     "datamaps.curvature": ex(
-        "Curvature: convex ridges bright, concave valleys dark.",
+        "Curvature: concave valleys bright, convex ridges dark.",
         [ridges(), n("curvature", "datamaps.curvature", scale=80.0)],
         ["ground.height -> curvature.height"], ("curvature", "curvature")),
     "datamaps.direction_hue": ex(
@@ -459,7 +466,7 @@ EXAMPLES = {
          n("apron", "erosion.talus_apron")],
         ["ground.height -> apron.height"], ("apron", "height"), world=WORLD_2K),
     "erosion.thermal_erosion": ex(
-        "Steep slopes crumble to the talus angle of 33 degrees.",
+        "Steep slopes crumble towards the talus angle of 33 degrees.",
         [ridges(amplitude=1300.0), n("thermal", "erosion.thermal_erosion")],
         ["ground.height -> thermal.height"], ("thermal", "height")),
 
@@ -482,7 +489,7 @@ EXAMPLES = {
         [ridges(), n("variant", "form3d.variant", seed=4, shift=600.0)],
         ["ground.height -> variant.height"], ("variant", "height")),
     "form3d.volume_displace": ex(
-        "Pushes a scarp's wall sideways so it bulges and overhangs.",
+        "Pushes a scarp's wall sideways so it bulges.",
         [peak(kind="scarp", size=1200.0, height=300.0),
          n("displace", "form3d.volume_displace", amplitude=25.0, scale=60.0, steep_only=1.0)],
         ["ground.height -> displace.height"], ("displace", "height"), world=WORLD_2K),

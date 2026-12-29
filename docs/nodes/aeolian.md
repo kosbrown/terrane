@@ -24,7 +24,8 @@ tile phase that adds detail above S.
 <!-- /example -->
 
 Wind moves sand over the ground and builds dunes across the wind. Sand jumps downwind, settles
-behind crests and slides down the steep lee side. The amount of sand stays the same.
+behind crests and slides down the steep lee side. The amount of sand stays about
+the same.
 
 - **Wind from** (Wind): direction the wind comes from, degrees clockwise from north. 270 is a
   west wind; the dunes then face east.
@@ -89,6 +90,42 @@ Tips:
 - Connect a mask to Block to keep the sand out of an area.
 <!-- /guide-tips -->
 
+<!-- guide-page -->
+how: The wind takes sand from the ground and puts it down again a short way ahead. Behind a high place the wind is weak, so more sand stays there. In this way small piles become dunes.
+effect wind_from: The direction that the wind comes from. The dunes stand across the wind, so they turn with this value.
+effect sand_depth: A higher value makes high, long dunes and covers the ground. With a very low value you see almost no dunes.
+effect iterations: A low value makes many small, close waves. A higher value makes few large dunes with bare ground between them, and takes more time.
+effect hop_length: How far the sand jumps. A low value makes small, close dunes. A high value makes wide, soft hills with much space between them.
+effect catch_sand: A low value makes higher dunes with more bare ground between them. A high value makes lower dunes that are closer together.
+effect catch_bare: The change is smaller than with the other settings. A low value leaves more bare ground between the dunes.
+effect shadow_angle: A low value makes a long quiet area behind each dune, so there are fewer and longer dunes. A high value makes only low, soft waves.
+effect slip_angle: A low value makes low, soft hills, because the sand slides away. A high value makes steeper dunes.
+effect ripple_height: Makes small waves on the dunes higher. You see them only when Ripple spacing is larger than about 4 pixels.
+effect ripple_spacing: The distance between the small waves. Use a higher value on a large world, because small waves do not show there.
+effect mask_depth: Changes only the sand mask in Masks. A low value also makes thin sand white.
+effect seed: Gives other dunes of the same kind. A higher value is not better.
+effect sim_res: Gives other dunes of about the same size. A higher value makes finer edges and takes more time. 0 uses the setting of the build.
+port height: The ground under the sand. Low, soft hills are best.
+port sand: The depth of sand that is there before the wind starts, in metres. The node adds it to Sand depth.
+port collect: Places that hold sand, for example plants. In the test, white areas had about 3 times more sand than the other ground.
+port block: Walls that stop the sand. The sand collects at them.
+port masks: A mask set from an earlier node. The node adds its own masks to it.
+port height: The ground with the dunes on it.
+port sand_depth: The depth of the sand in metres. It is 0 on bare ground.
+port bedrock: The ground without the sand.
+port shadow: White on the quiet ground behind the dunes.
+port slip_face: White on the steep sides of the dunes.
+port masks: The mask set with the sand mask and the sand depth.
+when: Use it for a desert or for sand behind a beach. Use Noise with a low Amplitude below it.
+not: Do not use it to change high mountains: the dunes are much lower than they are. To put sand only on the low ground, use Mask Blend after it.
+similar surface.surface_style: Gives the ground a complete surface look in one node.
+similar aeolian.snow_cover: Puts snow on high ground. The wind does not move it.
+look: Long dunes stand across the wind. One side is gentle and the other side is steep.
+try wind_from: 0
+try sand_depth: 40
+try iterations: 50
+<!-- /guide-page -->
+
 ## Snow Cover
 
 <!-- example: aeolian.snow_cover -->
@@ -151,6 +188,43 @@ Tips:
 - Use the Snow mask to limit other nodes to snowy ground.
 - Increase Snow line to keep the snow on the high peaks only.
 <!-- /guide-tips -->
+
+<!-- guide-page -->
+how: Snow falls on the high ground. More snow stays in hollows and less on ridges. Snow slides down from steep slopes, and it melts on the warm, low ground.
+effect snowfall: A higher value makes deeper snow. The area with snow becomes only a little larger.
+effect snow_line: A higher value leaves snow only on the highest ground. A low value covers almost all of the map.
+effect transition: A low value makes a clear line between snow and no snow. A high value makes a wide, soft change, and some snow also lies lower down.
+effect slope_limit: A higher value keeps snow on steeper ground, so more of the mountain is white. A low value leaves more bare rock.
+effect concavity: 0 gives more even snow. A higher value puts more snow in the hollows and leaves the ridges bare.
+effect concavity_scale: The size of the hollows that collect snow. A low value uses only small hollows. A high value uses large valleys, and in the test less of the map was white.
+effect iterations: You see almost no change with normal snow. With very deep snow, a higher value lets the snow slide farther.
+effect temperature: A higher value melts more snow. It melts first on the low ground. Below 0 there is less melting, and at -5 there was none in the test.
+effect melt_days: 0 turns off the melting. More days melt more snow on the low ground. When Temperature is 0 or less, the change is small.
+effect aspect: You see it only when snow melts. A higher value melts more snow on the slopes that face the sun. The change is small.
+effect sun_azimuth: You see it only when snow melts and Aspect is more than 0. It moves the melting to other slopes. 180 is a sun in the south.
+effect softness: 0 leaves the snow in small, deep spots with bare ground between them. A higher value spreads the snow into a smooth cover. The amount of snow stays the same.
+effect detail: Only when the view or the build is finer than Simulation resolution. It moves the snow a little on fine slopes. The change is small.
+effect mask_depth: Changes only the Snow and Avalanche deposit masks. A low value also makes thin snow white. A high value shows only deep snow.
+effect sim_res: A higher value puts the snow into finer hollows and takes much more time. The snow also becomes a little thinner. 0 uses the setting of the build.
+port height: The final ground, after the erosion.
+port snowfall: Makes less snow where the mask is dark. White gives all of the snow. Connect Snowfall mask of Climate.
+port area: Where snow can fall. Black parts get no snow.
+port masks: A mask set from an earlier node. The node adds its own masks to it.
+port height: The ground with the snow on it.
+port snow_depth: The depth of the snow in metres.
+port snow: White where the snow is deep. Use it to color the snow white.
+port melt_water: The depth of the snow that melted, in metres.
+port avalanche_deposit: White where snow slid down and stopped.
+port masks: The mask set with the snow mask and the snow depth.
+when: Use it for high mountains or a winter picture. Put it after the last erosion node, and use the Snow mask for the color.
+not: Do not use it before the erosion, because rain then cuts the snow. Do not use it when you only want a white color on the tops: Band Select and Color Layers are faster.
+similar ice.ice_flow: Makes thick ice that fills the valleys.
+similar basic.band_select: Selects the high ground, but puts nothing on it.
+look: The high ground is white and the steep rock faces stay bare. The change stops near the Snow line.
+try snow_line: 500
+try temperature: 10
+try slope_limit: 25
+<!-- /guide-page -->
 
 ## Conformance
 

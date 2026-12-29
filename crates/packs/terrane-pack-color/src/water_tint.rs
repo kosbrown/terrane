@@ -19,7 +19,7 @@ use terrane_core::field::Unit;
 use terrane_core::node::{ConformanceCfg, Node};
 use terrane_core::ops::{fmath, par};
 use terrane_core::params::{ParamKind, ParamSpec, Params};
-use terrane_core::spec::{InputSpec, Locality, NodeCost, NodeSpec, OutputSpec};
+use terrane_core::spec::{Combine, InputSpec, Locality, NodeCost, NodeSpec, OutputSpec};
 
 /// A water preset: absorption per metre and deep-water colour (linear RGB).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -185,8 +185,10 @@ pub static SPEC: NodeSpec = NodeSpec {
     params: PARAMS,
     inputs: &[
         InputSpec::new("color", "Color", PortKind::Color),
-        InputSpec::new("water_depth", "Water Depth", PortKind::Scalar),
-        InputSpec::new("water_type", "Water Type", PortKind::Scalar).optional(),
+        InputSpec::new("water_depth", "Water Depth", PortKind::Scalar).combine(Combine::Max),
+        InputSpec::new("water_type", "Water Type", PortKind::Scalar)
+            .optional()
+            .combine(Combine::One),
     ],
     outputs: &[OutputSpec::new("color", "Color", PortKind::Color)],
     locality: Locality::Pointwise,

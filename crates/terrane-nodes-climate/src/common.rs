@@ -32,7 +32,7 @@ pub const LOCALITY: Locality = Locality::Global {
 /// Tempestarium grid); the nodes use 100 so that a first result comes in seconds.
 pub const DEFAULT_GRID: i64 = 100;
 
-/// World width under which the node warns that the terrain has almost one climate (plan 5.1,
+/// World width under which the node says how it reads the terrain (plan 5.1,
 /// the Tempestarium minimum). It is also the smallest map width that the model runs at: a
 /// smaller world is read as a map of this width (the "200 km reading" of plan 5.1, as the
 /// Tempestarium export does). The model is made for maps of 200 to 5000 km. On much smaller
@@ -124,7 +124,7 @@ pub const fn model_params() -> [ParamSpec; 6] {
         .help("Strength of the prevailing wind. 1 is normal."),
         ParamSpec::new("seed", "Seed", ParamKind::Seed)
             .group("Wind")
-            .help("Changes the series of lows and highs that cross the map."),
+            .help("Changes the series of lows and highs that cross the map, and with it the amount of rain in the year."),
     ]
 }
 
@@ -178,9 +178,9 @@ pub fn read_terrain(ctx: &mut PrepareCtx, pl: &Placement) -> Result<TerrainWorld
     let t = terrain_world(height, ctx.field("water"), &world, pl).map_err(climate_error)?;
     if pl.width_km() < MIN_WIDTH_KM {
         ctx.warn(format!(
-            "The world is {:.1} km wide. Under {MIN_WIDTH_KM:.0} km the terrain has almost one \
-             climate, so the model reads it as a map {MIN_WIDTH_KM:.0} km wide. Make the world \
-             larger for a climate that changes across the map.",
+            "The world is {:.1} km wide. A terrain under {MIN_WIDTH_KM:.0} km wide is read as \
+             {MIN_WIDTH_KM:.0} km wide. Make the world larger for a climate that changes across \
+             the map.",
             pl.width_km()
         ));
     }

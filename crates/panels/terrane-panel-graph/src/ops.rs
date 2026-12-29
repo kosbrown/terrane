@@ -7,18 +7,16 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use terrane_app_core::edits::{Edit, Transaction};
 use terrane_app_core::guide::chains::Chains;
-use terrane_app_core::wiring;
-use terrane_core::data::{Connect, PortKind};
+use terrane_app_core::wiring::{self, AddRules};
+pub use terrane_app_core::wiring::{
+    CONVERT_TAG, ConvertPick, LOOP_MESSAGE, Link, find_convert, link,
+};
+use terrane_core::data::PortKind;
 use terrane_core::graph::{Edge, GraphDoc, GraphOp, GraphPatch, NodeDoc, NodeId, PortRef};
 use terrane_core::registry::Registry;
 use terrane_core::spec::NodeSpec;
 
 use crate::model::{self, CARD_W, Side};
-
-/// The message of a refused loop (plan 4).
-pub const LOOP_MESSAGE: &str = "This would create a loop";
-/// The tag of the node inserted between ports of different kinds.
-pub const CONVERT_TAG: &str = "convert";
 
 /// A planned change: one undo step.
 #[derive(Clone, Debug, PartialEq)]
@@ -54,77 +52,6 @@ impl Plan {
     }
 }
 
-/// The Convert node chosen for a pair of kinds: its type and the ports used.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ConvertPick {
-    pub type_id: &'static str,
-    pub label: &'static str,
-    pub input: &'static str,
-    pub output: &'static str,
-}
-
-/// How an output kind reaches an input kind.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Link {
-    /// Same kind.
-    Direct,
-    /// Mask or height into a scalar.
-    Implicit,
-    /// Through a node tagged `convert`.
-    Convert(ConvertPick),
-    /// No node converts this pair.
-    Impossible,
-}
-
-/// The node tagged `convert` that takes `from` and gives `to`, found by tag (plan 2.2). A node
-/// whose ports match exactly wins over one that needs an implicit conversion; ties go to the
-/// smallest type id. Nodes with another required input are not used.
-pub fn find_convert(reg: &Registry, from: PortKind, to: PortKind) -> Option<ConvertPick> {
-    let mut best: Option<(u8, ConvertPick)> = None;
-    let mut specs: Vec<&'static NodeSpec> = reg.by_tag(CONVERT_TAG).map(|n| n.spec()).collect();
-    specs.sort_by_key(|s| s.type_id);
-    for s in specs {
-        for i in s.inputs {
-            let ci = from.connect_to(i.kind);
-            if ci == Connect::NeedsConvert {
-                continue;
-            }
-            if s.inputs.iter().any(|o| o.required && o.id != i.id) {
-                continue;
-            }
-            for o in s.outputs {
-                let co = o.kind.connect_to(to);
-                if co == Connect::NeedsConvert {
-                    continue;
-                }
-                let score = u8::from(ci == Connect::Direct) + u8::from(co == Connect::Direct);
-                let pick = ConvertPick {
-                    type_id: s.type_id,
-                    label: s.label,
-                    input: i.id,
-                    output: o.id,
-                };
-                if best.is_none_or(|(b, _)| score > b) {
-                    best = Some((score, pick));
-                }
-            }
-        }
-    }
-    best.map(|(_, p)| p)
-}
-
-/// How `from` reaches `to` with the installed nodes.
-pub fn link(reg: &Registry, from: PortKind, to: PortKind) -> Link {
-    match from.connect_to(to) {
-        Connect::Direct => Link::Direct,
-        Connect::Implicit => Link::Implicit,
-        Connect::NeedsConvert => match find_convert(reg, from, to) {
-            Some(p) => Link::Convert(p),
-            None => Link::Impossible,
-        },
-    }
-}
-
 /// The spec of a node of the document.
 pub fn spec_of(g: &GraphDoc, reg: &Registry, id: NodeId) -> Option<&'static NodeSpec> {
     g.nodes.get(&id).and_then(|n| reg.spec(&n.type_id))
@@ -136,20 +63,21 @@ pub fn port_kind(g: &GraphDoc, reg: &Registry, p: &PortRef, side: Side) -> Optio
     model::port(s, side, &p.port).map(|(_, i)| i.kind)
 }
 
-/// The next free slot of a variadic input.
+/// The next free slot of a variadic input. A mask goes to a layer that has none: in a slot
+/// without a layer it would do nothing.
 fn next_slot(g: &GraphDoc, to: &PortRef) -> u32 {
-    g.edges
-        .iter()
-        .filter(|e| &e.to == to)
-        .map(|e| e.slot + 1)
-        .max()
-        .unwrap_or(0)
+    let after = || {
+        let used = g.edges.iter().filter(|e| &e.to == to);
+        used.map(|e| e.slot + 1).max()
+    };
+    wiring::open_mask_slot(g, to).or_else(after).unwrap_or(0)
 }
 
 /// A wire from `from` (an output) to `to` (an input), with checks: a loop is refused with
 /// [`LOOP_MESSAGE`]; a single input that is already wired gets the new wire instead of the old
 /// one; ports of kinds that need a Convert node get one inserted between them (the node tagged
-/// `convert`, placed half-way); a variadic input gets a new slot.
+/// `convert`, placed half-way); a variadic input gets a new slot, and a mask for a layer the slot
+/// of the highest layer without a mask, which covers its area fully then.
 pub fn plan_connect(
     g: &GraphDoc,
     reg: &Registry,
@@ -207,6 +135,9 @@ pub fn plan_connect(
             ));
         }
     }
+    let open = wiring::open_mask_slot(g, to);
+    let full = open.and_then(|slot| wiring::full_layer(g, reg, to.node, slot));
+    plan.ops.extend(full);
     Ok(plan)
 }
 
@@ -257,7 +188,9 @@ pub fn plan_delete(g: &GraphDoc, reg: &Registry, ids: &BTreeSet<NodeId>) -> Plan
             let fits =
                 port_kind(g, reg, &e.to, Side::In).is_some_and(|k| model::direct(src_kind, k));
             let taken = bridges.iter().any(|b| b.to == e.to && b.slot == e.slot);
-            if fits && !taken {
+            // the ground before a deleted branch says nothing new beside the other branches
+            let old = wiring::is_step_before(g, reg, &src, &e.to, e.slot);
+            if fits && !taken && !old {
                 bridges.push(Edge {
                     from: src.clone(),
                     to: e.to.clone(),
@@ -267,6 +200,7 @@ pub fn plan_delete(g: &GraphDoc, reg: &Registry, ids: &BTreeSet<NodeId>) -> Plan
         }
     }
     plan.ops.extend(bridges.into_iter().map(GraphOp::Connect));
+    wiring::clean_up(g, reg, &mut plan.ops);
     plan
 }
 
@@ -457,7 +391,24 @@ pub fn plan_add(
         plan.ops.extend(w.ops);
         plan.converted = w.converted;
     }
+    start_values(&mut plan, id);
     Ok(plan)
+}
+
+/// Give the node `id` that `plan` adds the values for its first wire
+/// ([`wiring::start_values`]).
+fn start_values(plan: &mut Plan, id: NodeId) {
+    let first = plan.ops.iter().find_map(|op| match op {
+        GraphOp::Connect(e) if e.to.node == id => Some(e.clone()),
+        _ => None,
+    });
+    let added = plan.ops.iter_mut().find_map(|op| match op {
+        GraphOp::AddNode { id: n, node } if *n == id => Some(node),
+        _ => None,
+    });
+    if let (Some(wire), Some(node)) = (first, added) {
+        wiring::start_values(node, &wire);
+    }
 }
 
 /// The nodes that the other inputs of a new node start to look from ([`connect_inputs`]): the
@@ -473,20 +424,28 @@ pub fn start_nodes(g: &GraphDoc, pending: &Pending) -> Option<Vec<NodeId>> {
 }
 
 /// Connect the other inputs of the node that `plan` adds (the first node it selects), by the
-/// rules of [`wiring`], in the same undo step. Returns the message for the user.
+/// rules of [`wiring`], in the same undo step. With "Always" the nodes that it needs are in that
+/// step too. Returns the ids of these nodes and the message for the user.
 pub fn connect_inputs(
     g: &GraphDoc,
     reg: &Registry,
     plan: &mut Plan,
     start: &[NodeId],
-) -> Option<String> {
-    let id = *plan.select.first()?;
+    rules: &AddRules,
+) -> (Vec<NodeId>, Option<String>) {
+    let Some(&id) = plan.select.first() else {
+        return (Vec::new(), None);
+    };
     let patch = GraphPatch {
         ops: plan.ops.clone(),
     };
-    let (wires, message) = wiring::complete(g, reg, &patch, id, start);
-    plan.ops.extend(wires.into_iter().map(GraphOp::Connect));
-    message
+    let more = wiring::complete(g, reg, &patch, id, start, rules);
+    plan.ops.extend(more.ops());
+    let added = more.added();
+    if !added.is_empty() {
+        plan.label = format!("{} and missing nodes", plan.label);
+    }
+    (added, more.message)
 }
 
 /// Add a node of `type_id` at `pos` (snapped) and wire `from` (an output) to its input
@@ -542,6 +501,7 @@ fn plan_add_wired(
     let wire = plan_connect(&after, reg, &from, &to)?;
     plan.ops.extend(wire.ops);
     plan.converted = wire.converted;
+    start_values(&mut plan, id);
     Ok(plan)
 }
 

@@ -14,7 +14,7 @@
 {"action": "window.build_tab"}
 {"wait": {"until": {"state": "/ui/inspector_tab", "eq": "build"}}, "timeout": 5}
 {"wait": {"until": {"state": "/panels/build/profile", "eq": "Draft 1K"}}, "timeout": 10}
-{"assert": {"all": [{"state": "/panels/build/state", "eq": "idle"}, {"state": "/panels/build/area", "eq": "whole"}, {"target": {"label": "Resolution", "role": "menu_button"}, "exists": true}, {"target": {"label": "Threads", "role": "menu_button"}, "exists": true}, {"target": {"label": "Compute", "role": "menu_button"}, "exists": true}, {"target": {"label": "On GPU failure", "role": "menu_button"}, "exists": true}, {"target": {"label": "Run at low priority", "role": "toggle"}, "selected": true}]}}
+{"assert": {"all": [{"state": "/panels/build/state", "eq": "idle"}, {"state": "/panels/build/area", "eq": "whole"}, {"target": {"label": "Presets", "role": "menu_button"}, "exists": true}, {"target": {"label": "Threads", "role": "menu_button"}, "exists": true}, {"target": {"label": "Compute", "role": "menu_button"}, "exists": true}, {"target": {"label": "On GPU failure", "role": "menu_button"}, "exists": true}, {"target": {"label": "Run at low priority", "role": "toggle"}, "selected": true}]}}
 {"caption": "Draw a region on the area map", "seconds": 2}
 {"click": {"label": "Region", "role": "segment"}}
 {"wait": {"until": {"state": "/panels/build/area", "eq": "region"}}, "timeout": 5}

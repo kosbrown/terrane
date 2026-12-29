@@ -23,6 +23,7 @@ use crate::eval::request::{CancelToken, DIRECT_MAX_PX, EvalError, EvalOpts, Eval
 use crate::eval::tiled::{self, TileReady, TiledOpts};
 use crate::graph::{GraphSnapshot, PortRef};
 use crate::region::Region;
+use crate::world::WorldInfo;
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, unbounded};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -46,6 +47,15 @@ pub fn ladder(cap: u32, dragging: bool) -> Vec<u32> {
     if v.is_empty() {
         v.push(LADDER[0]);
     }
+    v
+}
+
+/// The rungs of [`ladder`] for `world`: a very long strip has fewer pixels across
+/// ([`WorldInfo::preview_res`]), and two rungs of the same size are one.
+fn ladder_of(world: &WorldInfo, cap: u32, dragging: bool) -> Vec<u32> {
+    let mut v = ladder(cap, dragging);
+    v.iter_mut().for_each(|r| *r = world.preview_res(*r));
+    v.dedup();
     v
 }
 
@@ -298,7 +308,7 @@ fn coordinator(
         } else {
             (&[], &[])
         };
-        let rungs = ladder(cfg.cap, req.dragging);
+        let rungs = ladder_of(&req.opts.world, cfg.cap, req.dragging);
         let job = RungJob {
             engine: &engine,
             req: &req,

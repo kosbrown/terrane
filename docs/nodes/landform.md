@@ -67,7 +67,8 @@ crater through Profile), Tableland, Gorge and Dome.
 
 - **Geometry**: **Kind**; **Placement** (Move is metres from the world centre, Scale stretches
   the footprint, Rotate turns it); **Size** (footprint radius in metres, before Scale);
-  **Height**; **Base level** (the ground when no base is connected).
+  **Height** (the highest point can be lower than this); **Base level** (the ground when no base is
+  connected; with a base, it has no effect in Add mode).
 - **Silhouette**: **Footprint** (Ellipse, Rounded box, Polygon, Capsule, Custom path);
   **Sides** (Polygon); **Corner** (Rounded box: 0 square, 1 round); **Irregularity** and
   **Irregularity scale** (a ragged outline).
@@ -78,9 +79,10 @@ crater through Profile), Tableland, Gorge and Dome.
   curve); **Profile curve** (Custom curve: edge on the left, centre on the right).
 - **Blend**: **Mode** (Add puts the landform on top of the base; Max and Min keep the higher or
   lower surface; Smooth max is Max with a soft seam; Replace puts the landform's surface in);
-  **Skirt** (soft fade outside the edge, metres); **Inner feather** (soft fade inside the edge,
+  **Skirt** (soft fade outside the edge, metres; it has no effect on the height in Add, Max and
+  Smooth max, but it always changes the Mask); **Inner feather** (soft fade inside the edge,
   metres); **Conform** (how much the landform's foot follows the large shapes of the base; used
-  by Max, Smooth max, Replace and Min).
+  by Max, Smooth max, Replace and Min; it needs a wire on Base).
 - **Character**: **Roughness** (strength of ridges, gullies and ledges; Plate Field and Basalt
   Columns: how far the levels of the plates or columns spread); **Ridge sharpness** (thin crests,
   sharp ledges; Plate Field and Basalt Columns: steeper steps and narrower bevels); **Detail
@@ -205,6 +207,51 @@ Tips:
 - Use the Mask output to limit other nodes to the landform.
 <!-- /guide-tips -->
 
+<!-- guide-page -->
+how: The node draws an outline on the map. Then it builds a side view from the edge to the centre and adds ridges and gullies. Last, it puts the shape on the ground from Base.
+effect kind: Changes the shape. Peak, Range, Cone, Tableland, Isle, Dome and Spire go up. Gorge and Basin cut down. Impact makes a crater. Plate Field and Basalt Columns make many flat steps.
+effect placement: Move puts the landform at another place. Rotate turns it, which is important for long shapes such as Range and Gorge. Scale makes the outline wider or narrower, but the height stays about the same.
+effect size: A higher value makes a wider shape. With the same Height, the slopes become gentler.
+effect height: A higher value makes a taller shape with steeper slopes. Gorge and Basin become deeper. A Range usually stays lower than this value: 1,200 m gave a crest of about 910 m.
+effect base_level: Moves the landform up or down when Base has no wire. With a Base wire, it changes nothing in Add mode. In Replace mode it still sets the foot of the landform.
+effect footprint: Changes the outline seen from above. Capsule and Rounded box fill a little more ground than Ellipse. Custom path needs a wire on Silhouette. Without the wire you get the ellipse.
+effect sides: Only when Footprint is Polygon. 3 gives a triangle. A high value is almost an ellipse.
+effect corner: Only when Footprint is Rounded box. 0 gives square corners. 1 gives a round outline.
+effect irregularity: A higher value makes the outline more ragged and the slopes rougher. 0 gives a clean outline.
+effect irregularity_scale: A low value gives many small bumps. A high value gives a few wide bends. You see it best with a high Irregularity.
+effect warp_amount: A higher value pushes the shape around, so it looks less regular. With 0 the shape stays straight.
+effect warp_scale: A low value gives many small bends. A high value gives a few wide bends. You see it best with a high Warp amount.
+effect warp_octaves: More layers give smaller bends inside the large ones. The change is small when Warp amount is low.
+effect asymmetry: Moves the top along the long side of the shape. The side that the top moves to becomes steeper. A positive value moves it east when Rotate is 0. A negative value moves it west.
+effect twist: Turns the centre more than the edge. A Range becomes an S shape. Negative values turn the other way.
+effect profile: Changes the side view. Plateau and Dome give a wide top and steep edges. Spire gives a thin top and a wide, low foot. By kind uses the usual side view of the kind.
+effect profile_curve: Only when Profile is Custom curve. The left end is the edge and the right end is the centre. A curve that rises early gives steep edges and a broad top.
+effect mode: Add puts the landform on top of the base. Max keeps the higher surface, so only the top comes through high ground. Smooth max does the same with a soft seam. Replace shows the landform and can cut a trench around it. Min keeps the lower surface.
+effect skirt: In Replace and Min mode, a higher value makes a wider and softer edge to the base. In Add and Max mode the height does not change, or almost not. The Mask output always gets a wider soft edge.
+effect inner_feather: A higher value makes the edge fade inside the outline. A steep cliff, such as on Tableland, becomes a gentle slope. The Mask output becomes smaller.
+effect conform: Only with a Base wire, and not in Add mode. A higher value lifts the landform so that it follows the base. With 1, Replace gives almost the same height as Add.
+effect roughness: A low value gives smooth slopes. A high value gives deep gullies and more ridges. For Plate Field and Basalt Columns, a high value spreads the levels of the plates more.
+effect ridge_sharpness: A higher value gives thinner crests and deeper gullies. For Plate Field and Basalt Columns, the steps become steeper.
+effect detail_scale: A low value gives many small ridges. A high value gives a few wide ones. For Plate Field, a low value gives smaller plates.
+effect seed: Gives another version of the same landform. A higher value is not better.
+port base: The ground that the landform stands on. Without a wire it stands on a flat plane at Base level.
+port silhouette: A closed path for the outline. It works only when Footprint is Custom path.
+port profile_mask: Makes the landform lower at some places. Black gives a flat foot, white gives the full height.
+port fx.mask: Shows the landform only where the mask is white. In the black areas you get the Base. It works only when Base has a wire.
+port height: The ground with the landform on it.
+port mask: White where the landform is, with a soft edge as wide as Skirt.
+port distance: Metres from the edge of the outline. The values are negative inside.
+when: Use it for one mountain, island, crater or gorge at a place that you choose. Use more than one, each on the Base of the next, for a group of mountains.
+not: Do not use it for hills that cover all of the map. Noise does that. Do not use it for a shape that you want to draw by hand. Sketch Height does that.
+similar basic.noise: Makes hills on all of the map, not one shape.
+similar paint.sketch_height: You draw the ridges and valleys yourself.
+similar path.profile_sweep: Makes a shape along a path that you draw.
+look: One large shape stands on the ground. Its slopes have ridges and gullies.
+try kind: cone
+try height: 2400
+try roughness: 0.9
+<!-- /guide-page -->
+
 ## Plane
 
 <!-- example: landform.plane -->
@@ -224,6 +271,22 @@ Tips:
 - Use it as a flat base for Field Math, Layer Stack or Mask Blend.
 - Set Tilt and Direction to make a slope.
 <!-- /guide-tips -->
+
+<!-- guide-page -->
+how: The node makes one flat surface. Tilt lifts one side and lowers the opposite side by the same amount. The height at the centre of the world does not change.
+effect level: Moves all of the plane up or down. The slope does not change.
+effect tilt: A higher value makes a steeper slope. In a world of 8 km, 6 degrees gives about 850 m from side to side. With 0 the plane is flat.
+effect direction: Only when Tilt is more than 0. Sets the high side. 0 is north, 90 is east, 180 is south and 270 is west.
+port height: The flat or tilted ground, in metres.
+when: Use it to make a coast or a valley floor that goes down to one side. Add it to other ground with Layer Stack or Field Math. Use it as a flat base.
+not: Do not use it for hills or mountains. Noise and Landform make those. Do not use it to make existing ground flat. Flatten Area does that.
+similar basic.constant: Interchangeable when Tilt is 0. It can also give a mask.
+similar basic.noise: Gives ground with hills.
+look: The ground is smooth and goes up to one side.
+try tilt: 12
+try level: 1000
+try direction: 180
+<!-- /guide-page -->
 
 ## Tests
 

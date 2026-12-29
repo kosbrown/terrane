@@ -495,6 +495,47 @@ fn every_preset_writes_its_file_set_and_every_pixel_sums_to_full_weight() {
     }
 }
 
+/// Masks in slots 0, 2 and 5: material 1 has no wire. Material 2 stays in channel B and in
+/// `isle_layer2`, and material 5 in the second file.
+#[test]
+fn an_empty_layer_slot_keeps_the_channel_of_the_other_materials() {
+    for (preset, tile) in [("unity", 128), ("unity", 32), ("unreal", 32)] {
+        let mut g = splat_graph(6, preset, "png", "u8");
+        g.edges.retain(|e| [0, 2, 5].contains(&e.slot));
+        let tmp = tempfile::tempdir().unwrap();
+        let m = build(&g, tile, tmp.path());
+        let side: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(tmp.path().join("isle_splat.json")).unwrap())
+                .unwrap();
+        let index: Vec<u64> = side["layers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|l| l["index"].as_u64().unwrap())
+            .collect();
+        assert_eq!(index, [0, 2, 5], "{preset}");
+        let read = |name: &str| read_png(&tmp.path().join(name));
+        let files = if preset == "unreal" {
+            assert_eq!(m.files.len(), 4, "no file for an empty slot");
+            vec![
+                read("isle_layer0.png"),
+                read("isle_layer2.png"),
+                read("isle_layer5.png"),
+            ]
+        } else {
+            let files = vec![read("isle_alphamap0.png"), read("isle_alphamap1.png")];
+            let any = |f: &Png, c| (0..RES).any(|x| f.px(x, 7, c) > 0);
+            assert!(any(&files[0], 2) && any(&files[1], 1));
+            assert!(!any(&files[0], 1) && !any(&files[0], 3) && !any(&files[1], 0));
+            files
+        };
+        assert!(
+            pixel_sums(&files).iter().all(|&s| s == u64::from(U8_TOTAL)),
+            "{preset}"
+        );
+    }
+}
+
 #[test]
 fn float_splat_pixels_sum_to_one() {
     let tmp = tempfile::tempdir().unwrap();

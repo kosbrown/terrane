@@ -9,12 +9,13 @@ use egui::{ScrollArea, Ui};
 use serde_json::{Value, json};
 use terrane_app_core::action::Action;
 use terrane_app_core::automation::probes::ScriptProbes;
-use terrane_app_core::file_browser::{FileBrowser, FileFilter, home_dir};
+use terrane_app_core::file_browser::FileBrowser;
 use terrane_app_core::panel::{AppCtx, Panel, PanelId, Slot};
 use terrane_core::data::ResourceId;
 use terrane_core::graph::NodeId;
 use terrane_ui_kit::icons::Icon;
 use terrane_ui_kit::widgets::empty_state::EmptyState;
+use terrane_ui_kit::widgets::reveal::scroll_into_view;
 use terrane_ui_kit::widgets::segmented::Segmented;
 
 use crate::input_histogram::InputHistograms;
@@ -145,27 +146,8 @@ impl InspectorPanel {
                     current,
                 } => {
                     let Some(n) = node else { continue };
-                    let start = PathBuf::from(&current)
-                        .parent()
-                        .filter(|p| p.is_dir())
-                        .map(PathBuf::from)
-                        .or_else(|| self.doc_dir(cx))
-                        .or_else(home_dir)
-                        .unwrap_or_else(|| PathBuf::from("/"));
-                    let exts: Vec<String> = filters
-                        .iter()
-                        .map(|f| {
-                            f.trim_start_matches("*.")
-                                .trim_start_matches('.')
-                                .to_string()
-                        })
-                        .filter(|f| !f.is_empty())
-                        .collect();
-                    let mut b = FileBrowser::open_file(start).with_title("Choose file");
-                    if !exts.is_empty() {
-                        let refs: Vec<&str> = exts.iter().map(String::as_str).collect();
-                        b = b.with_filter(FileFilter::new("Supported files", &refs));
-                    }
+                    let document = cx.app.doc.path.as_deref();
+                    let b = FileBrowser::for_setting(&filters, &current, document);
                     cx.open_file_browser(FILE_TAG, b);
                     self.pending_file = Some((n, param));
                 }
@@ -287,6 +269,9 @@ impl Panel for InspectorPanel {
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
+                        if let Some(rect) = cx.app.ui.inspector_reveal.take() {
+                            scroll_into_view(ui, rect);
+                        }
                         let p = self.node_tab(ui, cx);
                         if let (Some(o), Value::Object(m)) = (probe.as_object_mut(), p) {
                             o.extend(m);

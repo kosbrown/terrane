@@ -66,7 +66,39 @@
     {"from": {"type": "climate.climate", "port": "height"}, "to": {"type": "basic.output", "port": "height"}, "why": "Output writes the height when you build."},
     {"from": {"type": "climate.weather_state", "port": "height"}, "to": {"type": "color.palette_map", "port": "value"}, "why": "Palette Map turns the heights into colors."},
     {"from": {"type": "climate.weather_state", "port": "height"}, "to": {"type": "basic.output", "port": "height"}, "why": "Output writes the height when you build."},
-    {"from": {"type": "route.road_network", "port": "roads"}, "to": {"type": "route.route_grade", "port": "route"}, "why": "Route Grade makes a flat road bed along the path."}
+    {"from": {"type": "route.road_network", "port": "roads"}, "to": {"type": "route.route_grade", "port": "route"}, "why": "Route Grade makes a flat road bed along the path."},
+    {"from": {"type": "basic.noise", "port": "height"}, "to": {"type": "basic.mask_blend", "port": "a"}, "why": "Input A shows where the mask is black."},
+    {"from": {"type": "landform.landform", "port": "height"}, "to": {"type": "basic.mask_blend", "port": "b"}, "why": "Input B shows where the mask is white."},
+    {"from": {"type": "basic.noise", "port": "height"}, "to": {"type": "compose.gradient_blend", "port": "a"}, "why": "Input A is the ground around the second shape."},
+    {"from": {"type": "landform.landform", "port": "height"}, "to": {"type": "compose.gradient_blend", "port": "b"}, "why": "Input B is the shape that goes on the ground."},
+    {"from": {"type": "landform.landform", "port": "mask"}, "to": {"type": "compose.gradient_blend", "port": "mask"}, "why": "The footprint mask selects where the second shape shows."},
+    {"from": {"type": "basic.noise", "port": "height"}, "to": {"type": "compose.detail_transfer", "port": "source"}, "why": "The small shapes of the noise go on the target."},
+    {"from": {"type": "basic.noise", "port": "height"}, "to": {"type": "path.flatten_area", "port": "height"}, "why": "A flat area is easy to see on hills."},
+    {"from": {"type": "datamaps.slope", "port": "slope"}, "to": {"type": "color.palette_map", "port": "value"}, "why": "Palette Map turns the slope into colors."},
+    {"from": {"type": "datamaps.slope", "port": "slope"}, "to": {"type": "datamaps.map_clusters", "port": "b"}, "why": "Height and slope together make useful classes."},
+    {"from": {"type": "datamaps.slope", "port": "slope"}, "to": {"type": "color.lookup_map", "port": "y"}, "why": "Slope selects the row of the color table."},
+    {"from": {"type": "datamaps.slope", "port": "mask"}, "to": {"type": "basic.mask_morphology", "port": "mask"}, "why": "Mask Morphology makes the steep areas larger or smaller."},
+    {"from": {"type": "datamaps.slope", "port": "mask"}, "to": {"type": "basic.mask_regions", "port": "mask"}, "why": "Mask Regions finds the separate steep areas."},
+    {"from": {"type": "water.river_channel", "port": "water_depth"}, "to": {"type": "color.water_tint", "port": "water_depth"}, "why": "Water Tint colors the river by its depth."},
+    {"from": {"type": "color.palette_map", "port": "color"}, "to": {"type": "color.color_layers", "port": "base"}, "why": "The palette colors are the lowest color layer."},
+    {"from": {"type": "color.palette_map", "port": "color"}, "to": {"type": "weather.pigment_transport", "port": "color"}, "why": "Water moves the palette colors down the slopes."},
+    {"from": {"type": "color.palette_map", "port": "color"}, "to": {"type": "weather.mineral_staining", "port": "color"}, "why": "The stains go on the palette colors."},
+    {"from": {"type": "path.path", "port": "path"}, "to": {"type": "path.profile_sweep", "port": "path"}, "why": "The profile follows the path."},
+    {"from": {"type": "path.path", "port": "path"}, "to": {"type": "path.distance_field", "port": "path"}, "why": "Distance Field measures the distance to the path."},
+    {"from": {"type": "path.path", "port": "path"}, "to": {"type": "path.path_offset", "port": "path"}, "why": "Path Offset makes a parallel path."},
+    {"from": {"type": "path.path", "port": "path"}, "to": {"type": "path.path_resample", "port": "path"}, "why": "Path Resample puts points at equal distances."},
+    {"from": {"type": "path.path", "port": "path"}, "to": {"type": "path.path_roughen", "port": "path"}, "why": "Path Roughen gives the path natural bends."},
+    {"from": {"type": "path.path", "port": "path"}, "to": {"type": "path.flatten_area", "port": "area"}, "why": "The closed path is the edge of the flat area."},
+    {"from": {"type": "path.path", "port": "path"}, "to": {"type": "path.contour_surface", "port": "contours"}, "why": "Each closed path is a line of equal height."},
+    {"from": {"type": "water.water_bodies", "port": "masks"}, "to": {"type": "life.mask_split", "port": "masks"}, "why": "Mask Split gives each mask of the water node its own output."},
+    {"from": {"type": "aeolian.snow_cover", "port": "masks"}, "to": {"type": "life.mask_split", "port": "masks"}, "why": "Mask Split gives each mask of the snow node its own output."},
+    {"from": {"type": "water.water_bodies", "port": "masks"}, "to": {"type": "life.mask_collector", "port": "masks"}, "why": "Mask Collector joins the masks of many nodes."},
+    {"from": {"type": "aeolian.snow_cover", "port": "masks"}, "to": {"type": "life.mask_collector", "port": "masks_2"}, "why": "Mask Collector joins the masks of many nodes."},
+    {"from": {"type": "landform.landform", "port": "height"}, "to": {"type": "carto.value_lines", "port": "value"}, "why": "Value Lines draws contour lines of the height."},
+    {"from": {"type": "erosion.hydraulic_erosion", "port": "flow_dir"}, "to": {"type": "datamaps.direction_hue", "port": "vector"}, "why": "Direction Hue colors the direction of the water."},
+    {"from": {"type": "datamaps.slope", "port": "mask"}, "to": {"type": "basic.combine_masks", "port": "masks"}, "why": "Combine Masks joins the steep areas with other masks."},
+    {"from": {"type": "path.region_mask", "port": "mask"}, "to": {"type": "basic.combine_masks", "port": "masks"}, "why": "Combine Masks joins the area in the line with other masks."},
+    {"from": {"type": "basic.combine_masks", "port": "mask"}, "to": {"type": "basic.mask_blend", "port": "mask"}, "why": "Mask Blend shows B in each area of the joined mask."}
   ],
   "defaults": {
     "Height": [
@@ -101,6 +133,102 @@
     ],
     "Vector2": [
       {"type": "datamaps.direction_hue", "port": "vector"}
+    ]
+  },
+  "only": [
+    {"type": "color.water_tint", "port": "water_depth"},
+    {"type": "color.water_tint", "port": "water_type"}
+  ],
+  "follow": [
+    {"type": "basic.mask_blend", "port": "mask", "of": "b"},
+    {"type": "compose.gradient_blend", "port": "mask", "of": "b"}
+  ],
+  "sources": {
+    "Height": [
+      {"type": "landform.landform", "port": "height"},
+      {"type": "basic.noise", "port": "height"}
+    ],
+    "Scalar": [
+      {"type": "landform.landform", "port": "height"}
+    ],
+    "Mask": [
+      {"type": "datamaps.slope", "port": "mask"},
+      {"type": "basic.band_select", "port": "mask"}
+    ],
+    "Color": [
+      {"type": "color.palette_map", "port": "color"}
+    ],
+    "Path": [
+      {"type": "path.path", "port": "path"}
+    ],
+    "Points": [
+      {"type": "life.plant_cover", "port": "points"}
+    ],
+    "Masks": [
+      {"type": "water.water_bodies", "port": "masks"},
+      {"type": "aeolian.snow_cover", "port": "masks"}
+    ],
+    "Vector2": [
+      {"type": "erosion.rill_lines", "port": "flow_dir"}
+    ]
+  },
+  "needs_one": [
+    {"type": "basic.output", "port": "height"},
+    {"type": "basic.convert", "port": "height"},
+    {"type": "compose.placement", "port": "height"},
+    {"type": "compose.seamless_tile", "port": "height"},
+    {"type": "compose.layer_stack", "port": "layers"},
+    {"type": "color.color_layers", "port": "base"},
+    {"type": "datamaps.direction_hue", "port": "height"},
+    {"type": "carto.value_lines", "port": "value"},
+    {"type": "life.mask_collector", "port": "masks"},
+    {"type": "basic.combine_masks", "port": "masks"}
+  ],
+  "never_add": [
+    "import.import",
+    "paint.paint_mask",
+    "paint.sketch_height"
+  ],
+  "set": [
+    {"type": "path.path", "to": {"type": "path.region_mask", "port": "path"}, "paths": [{"ring": 0.25}]},
+    {"type": "path.path", "to": {"type": "path.flatten_area", "port": "area"}, "paths": [{"ring": 0.25}]},
+    {"type": "path.path", "to": {"type": "path.contour_surface", "port": "contours"}, "paths": [{"ring": 0.4, "elevation": 200.0}, {"ring": 0.25, "elevation": 700.0}, {"ring": 0.1, "elevation": 1200.0}]},
+    {"type": "path.path", "paths": [{"line": [[0.1, 0.35], [0.35, 0.6], [0.65, 0.4], [0.9, 0.65]]}]},
+    {"type": "landform.landform", "to": {"type": "water.coastline_shaper", "port": "height"}, "values": {"kind": "isle", "base_level": -300.0, "height": 700.0, "size": 5500.0}},
+    {"type": "landform.landform", "to": {"type": "water.water_bodies", "port": "height"}, "values": {"kind": "isle", "base_level": -300.0, "height": 700.0, "size": 5500.0}},
+    {"type": "landform.landform", "to": {"type": "ice.pack_ice", "port": "height"}, "values": {"kind": "isle", "base_level": -300.0, "height": 700.0, "size": 5500.0}},
+    {"type": "landform.landform", "to": {"type": "datamaps.coastal_fetch", "port": "height"}, "values": {"kind": "isle", "base_level": -300.0, "height": 700.0, "size": 5500.0}},
+    {"type": "landform.landform", "to": {"type": "aeolian.snow_cover", "port": "height"}, "values": {"height": 2500.0}},
+    {"type": "landform.landform", "to": {"type": "ice.ice_flow", "port": "height"}, "values": {"height": 2500.0}},
+    {"type": "landform.landform", "to": {"type": "basic.mask_blend", "port": "b"}, "values": {"base_level": 450.0}},
+    {"type": "basic.noise", "to": {"type": "aeolian.wind_sand", "port": "height"}, "values": {"amplitude": 100.0}}
+  ],
+  "content": [
+    {"type": "import.import", "param": "file", "label": "File"},
+    {"type": "path.path", "param": "paths", "label": "Path"},
+    {"type": "paint.paint_mask", "param": "strokes", "label": "Strokes"},
+    {"type": "paint.sketch_height", "param": "strokes", "label": "Strokes"},
+    {"type": "basic.receive", "param": "channel", "label": "Channel"},
+    {"type": "route.road_network", "param": "drawn_towns", "input": "towns", "label": "Towns"}
+  ],
+  "combine": {
+    "own_mask": [
+      {"type": "weather.mineral_staining", "port": "color", "mask": "stain"},
+      {"type": "weather.pigment_transport", "port": "color", "mask": "pigment"}
+    ],
+    "own_alpha": [
+      {"type": "life.plant_cover", "port": "color"},
+      {"type": "life.rock_scatter", "port": "color"},
+      {"type": "life.fragment_scatter", "port": "color"}
+    ],
+    "new_shape": [
+      {"type": "landform.landform", "port": "height"},
+      {"type": "path.profile_sweep", "port": "height"},
+      {"type": "compose.point_stamp", "port": "height"}
+    ],
+    "ground": [
+      {"type": "aeolian.wind_sand", "port": "bedrock"},
+      {"type": "water.water_bodies", "port": "water_surface"}
     ]
   }
 }

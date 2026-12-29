@@ -333,7 +333,11 @@ impl Edit {
                 }
             }
             Edit::Graph(patch) => Edit::Graph(patch.apply(&mut p.graph)?),
-            Edit::SetWorld(w) => Edit::SetWorld(std::mem::replace(&mut p.world, w.clone())),
+            Edit::SetWorld(w) => {
+                // A file with a world past the limits does not open again.
+                w.validate().map_err(EditError::Refused)?;
+                Edit::SetWorld(std::mem::replace(&mut p.world, w.clone()))
+            }
             Edit::Rename(name) => {
                 if name.trim().is_empty() {
                     return Err(EditError::Refused("A document needs a name.".into()));

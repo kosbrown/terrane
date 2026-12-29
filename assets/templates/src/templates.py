@@ -2,7 +2,9 @@
 """Sources of the Terrane templates (package D3, plan section 4 "Onboarding").
 
 Each template is written here as a list of steps. A step becomes one titled frame on the graph
-canvas (document setting `graph.frames`); its nodes are stacked in one column of the frame.
+canvas (document setting `graph.frames`); its nodes are stacked in one column of the frame. The
+frames of the four map templates (`maps.py`) can have more columns, in the order of the wires,
+and their document setting `guide.graph` says which node has which key of the lesson.
 Every node carries a short note (HL13) that says what to change first. The script writes the
 compact graph spec of each template (`src/<slug>.tspec`, docs/dev/graph-spec.md) and turns it
 into the template document with `terrane spec make` (`../<slug>.terrane`).
@@ -27,6 +29,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+from maps import MAPS
+
 HERE = Path(__file__).resolve().parent
 TEMPLATES = HERE.parent
 ROOT = TEMPLATES.parent.parent
@@ -40,6 +44,7 @@ INFO_H = 18.0
 FRAME_MARGIN = 24.0  # frames.rs MARGIN
 FRAME_TITLE_H = 28.0  # frames.rs TITLE_H
 STEP_GAP = 72.0  # free canvas between two frames
+COLUMN_GAP = 56.0  # free canvas between two columns of one frame
 NODE_GAP = 40.0  # free canvas between two cards of one frame
 
 # The sample image of the Imported Heightmap template, relative to the templates folder (the
@@ -747,7 +752,7 @@ PLANET_MATERIAL_TILE = {
 TEMPLATES_LIST = [
     MOUNTAIN_RANGE, CANYON, DUNE_FIELD, RIVER_VALLEY, ISLAND_AND_COAST, GLACIAL_VALLEY,
     IMPORTED_HEIGHTMAP, ROCK_OUTCROP, CLIFF_FACE, LAYERED_CONSTRUCTION, LAYERED_EROSION,
-    PLANET_MATERIAL_TILE, ISLAND_WITH_CLIMATE,
+    PLANET_MATERIAL_TILE, *MAPS, ISLAND_WITH_CLIMATE,
 ]
 
 
@@ -773,10 +778,29 @@ def registry(terrane):
 
 
 def card_height(spec):
-    """Card height of a node type (model::card_size; maskable nodes show the mask input too)."""
-    inputs = len(spec["inputs"]) + (1 if spec.get("maskable") else 0)
+    """Card height of a node type (model::card_size; maskable nodes show the mask input too).
+
+    `terrane nodes` lists the mask input since version 1.1.3; older programs only say maskable.
+    """
+    ids = [i["id"] for i in spec["inputs"]]
+    inputs = len(ids) + (1 if spec.get("maskable") and "fx.mask" not in ids else 0)
     rows = max(inputs, len(spec["outputs"]), 1)
     return HEADER_H + PAD * 2 + ROW_H * rows + INFO_H
+
+
+def columns(template, nodes):
+    """The nodes of a frame in columns: one column, or in a map template a node stands one column
+    to the right of the nodes of the frame that feed it."""
+    if "map" not in template:
+        return [nodes]
+    depth = {n["name"]: 0 for n in nodes}
+    wires = [tuple(p.split(".")[0] for p in link.split(" -> ")) for link in template["links"]]
+    for _ in nodes:  # as many rounds as the longest chain can have
+        for a, b in wires:
+            if a in depth and b in depth:
+                depth[b] = max(depth[b], depth[a] + 1)
+    found = [[n for n in nodes if depth[n["name"]] == d] for d in range(len(nodes))]
+    return [c for c in found if c]
 
 
 def layout(template, reg):
@@ -785,21 +809,37 @@ def layout(template, reg):
     x = 0.0
     ids = {}
     for title, nodes in template["steps"]:
-        y = 0.0
+        left, bottom = x, 0.0
         for n in nodes:
             ids[n["name"]] = len(ids)
-            positions[n["name"]] = (x, y)
-            y += card_height(reg[n["type"]]) + NODE_GAP
-        bottom = y - NODE_GAP
+        for i, column in enumerate(columns(template, nodes)):
+            x = left + i * (CARD_W + COLUMN_GAP)
+            y = 0.0
+            for n in column:
+                positions[n["name"]] = (x, y)
+                y += card_height(reg[n["type"]]) + NODE_GAP
+            bottom = max(bottom, y - NODE_GAP)
         frames.append({
             "id": len(frames) + 1,
             "title": title,
-            "rect": [x - FRAME_MARGIN, -FRAME_MARGIN - FRAME_TITLE_H,
+            "rect": [left - FRAME_MARGIN, -FRAME_MARGIN - FRAME_TITLE_H,
                      x + CARD_W + FRAME_MARGIN, bottom + FRAME_MARGIN],
             "nodes": [ids[n["name"]] for n in nodes],
         })
         x += CARD_W + 2 * FRAME_MARGIN + STEP_GAP
     return positions, frames
+
+
+def map_keys(template):
+    """The document setting `guide.graph` (crates/terrane-app-core/src/guide/maps.rs): the id of
+    each key, and the wires, so that the lesson card can bring back a wire that it removed."""
+    keys = [n["name"] for _, nodes in template["steps"] for n in nodes]
+    wires = []
+    for link in template["links"]:
+        a, rest = link.split(" -> ")
+        b, _, slot = rest.partition(" slot ")
+        wires.append([a, b, int(slot or 0)])
+    return {"map": template["map"], "nodes": {k: i for i, k in enumerate(keys)}, "wires": wires}
 
 
 def value_text(v):
@@ -819,6 +859,9 @@ def spec_text(template, reg, extra_nodes=(), extra_links=(), sim_res=None):
     that leaves it at its default (for the thumbnail renders only)."""
     positions, frames = layout(template, reg)
     w = template["world"]
+    settings = {"graph.frames": frames}
+    if "map" in template:
+        settings["guide.graph"] = map_keys(template)
     lines = [
         "# Terrane graph spec (docs/dev/graph-spec.md). Written by assets/templates/src/"
         "templates.py; edit that file, not this one.",
@@ -828,7 +871,7 @@ def spec_text(template, reg, extra_nodes=(), extra_links=(), sim_res=None):
         "world height {} {}".format(*w["height"]),
         f"world sea {w['sea']}",
         "world seed 0",
-        "settings " + json.dumps({"graph.frames": frames}, separators=(",", ":")),
+        "settings " + json.dumps(settings, separators=(",", ":")),
         "",
     ]
     for _, nodes in template["steps"]:
@@ -946,6 +989,17 @@ def flat_picture(terrane, template, res, tmp):
     return pic
 
 
+def camera_picture(terrane, template, reg, res, tmp):
+    """The picture of the template's own Camera View node."""
+    s = slug(template["name"])
+    spec, project = tmp / f"{s}.tspec", tmp / f"{s}.terrane"
+    spec.write_text(spec_text(template, reg, sim_res=res))
+    run([terrane, "spec", "make", str(spec), "--out", str(project), "--force"])
+    node_of = node_id(template, template["camera_thumbnail"])
+    run([terrane, "eval", str(project), "--action", f"{node_of}:render", "--out", str(tmp / s)])
+    return tmp / s / "render_beauty.png"
+
+
 def cover(img, size):
     """`img` scaled to cover `size` and cropped to it around the centre."""
     from PIL import Image
@@ -964,7 +1018,9 @@ def thumbs(terrane, chosen, reg, res, big):
         tmp = Path(tmp_name)
         for t in chosen:
             s = slug(t["name"])
-            if "flat_thumbnail" in t:
+            if "camera_thumbnail" in t:
+                pic = camera_picture(terrane, t, reg, res, tmp)
+            elif "flat_thumbnail" in t:
                 pic = flat_picture(terrane, t, res, tmp)
             else:
                 pic = render_picture(terrane, t, reg, res, tmp)

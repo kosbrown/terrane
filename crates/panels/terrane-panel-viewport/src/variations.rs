@@ -180,7 +180,8 @@ impl VariationsSheet {
         let engine = app.bridge.engine().clone();
         let opts = app.bridge.opts(&app.doc);
         let graph = app.doc.project.graph.clone();
-        let region = app.doc.project.world.grid_region(THUMB_RES);
+        let world = &app.doc.project.world;
+        let region = world.grid_region(world.preview_res(THUMB_RES));
         let patches = self.patches.clone();
         let (tx, rx) = channel();
         let cancel = CancelToken::new();

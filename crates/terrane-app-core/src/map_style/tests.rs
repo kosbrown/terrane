@@ -333,7 +333,7 @@ fn a_manual_ramp_on_a_noise_has_the_range_of_the_noise() {
     }
 }
 
-/// The engine gives a node the sources of a variadic input without the empty slots, so a
+/// Version 1.1.2 and older move the masks of the upper layers into the empty slots, so a
 /// Color Layers node of a recipe must have a mask in every slot below its top mask.
 #[test]
 fn no_recipe_has_an_empty_mask_slot_under_a_mask() {

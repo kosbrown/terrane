@@ -7,13 +7,24 @@
 //!
 //! `defaults` has the inputs that usually take an output of one kind. [`Chains::next`] uses them
 //! for a port without an entry of its own, so that every node type has a next step.
+//!
+//! The other lists are for the wires and nodes that the program adds by itself
+//! ([`crate::wiring`]): `only` and `follow` limit what an input takes, and `sources`,
+//! `needs_one`, `never_add`, `set` and `content` say what a node needs to give a result
+//! ([`crate::wiring::Wiring::missing_plan`]). `combine` says what an output holds when two
+//! sources come together on one input ([`crate::wiring::combine`]). A table can leave out each of
+//! them.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
 use serde::Deserialize;
 use terrane_core::data::{Connect, PortKind};
+use terrane_core::params::{ParamKind, ParamSpec, ParamValue};
+use terrane_core::paths::{CurveKind, Knot, PathCurve, PathSet};
+use terrane_core::region::DRect;
 use terrane_core::registry::Registry;
+use terrane_core::spec::NodeSpec;
 
 use crate::tutorial::lesson::MAX_SENTENCE_WORDS;
 
@@ -40,13 +51,195 @@ pub struct ChainLink {
 }
 
 /// The table of common chains.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 pub struct Chains {
     pub version: u32,
     pub chains: Vec<ChainLink>,
     /// The usual inputs for an output of each kind, best first; a table can leave them out.
     #[serde(default)]
     pub defaults: BTreeMap<PortKind, Vec<End>>,
+    /// Inputs that get a wire by itself only from an entry of the table or from an output with
+    /// the same label. The kind alone says too little: a height is not a water depth.
+    #[serde(default)]
+    pub only: Vec<End>,
+    /// Inputs that belong to another input of their node.
+    #[serde(default)]
+    pub follow: Vec<Follow>,
+    /// The usual source for an input of each kind, best first: the mirror of `defaults`.
+    #[serde(default)]
+    pub sources: BTreeMap<PortKind, Vec<End>>,
+    /// Nodes that have no required input but make nothing without a wire, and the input to fill.
+    #[serde(default)]
+    pub needs_one: Vec<End>,
+    /// Types that are never added by themselves: they are empty until the user gives a file or
+    /// paints.
+    #[serde(default)]
+    pub never_add: Vec<String>,
+    /// Start values of a node that is added because another one needs it; the first entry that
+    /// fits is used.
+    #[serde(default)]
+    pub set: Vec<StartValues>,
+    /// Nodes that need something which only the user can give.
+    #[serde(default)]
+    pub content: Vec<Content>,
+    /// Facts about outputs that a second wire needs.
+    #[serde(default)]
+    pub combine: SourceFacts,
+}
+
+/// Facts about outputs that their kind does not tell, for a second wire on an input.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct SourceFacts {
+    /// Colors that are good only in a part of the world, with the mask output of that part.
+    pub own_mask: Vec<MaskedColor>,
+    /// Colors with their own transparency.
+    pub own_alpha: Vec<End>,
+    /// Heights that add a new shape to the ground of their input: not a version of that ground.
+    pub new_shape: Vec<End>,
+    /// Heights besides the main output that are the full ground too, not a depth.
+    pub ground: Vec<End>,
+}
+
+/// A color output and the mask output that says where the color is good.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct MaskedColor {
+    #[serde(flatten)]
+    pub color: End,
+    pub mask: String,
+}
+
+/// The start values of an added node: a node with its defaults is not always a good source. A
+/// new Path has no line, and a coast needs ground below the sea.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct StartValues {
+    #[serde(rename = "type")]
+    pub type_id: String,
+    /// The input that the added node feeds; `None` for each input.
+    #[serde(default)]
+    pub to: Option<End>,
+    /// Settings: a number, true or false, or the id of an option.
+    #[serde(default)]
+    pub values: BTreeMap<String, serde_json::Value>,
+    /// Lines for the path setting of the type.
+    #[serde(default)]
+    pub paths: Vec<StartPath>,
+}
+
+/// A line in fractions of the world, so that it fits a world of each size.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct StartPath {
+    #[serde(flatten)]
+    pub shape: PathShape,
+    /// Height of the knots in metres.
+    #[serde(default)]
+    pub elevation: Option<f32>,
+}
+
+/// The shape of a [`StartPath`].
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PathShape {
+    /// A closed circle around the centre: its radius as a part of the shorter side of the world.
+    Ring(f64),
+    /// An open line through these points.
+    Line(Vec<[f64; 2]>),
+}
+
+/// Knots of a [`PathShape::Ring`].
+const RING_KNOTS: u32 = 16;
+
+/// What only the user can give to a node: a file, a line, strokes of the brush.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Content {
+    #[serde(rename = "type")]
+    pub type_id: String,
+    /// The setting that keeps it.
+    pub param: String,
+    /// An input that can give it in place of the setting.
+    #[serde(default)]
+    pub input: Option<String>,
+    /// The word after "Missing:".
+    pub label: String,
+}
+
+impl StartPath {
+    /// The line in the metres of `world`.
+    pub fn curve(&self, world: DRect) -> PathCurve {
+        let size = world.max - world.min;
+        let (points, closed): (Vec<_>, bool) = match &self.shape {
+            PathShape::Ring(r) => {
+                let radius = r * size.x.min(size.y);
+                let centre = world.min + size * 0.5;
+                let knot = |i| {
+                    let a = f64::from(i) * std::f64::consts::TAU / f64::from(RING_KNOTS);
+                    centre + glam::DVec2::from_angle(a) * radius
+                };
+                ((0..RING_KNOTS).map(knot).collect(), true)
+            }
+            PathShape::Line(p) => {
+                let points = p.iter().map(|p| world.min + size * glam::DVec2::from(*p));
+                (points.collect(), false)
+            }
+        };
+        let knots = points.into_iter().map(|p| Knot {
+            elevation: self.elevation,
+            ..Knot::at(p)
+        });
+        PathCurve {
+            knots: knots.collect(),
+            closed,
+            kind: CurveKind::Polyline,
+        }
+    }
+}
+
+impl StartValues {
+    /// The settings with their values for a node of `spec` in `world`. A value that does not
+    /// fit is left out; [`Chains::check`] finds it.
+    pub fn params(&self, spec: &NodeSpec, world: DRect) -> Vec<(&'static str, ParamValue)> {
+        let given = self.values.iter().filter_map(|(id, v)| {
+            let p = spec.params.iter().find(|p| p.id == id)?;
+            Some((p.id, setting(p, v)?))
+        });
+        let mut out: Vec<_> = given.collect();
+        if let Some(p) = path_param(spec).filter(|_| !self.paths.is_empty()) {
+            let paths = self.paths.iter().map(|p| p.curve(world)).collect();
+            out.push((p.id, ParamValue::Paths(PathSet { paths })));
+        }
+        out
+    }
+}
+
+/// The setting of a type that keeps lines.
+fn path_param(spec: &NodeSpec) -> Option<&'static ParamSpec> {
+    spec.params
+        .iter()
+        .find(|p| matches!(p.kind, ParamKind::Paths { .. }))
+}
+
+/// A plain JSON value as a value of the setting `p`; `None` when the type is wrong, the option
+/// is unknown or a number is out of the range.
+fn setting(p: &ParamSpec, v: &serde_json::Value) -> Option<ParamValue> {
+    let value = match p.kind {
+        ParamKind::Float { .. } => ParamValue::Float(v.as_f64()?),
+        ParamKind::Angle { .. } => ParamValue::Angle(v.as_f64()?),
+        ParamKind::Int { .. } => ParamValue::Int(v.as_i64()?),
+        ParamKind::Bool { .. } => ParamValue::Bool(v.as_bool()?),
+        ParamKind::Enum { .. } => ParamValue::Enum(v.as_str()?.into()),
+        _ => return None,
+    };
+    p.check(&value).ok().filter(|ok| *ok == value)
+}
+
+/// An input that takes its wire only from the node that feeds another input of the same node:
+/// the mask of a blend is the footprint of the shape in B, not of the ground in A.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Follow {
+    #[serde(flatten)]
+    pub input: End,
+    /// The id of the other input.
+    pub of: String,
 }
 
 /// A usual next step after an output ([`Chains::next`]).
@@ -97,6 +290,65 @@ impl Chains {
         self.chains
             .iter()
             .filter(move |c| c.to.type_id == type_id && c.to.port == port)
+    }
+
+    /// True when input `port` of `type_id` gets a wire by itself only from an entry of the table
+    /// or from an output with the same label.
+    pub fn is_only(&self, type_id: &str, port: &str) -> bool {
+        self.only
+            .iter()
+            .any(|e| e.type_id == type_id && e.port == port)
+    }
+
+    /// The input that input `port` of `type_id` follows ([`Follow`]).
+    pub fn follows(&self, type_id: &str, port: &str) -> Option<&str> {
+        self.follow
+            .iter()
+            .find(|f| f.input.type_id == type_id && f.input.port == port)
+            .map(|f| f.of.as_str())
+    }
+
+    /// The outputs that can supply input `port` (kind `kind`) of `type_id` as a new node, best
+    /// first: the entries of the table that end there, then the usual sources of the kind. An
+    /// `only` input takes no usual source. A type never feeds itself.
+    pub fn suppliers(&self, type_id: &str, port: &str, kind: PortKind) -> Vec<&End> {
+        let usual = self.sources.get(&kind).into_iter().flatten();
+        let mut out: Vec<&End> = Vec::new();
+        let table = self
+            .chains
+            .iter()
+            .filter(|c| c.to.type_id == type_id && c.to.port == port);
+        let usual = usual.filter(|_| !self.is_only(type_id, port));
+        for end in table.map(|c| &c.from).chain(usual) {
+            if end.type_id != type_id
+                && !self.never_add.contains(&end.type_id)
+                && !out.contains(&end)
+            {
+                out.push(end);
+            }
+        }
+        out
+    }
+
+    /// The input to fill of a type that has no required input but makes nothing alone.
+    pub fn needs_one(&self, type_id: &str) -> Option<&str> {
+        let mut entries = self.needs_one.iter();
+        entries
+            .find(|e| e.type_id == type_id)
+            .map(|e| e.port.as_str())
+    }
+
+    /// The start values of an added `type_id` that feeds the inputs `to` (type, port).
+    pub fn start_values(&self, type_id: &str, to: &[(&str, &str)]) -> Option<&StartValues> {
+        self.set.iter().find(|s| {
+            let fits = |e: &End| to.contains(&(e.type_id.as_str(), e.port.as_str()));
+            s.type_id == type_id && s.to.as_ref().is_none_or(fits)
+        })
+    }
+
+    /// What only the user can give to a `type_id` node.
+    pub fn content(&self, type_id: &str) -> Option<&Content> {
+        self.content.iter().find(|c| c.type_id == type_id)
     }
 
     /// The usual next steps after output `port` of `type_id`, which has the kind `kind`: the
@@ -170,6 +422,124 @@ impl Chains {
                     _ => {}
                 }
             }
+        }
+        let known = |e: &End| input_kind(reg, e).is_some();
+        for e in self.only.iter().filter(|e| !known(e)) {
+            errors.push(format!("only {}:{}: no such input", e.type_id, e.port));
+        }
+        for f in &self.follow {
+            let of = End {
+                type_id: f.input.type_id.clone(),
+                port: f.of.clone(),
+            };
+            if !known(&f.input) || !known(&of) || f.input == of {
+                errors.push(format!(
+                    "follow {}:{} -> {}: no such pair of inputs",
+                    f.input.type_id, f.input.port, f.of
+                ));
+            }
+        }
+        errors.extend(self.check_needs(reg));
+        errors
+    }
+
+    /// The part of [`Chains::check`] for the lists of the missing nodes.
+    fn check_needs(&self, reg: &Registry) -> Vec<String> {
+        let mut errors = Vec::new();
+        for (kind, ends) in &self.sources {
+            for from in ends {
+                let name = format!("source {kind:?} <- {}:{}", from.type_id, from.port);
+                let out = reg.spec(&from.type_id).and_then(|s| s.output(&from.port));
+                match out.map(|o| o.kind.connect_to(*kind)) {
+                    None => errors.push(format!("{name}: no such output")),
+                    Some(Connect::NeedsConvert) => {
+                        errors.push(format!("{name}: the kinds need a Convert node"));
+                    }
+                    _ => {}
+                }
+                if self.never_add.contains(&from.type_id) {
+                    errors.push(format!("{name}: this type is never added"));
+                }
+            }
+        }
+        for e in &self.needs_one {
+            let name = format!("needs_one {}:{}", e.type_id, e.port);
+            if input_kind(reg, e).is_none() {
+                errors.push(format!("{name}: no such input"));
+            } else if reg
+                .spec(&e.type_id)
+                .is_some_and(|s| s.inputs.iter().any(|i| i.required))
+            {
+                errors.push(format!("{name}: the type has a required input"));
+            }
+        }
+        for t in self.never_add.iter().filter(|t| reg.spec(t).is_none()) {
+            errors.push(format!("never_add {t}: no such type"));
+        }
+        for s in &self.set {
+            let name = format!("set {}", s.type_id);
+            let Some(spec) = reg.spec(&s.type_id) else {
+                errors.push(format!("{name}: no such type"));
+                continue;
+            };
+            if s.to.as_ref().is_some_and(|e| input_kind(reg, e).is_none()) {
+                errors.push(format!("{name}: no such input"));
+            }
+            for (id, v) in &s.values {
+                let p = spec.params.iter().find(|p| p.id == id);
+                if p.and_then(|p| setting(p, v)).is_none() {
+                    errors.push(format!("{name}: {id} cannot be {v}"));
+                }
+            }
+            if !s.paths.is_empty() && path_param(spec).is_none() {
+                errors.push(format!("{name}: no setting for a path"));
+            }
+        }
+        for c in &self.content {
+            let known = reg.spec(&c.type_id).is_some_and(|s| {
+                s.params.iter().any(|p| p.id == c.param)
+                    && c.input.as_ref().is_none_or(|i| s.input(i).is_some())
+            });
+            if !known {
+                errors.push(format!("content {}: no such setting or input", c.type_id));
+            }
+        }
+        errors.extend(self.check_combine(reg));
+        errors
+    }
+
+    /// The part of [`Chains::check`] for [`SourceFacts`].
+    fn check_combine(&self, reg: &Registry) -> Vec<String> {
+        let facts = &self.combine;
+        let kind = |type_id: &str, port: &str| {
+            let out = reg.spec(type_id).and_then(|s| s.output(port));
+            out.map(|o| o.kind)
+        };
+        let mut errors = Vec::new();
+        let mut check = |list: &str, e: &End, want: PortKind| {
+            if kind(&e.type_id, &e.port) != Some(want) {
+                errors.push(format!(
+                    "{list} {}:{}: no such {want:?} output",
+                    e.type_id, e.port
+                ));
+            }
+        };
+        for m in &facts.own_mask {
+            check("own_mask", &m.color, PortKind::Color);
+            let mask = End {
+                type_id: m.color.type_id.clone(),
+                port: m.mask.clone(),
+            };
+            check("own_mask", &mask, PortKind::Mask);
+        }
+        for e in &facts.own_alpha {
+            check("own_alpha", e, PortKind::Color);
+        }
+        for e in &facts.new_shape {
+            check("new_shape", e, PortKind::Height);
+        }
+        for e in &facts.ground {
+            check("ground", e, PortKind::Height);
         }
         errors
     }
@@ -359,6 +729,100 @@ mod tests {
             types("basic.mask_morphology", "mask", PortKind::Mask),
             ["basic.mask_blend", "basic.output"]
         );
+    }
+
+    #[test]
+    fn the_check_finds_bad_only_and_follow_inputs() {
+        let c = Chains::parse(
+            r#"{"version": 1, "chains": [],
+                "only": [
+                    {"type": "color.water_tint", "port": "water_depth"},
+                    {"type": "color.water_tint", "port": "nope"}
+                ],
+                "follow": [
+                    {"type": "basic.mask_blend", "port": "mask", "of": "b"},
+                    {"type": "basic.mask_blend", "port": "mask", "of": "nope"},
+                    {"type": "basic.mask_blend", "port": "mask", "of": "mask"}
+                ]
+            }"#,
+        )
+        .expect("parses");
+        let e = c.check(&registry());
+        assert_eq!(e.len(), 3, "{e:?}");
+        assert!(c.is_only("color.water_tint", "water_depth"));
+        assert!(!c.is_only("color.water_tint", "color"));
+        assert_eq!(c.follows("basic.mask_blend", "mask"), Some("b"));
+        assert_eq!(c.follows("basic.mask_blend", "a"), None);
+    }
+
+    #[test]
+    fn the_check_finds_bad_lists_for_missing_nodes() {
+        let c = Chains::parse(
+            r#"{"version": 1, "chains": [],
+                "sources": {"Mask": [
+                    {"type": "datamaps.slope", "port": "mask"},
+                    {"type": "datamaps.slope", "port": "nope"},
+                    {"type": "basic.noise", "port": "height"},
+                    {"type": "paint.paint_mask", "port": "mask"}
+                ]},
+                "needs_one": [
+                    {"type": "basic.output", "port": "height"},
+                    {"type": "basic.blur", "port": "height"},
+                    {"type": "basic.output", "port": "nope"}
+                ],
+                "never_add": ["paint.paint_mask", "no.type"],
+                "set": [
+                    {"type": "landform.landform", "values": {"kind": "isle", "size": 5500}},
+                    {"type": "landform.landform", "values": {"kind": "nope", "size": -1, "x": 1}},
+                    {"type": "basic.noise", "paths": [{"ring": 0.2}]}
+                ],
+                "content": [
+                    {"type": "import.import", "param": "file", "label": "File"},
+                    {"type": "import.import", "param": "nope", "label": "File"}
+                ]
+            }"#,
+        )
+        .expect("parses");
+        let e = c.check(&registry());
+        assert_eq!(e.len(), 11, "{e:#?}");
+        assert_eq!(c.needs_one("basic.output"), Some("height"));
+        assert_eq!(c.needs_one("basic.noise"), None);
+        // a usual source is not for the type itself, and a type that is never added is left out
+        let types = |t: &str| -> Vec<&str> {
+            let s = c.suppliers(t, "mask", PortKind::Mask);
+            s.iter().map(|e| e.type_id.as_str()).collect()
+        };
+        assert_eq!(types("basic.mask_blend")[0], "datamaps.slope");
+        assert_eq!(types("datamaps.slope"), ["basic.noise"]);
+    }
+
+    #[test]
+    fn a_start_path_fits_the_world() {
+        let world = DRect::new(
+            glam::DVec2::new(100.0, 0.0),
+            glam::DVec2::new(1100.0, 400.0),
+        );
+        let start = |json: &str| -> PathCurve {
+            serde_json::from_str::<StartPath>(json)
+                .expect("a start path")
+                .curve(world)
+        };
+        let ring = start(r#"{"ring": 0.25, "elevation": 200}"#);
+        assert!(ring.closed && ring.knots.len() == 16);
+        for k in &ring.knots {
+            assert!((k.pos.distance(glam::DVec2::new(600.0, 200.0)) - 100.0).abs() < 1e-9);
+            assert_eq!(k.elevation, Some(200.0));
+        }
+        let line = start(r#"{"line": [[0, 0.5], [1, 1]]}"#);
+        let ends = [line.knots[0].pos, line.knots[1].pos];
+        assert_eq!(
+            ends,
+            [
+                glam::DVec2::new(100.0, 200.0),
+                glam::DVec2::new(1100.0, 400.0)
+            ]
+        );
+        assert!(!line.closed && line.knots[0].elevation.is_none());
     }
 
     #[test]

@@ -14,7 +14,8 @@
 //!    [`ops::input_for`] and [`ops::output_for`]);
 //! 3. for any other input, a free input of exactly the old port's kind.
 //!
-//! A single input takes one link; a variadic input keeps every link in order. Links with no
+//! A single input takes one link; a variadic input keeps every link in order, and in its slot when
+//! the port id stays. Links with no
 //! such port are dropped and counted, and the message says how many.
 
 use std::collections::BTreeSet;
@@ -171,7 +172,8 @@ fn keep_inputs(
                     if !port.variadic {
                         taken.insert(port.id);
                     }
-                    let slot = next_slot(&kept, id, port);
+                    let same_port = rule == InputRule::SameId;
+                    let slot = kept_slot(&kept, id, port, same_port.then_some(e.slot));
                     kept.push(Edge {
                         from: e.from.clone(),
                         to: PortRef::new(id, port.id),
@@ -246,16 +248,20 @@ fn pick_output(
         .map(|o| o.id)
 }
 
-/// Slot of the next kept link into `port` (0 for a single input).
-fn next_slot(kept: &[Edge], id: NodeId, port: PortInfo) -> u32 {
+/// Slot of a kept link into `port`: 0 for a single input, `old` when that slot is free, else the
+/// one after the last. `old` is for a link that keeps its port id: an empty slot has a meaning
+/// (a layer without a mask), so the links behind it must not move into it.
+fn kept_slot(kept: &[Edge], id: NodeId, port: PortInfo, old: Option<u32>) -> u32 {
     if !port.variadic {
         return 0;
     }
-    let n = kept
-        .iter()
-        .filter(|e| e.to.node == id && e.to.port == port.id)
-        .count();
-    u32::try_from(n).unwrap_or(u32::MAX)
+    let used = || {
+        kept.iter()
+            .filter(|e| e.to.node == id && e.to.port == port.id)
+            .map(|e| e.slot)
+    };
+    old.filter(|s| !used().any(|u| u == *s))
+        .unwrap_or_else(|| used().max().map_or(0, |last| last.saturating_add(1)))
 }
 
 /// All parameter values of one node, ready to paste on nodes of the same type.

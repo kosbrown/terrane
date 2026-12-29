@@ -10,6 +10,7 @@
 //! {"wait": {"idle": true}}
 //! {"click": {"label": "Edit", "role": "menu_button"}}
 //! {"drag": {"from": {"node": 3}, "to": {"pane": "editor", "uv": [0.5, 0.5]}}}
+//! {"drag": {"from": {"node": 3}, "to": {"node": 4}, "hold": true}}     {"drag": {"to": {"node": 4}}}
 //! {"key": "Ctrl+Z"}
 //! {"type": "noise"}
 //! {"scroll": {"at": {"pane": "viewport", "uv": [0.5, 0.5]}, "delta": [0, -120]}}
@@ -144,11 +145,14 @@ pub enum StepKind {
         force: bool,
     },
     Drag {
-        from: Target,
+        /// `None`: go on with the drag that the last step held.
+        from: Option<Target>,
         to: Target,
         button: PointerButton,
         steps: u32,
         modifiers: Modifiers,
+        /// Keep the button down at the end, so that the next steps see the drag.
+        hold: bool,
     },
     Key {
         chord: Chord,
@@ -476,11 +480,12 @@ fn parse_click(o: &Map<String, Value>, body: &Value) -> Result<StepKind, String>
     })
 }
 
-/// A `drag` step: `{"from", "to", "button", "steps", "modifiers"}`.
+/// A `drag` step: `{"from", "to", "button", "steps", "modifiers", "hold"}`. With `hold` the button
+/// stays down, and a later `drag` without `from` goes on from there.
 fn parse_drag(body: &Value) -> Result<StepKind, String> {
     let b = body.as_object().ok_or("`drag` must be an object")?;
     for k in b.keys() {
-        if !["from", "to", "button", "steps", "modifiers"].contains(&k.as_str()) {
+        if !["from", "to", "button", "steps", "modifiers", "hold"].contains(&k.as_str()) {
             return Err(format!("`drag`: unknown key `{k}`"));
         }
     }
@@ -492,11 +497,12 @@ fn parse_drag(body: &Value) -> Result<StepKind, String> {
             .ok_or("`drag.steps` must be 1 ... 1000")? as u32,
     };
     Ok(StepKind::Drag {
-        from: parse_target(b.get("from").ok_or("`drag` needs `from`")?)?,
+        from: b.get("from").map(parse_target).transpose()?,
         to: parse_target(b.get("to").ok_or("`drag` needs `to`")?)?,
         button: parse_button(b.get("button"))?,
         steps,
         modifiers: parse_modifiers(b.get("modifiers"))?,
+        hold: b.get("hold").and_then(Value::as_bool).unwrap_or(false),
     })
 }
 

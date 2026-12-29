@@ -394,3 +394,126 @@ fn two_unnamed_outputs_get_distinct_toggles_named_after_their_files() {
     assert!(outputs[1].shares_file_name && outputs[2].shares_file_name);
     assert!(!outputs[0].shares_file_name);
 }
+
+/// Give the document of `core` the image size `w` x `h`, as a panel does.
+fn set_image_size(core: &mut AppCore, w: u32, h: u32) {
+    use terrane_app_core::image_size::{ImageSize, set};
+    let tx = set(&core.app().doc.project, ImageSize::new(w, h), false).unwrap();
+    core.app_mut().commit(tx).unwrap();
+}
+
+#[test]
+fn the_build_has_the_image_size_of_the_document_and_undo_gives_the_old_one_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = Context::default();
+    let mut core = core_for(&ctx, &dir.path().join("out"), &dir.path().join("missing"));
+    let old = probe(&mut core);
+    assert_eq!(
+        old["res"], 1024,
+        "a document without a size has the one of the profile"
+    );
+    let settings = core.app().doc.project.settings.clone();
+    assert!(
+        !settings.contains_key("image_width"),
+        "opening writes nothing"
+    );
+
+    set_image_size(&mut core, 800, 600);
+    frame(&mut core, &ctx);
+    let p = probe(&mut core);
+    assert_eq!(
+        (p["res"].as_u64(), &p["profile"]),
+        (Some(800), &old["profile"])
+    );
+    assert_eq!(p["image_size"], serde_json::json!([800, 600]));
+
+    core.app_mut().queue(Action::Undo);
+    frame(&mut core, &ctx);
+    frame(&mut core, &ctx);
+    let p = probe(&mut core);
+    assert_eq!(
+        (&p["res"], &p["image_size"]),
+        (&old["res"], &old["image_size"])
+    );
+    assert_eq!(core.app().doc.project.settings, settings);
+}
+
+#[test]
+fn a_profile_picked_in_the_toolbar_sets_the_width_and_keeps_the_shape() {
+    use terrane_panel_sidebar::toolbar::{BuildProfileChoice, PROFILES};
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = Context::default();
+    let mut core = core_for(&ctx, &dir.path().join("out"), &dir.path().join("missing"));
+    let preview_4k = PROFILES.iter().position(|n| *n == "Preview 4K").unwrap();
+    let pick = |core: &mut AppCore, i: usize| {
+        *core.extensions().get_or_default::<BuildProfileChoice>() = BuildProfileChoice(i);
+        frame(core, &ctx);
+        probe(core)
+    };
+    // without an image size in the document the document does not change
+    let revision = core.app().doc.revision();
+    assert_eq!(pick(&mut core, preview_4k)["res"], 4096);
+    assert_eq!(core.app().doc.revision(), revision);
+    assert_eq!(pick(&mut core, 0)["res"], 1024);
+
+    set_image_size(&mut core, 800, 1600);
+    frame(&mut core, &ctx);
+    let world = core.app().doc.project.world.clone();
+    let p = pick(&mut core, preview_4k);
+    assert_eq!(p["image_size"], serde_json::json!([4096, 8192]));
+    assert_eq!(core.app().doc.project.world, world);
+    core.app_mut().queue(Action::Undo);
+    frame(&mut core, &ctx);
+    frame(&mut core, &ctx);
+    assert_eq!(
+        probe(&mut core)["image_size"],
+        serde_json::json!([800, 1600])
+    );
+}
+
+#[test]
+fn a_picked_profile_never_gives_an_image_outside_the_limits() {
+    use terrane_panel_sidebar::toolbar::{BuildProfileChoice, PROFILES};
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = Context::default();
+    let mut core = core_for(&ctx, &dir.path().join("out"), &dir.path().join("missing"));
+    for (size, profile, expected) in [
+        ([8000, 16_000], "World 256K", [131_072, 262_144]),
+        ([16_000, 100], "Draft 1K", [2401, 16]),
+    ] {
+        set_image_size(&mut core, size[0], size[1]);
+        frame(&mut core, &ctx);
+        let world = core.app().doc.project.world.clone();
+        // the choice must be a new one
+        for name in ["Preview 4K", profile] {
+            let i = PROFILES.iter().position(|n| *n == name).unwrap();
+            *core.extensions().get_or_default::<BuildProfileChoice>() = BuildProfileChoice(i);
+            frame(&mut core, &ctx);
+        }
+        assert_eq!(
+            probe(&mut core)["image_size"],
+            serde_json::json!(expected),
+            "{size:?} {profile}"
+        );
+        assert_eq!(core.app().doc.project.world, world, "the shape stays");
+    }
+}
+
+#[test]
+fn a_new_size_that_undo_takes_back_leaves_the_profile_unedited() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = Context::default();
+    let mut core = core_for(&ctx, &dir.path().join("out"), &dir.path().join("missing"));
+    // the output folder of the test is a change too
+    let state = core.extensions().get_or_default::<BuildState>();
+    state.editor.mark_saved();
+    frame(&mut core, &ctx);
+    assert_eq!(probe(&mut core)["edited"], false);
+    set_image_size(&mut core, 800, 600);
+    frame(&mut core, &ctx);
+    assert_eq!(probe(&mut core)["edited"], true);
+    core.app_mut().queue(Action::Undo);
+    frame(&mut core, &ctx);
+    frame(&mut core, &ctx);
+    assert_eq!(probe(&mut core)["edited"], false);
+}

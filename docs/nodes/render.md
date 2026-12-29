@@ -64,6 +64,39 @@ Tips:
 - Use Shadow and Occlusion as masks.
 <!-- /guide-tips -->
 
+<!-- guide-page -->
+how: The node puts the light of the sun and the sky on the colors. Mountains throw shadows on other ground. Slopes also send some light to each other. Combined is the sum of all this light.
+effect sun_from: Direction uses Azimuth and Elevation. Time of Day finds the sun from Latitude, Day of Year and Time.
+effect azimuth: Only when Sun From is Direction. Changes the side that the sun comes from. 90 is east, 180 is south and 300 is north-west.
+effect elevation: Only when Sun From is Direction. A low sun gives long shadows, warm light and a dark picture. A high sun gives a bright picture with almost no shadows. Below 0 the picture is black.
+effect latitude: Only when Sun From is Time of Day. Moves the place on the earth. In June, a place in the south has a low sun and long shadows.
+effect day: Only when Sun From is Time of Day. In the north, a winter day such as 355 gives a low sun, long shadows and a dark picture.
+effect hour: Only when Sun From is Time of Day. The light is brightest at 12. In the morning it comes from the east and in the evening from the west. At night the picture is black.
+effect softness: A higher value makes the edges of the shadows softer. You see it best with a low sun and steep ground. With a high sun there is almost no change.
+effect radius: A higher value makes wide valleys a little darker. You see it best in the Occlusion output. In Combined the change is very small.
+effect bounces: Off removes the light that slopes send to each other, so shadows become a little darker. Two is almost the same as One and takes more time.
+effect bounce_radius: Only when Bounces is not Off. A low value makes the light between slopes weaker. The change is very small.
+effect brightness: Makes all light stronger or weaker. 2 gives twice as much light. The Shadow, Occlusion and Normal outputs do not change.
+port height: The ground that makes the shadows. Use the final height.
+port color: The colors that get the light. Without a wire the ground is gray.
+port combined: The colors with all light and shadows. This is the usual output.
+port direct: Only the light of the sun. The shadows are black.
+port sky: Only the blue light of the sky. It is dark.
+port bounce: Only the light that slopes send to each other. It is very dark.
+port shadow: White in the sun and black in the shadow.
+port ao: White on open ground and dark in deep valleys. Connect it to Occlusion of Relief Shade.
+port normal: The direction of the ground as a color. Flat ground is light blue.
+when: Use it to make a picture from above with sun and shadows. Use Shadow and Occlusion as masks for color.
+not: Do not use Combined in a program that adds its own light, because you then see the shadows twice. Do not use it only for a map. Relief Shade is faster.
+similar render.relief_shade: Interchangeable for a map. It is much faster, but it has no real shadows.
+similar render.camera_view: Uses the same light, but makes a picture from a camera.
+similar datamaps.sun_shadow: Gives only the shadow as a mask.
+look: The sides toward the sun are bright. Dark shadows lie behind the steep mountains.
+try elevation: 15
+try azimuth: 120
+try brightness: 2
+<!-- /guide-page -->
+
 ## Relief Shade (`render.relief_shade`)
 
 <!-- example: render.relief_shade -->
@@ -119,6 +152,33 @@ Tips:
 - Connect a land mask to keep the sea flat.
 <!-- /guide-tips -->
 
+<!-- guide-page -->
+how: The node looks at the direction of each slope. Slopes toward the light become lighter and slopes away from it become darker. Flat ground keeps its color. No mountain throws a shadow on other ground.
+effect light_azimuth: Changes the side that the light comes from. 315 is north-west, as on most maps. With light from the south-east, valleys can look like ridges.
+effect light_elevation: A low light gives strong contrast with large dark areas. With 90 the light comes from above, and all slopes become a little darker.
+effect lights: Three adds two weaker lights from the sides. The dark sides become lighter, and you see more shape in them. The change is small.
+effect exaggeration: A higher value makes the shading stronger, as if the slopes were steeper. The height does not change. With 0 you see no shading.
+effect strength: A lower value keeps more of the input color. With 0 the color does not change. The Shade mask does not change.
+effect ambient: A higher value makes the dark sides lighter. With 0 the darkest sides become black.
+effect highlight: A higher value makes the slopes toward the light lighter. With 0 they keep the color of flat ground. The Shade mask does not change.
+effect occlusion_strength: It works only when Occlusion has a wire. A higher value makes the hollows and valleys darker.
+effect shadow_color: Gives the shadows a color. Brown makes them warmer and a little lighter. White removes almost all of the shadow.
+port height: The ground that gives the shading. Use the final height.
+port color: The color map to shade. Without a wire you see gray ground.
+port occlusion: Dark in the hollows and white on open ground. Connect the output of the Occlusion node.
+port fx.mask: Shades only the white areas of the mask. Use a land mask to keep the sea flat.
+port color: The color map with the shading.
+port shade: The shading as a mask. White is flat ground or ground toward the light. Dark is ground away from the light.
+when: Use it at the end of a map or a color picture, to show the shape of the ground. It is fast.
+not: Do not use it when you want real shadows. Light Bake does that. Do not use it before a program that adds its own light.
+similar render.light_bake: Interchangeable for a picture from above. It adds real shadows and sky light, and is slower.
+similar carto.map_sheet: Has its own shading. You do not need the two together.
+look: The slopes on the south-east side are darker than those on the north-west side.
+try exaggeration: 4
+try light_azimuth: 135
+try light_elevation: 20
+<!-- /guide-page -->
+
 ## Camera View (`render.camera_view`)
 
 <!-- example: render.camera_view -->
@@ -130,7 +190,9 @@ Tips:
 A camera. Its evaluation passes `height` and `color` through (Pointwise; without a colour input
 the colour output is the default grey). The action **Render** bakes the light of the whole
 terrain, ray-marches the picture and writes it. The action reads its inputs at 2048 px across
-the world (8 m pixels on a 16 km world); `terrane render --res` chooses another resolution.
+the world (8 m pixels on a 16 km world), and at 1024 px when no side of the picture is longer
+than 1280 px: this takes about a quarter of the memory. `terrane render --res` chooses another
+resolution.
 
 | Port | Kind | Meaning |
 |---|---|---|
@@ -187,6 +249,53 @@ Tips:
 - Connect Water depth of Water Bodies to Water depth to show the water.
 - Use the Render command to write the pictures.
 <!-- /guide-tips -->
+
+<!-- guide-page -->
+how: The node is a camera. In the graph it passes the height and the color on and changes nothing. You see the settings only in the picture that the button Render writes.
+effect camera_from: Orbit uses the settings below. 3D View uses the camera of the 3D view when you render in the app. The command line always uses Orbit.
+effect projection: Perspective looks like a photo: far ground is smaller. Orthographic shows near and far ground at the same size, as a model from above.
+effect view_azimuth: Only when Camera From is Orbit. The side where the camera stands. 0 is north of the terrain, 90 is east and 180 is south.
+effect view_elevation: Only when Camera From is Orbit. A low value looks along the ground and shows the sky. 90 looks straight down.
+effect distance: Only when Camera From is Orbit. A lower value makes the terrain larger in the picture. A high value makes it small.
+effect target_x: Only when Camera From is Orbit. Moves the point where the camera looks. 0 is the west edge and 1 is the east edge.
+effect target_y: Only when Camera From is Orbit. Moves the point where the camera looks. 0 is the south edge and 1 is the north edge.
+effect fov: Only when Projection is Perspective. A low value shows a small part and makes it large. A high value shows more sky and makes the terrain small.
+effect sun_from: Direction uses Azimuth and Elevation. Time of Day finds the sun from Latitude, Day of Year and Time.
+effect azimuth: Only when Sun From is Direction. Changes the side that the sun comes from, and which slopes are dark.
+effect elevation: Only when Sun From is Direction. A low sun gives a dark picture with an orange sky. A high sun gives bright, clear colors.
+effect latitude: Only when Sun From is Time of Day. Moves the place on the earth, so the sun is higher or lower.
+effect day: Only when Sun From is Time of Day. A winter day in the north gives a low sun and warm, dark light.
+effect hour: Only when Sun From is Time of Day. The sun is highest at 12. Early and late hours give light from the side.
+effect softness: A higher value makes the edges of the shadows softer. You see it only with a low sun and steep mountains.
+effect radius: A low value makes deep valleys a little lighter. On gentle ground you see no change.
+effect bounces: Off makes the shadows in steep valleys a little darker. Two is almost the same as One. On gentle ground you see no change.
+effect bounce_radius: Only when Bounces is not Off. How far the light goes between slopes. The change is very small.
+effect haze: A higher value makes the ground blue and pale. A value of 8 makes a small terrain look large. A very high value hides it. With 0 the colors are clear and dark.
+effect fog: A higher value makes the fog thicker, first on the low ground and in the background. With 0 there is no fog.
+effect fog_height: Only when Fog is more than 0. A higher value lifts the fog, and then only the tops are clear.
+effect fog_thickness: Only when Fog is more than 0. A low value keeps the fog in a flat layer on the low ground. A high value hides also the tops.
+effect light_shafts: Only when Fog is more than 0. On lets mountains throw shadows into the fog. You see it only with a low sun and high mountains. It takes more time.
+effect width: The width of the picture in pixels. A wide picture shows more ground on the left and right.
+effect height: The height of the picture in pixels. A higher picture shows the terrain larger, and cuts it at the sides when it is narrow.
+effect samples: More rays make the edges smoother and take more time. You see it only on the outline of the ground.
+effect exposure: A higher value makes the PNG picture brighter, and a lower value makes it darker. The EXR file does not change.
+effect passes: Beauty Only writes one picture. All Passes also writes the light, the shadow, the depth and other parts as their own files.
+effect format: Selects the file types: PNG, EXR or the two together. Use PNG to look at the picture. Use EXR for exact values.
+port height: The ground in the picture. Use the final height.
+port color: The color of the ground. Without a wire the ground is gray.
+port water: The depth of the water, in metres. Connect Water depth of Water Bodies. Water surface is not correct, because the camera then puts water on the land.
+port points: Plants or rocks. They do not show in the main picture. All Passes writes them as a separate picture.
+port height: The same height as the input.
+port color: The same color as the input.
+when: Use it for a picture of the finished terrain from the side.
+not: Do not use it to change the terrain. Do not give it colors from Light Bake, because the camera adds its own light.
+similar render.light_bake: Makes a picture straight from above, for use in the graph.
+similar render.relief_shade: Adds a simple shading for a map.
+look: The preview shows only the color. Click Render to see the picture from the camera.
+try view_azimuth: 90
+try distance: 0.6
+try haze: 8
+<!-- /guide-page -->
 
 ## Command line
 

@@ -169,6 +169,9 @@ pub fn card(ui: &mut Ui, e: &TemplateEntry, selected: bool, size: Vec2) -> Respo
     let avail = e.available();
     response
         .widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, avail, selected, &e.name));
+    if response.gained_focus() {
+        response.scroll_to_me(None);
+    }
     if ui.is_rect_visible(rect) {
         let p = ui.painter();
         let img = Rect::from_min_size(rect.min, Vec2::new(size.x, size.y - CARD_LABEL_H));
@@ -334,7 +337,7 @@ mod tests {
             }
         });
         out.textures_delta.clear();
-        assert_eq!(checked, 26);
+        assert_eq!(checked, 34);
     }
 
     #[test]

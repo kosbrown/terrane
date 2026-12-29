@@ -43,6 +43,7 @@ pub mod adjust_group;
 pub mod convert;
 pub mod doc_props;
 pub mod generated_section;
+mod image_size_row;
 pub mod import_settings;
 pub mod input_histogram;
 pub mod map_style_section;

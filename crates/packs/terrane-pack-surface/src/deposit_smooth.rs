@@ -63,7 +63,7 @@ static PARAMS: &[ParamSpec] = &[
     )
     .group("Smoothing")
     .mutation(0.2)
-    .help("Ground steeper than this keeps its shape; gentler ground is smoothed."),
+    .help("Ground steeper than this keeps its shape; gentler ground is smoothed. A large Radius also changes steeper ground."),
     COMMON[0],
     COMMON[1],
     COMMON[2],

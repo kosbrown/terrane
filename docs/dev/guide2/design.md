@@ -158,7 +158,7 @@ the graph shows. Each body sentence has at most 20 words.
    T `{"pane": "editor"}`; L "The graph, below the 3D view."; D `node_added basic.noise`;
    S `node_exists basic.noise`; B "Do it for me" -> `graph.insert {"type_id": "basic.noise"}`.
 6. `noise-amplitude`, "Make the hills lower".
-   Body: "Click the Noise node." / "Set Amplitude to about 300 m." / "Amplitude is the height from the lowest to the highest point of the noise."
+   Body: "Click the Noise node." / "Set Amplitude to about 300 m." / "Amplitude is the largest possible height of the noise. The real height difference is usually smaller."
    T `{"label": "Amplitude", "role": "slider", "pane": "inspector"}`; L "Amplitude, in the inspector."; D `param_changed basic.noise amplitude`.
 7. `add-layer-stack`, "Add a Layer Stack node".
    Body: "Press Tab on an empty part of the graph." / "Type Layer Stack and press Enter." / "Layer Stack puts many shapes together, one layer on top of the other."
@@ -220,9 +220,9 @@ the graph shows. Each body sentence has at most 20 words.
     T `{"node_type": "water.water_bodies", "port": "out:height"}`; L "Height, on the right side of the Water Bodies node."
     D `edge_added water.water_bodies:height -> basic.output:height`; B "Do it for me" (`add_to`).
 20. `color-output`, "Mark the color for the build".
-    Body: "Drag from Color of Water Tint to an empty place." / "Type Output and press Enter." / "In the inspector, set Write to Color."
+    Body: "Drag from Color of Water Tint to an empty place." / "Type Output and press Enter." / "In the inspector, set Write to Color." / "Set Name to color."
     T `{"node_type": "color.water_tint", "port": "out:color"}`; L "Color, on the right side of the Water Tint node."
-    D `all [edge_added color.water_tint:color -> basic.output:color, param_is basic.output port "color"]`.
+    D `all [edge_added color.water_tint:color -> basic.output:color, param_is basic.output port "color", param_is basic.output name "color"]`.
 21. `view-output`, "View the result".
     Body: "Double-click the Output node with the height." / "The view shows the height with the color of the other Output."
     T `{"node_type": "basic.output"}`; L "An Output node, at the right end of the graph."; D `node_viewed basic.output`.
@@ -284,7 +284,7 @@ theme. Tier A and tier B, through `tests/ui/_harness/run.sh`.
    Body: "Double-click the Slope node." / "A mask has a value from 0 to 1 at each point." / "White is 1: here, steep ground." / "Black is 0: here, flat ground."
    T `{"node_type": "datamaps.slope"}`; D `node_viewed datamaps.slope`.
 7. `mask-use`, "Use a mask".
-   Body: "Drag from Mask of Slope to Area of Thermal Erosion." / "Thermal Erosion now works only where the mask is white." / "Most inputs take one wire, and a new wire replaces the old one." / "Layers of Layer Stack is an input that takes many wires."
+   Body: "Drag from Mask of Slope to Area of Thermal Erosion." / "Thermal Erosion now works only where the mask is white." / "An input takes one wire. A second wire adds a node that combines both." / "Layers of Layer Stack is an input that takes many wires."
    T `{"node_type": "erosion.thermal_erosion", "port": "in:area"}`; D `edge_added datamaps.slope:mask -> erosion.thermal_erosion:area`; B "Do it for me".
 8. `seed`, "Change a seed".
    Body: "Click the Noise node." / "Change Seed in the inspector." / "The same seed always gives the same terrain, on each computer."
@@ -358,6 +358,11 @@ The first line stays when hints are off (it is what the tooltip says today, in f
 > or fewer groups and chips. Each node type has a next step (the defaults of the chains table).
 > Dotted wires show the "Connect" suggestions. While a lesson runs, only "Add next:" shows, as
 > written below.
+>
+> The first line of the area can be "Missing: <inputs>." with a button that adds the missing
+> nodes (`canvas/missing.rs`). It belongs to Settings > Appearance > Add missing nodes, not to
+> the hints, and it is the last thing that the area leaves out. While the graph has no Output,
+> the last "Add next" chip is Output.
 
 When hints are on, one node is selected, its first output has no wire, and the chains table has
 entries for that output, a row of chips is drawn under its card: "Add next:" then up to 3 chips
@@ -423,8 +428,8 @@ Made by a pure function `guide::pages::page(spec, chains, docs) -> GuidePage` in
    GUIDE writes tips for the 15 nodes of lessons 4 and 5 and of the chains table head; the other
    nodes get tips later.
 
-The list on the left has the headings of the Nodes tab ("Wind and snow", in its order), with
-the search of today (label, category, type id, tags). (Review: grouped by pack it showed pack ids
+The list on the left has the headings of the Nodes tab (since version 1.1.3 the function groups,
+for example "Make ground", in its order), with its search, search words and Filter button. (Review: grouped by pack it showed pack ids
 such as "aeolian", which the sidebar does not use.)
 
 ### D.3 Ways to open it

@@ -12,6 +12,7 @@ pub mod history;
 pub mod prefs;
 pub mod selection;
 
+use std::collections::BTreeMap;
 use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -19,7 +20,7 @@ use std::time::{Duration, Instant};
 
 use terrane_core::eval::threads::{IoThreads, IoTicket};
 use terrane_core::field::Field;
-use terrane_core::graph::{NodeId, PortRef};
+use terrane_core::graph::{Edge, NodeId, PortRef};
 use terrane_core::project::format::{Loaded, ProjectError, SaveReport};
 use terrane_core::registry::Registry;
 use terrane_ui_kit::tokens::Status;
@@ -29,6 +30,7 @@ use crate::action::{Action, MoveMode, PanelAction, Tool};
 use crate::dispatch::Outcome;
 use crate::edits::{EditError, Transaction};
 use crate::engine_bridge::{EngineBridge, PreviewResult, default_target, output_of};
+use crate::guide::tour::Closer;
 use crate::layout::{LayoutPrefs, PanelLayout};
 use crate::node_actions::NodeActionJob;
 use crate::panel::PanelId;
@@ -42,14 +44,20 @@ use selection::Selection;
 /// How many dispatched actions [`ActionLog`] keeps.
 pub const ACTION_LOG_LEN: usize = 64;
 
+/// The id of the action that runs an action of a node.
+pub const RUN_ACTION: &str = "graph.run_action";
+
 /// One dispatched action in the [`ActionLog`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ActionRecord {
     /// Grows by one per action, from 1.
     pub seq: u64,
     pub id: &'static str,
     /// The outcome was Done or Started (not refused, failed or not available).
     pub ok: bool,
+    /// The action of a node that finished without an error ("render"). Such an action has two
+    /// records: one when it starts, without this, and one when its result is there.
+    pub finished: Option<String>,
 }
 
 /// The last [`ACTION_LOG_LEN`] dispatched actions, oldest first (the guided tutorial's "an
@@ -70,6 +78,19 @@ impl ActionLog {
 
     /// Record one action that ran (the script runner dispatches its actions itself).
     pub fn record_one(&mut self, id: &'static str, outcome: &Outcome) {
+        self.push(
+            id,
+            matches!(outcome, Outcome::Done | Outcome::Started),
+            None,
+        );
+    }
+
+    /// Record that the action `action` of a node finished without an error.
+    pub fn record_finished(&mut self, action: String) {
+        self.push(RUN_ACTION, true, Some(action));
+    }
+
+    fn push(&mut self, id: &'static str, ok: bool, finished: Option<String>) {
         self.last_seq += 1;
         if self.records.len() == ACTION_LOG_LEN {
             self.records.pop_front();
@@ -77,7 +98,8 @@ impl ActionLog {
         self.records.push_back(ActionRecord {
             seq: self.last_seq,
             id,
-            ok: matches!(outcome, Outcome::Done | Outcome::Started),
+            ok,
+            finished,
         });
     }
 
@@ -125,6 +147,19 @@ pub struct UiState {
     /// tutorial asks for it when the node of a step is not on screen; `graph.insert` asks for
     /// it for the node it adds.
     pub graph_reveal: Option<NodeId>,
+    /// The 3D view should go to this place near the ground; the viewport takes it. "Go closer"
+    /// of the tour asks for it.
+    pub view_close: Option<Closer>,
+    /// The view shows this height without a color, although the Color layer is on. The tour
+    /// asks for it: in a large graph nearly each height has some color or mask after it, and
+    /// that color would hide what the node does. Another viewed output has its color again.
+    pub plain_height: Option<PortRef>,
+    /// The inspector should scroll so that this rectangle (screen points of the last frame) is in
+    /// view; the open tab takes it. The tutorial asks one time for the control of a step.
+    pub inspector_reveal: Option<egui::Rect>,
+    /// Nodes that were added together with [`UiState::graph_reveal`]: they come into view too
+    /// when there is room for all of them ([`UiState::reveal_nodes`]).
+    pub graph_reveal_with: Vec<NodeId>,
     /// The work layout: sizes, the library rail, the graph, maximize, mini map. With
     /// `sidebar_visible` and `inspector_visible` it is saved as `ui.layout` in the prefs.
     pub layout: PanelLayout,
@@ -135,9 +170,29 @@ pub struct UiState {
     /// the ports of its step, its target and the ends of the wires it waits for (node and
     /// `in:<id>` / `out:<id>`).
     pub graph_ports: Vec<(NodeId, String)>,
+    /// The word above the card of a node while a map lesson runs: Optional or Other choice.
+    pub node_captions: BTreeMap<NodeId, &'static str>,
     /// A lesson of the tutorial is running: a new node then gets only its first wire, because
     /// the lesson shows how to connect the others.
     pub lesson_running: bool,
+    /// The last drop on a wired input, while the user can still change his mind.
+    pub combined: Option<Combined>,
+}
+
+/// A drop on an input that had a wire: what it did, and what the other choice needs to know
+/// (the bar "Combine | Replace" of the graph).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Combined {
+    pub from: PortRef,
+    pub to: PortRef,
+    /// The wire whose end the user moved here.
+    pub moved: Option<Edge>,
+    /// The new wire is in the place of the old one.
+    pub replaced: bool,
+    /// The node that the bar is under.
+    pub node: NodeId,
+    /// The document revision after the drop: any other edit ends the choice.
+    pub revision: u64,
 }
 
 impl Default for UiState {
@@ -158,15 +213,34 @@ impl Default for UiState {
             confirm: None,
             file_request: None,
             graph_reveal: None,
+            view_close: None,
+            plain_height: None,
+            inspector_reveal: None,
+            graph_reveal_with: Vec::new(),
             layout: PanelLayout::default(),
             preview_limit: None,
             graph_ports: Vec::new(),
+            node_captions: BTreeMap::new(),
             lesson_running: false,
+            combined: None,
         }
     }
 }
 
 impl UiState {
+    /// Ask the graph to show `node`, and the nodes `with` that came with it.
+    pub fn reveal_nodes(&mut self, node: NodeId, with: Vec<NodeId>) {
+        self.graph_reveal = Some(node);
+        self.graph_reveal_with = with;
+    }
+
+    /// The current step of a lesson waits for a wire into this input: a drop there then replaces
+    /// the wire that is there, as the lesson says.
+    pub fn lesson_waits_for(&self, to: &PortRef) -> bool {
+        let port = format!("in:{}", to.port);
+        self.lesson_running && self.graph_ports.contains(&(to.node, port))
+    }
+
     /// The focused pane's name.
     pub fn pane_name(&self) -> &'static str {
         PANES[self.pane % PANES.len()]
@@ -529,6 +603,16 @@ impl AppState {
         self.preview_pending = Some(self.preview_pending.unwrap_or(false) || dragging);
     }
 
+    /// The picture does not show the open document yet, or a node action runs.
+    pub fn is_calculating(&self) -> bool {
+        self.preview_pending.is_some() || !self.bridge.is_idle() || !self.jobs.is_empty()
+    }
+
+    /// An action of a node runs (a render, an export).
+    pub fn runs_node_action(&self) -> bool {
+        !self.jobs.is_empty()
+    }
+
     /// The output the preview shows: pinned, else viewed, else the default sink.
     pub fn preview_target(&self) -> Option<PortRef> {
         let g = &self.doc.project.graph;
@@ -544,6 +628,12 @@ impl AppState {
     /// The output port shown for a node.
     pub fn output_port(&self, node: NodeId) -> Option<PortRef> {
         output_of(&self.doc.project.graph, &self.registry, node).map(|o| PortRef::new(node, o))
+    }
+
+    /// A document is being read (File > Open).
+    pub fn is_opening(&self) -> bool {
+        let open = |j: &IoJob| matches!(j, IoJob::Open { .. });
+        self.io_jobs.iter().any(open)
     }
 
     /// Replace the document: clears undo, selection, pin and view; schedules a preview.
@@ -661,19 +751,21 @@ mod tests {
         s.queue(Action::Undo);
         s.queue(Action::NodeHelp);
         s.end_frame();
-        let log: Vec<_> = s.action_log.records().copied().collect();
+        let log: Vec<_> = s.action_log.records().cloned().collect();
         assert_eq!(
             log,
             [
                 ActionRecord {
                     seq: 1,
                     id: "edit.undo",
-                    ok: true
+                    ok: true,
+                    finished: None,
                 },
                 ActionRecord {
                     seq: 2,
                     id: "graph.help",
-                    ok: false
+                    ok: false,
+                    finished: None,
                 },
             ],
             "no help panel: not available"

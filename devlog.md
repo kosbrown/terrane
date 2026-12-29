@@ -161,8 +161,138 @@ What was built and when. This file is generated from the git history by `tools/d
 ## Log
 
 
+### 2026-12-29
+
+- **08:16** `4f6846a` CHANGELOG: the memory of a large build, as measured (1 files)
+- **07:55** `74d1340` Merge claude/v1.1.3 (413b211) into claude/v113-faults (0 files)
+- **07:53** `b97ac44` A build counts the copies of a block, and gives smaller freed blocks back (2 files)
+- **07:49** `b7a374d` Version 1.1.3, and the rule of the version numbers (6 files)
+- **07:49** `cf83f35` Merge the approved words (1 files)
+- **07:49** `86d598f` Merge the last repairs of combine and missing nodes (4 files)
+  - # Conflicts: #	CHANGELOG.md #	docs/names.md
+- **07:49** `e297067` Merge claude/v113-faults into the 1.1.3 state (1 files)
+- **07:49** `201a042` One press of Escape closes the window or the menu and keeps the selection (13 files)
+- **07:46** `bc33ca5` Merge claude/v113-pages (cdb367a) into claude/v113-faults (0 files)
+- **07:37** `cdb367a` Texts: the approved words, and three sentences about Amplitude and the Output name (4 files)
+- **07:35** `de39185` UI scripts: scroll to the tour in the longer window, and close the Node guide with its button (2 files)
+- **07:35** `b29e42c` Map lessons: the inspector scrolls to the setting, not to the output with the same name (3 files)
+- **07:33** `cb9c704` Merge claude/v113-pages (3fe6f0c) into claude/v113-faults (3 files)
+- **07:33** `c6d2730` CHANGELOG: a build stays in its memory budget (1 files)
+- **07:33** `c76189f` Build estimate: the peak counts the results that the engine keeps (2 files)
+- **07:33** `ec7f981` A build gives freed memory back and keeps its engine in the budget (5 files)
+- **07:05** `5678d70` Repairs after the review of the second wire, missing nodes and tile names (15 files)
+  - - Without its Base, a layer that the user set stays a layer with its settings. A mode that the app does not write for this input counts as a setting of the user too. - A mask on Layer Masks goes to the highest layer without a mask, by a drop as by a button, and that layer covers its area fully when the user did not set it. - The message for a new node without a place for its line has all buttons o
+- **06:55** `3fe6f0c` Maps: "Use it again" finds the layer after another layer is deleted (2 files)
+  - The clean-up of a deleted layer moves the layers above it down. A mask now comes back to its own layer, and no wire comes back to a layer that is gone.
+- **06:37** `5612f70` Combine Masks: its page and its step in the tour (waits for the owner's approval) (8 files)
+- **06:36** `f193bd9` Merge the combine node (a58a5b7) into claude/v113-pages (27 files)
+- **06:35** `e1289b6` Guide page: no try button for a setting that the node hides (4 files)
+- **06:16** `4741363` Merge the image size (8e72939) into claude/v113-pages (10 files)
+- **06:16** `7659fc3` Combine: a second wire on an input keeps both sources (72 files)
+  - A drop on an input that has a wire adds the node that combines the two: Layer Stack for ground, Color Layers for colors, Combine Masks (new node) for masks, Field Math for depths. Each input says its rule in the new field InputSpec::combine. A third wire is one more layer; the same ground once more, or a later step of the same chain, replaces as before. - Text at the pointer, the bar "Combine | Re
+- **05:19** `8e72939` CHANGELOG: limits and the estimate (1 files)
+- **05:19** `8f6fbfa` Image size: a typed number is never lost, and every size is one that the world can have (13 files)
+- **05:19** `4ea5f9e` Build estimate: real pixels, not a square of the longer side (4 files)
+- **05:19** `1448c0c` Previews of very long worlds: a small simulation grid (3 files)
+- **05:01** `2c77710` CHANGELOG: the limit of the world (1 files)
+- **05:01** `f340a14` A world past its limits is refused with a message; tests of the limits of the image size (7 files)
+- **05:01** `0742c2e` Card previews of very long worlds use fewer pixels (2 files)
+- **05:01** `ea3f759` Tutorial: the inspector scrolls one time to the control of a step (13 files)
+- **04:46** `25c85e5` Merge claude/v113-pages: a try value shows the output that it changes (1 files)
+- **04:46** `a710442` Map lessons: repairs after an independent review (18 files)
+  - - A render step ends when the file is there, not when the render starts; a failed render or another action of the node does not end it. - 'Try without it' follows a layer that the user moved, keeps the wires that the user made, and makes no wire to a node of another type. - A new node of the same type takes the key of a deleted one. - A node that is viewed already can be viewed again. - Tutorials 
+- **04:38** `f26657c` Tour: a try value shows the output that it changes (6 files)
+- **04:38** `44b39fd` Docs: why the template script moves some Output cards (1 files)
+- **04:31** `a995247` Merge claude/v113-pages into claude/v113-library (22 files)
+  - The Node guide has the filters and the shared page, the card shows the map parts in a lesson and the page in the tour, and After and Before follow the setting Add missing nodes.
+- **04:21** `462d2a1` Lesson Color and render: the last step comes after the render (waits for the owner's approval) (1 files)
+- **04:21** `d739050` 3D lesson: open the Render window again for each picture (waits for the owner's approval) (2 files)
+  - The Render window closes when a render starts, and a step starts only when the picture is ready. The texts of steps 4, 5, 8, 9 and 14 say this now.
+- **04:18** `538c03b` Test of the lessons in the app: the four map lessons are in the list (1 files)
+- **04:15** `0f9e3e8` UI script of lesson 4: wait for the end of the scroll (1 files)
+- **04:07** `d9cd9d4` Image size: comments (3 files)
+- **04:07** `bcda15a` UI script of lesson 4: scroll to Amplitude, which the image size row moves down (1 files)
+- **04:03** `1d2a7d0` Image size: exact places for the two fields (1 files)
+- **03:58** `050ed67` Image size: both fields stand in one row, and the UI script waits for the files (3 files)
+- **03:53** `c3378b6` Tests: Before and After differ, and a try changes the view of its step (1 files)
+- **03:53** `bba6ee1` Tour: keep the lesson until the tour opens, a second copy, a broken copy, focus and Before/After (4 files)
+- **03:49** `bc9c9dc` Image size: the CLI test reads the plan as JSON (1 files)
+- **03:48** `1fe8ee6` UI scripts of the four map lessons (8 files)
+  - Three run by mouse and the weather map by keyboard only. The script of lesson 3 gives Render more time, because a step now waits for its picture.
+- **03:48** `ea84e7f` Image size: no log10 in core, and History::new without a limit (2 files)
+- **03:46** `90dff2b` Image size: fix the imports of the app-core test (1 files)
+- **03:40** `b529446` docs: image size (3 files)
+- **03:40** `890e9c4` terrane build and plan use the image size of the project (2 files)
+- **03:40** `dfd30bb` Image size in Landform, Noise, the World section and the Build tab (15 files)
+- **03:40** `cb6e5ef` Core: the image size of a project, and smaller previews for very long worlds (8 files)
+- **03:40** `b40e75f` Droplet nodes: no notice when only another node reads them on large pixels (8 files)
+- **03:40** `83a8b43` Planner: the choice between two equal regions does not depend on the walk (1 files)
+- **03:40** `8310c9f` Templates: the height of a card counts the mask input once (1 files)
+- **03:40** `ff08aad` README: the package has assets/tour (1 files)
+- **03:40** `90477e7` Build: a refine level does not change the key of a build (2 files)
+- **03:28** `af45ed4` Merge claude/v1.1.3 into claude/v113-faults (4 files)
+- **03:22** `3fa13b0` Tests: a try value is never a hidden setting; the missing line with the tour and the Node guide (4 files)
+- **03:22** `73f5950` Output page: each Output needs its own name (waits for approval) (1 files)
+- **03:20** `b616cdf` Join: the corrected faults (18 files)
+- **03:20** `ce369e8` Join: parts 1, 2 and 3 of 1.1.3 with the node pages and the tour (9 files)
+- **03:19** `e7f6947` Docs: map templates and map lessons Claude-Session: https://claude.ai/code/session_019N2bYGhVeeXkrPm6NVPBEh (4 files)
+- **03:19** `bdaa5f8` Lessons by keyboard: focus in the Tutorials window and in the lesson card (5 files)
+  - The first lesson has the focus when the window opens, and Up and Down move one lesson (they moved two). A template card with the focus scrolls into view. A part of the lesson card scrolls to its header when it opens.
+- **03:09** `3fb877f` README: the tour of all nodes (1 files)
+- **03:09** `02b4e03` Tour: a try shows the result, also when Before is on (2 files)
+  - A pinned view stops the wait for the lines of a Path.
+- **03:06** `9dbad13` Docs: node pages and the tour of all nodes (3 files)
+- **03:06** `5faed8a` UI scripts: tour of all nodes; the Node guide with its longer pages (2 files)
+- **03:06** `f92a430` Guide pages: Landform Classes and Map Clusters show colors, not gray levels (1 files)
+- **03:06** `e5d3bd1` Tour: plain heights, lines on a ground, and places for Go closer (9 files)
+  - A height took the color of any later node, so the change did not show. A Path showed a message in place of its lines. The places for Go closer were mirrored from north to south.
+- **02:50** `64d01b9` Missing nodes: the line under the card, Ask, Always and Never (46 files)
+  - A selected node that needs other nodes says so under its card, with a button that adds and connects them. The pointer on the button shows the new cards and wires. Two equal sources are a choice. A file, a path, strokes or towns get their own button. Without a place for the line, the message has the button. Settings > Appearance > Graph chooses Ask, Always or Never. The card menu has the command to
+- **02:37** `58560ef` Lesson card: the nodes of the map and the nodes it does not need (9 files)
+  - Optional nodes can be taken out and used again, one undo step each. The graph shows Optional and Other choice above the cards. The Node guide shows the part of a node in each type of map. The Tutorials window has a group Maps.
+- **02:37** `5bde6f7` Four map templates, and lessons that find a node by its key (27 files)
+  - A template can store which node is which (document setting guide.graph). Lesson steps use this key for targets and conditions, and can check the bypass of a node. A step waits while its picture is being calculated.
+- **02:18** `f7a69ec` Map lessons: the texts of the steps, the reasons and the node notes (6 files)
+  - Only data, so that the texts can change in one place. The owner reads them now; they are not approved yet. After a change of a note, run assets/templates/src/templates.py make.
+- **02:18** `6ad274f` Camera View: the size of the inputs follows the size of the picture (7 files)
+  - A picture with no side over 1,280 px reads the terrain at 1,024 px. Measured with the graph of the 3D lesson at 1,280 x 720 px, simulation 1,024 px, 4 cores: 25 s and 1.4 GB, before 118 s and 6.3 GB. A larger picture reads 2,048 px as before. A node can now give the input size of an action for its settings (Node::action_inputs_res).
+- **02:08** `8903343` The package has the tour; terrane nodes lists the mask input and hidden settings (2 files)
+- **02:06** `f2bac20` Lesson "Build a terrain from scratch": the color Output gets its own Name (3 files)
+  - Two Outputs with the default Name write the same file, and the build refuses that now. The new sentence "Set Name to color." waits for approval.
+- **02:06** `2fb6a96` Tour project with its corrections, and its tests (10 files)
+  - Each of the 103 nodes has a note, runs, and changes with each try value. A step shows the output that has its effect: the map of Climate, the water of Water Bodies. Four nodes with small shapes have a near view.
+- **01:41** `4f75455` Merge claude/v1.1.3 into claude/v113-library; Ready uses the planner (8 files)
+  - "Ready in this graph" asks the planner for missing nodes: a node is ready when the plan adds no node and leaves no choice to the user. As in an add, the first wire comes from the selected node. The list of nodes that need one input comes from the key needs_one of the chains table.
+- **01:20** `8f6446c` Planner: a node that many wires leave is planned once (1 files)
+  - The planner walked into a node again for each way through the graph, and only dropped the double step after the walk. A late node of the tour project (103 nodes) needed 566,332 walks and 8 s before anything ran; it now needs 376 walks and 8 ms. The plan is the same: a one-time comparison of 1,542 plans of the tour, the templates and the examples found no difference, and a test compares both ways o
+- **01:20** `3d125a2` Node list: clippy, comments and the design note of the guide list (4 files)
+- **01:15** `660b8f7` Node list: eight function groups and filters (18 files)
+  - The Nodes tab, the Node guide, quick-add and the stack now use one search with filter words. The Nodes tab and the guide have a Filter button with a popover and chips. After and Before add a node with its wire, in one undo step. The action library.filter sets the filters from words.
+- **01:13** `79d8696` Climate: the notice for a small world uses the approved words (1 files)
+- **01:09** `591356f` docs: correct the help texts and node pages that said the wrong thing (waits for the words) (47 files)
+- **01:07** `de789f7` Notices for settings and wires without effect (their texts wait for approval: N2 to N5) (6 files)
+- **01:05** `9cd54d9` Refuse a build in which two Outputs write the same file (its text waits for approval: N1) (9 files)
+- **01:12** `b9e1cab` tests: correct lint faults in the Output notice test (1 files)
+- **01:05** `c5d2099` Missing nodes: table keys, planner and the command Add missing nodes (15 files)
+  - The chains table says what a node needs: usual sources, nodes that need one wire, types that are never added, start values and content that only the user can give. The planner in app-core uses the nodes of the graph first, then adds as few nodes as possible, and leaves an input open when two sources are equal. The command puts the plan into one undo step. Tests: each type after each type, random g
+- **01:02** `93e1c4f` Hide settings that have no effect because of another setting (7 files)
+- **01:02** `7e1eed7` Masks stay between 0 and 1 when they are enlarged, with a mark in the build key (5 files)
+- **00:52** `4fc39aa` Build: color TIFF is a color file, no color as RAW, no mesh from color or mask, notice for an Output without a wire (5 files)
+- **00:47** `c3129ed` Guide page widget for the Node guide and the tour; the tour in the lesson card (16 files)
+  - The page has Try and Use default, and closed parts. The Tutorials window has the tour with its chapters and a search. The project of the tour follows.
+- **00:37** `5aa2e8e` guide: node catalog, and one search and filter rule for all node lists (5 files)
+- **00:35** `3c5f498` Guide pages: approved texts, their parser, and the order of the tour (26 files)
+  - Each node section in docs/nodes has a guide-page block. The page of the Node guide in the panels follows in the next commit.
+- **00:33** `9924cb5` Repairs before v1.1.3: empty layer slots keep their number, and safer first wires (45 files)
+  - An input that takes many wires now hands the slot numbers to the node (contract row 18), so a removed mask in Color Layers does not move the masks after it. Layer Stack, Switch and the splat maps of Output follow the same rule. An added Output writes the input with the wire. Water Tint does not take a height as Water Depth, and the mask of a blend comes from the node in B. A build of points only i
+- **00:22** `4f625e5` Snapshot of part 1 (repairs) as a base for parallel work, tests still running (45 files)
+
 ### 2026-12-28
 
+- **20:03** `09c4e8a` Version of a build from the source: 1.1.2, and a test that keeps it right (8 files)
+  - The release pipeline wrote the version of the tag into the packages only, so a program built from the source said 1.0.0 and offered an update that it had. packaging/set-version.sh writes all the places; release.sh uses it. A test in xtask compares them with the newest version of CHANGELOG.md.
+- **19:57** `b709bda` Merge pull request #41 from kosbrown/claude/next-nodes (0 files)
+  - Suggestions under the selected node
 - **18:52** `4d1c835` Menu keys: follow F6, and skip a canvas that is not drawn (7 files)
   - The pane chosen with F6 gets Shift+F10 and the Menu key until the pointer moves. A canvas that is hidden, maximized away or behind the Stack tab does not take the keys. The notes say that "Connect from:" can also add a missing source. verify_app_e2e frames the graph before its drag, because a new card now moves the view.
 - **18:13** `8351d32` Suggestions: menu keys, wheel, free ports and clearer dotted wires (11 files)

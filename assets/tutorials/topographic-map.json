@@ -1,0 +1,173 @@
+{
+  "id": "topographic-map",
+  "version": 1,
+  "title": "Make a topographic map",
+  "minutes": 10,
+  "summary": [
+    "Draw contour lines, lakes, heights and a scale bar."
+  ],
+  "steps": [
+    {
+      "id": "open",
+      "title": "Open the map",
+      "body": [
+        "Click Templates in the sidebar.",
+        "Double-click Topographic Map.",
+        "The first view is plain ground.",
+        "The map comes in the next step."
+      ],
+      "target": {"label": "Templates", "role": "tab"},
+      "look_for": "Templates, at the top of the sidebar.",
+      "done_when": {"kind": "document_opened", "template": "Topographic Map"},
+      "checkpoint": true
+    },
+    {
+      "id": "see-map",
+      "title": "See the map",
+      "body": [
+        "Double-click the Map Sheet node.",
+        "The 3D view now shows a map.",
+        "Brown lines join places of the same height.",
+        "Lakes and streams are blue."
+      ],
+      "target": {"node_type": "carto.map_sheet", "key": "sheet"},
+      "look_for": "The Map Sheet node, near the right end of the graph.",
+      "done_when": {"kind": "node_viewed", "type": "carto.map_sheet", "key": "sheet"}
+    },
+    {
+      "id": "top",
+      "title": "Look from above",
+      "body": [
+        "Press 5 on the 3D view, or click Top at its top right.",
+        "You now see the map as on paper.",
+        "Turn the mouse wheel to move nearer."
+      ],
+      "target": {"label": "Top", "role": "button", "pane": "viewport"},
+      "look_for": "Top, at the top right of the 3D view.",
+      "done_when": {"kind": "camera_moved", "how": "orbit"}
+    },
+    {
+      "id": "interval",
+      "title": "Draw fewer lines",
+      "body": [
+        "The inspector shows the settings of Map Sheet.",
+        "Set Contour Interval to 100 m.",
+        "The step between two lines is now larger, so you see fewer lines.",
+        "Lines that are close together show steep ground."
+      ],
+      "target": {"label": "Contour Interval", "pane": "inspector"},
+      "look_for": "Contour Interval, in the inspector on the right.",
+      "done_when": {"kind": "param_changed", "type": "carto.map_sheet", "key": "sheet", "param": "interval"}
+    },
+    {
+      "id": "style",
+      "title": "Choose a style",
+      "body": [
+        "Set Style to Hypsometric.",
+        "Low ground is now green, and high ground is orange.",
+        "You can select another style at any time."
+      ],
+      "target": {"label": "Style", "pane": "inspector"},
+      "look_for": "Style, in the inspector on the right.",
+      "done_when": {"kind": "param_is", "type": "carto.map_sheet", "key": "sheet", "param": "style", "value": "hypsometric"}
+    },
+    {
+      "id": "water",
+      "title": "Follow the water",
+      "body": [
+        "Double-click the Water Bodies node.",
+        "Click Layers above the 3D view, and turn Water on.",
+        "You see the lakes on plain ground.",
+        "This node also finds the thin streams of the map."
+      ],
+      "target": {"node_type": "water.water_bodies", "key": "lakes"},
+      "look_for": "The Water Bodies node, in the middle of the graph.",
+      "done_when": {
+        "kind": "all",
+        "of": [
+          {"kind": "node_viewed", "type": "water.water_bodies", "key": "lakes"},
+          {"kind": "layer_is", "layer": "water", "on": true}
+        ]
+      }
+    },
+    {
+      "id": "back",
+      "title": "Go back to the map",
+      "body": [
+        "Double-click the Map Sheet node again.",
+        "Its Water input gets the lakes and the streams.",
+        "Without this wire, the map has no blue parts."
+      ],
+      "target": {"node_type": "carto.map_sheet", "key": "sheet"},
+      "look_for": "The Map Sheet node, near the right end of the graph.",
+      "done_when": {"kind": "node_viewed", "type": "carto.map_sheet", "key": "sheet"}
+    },
+    {
+      "id": "no-blur",
+      "title": "Try it without Blur",
+      "body": [
+        "Click the Blur node and press Ctrl+E.",
+        "The contour lines now have many small bends.",
+        "Press Ctrl+E again to use Blur.",
+        "Blur is optional: use it when you want calm lines."
+      ],
+      "target": {"node_type": "basic.blur", "key": "smooth"},
+      "look_for": "The Blur node, before Map Sheet in the graph.",
+      "done_when": {
+        "kind": "sequence",
+        "of": [
+          {"kind": "bypass_is", "key": "smooth", "on": true},
+          {"kind": "bypass_is", "key": "smooth", "on": false}
+        ]
+      }
+    },
+    {
+      "id": "surface",
+      "title": "See which height it reads",
+      "body": [
+        "Click the Blur node.",
+        "Its wire starts at Water surface of Water Bodies, not at Height.",
+        "Water surface is flat on a lake.",
+        "With Height, contour lines cross the lakes."
+      ],
+      "target": {"node_type": "basic.blur", "key": "smooth"},
+      "look_for": "The Blur node, before Map Sheet in the graph.",
+      "done_when": {"kind": "manual"}
+    },
+    {
+      "id": "left-out",
+      "title": "Nodes you do not need",
+      "body": [
+        "Open Not in this graph on this card.",
+        "Relief Shade and Value Lines are good nodes.",
+        "But Map Sheet already draws the shading and the lines."
+      ],
+      "done_when": {"kind": "manual"}
+    },
+    {
+      "id": "svg",
+      "title": "Write a drawing",
+      "body": [
+        "Click the Map Sheet node.",
+        "Click Export SVG in the inspector, and choose a folder.",
+        "You can change the lines of this file in a drawing program."
+      ],
+      "target": {"label": "Export SVG", "pane": "inspector", "role": "button"},
+      "look_for": "Export SVG, under Actions in the inspector.",
+      "done_when": {"kind": "action_ran", "id": "graph.run_action", "ok": true, "finished": "export_svg"}
+    },
+    {
+      "id": "build",
+      "title": "Build the map",
+      "body": [
+        "The 3D view shows a fast, coarse preview.",
+        "Click Build in the toolbar, and wait until the build is complete.",
+        "It writes the map as map.png and the height as height.png.",
+        "Click Finish to end the lesson."
+      ],
+      "target": {"label": "Build", "role": "button", "pane": "toolbar"},
+      "look_for": "Build, at the right end of the toolbar.",
+      "done_when": {"kind": "build_finished"}
+    }
+  ]
+}

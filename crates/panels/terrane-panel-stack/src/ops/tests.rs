@@ -3,6 +3,7 @@
 use super::*;
 use crate::chain::detect;
 use crate::test_nodes;
+use terrane_app_core::state::prefs::MissingNodes;
 use terrane_core::graph::GraphError;
 
 fn add(g: &mut GraphDoc, t: &str) -> NodeId {
@@ -324,7 +325,8 @@ fn a_new_step_gets_its_side_inputs_from_the_steps_below() {
     let s = chain::find(&st, palette).expect("stack").1.clone();
     let mut p =
         plan_add(&g, &reg, &s, Place::Above(s.len() - 1), "color.water_tint").expect("fits");
-    let text = connect_inputs(&g, &reg, &mut p);
+    let rules = AddRules::wires_only(Project::new("Test").world.rect);
+    let text = connect_inputs(&g, &reg, &mut p, &rules);
     assert_eq!(
         text.as_deref(),
         Some("Connected: Color, Water Depth, Water Type.")
@@ -340,11 +342,31 @@ fn a_new_step_gets_its_side_inputs_from_the_steps_below() {
     let s = detect(&g, &reg)[0].clone();
     let mut p = plan_add(&g, &reg, &s, Place::Below(0), "basic.blur").expect("fits");
     assert_eq!(
-        connect_inputs(&g, &reg, &mut p).as_deref(),
+        connect_inputs(&g, &reg, &mut p, &rules).as_deref(),
         Some("Not connected: Height.")
     );
     assert_eq!(
         order(&apply(&g, &p).expect("applies"), &reg, blur),
         vec![1, 0]
     );
+}
+
+/// With Always a new step at the bottom gets its source in the same plan.
+#[test]
+fn a_new_step_comes_complete_with_the_setting_always() {
+    let mut reg = terrane_core::registry::Registry::new();
+    terrane_nodes::register_all(&mut reg);
+    let mut g = GraphDoc::new();
+    add(&mut g, "basic.blur");
+    let s = detect(&g, &reg)[0].clone();
+    let mut p = plan_add(&g, &reg, &s, Place::Below(0), "basic.blur").expect("fits");
+    let rules = AddRules {
+        mode: MissingNodes::Always,
+        ..AddRules::wires_only(Project::new("Test").world.rect)
+    };
+    connect_inputs(&g, &reg, &mut p, &rules);
+    let h = apply(&g, &p).expect("applies");
+    assert_eq!(h.nodes.len(), 3);
+    assert_eq!(h.check(&reg), []);
+    assert_eq!(p.label, "Add Blur and missing nodes");
 }
