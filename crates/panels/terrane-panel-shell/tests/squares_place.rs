@@ -35,7 +35,7 @@ use terrane_ui_kit::hit::{HitEntry, HitRegistry};
 use terrane_ui_kit::theme::{ThemeMode, tokens};
 
 const WIDE: Vec2 = vec2(1600.0, 1000.0);
-const NARROW: Vec2 = vec2(1360.0, 800.0);
+const NARROW: Vec2 = vec2(1440.0, 800.0);
 /// The status bar has no free space at this width.
 const SMALL: Vec2 = vec2(1000.0, 800.0);
 
@@ -188,6 +188,30 @@ impl App {
         self.frame(Vec::new(), false);
     }
 
+    /// The place of the squares with the pointer over each pane: the same for all of them.
+    fn place_with_the_pointer_anywhere(&mut self) -> (String, Rect) {
+        let mut all = Vec::new();
+        for pane in ["editor", "viewport", "sidebar", "inspector", "editor"] {
+            let reg = HitRegistry::frame(&self.ctx);
+            let Some(rect) = reg.pane(pane).map(|e| e.rect) else {
+                continue;
+            };
+            let at = Event::PointerMoved(rect.center());
+            self.frame(vec![at], false);
+            self.frame(Vec::new(), false);
+            self.frame(Vec::new(), false);
+            let s = self.squares();
+            let s = s.unwrap_or_else(|| panic!("none over {pane}"));
+            all.push((self.place(), s.rect));
+        }
+        assert!(
+            all.windows(2).all(|w| w[0] == w[1]),
+            "{:?} {all:?}",
+            self.size
+        );
+        all.remove(0)
+    }
+
     fn place(&self) -> String {
         let s = self.squares().expect("squares");
         let pane = s.pane.clone().unwrap();
@@ -324,5 +348,47 @@ fn the_setting_moves_the_squares_while_the_preview_calculates() {
         }
         a.choose("Graph bar");
         assert_eq!(a.place(), "editor");
+    }
+}
+
+#[test]
+fn the_pointer_does_not_move_the_squares_and_a_maximised_graph_has_them_too() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (status, graph) = (ProgressPlace::StatusBar, ProgressPlace::GraphBar);
+    // the window, the setting, the place in the normal layout
+    for (w, place, normal) in [
+        (1100.0, graph, "viewport"),
+        (1100.0, status, "viewport"),
+        (1280.0, status, "viewport"),
+        (1360.0, status, "viewport"),
+        (1440.0, status, "statusbar"),
+        (1600.0, status, "statusbar"),
+    ] {
+        for nodes in [11, 131] {
+            let mut a = App::new(nodes, place, ThemeMode::Dark, vec2(w, 800.0), 1.0);
+            a.run(4);
+            let name = format!("{w} {place:?} {nodes}");
+            assert_eq!(a.place_with_the_pointer_anywhere().0, normal, "{name}");
+            // the 3D view is hidden: the squares are in a bar, else over the graph
+            a.core.app_mut().ui.layout.maximized = Some(Maximized::Graph);
+            a.frame(Vec::new(), false);
+            a.frame(Vec::new(), true);
+            let (pane, rect) = a.place_with_the_pointer_anywhere();
+            let max = if normal == "viewport" {
+                "editor"
+            } else {
+                normal
+            };
+            assert_eq!(pane, max, "{name}");
+            let under_header = rect.top() > a.pane("editor").top() + 40.0;
+            assert_eq!(
+                pane == "editor" && under_header,
+                w < 1200.0,
+                "{name}: {rect:?}"
+            );
+            if place == status && nodes == 131 && w < 1300.0 {
+                a.save(&format!("graph-maximised-dark-131-{w}"));
+            }
+        }
     }
 }

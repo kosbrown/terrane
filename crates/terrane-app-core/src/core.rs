@@ -560,6 +560,10 @@ impl AppCore {
                         .frame(editor_frame)
                         .show(ui, |ui| self.slot_ui(ui, Slot::Editor, gpu, true));
                     register_pane(&ctx, Slot::Editor, r.response.rect);
+                    let moving = !self.host.no_animations && ui.style().animation_time > 0.0;
+                    let now = moving.then(|| self.app.clock());
+                    let frame = self.ext.get_or_default::<FrameSquares>();
+                    squares::draw_over_graph(ui, frame, r.response.rect, now);
                 }
                 (None, _) => {
                     let r = egui::CentralPanel::default()
@@ -826,6 +830,7 @@ impl AppCore {
                                             ui,
                                             self.ext.get_or_default::<FrameSquares>(),
                                             free,
+                                            self.app.ui.layout.fit.viewport,
                                             now,
                                         );
                                     }

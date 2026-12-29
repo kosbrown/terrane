@@ -132,7 +132,9 @@ impl PreviewSquares {
 pub type NodeSquare = (NodeRun, &'static str);
 
 /// The squares of this frame and the bar that the user chose for them. Whoever draws them takes
-/// them out: that bar first, then the 3D view, so they are never in two places.
+/// them out: that bar first, then the 3D view, so they are never in two places. While the graph
+/// is maximised there is no 3D view: the graph bar takes what the status bar has no space for,
+/// and what neither has space for is over the graph.
 #[derive(Debug, Default)]
 pub struct FrameSquares(pub Option<Vec<NodeSquare>>, pub ProgressPlace);
 
@@ -151,9 +153,10 @@ fn square(t: &Tokens, (run, cat): NodeSquare) -> Square {
 }
 
 /// Draw the squares in the `free` part of the bar with the Graph and Stack tabs, if they belong
-/// there. With too little space they stay in `frame` for the 3D view.
-pub fn draw_in_bar(ui: &Ui, frame: &mut FrameSquares, free: Rect, now: Option<f64>) {
-    if frame.1 != ProgressPlace::GraphBar {
+/// there or the 3D view does not show (`view`). With too little space they stay in `frame` for
+/// the 3D view.
+pub fn draw_in_bar(ui: &Ui, frame: &mut FrameSquares, free: Rect, view: bool, now: Option<f64>) {
+    if view && frame.1 != ProgressPlace::GraphBar {
         return;
     }
     draw(ui, frame, now, "editor", |n, words, ppp| {
@@ -173,6 +176,16 @@ pub fn draw_in_status(ui: &Ui, frame: &mut FrameSquares, mut free: Rect, now: Op
     free.min.x = (free.min.x / STATUS_STEP).ceil() * STATUS_STEP;
     draw(ui, frame, now, "statusbar", |n, words, ppp| {
         node_squares::in_status(free, n, words, ppp)
+    });
+}
+
+/// The plate over the graph ends above the names of the ports at the bottom of the graph.
+const GRAPH_BOTTOM: f32 = 32.0;
+
+/// As [`draw_over_view`], over the maximised graph `graph`, which hides the 3D view.
+pub fn draw_over_graph(ui: &Ui, frame: &mut FrameSquares, graph: Rect, now: Option<f64>) {
+    draw(ui, frame, now, "editor", |n, words, ppp| {
+        node_squares::over_view(graph, graph.bottom() - GRAPH_BOTTOM, n, words, ppp)
     });
 }
 
