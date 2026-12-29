@@ -7,6 +7,11 @@
 # most 1% of the pixels may differ by more than 12 in a channel). Write them with:
 #   TERRANE_BLESS=1 tests/ui/_harness/run.sh tests/ui/water_view.jsonl
 {"caption": "Open the water fixture", "seconds": 2}
+{"wait": {"until": {"label": "About Terrane", "role": "popover"}}, "timeout": 10}
+{"key": "Escape", "comment": "About closes, the tutorial offer comes"}
+{"wait": {"until": {"state": "/panels/welcome/coach", "eq": 0}}, "timeout": 5}
+{"key": "Escape", "comment": "not now: the picture stays free"}
+{"wait": {"until": {"state": "/panels/welcome/coach", "eq": null}}, "timeout": 5}
 {"action": "file.open_path", "args": {"path": "${fixtures}/m2/N12.terrane"}}
 {"wait": {"until": {"state": "/doc/nodes", "eq": 11}}, "timeout": 60}
 {"caption": "View the height of Water Bodies, Water off", "seconds": 2}

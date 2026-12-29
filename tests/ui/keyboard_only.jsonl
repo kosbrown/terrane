@@ -3,7 +3,8 @@
 # an action (the setup); every later step is a key or typed text.
 # Headless tier A: cargo test -p terrane-panel-sidebar --test sidebar_ui. In terrane-app (tiers A
 # and B) through tests/ui/_harness/run.sh.
-{"caption": "The Welcome sheet opens when there is no document", "seconds": 2}
+{"caption": "Help > Welcome opens the Welcome sheet", "seconds": 2}
+{"action": "help.welcome"}
 {"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 10}
 {"assert": {"all": [{"state": "/panels/welcome/open", "eq": true}, {"label": "New terrain"}, {"label": "Blank", "role": "thumbnail"}]}}
 {"caption": "Enter starts a new terrain from the selected template (Blank)", "seconds": 2}

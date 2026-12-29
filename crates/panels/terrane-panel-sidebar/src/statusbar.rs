@@ -2,14 +2,16 @@
 //! adapter name or CPU, a warning mark after a GPU fallback; a click opens Settings >
 //! Performance), issues, the build state, the tool, the messages panels post as
 //! [`StatusNotices`] (the graph's "larger than the view" after frame all, M2.5 HA2), and the
-//! single-letter keys of the focused pane. It also hosts the window overlays (Welcome sheet, coach marks, file drop), because the
+//! single-letter keys of the focused pane. Between them are the squares of a running preview when
+//! Settings > Appearance > Calculation progress says so. It also hosts the window overlays (Welcome sheet, coach marks, file drop), because the
 //! status bar is drawn in every layout (see [`crate::overlays`]).
 
-use egui::{Align, CornerRadius, Layout, Rect, Sense, Stroke, Ui};
+use egui::{Align, Color32, CornerRadius, Layout, Rect, Sense, Stroke, Ui};
 use terrane_app_core::action::Action;
 use terrane_app_core::automation::probes::ScriptProbes;
 use terrane_app_core::ctx::GpuHandles;
 use terrane_app_core::panel::{AppCtx, Panel, PanelId, Slot, StatusNotices};
+use terrane_app_core::squares::{self, FrameSquares};
 use terrane_app_core::state::AppState;
 use terrane_ui_kit::fonts::TextRole;
 use terrane_ui_kit::hit::{HitExt, HitRegistry, HitRole};
@@ -20,7 +22,7 @@ use terrane_ui_kit::tokens::metrics;
 use terrane_ui_kit::widgets::tooltip::tooltip;
 
 use crate::overlays::Overlays;
-use crate::util::key_hint;
+use crate::util::{key_hint, key_hint_width};
 
 /// Panel id of the status bar.
 pub const PANEL_ID: PanelId = PanelId("statusbar");
@@ -33,6 +35,10 @@ pub struct SettingsPage(pub Option<String>);
 
 /// HitRegistry label of the "Issues N" button (its value is N).
 pub const ISSUES_LABEL: &str = "Issues";
+
+/// The button that opens the Debug window again; it also shows that debug mode is on.
+pub const DEBUG_LABEL: &str = "Debug";
+const DEBUG_TIP: &str = "Open the Debug window.";
 
 /// A click on "Issues N" asked for the Issues popover (drawn by the shell panel, A11).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -127,6 +133,33 @@ pub fn pane_keys(pane: &str) -> &'static [(&'static str, &'static str)] {
     }
 }
 
+/// The panes of [`pane_keys`]; the last stands for all others.
+const KEY_PANES: [&str; 5] = ["viewport", "editor", "sidebar", "inspector", ""];
+/// Before each hint, between two hints and between the pieces of one.
+const HINT_SPACE: f32 = 6.0;
+const HINT_GAP: f32 = 4.0;
+const HINT_PIECE_GAP: f32 = 3.0;
+
+/// The key hints of `pane` in a right-to-left row.
+fn key_hints(ui: &mut Ui, pane: &str) {
+    // right to left: draw the hints reversed so they read left to right
+    for (k, what) in pane_keys(pane).iter().rev() {
+        ui.add_space(HINT_SPACE);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = HINT_PIECE_GAP;
+            key_hint(ui, k, what);
+        });
+    }
+}
+
+/// The width that the key hints of `pane` take at the right end of the bar.
+fn hints_width(ui: &Ui, pane: &str) -> f32 {
+    let one = |(k, what): &(&str, &str)| {
+        HINT_SPACE + key_hint_width(ui, k, what, HINT_PIECE_GAP) + HINT_GAP
+    };
+    pane_keys(pane).iter().map(one).sum()
+}
+
 /// The focused pane: the pane under the pointer, else the pane chosen with F6.
 pub fn focused_pane(ctx: &egui::Context, app: &AppState) -> String {
     let hover = ctx.pointer_hover_pos();
@@ -217,6 +250,13 @@ impl Panel for StatusBarPanel {
             if issues_button(ui, &issue_text, issues).clicked() {
                 cx.ext.insert(IssuesRequested);
             }
+            if let Some(debug) = &mut cx.app.debug
+                && text_button(ui, "debug", DEBUG_LABEL, t.text_secondary, DEBUG_TIP)
+                    .hit(ui, DEBUG_LABEL, HitRole::Button)
+                    .clicked()
+            {
+                debug.window_open = true;
+            }
             let tool = format!("Tool: {}", cx.app.ui.tool.label());
             ui.label(TextRole::Caption.rich(&tool).color(t.text_secondary));
             for n in &notices {
@@ -225,15 +265,17 @@ impl Panel for StatusBarPanel {
                     .hit(ui, n, HitRole::Label);
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.spacing_mut().item_spacing.x = 4.0;
-                // right to left: draw the hints reversed so they read left to right
-                for (k, what) in pane_keys(&pane).iter().rev() {
-                    ui.add_space(6.0);
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 3.0;
-                        key_hint(ui, k, what);
-                    });
-                }
+                ui.spacing_mut().item_spacing.x = HINT_GAP;
+                let right = ui.max_rect().right();
+                key_hints(ui, &pane);
+                // the space between the texts and the widest keys of all panes, so the squares
+                // do not move when the pointer goes to another pane
+                let widest = KEY_PANES.map(|p| hints_width(ui, p)).into_iter();
+                let mut free = ui.available_rect_before_wrap();
+                free.max.x = free.max.x.min(right - widest.fold(0.0, f32::max));
+                let moving = !cx.host.no_animations && ui.style().animation_time > 0.0;
+                let now = moving.then(|| cx.app.clock());
+                squares::draw_in_status(ui, cx.ext.get_or_default::<FrameSquares>(), free, now);
             });
         });
         cx.ext.get_or_default::<ScriptProbes>().set(
@@ -293,11 +335,24 @@ impl Panel for TutorialInbox {
     fn ui(&mut self, _ui: &mut Ui, _cx: &mut AppCtx<'_>) {}
 }
 
-/// "Issues N" as a button (A11): text in the 18 px row, with a click target the bar's full
-/// height so it stays at least the minimum target; opens the Issues popover.
+/// "Issues N" as a button (A11); opens the Issues popover.
 fn issues_button(ui: &mut Ui, text: &str, count: usize) -> egui::Response {
     let t = tokens(ui.ctx());
     let color = if count > 0 { t.warn } else { t.text_secondary };
+    let tip = "Show the issues of the preview";
+    let r = text_button(ui, "issues", text, color, tip);
+    HitRegistry::register(
+        ui.ctx(),
+        terrane_ui_kit::hit::HitEntry::from_response(ISSUES_LABEL, HitRole::Button, &r)
+            .with_value(count.to_string()),
+    );
+    r
+}
+
+/// A button of text in the 18 px row, with a click target the bar's full height so it stays at
+/// least the minimum target.
+fn text_button(ui: &mut Ui, id: &str, text: &str, color: Color32, tip: &str) -> egui::Response {
+    let t = tokens(ui.ctx());
     let galley = ui
         .painter()
         .layout_no_wrap(text.to_string(), TextRole::Caption.font(), color);
@@ -307,7 +362,7 @@ fn issues_button(ui: &mut Ui, text: &str, count: usize) -> egui::Response {
         rect.center(),
         egui::vec2(size.x.max(metrics::MIN_TARGET), metrics::MIN_TARGET),
     );
-    let r = ui.interact(target, ui.scope_id().with("issues"), Sense::click());
+    let r = ui.interact(target, ui.scope_id().with(id), Sense::click());
     if r.hovered() {
         let radius = CornerRadius::same(metrics::RADIUS_CONTROL);
         ui.painter().rect_filled(rect, radius, t.row_hover);
@@ -315,13 +370,7 @@ fn issues_button(ui: &mut Ui, text: &str, count: usize) -> egui::Response {
     focus_ring(ui, rect, &r);
     let at = egui::pos2(rect.left() + 4.0, rect.center().y - galley.size().y * 0.5);
     ui.painter().galley(at, galley, color);
-    let r = tooltip(r, "Show the issues of the preview", None);
-    HitRegistry::register(
-        ui.ctx(),
-        terrane_ui_kit::hit::HitEntry::from_response(ISSUES_LABEL, HitRole::Button, &r)
-            .with_value(count.to_string()),
-    );
-    r.accessible_name(text)
+    tooltip(r, tip, None).accessible_name(text)
 }
 
 /// The compute chip: icon and text in the 18 px row of the status bar. Its click target spans
@@ -364,6 +413,28 @@ fn chip_button(ui: &mut Ui, text: &str, warn: bool) -> egui::Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_width_of_the_hints_is_the_width_they_take() {
+        let ctx = egui::Context::default();
+        let mut seen = 0;
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            for pane in KEY_PANES {
+                let layout = Layout::right_to_left(Align::Center);
+                ui.allocate_ui_with_layout(egui::vec2(1500.0, 20.0), layout, |ui| {
+                    ui.spacing_mut().item_spacing.x = HINT_GAP;
+                    let right = ui.max_rect().right();
+                    key_hints(ui, pane);
+                    let took = right - ui.available_rect_before_wrap().right();
+                    let width = hints_width(ui, pane);
+                    assert!((took - width).abs() < 1.0, "{pane}: {took} {width}");
+                    seen += 1;
+                });
+            }
+        });
+        out.textures_delta.clear();
+        assert!(seen >= KEY_PANES.len());
+    }
 
     #[test]
     fn texts_and_keys() {

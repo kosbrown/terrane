@@ -7,9 +7,9 @@
 # Planet / Material Tile (colour on the sphere). Runs in tier A and tier B through
 # tests/ui/_harness/run.sh.
 {"caption": "Open Canyon from the Templates tab", "seconds": 2}
-{"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 10}
+{"wait": {"until": {"label": "About Terrane", "role": "popover"}}, "timeout": 10}
 {"key": "Escape"}
-{"wait": {"until": {"target": {"label": "Welcome to Terrane", "role": "sheet"}, "exists": false}}, "timeout": 10}
+{"wait": {"until": {"target": {"label": "About Terrane", "role": "popover"}, "exists": false}}, "timeout": 10}
 {"click": {"label": "Templates", "role": "tab"}}
 {"wait": {"until": {"state": "/ui/sidebar_tab", "eq": "templates"}}, "timeout": 5}
 {"click": {"label": "Canyon", "role": "thumbnail"}, "count": 2}

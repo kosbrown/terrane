@@ -180,3 +180,47 @@ fn only_the_outputs_of_the_build_count() {
     g.nodes.get_mut(&last).unwrap().bypass = true;
     assert!(plan(exec.engine(), &GraphSnapshot::new(g, 0)).is_ok());
 }
+
+/// In the preview, a Key that is only half typed gives a notice and an empty mask. The files of a
+/// build would be wrong, so it does not start, whatever output of the node it uses.
+#[test]
+fn a_mask_split_with_a_wrong_key_is_refused_before_the_build() {
+    let exec = executor();
+    let refused = |key: &str, port: &str, used: bool, bypass: bool| -> Option<String> {
+        let mut g = GraphDoc::new();
+        let ground = g.add_node(NodeDoc::new("landform.landform"));
+        let snow = g.add_node(NodeDoc::new("aeolian.snow_cover"));
+        let mut split = NodeDoc::new("life.mask_split");
+        split.bypass = bypass;
+        split.params.set("key", ParamValue::Text(key.into()));
+        let split = g.add_node(split);
+        let out = g.add_node(NodeDoc::new("basic.output"));
+        g.nodes
+            .get_mut(&out)
+            .unwrap()
+            .params
+            .set("port", ParamValue::Enum("mask".into()));
+        wire(&mut g, (ground, "height"), (snow, "height"), 0);
+        wire(&mut g, (snow, "masks"), (split, "masks"), 0);
+        if used {
+            wire(&mut g, (split, port), (out, "mask"), 0);
+        } else {
+            wire(&mut g, (snow, "snow"), (out, "mask"), 0);
+        }
+        match plan(exec.engine(), &GraphSnapshot::new(g, 0)) {
+            Err(e @ PlanError::Node { .. }) => Some(e.to_string()),
+            Err(e) => panic!("{e}"),
+            Ok(_) => None,
+        }
+    };
+    for key in ["user", "user.", "user.species.", "Bad"] {
+        let text = format!("Mask Split: `{key}` is not a mask key (a fixed key or user.<name>)");
+        for port in ["selected", "snow"] {
+            assert_eq!(refused(key, port, true, false), Some(text.clone()));
+        }
+        assert_eq!(refused(key, "selected", false, false), None, "not used");
+    }
+    for key in ["", "  ", "snow", " snow ", "user.species.pine"] {
+        assert_eq!(refused(key, "selected", true, false), None, "`{key}`");
+    }
+}

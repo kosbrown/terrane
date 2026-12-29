@@ -388,7 +388,7 @@ pub fn plan_add(
         ));
     }
     let id = NodeId(g.next_id);
-    let mut node = NodeDoc::new(spec.type_id);
+    let mut node = NodeDoc::fresh(spec);
     node.pos = new_pos(g, stack, at);
     let mut p = plan(format!("Add {}", spec.label));
     p.ops.push(GraphOp::AddNode { id, node });

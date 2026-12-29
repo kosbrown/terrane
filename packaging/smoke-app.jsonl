@@ -1,6 +1,9 @@
-# D1 package smoke test: the packaged app opens, shows the Welcome sheet with the template
-# thumbnails (read from the package's assets folder), opens the Dune Field template, evaluates
-# the Wind Sand node in the 3D view and takes two screenshots. Run by packaging/test-clean.sh.
+# D1 package smoke test: the packaged app opens with About Terrane, shows the Welcome sheet (Help >
+# Welcome) with the template thumbnails (read from the package's assets folder), opens the Dune Field template, evaluates
+# the Wind Sand node in the 3D view and takes three screenshots. Run by packaging/test-clean.sh.
+{"wait": {"until": {"label": "About Terrane", "role": "popover"}}, "timeout": 60}
+{"screenshot": "start.png"}
+{"action": "help.welcome"}
 {"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 60}
 {"wait": {"frames": 10}, "comment": "the sheet settles (it animates in) before a click"}
 {"wait": {"idle": true}, "timeout": 60}

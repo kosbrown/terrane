@@ -8,7 +8,7 @@
 # Run: tests/ui/_harness/run.sh tests/ui/update_check.jsonl (tiers A and B).
 {"action": "file.open_path", "args": {"path": "${fixtures}/trial-landscape.terrane"}}
 {"wait": {"until": {"state": "/doc/nodes", "eq": 10}}, "timeout": 30}
-{"wait": {"until": {"state": "/panels/welcome/open", "eq": false}}, "timeout": 10}
+{"wait": {"until": {"state": "/panels/help/about", "eq": false}}, "timeout": 10}
 {"wait": {"frames": 10}}
 {"assert": {"all": [{"state": "/panels/update/busy", "eq": false}, {"state": "/panels/update/shown", "eq": null}, {"state": "/panels/update/at_start", "eq": true}]}}
 {"caption": "Help > Check for updates offers the newer version", "seconds": 2}

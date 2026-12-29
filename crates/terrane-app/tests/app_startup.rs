@@ -1,7 +1,7 @@
 //! M1 gaps r1 b2: the start-up flags of plan 4 "Automation" on the real binary (offscreen host,
 //! lavapipe): `--fixtures` with a FILE from the fixtures folder, `--config-dir` (the prefs are
 //! written there), `--preview-res` (saved with them), `--log-json` (every line of ours is JSON),
-//! `--template` (a template document opens, the Welcome sheet does not), and the errors of a
+//! `--template` (a template document opens, the About window does not), and the errors of a
 //! bad `--template` (exit 2).
 
 use std::path::Path;
@@ -116,7 +116,7 @@ fn fixtures_config_dir_preview_res_and_json_logs() {
 }
 
 #[test]
-fn a_template_opens_without_the_welcome_sheet() {
+fn a_template_opens_without_the_about_window() {
     let d = tempfile::tempdir().unwrap();
     let assets = d.path().join("assets");
     std::fs::create_dir_all(assets.join("templates")).unwrap();
@@ -144,16 +144,16 @@ fn a_template_opens_without_the_welcome_sheet() {
     let title = dump["title"].as_str().unwrap_or_default();
     assert!(title.contains("Canyon"), "{title}");
     assert!(
-        !labels(&dump).iter().any(|l| l == "New terrain"),
-        "no Welcome sheet: {:?}",
+        !labels(&dump).iter().any(|l| l == "Check for updates"),
+        "no About window: {:?}",
         labels(&dump)
     );
-    // without a template the Welcome sheet opens on the empty document
+    // without a template the About window shows over the empty document
     let out = app(&common, d.path(), Some(&assets));
     let dump: Value = serde_json::from_slice(&out.stdout).expect("UI dump");
     assert!(
-        labels(&dump).iter().any(|l| l == "New terrain"),
-        "Welcome sheet: {:?}",
+        labels(&dump).iter().any(|l| l == "Check for updates"),
+        "About window: {:?}",
         labels(&dump)
     );
     // a missing or not installed template is an error before any window opens
@@ -176,5 +176,77 @@ fn a_template_opens_without_the_welcome_sheet() {
             "{name}: {}",
             String::from_utf8_lossy(&out.stderr)
         );
+    }
+}
+
+/// A crash leaves a record without debug mode, and changes nothing else.
+#[test]
+fn a_crash_writes_a_clean_crash_file() {
+    let d = tempfile::tempdir().unwrap();
+    let out = app(
+        &["/home/anna/Big Lake.terrane", "--simulate-crash"],
+        d.path(),
+        None,
+    );
+    assert_eq!(out.status.code(), Some(101), "as without the record");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("panicked at"), "{stderr}");
+    assert!(stderr.contains("Simulated crash"), "{stderr}");
+    let logs = d.path().join("state/terrane/logs");
+    let text = std::fs::read_to_string(logs.join("crash.log")).unwrap();
+    assert!(text.starts_with(&format!("Terrane {}\n", env!("CARGO_PKG_VERSION"))));
+    assert!(text.contains("Panic: Simulated crash"), "{text}");
+    assert!(
+        text.contains("Place: crates/terrane-app/src/main.rs:"),
+        "{text}"
+    );
+    assert!(text.contains("Thread: main"), "{text}");
+    for private in ["anna", "Lake", "/home/"] {
+        assert!(!text.contains(private), "{private} in {text}");
+    }
+    assert!(!logs.join("terrane.log").exists(), "debug mode is off");
+}
+
+/// The app catches some panics and goes on: a run without a crash leaves no file.
+#[test]
+fn a_normal_run_leaves_no_log_folder() {
+    let d = tempfile::tempdir().unwrap();
+    let out = app(&["--offscreen", "--frames", "2"], d.path(), None);
+    assert!(out.status.success());
+    assert!(!d.path().join("state/terrane/logs").exists());
+}
+
+/// `--debug` and `TERRANE_DEBUG=1` are for one run: they write the log and not the pref.
+#[test]
+fn debug_mode_for_one_run_writes_a_log_and_no_pref() {
+    for by_flag in [true, false] {
+        let d = tempfile::tempdir().unwrap();
+        let cfg = d.path().join("cfg");
+        let cfg_s = cfg.to_string_lossy().into_owned();
+        // --template saves the prefs; the loss of the device goes to the log
+        let mut args = vec!["--template", "Blank", "--offscreen", "--config-dir", &cfg_s];
+        args.extend(["--frames", "12", "--simulate-device-loss", "4"]);
+        args.extend(by_flag.then_some("--debug"));
+        let mut c = Command::new(env!("CARGO_BIN_EXE_terrane-app"));
+        c.args(&args)
+            .env("XDG_STATE_HOME", d.path().join("state"))
+            .env("XDG_CONFIG_HOME", d.path().join("xdg-config"));
+        if !by_flag {
+            c.env("TERRANE_DEBUG", "1");
+        }
+        let out = c.output().expect("run terrane-app");
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let log = d.path().join("state/terrane/logs/terrane.log");
+        let log = std::fs::read_to_string(log).unwrap();
+        for part in ["Display adapter: ", "display device lost"] {
+            assert!(log.contains(part), "{part} in {log}");
+        }
+        let prefs = std::fs::read_to_string(cfg.join("prefs.json")).unwrap_or_default();
+        assert!(!prefs.contains("\"debug_mode\": true"), "{prefs}");
+        assert!(!prefs.contains("\"debug_mode\":true"), "{prefs}");
     }
 }

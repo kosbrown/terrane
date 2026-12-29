@@ -1976,3 +1976,44 @@ fn river_widths(bare: &Field, with: &Field, flow: &Field, dir: &Field) -> Vec<(f
         .map(|(s, n)| (if n > 0 { s / n as f64 } else { 0.0 }, n))
         .collect()
 }
+
+/// Rill Lines: by pixel, the depth follows the pixel size. In metres it changes much less, and on
+/// pixels of 4 m both are the same bits. "By pixel" is the node of version 1.1.3.
+#[test]
+fn rill_depth_in_metres_depends_less_on_the_pixel_size() {
+    let depth = |choice: Option<&str>, px: f64| {
+        let set: Vec<_> = (choice.iter())
+            .map(|c| ("depth", ParamValue::Enum((*c).into())))
+            .collect();
+        let (doc, src, id) = graph("erosion.rill_lines", &set);
+        let n = (1024.0 / px) as u32;
+        let at = (3072.0 / px) as i64;
+        let r = Region::on_grid(px, at, at, n, n);
+        let before = eval_on(&doc, src, "height", r, 1024, None);
+        let after = eval_on(&doc, id, "height", r, 1024, None);
+        let (cut, _) = sums(&before, &after);
+        let mean = cut / f64::from(n * n);
+        println!(
+            "{choice:?} {px} m: mean {mean} m, {:?} {:?}",
+            before.min_max(0),
+            after.min_max(0)
+        );
+        (after, mean)
+    };
+    let ratio = |c: &str| depth(Some(c), 8.0).1 / depth(Some(c), 2.0).1;
+    let (pixel, metres) = (ratio("pixel"), ratio("metres"));
+    println!("mean depth at 8 m over 2 m pixels: by pixel {pixel:.2}, in metres {metres:.2}");
+    assert!(pixel > 3.0, "{pixel}");
+    assert!(metres > 0.8 && metres < 0.7 * pixel, "{metres}");
+    assert!(depth(None, 8.0).0.bits_eq(&depth(Some("pixel"), 8.0).0));
+    assert!(
+        depth(Some("pixel"), 4.0)
+            .0
+            .bits_eq(&depth(Some("metres"), 4.0).0)
+    );
+    assert!(
+        !depth(Some("pixel"), 8.0)
+            .0
+            .bits_eq(&depth(Some("metres"), 8.0).0)
+    );
+}

@@ -6,31 +6,13 @@
 //! and set once by `main` before anything is logged.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+
+use terrane_app_core::debug::log::{Level, json_line, now};
 
 static JSON: AtomicBool = AtomicBool::new(false);
 
 /// The target name in every line.
 pub const TARGET: &str = "terrane-app";
-
-/// Severity of a line.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Level {
-    Info,
-    Warn,
-    Error,
-}
-
-impl Level {
-    /// The JSON name.
-    pub const fn name(self) -> &'static str {
-        match self {
-            Level::Info => "info",
-            Level::Warn => "warn",
-            Level::Error => "error",
-        }
-    }
-}
 
 /// Turn JSON lines on or off (`--log-json`).
 pub fn set_json(on: bool) {
@@ -45,27 +27,15 @@ pub fn json() -> bool {
 /// One line in the given format (`ts` in Unix seconds; only JSON lines carry it).
 pub fn format_line(json: bool, level: Level, msg: &str, ts: f64) -> String {
     if json {
-        serde_json::json!({
-            "ts": ts,
-            "level": level.name(),
-            "target": TARGET,
-            "msg": msg,
-        })
-        .to_string()
+        json_line(level, TARGET, msg, ts)
     } else {
         format!("{TARGET}: {msg}")
     }
 }
 
-fn now() -> f64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs_f64())
-        .unwrap_or(0.0)
-}
-
-/// Write one line to stderr.
+/// Write one line to stderr, and to the log file while debug mode is on.
 pub fn line(level: Level, msg: &str) {
+    terrane_app_core::debug::log::line(level, TARGET, || msg.to_string());
     eprintln!("{}", format_line(json(), level, msg, now()));
 }
 

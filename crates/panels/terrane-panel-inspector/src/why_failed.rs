@@ -7,31 +7,22 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use egui::{Align, Layout, Ui, vec2};
+use egui::Ui;
 use serde_json::{Value, json};
-use terrane_app_core::action::Action;
 use terrane_app_core::engine_bridge::Issue;
-use terrane_app_core::failure::{self, Explanation, FixAction};
+use terrane_app_core::failure::{COPIED, COPY, Explanation, TITLE};
 use terrane_app_core::panel::AppCtx;
 use terrane_core::graph::NodeId;
 use terrane_core::registry::Registry;
-use terrane_ui_kit::fonts::TextRole;
-use terrane_ui_kit::hit::{HitEntry, HitRegistry, HitRole};
 use terrane_ui_kit::icons::Icon;
 use terrane_ui_kit::theme::controls::{Button, ButtonKind};
-use terrane_ui_kit::theme::tokens;
 use terrane_ui_kit::tokens::Status;
 use terrane_ui_kit::widgets::banner::Banner;
 use terrane_ui_kit::widgets::disclosure::Disclosure;
+use terrane_ui_kit::widgets::labelled_text::labelled_text;
 
 use crate::model::banner_for;
 
-/// Name of the section.
-pub const TITLE: &str = "Why it failed";
-/// Label of the copy button.
-pub const COPY: &str = "Copy details";
-/// Toast after a copy.
-pub const COPIED: &str = "Details copied.";
 /// Width of the column with the row labels, points ("How to fix" fits).
 const LABEL_WIDTH: f32 = 66.0;
 
@@ -63,38 +54,20 @@ pub(crate) fn banner_ui(
     if banner.show(ui).action
         && let Some((_, fix)) = b.fix
     {
-        run_fix(cx, id, fix);
+        cx.app.run_fix(id, fix);
     }
     if let Some(e) = &b.failure {
-        section_ui(ui, cx, &reg, id, e, probe);
+        section_ui(ui, cx, id, e, probe);
     }
     true
 }
 
-fn run_fix(cx: &mut AppCtx<'_>, id: NodeId, fix: FixAction) {
-    match fix {
-        FixAction::ResetParams => {
-            cx.app.queue(Action::Select(vec![id]));
-            cx.app.queue(Action::ResetParams);
-        }
-        FixAction::Select(n) => cx.app.queue(Action::Select(vec![n])),
-        FixAction::Retry => cx.app.schedule_preview(false),
-    }
-}
-
 /// The section "Why it failed" (closed at first).
-fn section_ui(
-    ui: &mut Ui,
-    cx: &mut AppCtx<'_>,
-    reg: &Registry,
-    id: NodeId,
-    e: &Explanation,
-    probe: &mut Value,
-) {
+fn section_ui(ui: &mut Ui, cx: &mut AppCtx<'_>, id: NodeId, e: &Explanation, probe: &mut Value) {
     let rows = e.rows();
     let shown = Disclosure::new(TITLE).default_open(false).show(ui, |ui| {
         for (label, text) in &rows {
-            row_ui(ui, label, text);
+            labelled_text(ui, LABEL_WIDTH, label, text);
         }
         ui.add_space(4.0);
         ui.add(Button::new(COPY).icon(Icon::Copy).dense(true))
@@ -112,38 +85,8 @@ fn section_ui(
         // "12 s ago" goes on.
         ui.ctx().request_repaint_after(Duration::from_secs(1));
     }
-    if copied
-        && let Some(text) =
-            failure::details(&cx.app.doc.project.graph, reg, cx.app.bridge.statuses(), id)
-    {
+    if copied && let Some(text) = cx.app.failure_details(id) {
         ui.ctx().copy_text(text);
         cx.app.toast(Status::Ok, COPIED);
     }
-}
-
-/// One answer: its label at the left, the text (which the pointer can select) at the right.
-fn row_ui(ui: &mut Ui, label: &str, text: &str) {
-    let t = tokens(ui.ctx());
-    ui.horizontal_top(|ui| {
-        ui.allocate_ui_with_layout(
-            vec2(LABEL_WIDTH, 0.0),
-            Layout::left_to_right(Align::Min),
-            |ui| {
-                ui.set_min_width(LABEL_WIDTH);
-                ui.add(
-                    egui::Label::new(TextRole::Caption.rich(label).color(t.text_secondary))
-                        .selectable(false),
-                );
-            },
-        );
-        let r = ui.add(
-            egui::Label::new(TextRole::Label.rich(text).color(t.text))
-                .wrap()
-                .selectable(true),
-        );
-        HitRegistry::register(
-            ui.ctx(),
-            HitEntry::from_response(label, HitRole::Label, &r).with_value(text),
-        );
-    });
 }

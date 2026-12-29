@@ -1,7 +1,9 @@
 //! The Help menu's windows (plan 4): the **Node guide** (Help > Node guide, F1 on a selected
 //! node, and the links "Open in Node Guide" of the inspector and the Nodes tab) and **About
-//! Terrane** (version, **Check for updates**, and the licences of the bundled fonts and icons). Help > Keyboard shortcuts
-//! opens Settings on its Shortcuts page.
+//! Terrane** (version, **Check for updates**, and the licences of the bundled fonts and icons).
+//! About also shows at start, in the middle of the window, when the app has no document
+//! (`terrane_panel_sidebar::about_start`). Help > Keyboard shortcuts opens Settings on its
+//! Shortcuts page.
 //!
 //! The Node guide (Guide 2, design `docs/dev/guide2/design.md` part D) has a searchable list of
 //! every registered node under the function groups of the Nodes tab, with the same search, search
@@ -25,6 +27,7 @@ use terrane_app_core::state::AppState;
 use terrane_core::graph::{NodeDoc, NodeId};
 use terrane_core::params::Params;
 use terrane_core::spec::NodeSpec;
+use terrane_panel_sidebar::about_start::AboutStart;
 pub use terrane_panel_sidebar::guide_page::ALL_SETTINGS;
 use terrane_panel_sidebar::guide_page::{
     GAP, NodePage, PageAsk, ROW_PADDING, block, body, caption_text, chain_row, follow_focus,
@@ -87,6 +90,8 @@ const BUNDLED: [(&str, &str); 3] = [
 pub struct HelpPanel {
     reference_open: bool,
     about_open: bool,
+    /// The open About window is the one of the start.
+    about_start: bool,
     query: String,
     /// The filters with their button and chips.
     bar: FilterBar,
@@ -153,6 +158,8 @@ impl HelpPanel {
             pane: "node_reference",
             width: REFERENCE_WIDTH,
             max_height: MAX_HEIGHT,
+            close_on_escape: true,
+            centred: false,
         };
         let mut ask = None;
         let r = window.show(ctx, |ui| ask = self.reference_body(ui, app));
@@ -264,18 +271,32 @@ impl HelpPanel {
         ask
     }
 
+    /// Open and close About with the start of the app.
+    fn follow_start(&mut self, cx: &AppCtx<'_>) {
+        let start = cx.ext.get::<AboutStart>().is_some_and(AboutStart::is_open);
+        if start != self.about_start {
+            self.about_start = start;
+            self.about_open = start;
+        }
+    }
+
     /// The About window; true when its Check for updates button was pressed.
-    fn about_window(&mut self, ctx: &Context) -> bool {
+    fn about_window(&mut self, ctx: &Context, cx: &mut AppCtx<'_>) -> bool {
         let window = DialogWindow {
             title: ABOUT_TITLE,
             pane: "about",
             width: ABOUT_WIDTH,
             max_height: MAX_HEIGHT,
+            close_on_escape: true,
+            centred: self.about_start,
         };
         let mut check = false;
         let r = window.show(ctx, |ui| check = about_body(ui));
         if r.closed {
             self.about_open = false;
+            if std::mem::take(&mut self.about_start) {
+                cx.ext.get_or_default::<AboutStart>().close_by_user();
+            }
         }
         check
     }
@@ -295,13 +316,14 @@ impl Panel for HelpPanel {
     fn ui(&mut self, _ui: &mut Ui, _cx: &mut AppCtx<'_>) {}
 
     fn tick(&mut self, ctx: &Context, cx: &mut AppCtx<'_>) {
+        self.follow_start(cx);
         self.take_actions(cx);
         if self.reference_open
             && let Some(a) = self.reference_window(ctx, cx.app)
         {
             cx.app.queue(a);
         }
-        if self.about_open && self.about_window(ctx) {
+        if self.about_open && self.about_window(ctx, cx) {
             cx.app.queue(Action::CheckUpdates);
         }
         let example = self

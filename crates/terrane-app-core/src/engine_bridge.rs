@@ -60,6 +60,7 @@ use terrane_ui_kit::tokens::Status;
 
 use crate::ctx::ComputeHandles;
 use crate::failure::{self, FailureInfo};
+use crate::squares::{NodeSquare, PreviewSquares};
 use crate::state::document::Document;
 use crate::state::prefs::{PerfPrefs, PreviewPrefs};
 use crate::view_pair::{self, ViewPair};
@@ -380,6 +381,21 @@ pub fn node_signature(g: &GraphDoc, id: NodeId) -> u64 {
     h.finish()
 }
 
+/// Most runs of a node whose warnings are kept.
+const WARNING_RUNS: usize = 32;
+
+/// What the warnings of a run belong to: the [`node_signature`] and the world, because a node
+/// can warn about the world (an image that the world stretches).
+fn warning_key(signature: u64, world: &WorldInfo) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    signature.hash(&mut h);
+    serde_json::to_string(world)
+        .unwrap_or_default()
+        .hash(&mut h);
+    h.finish()
+}
+
 /// Port id of a water depth output (plan 2.2, standard output names).
 pub const WATER_DEPTH_PORT: &str = "water_depth";
 
@@ -460,9 +476,11 @@ pub struct EngineBridge {
     types: BTreeMap<NodeId, String>,
     /// What each node of the current request computes: [`node_signature`].
     signatures: BTreeMap<NodeId, u64>,
-    /// The run-time warnings (`ctx.warn`) of each node's last run, with the signature they
-    /// belong to: a cached result does not run the node again, so its warnings come from here.
-    node_warnings: BTreeMap<NodeId, (u64, Vec<String>)>,
+    /// The run-time warnings (`ctx.warn`) of the last runs of each node, with the
+    /// [`warning_key`] they belong to: a cached result does not run the node again, so its
+    /// warnings come from here. Undo can bring back an older result, so there is more than one
+    /// run (at most [`WARNING_RUNS`]); runs without a warning are not kept.
+    node_warnings: BTreeMap<NodeId, Vec<(u64, Vec<String>)>>,
     latest: Option<PreviewResult>,
     /// View > Water is on (HA1).
     water_wanted: bool,
@@ -487,6 +505,7 @@ pub struct EngineBridge {
     revisions: ResourceRevisions,
     engine_builds: u32,
     preview_ms: Option<f64>,
+    squares: PreviewSquares,
 }
 
 impl std::fmt::Debug for EngineBridge {
@@ -553,6 +572,7 @@ impl EngineBridge {
             revisions: ResourceRevisions::default(),
             engine_builds: 0,
             preview_ms: None,
+            squares: PreviewSquares::default(),
         }
     }
 
@@ -719,6 +739,7 @@ impl EngineBridge {
         self.engine_threads = t;
         self.engine_builds += 1;
         self.in_flight = None;
+        self.squares.cancel();
     }
 
     fn ensure_session(&mut self) -> bool {
@@ -760,6 +781,9 @@ impl EngineBridge {
     ) -> Option<u64> {
         let g = &doc.project.graph;
         self.refresh_issues(g);
+        // first, so that an old failure goes also when there is nothing to show
+        self.status.retain(|id, _| g.nodes.contains_key(id));
+        self.drop_old_failures(g);
         let viewed = target
             .filter(|t| g.nodes.contains_key(&t.node))
             .or_else(|| default_target(g, &self.registry))?;
@@ -782,7 +806,6 @@ impl EngineBridge {
             up.insert(c.node);
         }
         self.signatures = up.iter().map(|n| (*n, node_signature(g, *n))).collect();
-        self.drop_old_failures(g);
         for (id, s) in self.status.iter_mut() {
             if up.contains(id) {
                 s.state = NodeState::Computing;
@@ -813,7 +836,9 @@ impl EngineBridge {
         self.in_flight = Some(generation);
         let generation = self.gen_base + generation;
         self.gen_issued = self.gen_issued.max(generation);
-        self.started = Some(Instant::now());
+        let now = Instant::now();
+        self.started = Some(now);
+        self.squares.request(now);
         self.last_target = Some(target);
         self.request_revision = doc.revision();
         Some(generation)
@@ -868,7 +893,7 @@ impl EngineBridge {
     /// kernel's parameter check).
     fn plan_backends(&mut self, doc: &Document, opts: &EvalOpts) {
         let res = opts.world.preview_res(self.preview.res_cap);
-        let region = opts.world.grid_region(res);
+        let region = opts.world.preview_region(res);
         let snap = BackendSnapshot::take(opts.compute.as_ref(), JobSize::new(region.w, region.h));
         let g = &doc.project.graph;
         self.status.retain(|id, _| g.nodes.contains_key(id));
@@ -1018,6 +1043,9 @@ impl EngineBridge {
                 self.apply_request_error(&error, res);
                 self.settle();
             }
+            PreviewEvent::Progress { res, progress, .. } => {
+                self.squares.rung(Instant::now(), res, progress);
+            }
             PreviewEvent::Notice { text, .. } => self.toasts.push((Status::Info, text)),
             PreviewEvent::Finished { .. } => {
                 self.settle();
@@ -1028,6 +1056,7 @@ impl EngineBridge {
     /// The request ended, with or without a failure: no node computes any more.
     fn settle(&mut self) {
         self.in_flight = None;
+        self.squares.end(Instant::now());
         // Upstream nodes the plan did not need (a skipped Wire Point, Send or Receive, an
         // input a Switch does not pick; HL14) never report, and a request that failed as a
         // whole reports no node.
@@ -1127,7 +1156,7 @@ impl EngineBridge {
     /// Where the failed tile `r` of a tiled rung starts, in pixels of the preview. `None` for a
     /// direct rung and for a step on the whole terrain.
     fn tile_start(&self, r: &Region, res: u32) -> Option<[i64; 2]> {
-        let whole = self.request_world.grid_region(res);
+        let whole = self.request_world.preview_region(res);
         if res <= DIRECT_MAX_PX || whole.px <= 0.0 || r.rect().size().x >= whole.rect().size().x {
             return None;
         }
@@ -1206,22 +1235,27 @@ impl EngineBridge {
             let Some(sig) = self.signatures.get(id).copied() else {
                 continue;
             };
+            let key = warning_key(sig, &self.request_world);
             match st {
                 NodeStatus::Done => {
-                    let ws = r
+                    let ws: Vec<String> = r
                         .warnings
                         .iter()
                         .filter(|(n, _)| n == id)
                         .map(|(_, w)| w.clone())
                         .collect();
-                    self.node_warnings.insert(*id, (sig, ws));
+                    let runs = self.node_warnings.entry(*id).or_default();
+                    runs.retain(|(k, _)| *k != key);
+                    if !ws.is_empty() {
+                        runs.push((key, ws));
+                        let old = runs.len().saturating_sub(WARNING_RUNS);
+                        runs.drain(..old);
+                    }
                 }
                 NodeStatus::Cached => {
-                    let ws = match self.node_warnings.get(id) {
-                        Some((s, ws)) if *s == sig => ws.clone(),
-                        _ => Vec::new(),
-                    };
-                    for w in ws {
+                    let runs = self.node_warnings.get(id);
+                    let run = runs.and_then(|r| r.iter().find(|(k, _)| *k == key));
+                    for w in run.map(|(_, ws)| ws.clone()).unwrap_or_default() {
                         self.push_issue(Some(*id), Status::Warning, w, false);
                     }
                 }
@@ -1483,6 +1517,32 @@ impl EngineBridge {
         self.in_flight.is_none()
     }
 
+    /// The nodes that the running preview calculates, for the squares: `None` when there is
+    /// nothing to show (see [`crate::squares`]) and while a build runs (its line at the edge of
+    /// the 3D view shows the build). `linger`: see [`PreviewSquares::at`].
+    pub fn node_squares(&mut self, now: Instant, linger: bool) -> Option<Vec<NodeSquare>> {
+        if self.build_running {
+            return None;
+        }
+        let (registry, types) = (&self.registry, &self.types);
+        let category = |id: &NodeId| {
+            let spec = registry.spec(types.get(id)?)?;
+            Some(spec.category)
+        };
+        let nodes = self.squares.at(now, linger)?.states();
+        Some(
+            nodes
+                .map(|(id, run)| (run, category(&id).unwrap_or_default()))
+                .collect(),
+        )
+    }
+
+    /// Whether results wait that [`EngineBridge::poll`] did not take yet.
+    pub fn has_waiting_results(&self) -> bool {
+        let session = self.session.as_ref();
+        session.is_some_and(|s| !s.events().is_empty())
+    }
+
     /// Milliseconds from the request to its latest rung (the status bar's preview time).
     pub fn preview_ms(&self) -> Option<f64> {
         self.preview_ms
@@ -1496,6 +1556,11 @@ impl EngineBridge {
     /// Toasts to show, taken once.
     pub fn take_toasts(&mut self) -> Vec<(Status, String)> {
         std::mem::take(&mut self.toasts)
+    }
+
+    /// The most memory that nodes and the cache may use, bytes.
+    pub fn memory_limit(&self) -> u64 {
+        self.budget.limit()
     }
 
     /// The Issues entries: graph problems, node errors and warnings of the last request, and
@@ -1527,6 +1592,7 @@ impl EngineBridge {
             s.cancel();
         }
         self.in_flight = None;
+        self.squares.cancel();
         // The cancelled request's nodes will not report: they are no longer computing.
         for s in self.status.values_mut() {
             if s.state == NodeState::Computing {
@@ -2227,6 +2293,19 @@ mod tests {
     }
 
     #[test]
+    fn a_failure_goes_when_there_is_nothing_to_show() {
+        let mut p = failing();
+        let out = p.colour_out;
+        view(&mut p, out, "color");
+        assert!(p.bridge.wait_idle(WAIT));
+        assert!(failure(&p.bridge, p.colorize).is_some());
+        let mut empty = p.doc.clone();
+        empty.project.graph = GraphDoc::new();
+        assert_eq!(p.bridge.request_preview(&empty, None, false), None);
+        assert_eq!(p.bridge.node_status(p.colorize), None);
+    }
+
+    #[test]
     fn a_failure_is_kept_while_true_and_gone_after_the_repair() {
         let mut p = failing();
         let (colorize, out) = (p.colorize, p.colour_out);
@@ -2573,6 +2652,48 @@ mod tests {
             node_signature(&moved.project.graph, n),
             "moving a card is not a change"
         );
+    }
+
+    /// A notice about the world goes and comes back with the world, also when Undo brings back
+    /// a result from the cache.
+    #[test]
+    fn a_notice_about_the_world_follows_the_world() {
+        use terrane_core::params::ParamValue;
+        let dir = tempfile::tempdir().expect("tmp");
+        let png = dir.path().join("square.png");
+        let file = std::fs::File::create(&png).expect("file");
+        terrane_core::io::image_out::write_png_gray8(file, 4, 4, &[128; 16]).expect("png");
+        let mut r = Registry::new();
+        terrane_nodes::register_all(&mut r);
+        let mut b = EngineBridge::new(Arc::new(r));
+        let mut d = Document::new("t");
+        let mut node = NodeDoc::new("import.import");
+        let path = png.display().to_string();
+        node.params.set("file", ParamValue::FilePath(path));
+        let n = d.project.graph.add_node(node);
+        let target = Some(PortRef::new(n, "height"));
+        let square = d.project.world.clone();
+        let mut wide = square.clone();
+        wide.rect.max.y = wide.rect.min.y + wide.rect.size().y / 2.0;
+        let mut seen = Vec::new();
+        for world in [&square, &wide, &square, &wide] {
+            d.project.world = world.clone();
+            b.request_preview(&d, target.clone(), false);
+            assert!(b.wait_idle(WAIT));
+            let issues = b.issues();
+            let stretched = issues
+                .iter()
+                .any(|i| i.text == crate::import::STRETCHED_NOTICE);
+            seen.push((b.node_status(n).map(|s| s.state.clone()), stretched));
+        }
+        let (done, cached) = (Some(NodeState::Done), Some(NodeState::Cached));
+        let want = [
+            (done.clone(), false),
+            (done, true),
+            (cached.clone(), false),
+            (cached, true),
+        ];
+        assert_eq!(seen, want);
     }
 
     #[test]

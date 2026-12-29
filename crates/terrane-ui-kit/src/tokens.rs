@@ -132,8 +132,8 @@ pub struct Tokens {
     pub dot_grid: Color32,
     /// Modal backdrop (`--scrim`, premultiplied).
     pub scrim: Color32,
-    /// Fill of the bars that float over the 3D view: the viewport toolbar strip and the camera
-    /// gizmo (`--viewport-bar`, translucent; egui has no backdrop blur).
+    /// Fill of the camera gizmo that floats over the 3D view (`--viewport-bar`, translucent;
+    /// egui has no backdrop blur).
     pub viewport_bar: Color32,
 }
 
@@ -530,6 +530,25 @@ pub enum Category {
 }
 
 impl Category {
+    /// The category of a pack's category string (`None` for others, such as the trial pack's
+    /// `trial`).
+    pub fn of_pack(cat: &str) -> Option<Category> {
+        // case-insensitive: packs write "Weather", "Compose", ...
+        Some(match cat.trim().to_ascii_lowercase().as_str() {
+            "landform" => Category::Landform,
+            "erosion" => Category::Erosion,
+            "water" => Category::Water,
+            "snow" | "sand" | "aeolian" | "ice" | "weather" | "snow_sand" => Category::SnowSand,
+            "rock" => Category::Rock,
+            "route" | "path" => Category::RoutePath,
+            "color" | "colour" => Category::Color,
+            "life" => Category::Life,
+            "mask" => Category::Mask,
+            "output" => Category::Output,
+            _ => return None,
+        })
+    }
+
     /// All categories.
     pub const ALL: [Category; 10] = [
         Category::Landform,

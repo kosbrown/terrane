@@ -12,7 +12,8 @@ mod common;
 
 use serde_json::Value;
 use terrane_climate::{
-    Geometry, OceanClimate, Settings, Surface, Wind, World, ocean::depth_m, run_year_with_ocean,
+    Geometry, MountainAir, OceanClimate, Settings, Surface, Wind, World, ocean::depth_m,
+    run_year_with_ocean,
 };
 
 /// Largest allowed difference of the table rows, in their own unit (degC, %, mm, m/s, hPa, m).
@@ -53,6 +54,8 @@ fn case(name: &str) -> (World, Geometry, Settings, Value) {
         wind: Wind::Auto,
         prevailing_strength: 1.0,
         seed: c["seed"].as_u64().unwrap() as u32,
+        // the rule of the JavaScript model
+        mountain_air: MountainAir::AllLifted,
     };
     (world, geometry, settings, c)
 }

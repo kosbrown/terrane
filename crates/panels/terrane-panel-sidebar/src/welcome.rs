@@ -2,9 +2,9 @@
 //! the "Take the tutorial" card, the templates of `docs/names.md`, Open file, Import heightmap
 //! and New terrain (Enter).
 //!
-//! It opens at start when the app has no document (no file argument, nothing loaded) and from
-//! Help > Welcome. It closes by itself as soon as another document becomes the open one (a file
-//! argument, a script, a drop), so it never stands in front of a document.
+//! It opens from Help > Welcome (at start the About Terrane window shows, see
+//! [`crate::about_start`]). It closes by itself as soon as another document becomes the open one
+//! (a script, a drop), so it never stands in front of a document.
 
 use std::path::PathBuf;
 
@@ -29,8 +29,6 @@ use crate::util::{RowSpec, caption, note, row};
 
 /// The sheet's title (its HitRegistry label).
 pub const TITLE: &str = "Welcome to Terrane";
-/// Prefs key (`prefs.extra`) that turns the sheet at start off.
-pub const PREF_AT_START: &str = "welcome_at_start";
 /// Size of a template card in the sheet.
 pub const CARD: Vec2 = Vec2::new(112.0, 100.0);
 /// Title of the tutorial card (its HitRegistry label).
@@ -56,13 +54,6 @@ fn doc_key(app: &AppState) -> DocKey {
     }
 }
 
-/// True when the app starts without a document: no path, no nodes, no changes, and the user has
-/// not turned the sheet off.
-pub fn show_at_start(app: &AppState) -> bool {
-    let off = app.prefs.extra.get(PREF_AT_START).and_then(|v| v.as_bool()) == Some(false);
-    !off && app.doc.path.is_none() && app.doc.project.graph.nodes.is_empty() && !app.doc.is_dirty()
-}
-
 /// How the sheet closed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Closed {
@@ -76,7 +67,6 @@ pub enum Closed {
 #[derive(Debug, Default)]
 pub struct Welcome {
     open: bool,
-    started: bool,
     key: Option<DocKey>,
     template: usize,
     recent: Option<usize>,
@@ -104,24 +94,7 @@ impl Welcome {
     /// Open the sheet (Help > Welcome).
     pub fn open(&mut self, app: &AppState) {
         self.open = true;
-        self.started = true;
         self.key = Some(doc_key(app));
-    }
-
-    /// First frame: open when the app has no document.
-    pub fn start(&mut self, app: &AppState) {
-        if !self.started {
-            self.started = true;
-            if show_at_start(app) {
-                self.open(app);
-            }
-        }
-    }
-
-    /// Count the start as handled without opening the sheet (the command line chose a
-    /// document, e.g. `--template`; see [`crate::splash::Splash::welcome`]).
-    pub fn skip_start(&mut self) {
-        self.started = true;
     }
 
     /// Close because another document became the open one; returns true if it closed.
@@ -135,7 +108,6 @@ impl Welcome {
 
     /// Show the sheet; returns how it closed this frame.
     pub fn ui(&mut self, ctx: &Context, cx: &mut AppCtx<'_>) -> Option<Closed> {
-        self.start(cx.app);
         if self.follow_document(cx.app) {
             return Some(Closed::Replaced);
         }
@@ -346,31 +318,17 @@ mod tests {
     use terrane_core::graph::NodeDoc;
 
     #[test]
-    fn it_opens_at_start_only_without_a_document() {
+    fn it_opens_from_the_menu_and_closes_when_a_document_opens() {
         let mut app = AppState::default();
-        assert!(show_at_start(&app));
         let mut w = Welcome::default();
-        w.start(&app);
+        assert!(!w.is_open(), "not at start");
+        w.open(&app);
         assert!(w.is_open());
+        assert_eq!(w.template(), 0);
         assert!(!w.follow_document(&app));
         // a document replaces the empty one: the sheet closes by itself
         app.doc.project.graph.add_node(NodeDoc::new("x"));
         assert!(w.follow_document(&app));
         assert!(!w.is_open());
-        // started once: a later empty document does not reopen it
-        let mut app2 = AppState::default();
-        w.start(&app2);
-        assert!(!w.is_open());
-        w.open(&app2);
-        assert!(w.is_open());
-        assert_eq!(w.template(), 0);
-        // turned off in the prefs
-        app2.prefs
-            .extra
-            .insert(PREF_AT_START.into(), serde_json::Value::Bool(false));
-        assert!(!show_at_start(&app2));
-        let mut w2 = Welcome::default();
-        w2.start(&app2);
-        assert!(!w2.is_open());
     }
 }

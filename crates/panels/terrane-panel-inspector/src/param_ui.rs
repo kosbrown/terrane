@@ -248,7 +248,8 @@ pub fn param_row(
             Some("Reset") => {
                 out = Some(Change {
                     param: spec.id.to_string(),
-                    value: None,
+                    // as in a new node; no stored value is the default
+                    value: spec.start.map(ParamValue::from),
                     extra: Vec::new(),
                     drag: false,
                 });

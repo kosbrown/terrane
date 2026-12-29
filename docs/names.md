@@ -275,7 +275,7 @@ The **label** is what you see in the app. The **type id** is the fixed internal 
 | Editor views | Graph, Stack | approved |
 | Sidebar tabs | Nodes, Templates, Colors, Outline | approved |
 | Inspector tabs | Node, Build, View | approved |
-| Sheets and overlays | Welcome, Variations, Render, Reference overlay | approved |
+| Sheets and overlays | Welcome (from Help > Welcome; at start the About Terrane window shows, asked for by the owner on 2026-12-29), Variations, Render, Reference overlay | approved |
 | Build profiles | Draft 1K, Preview 4K, Final 8K, Large 16K, Huge 64K, World 256K, Region x4 | approved |
 | Compute settings | Auto, CPU only, GPU preferred, Auto after benchmark | approved |
 | Build profile settings (A9, Build tab) | On GPU failure: Default, Recompute, Stop; Area: Whole terrain, Region | approved |
@@ -375,7 +375,7 @@ The user decided to keep the six approved labels that another free terrain tool 
 | Guide 2 lessons (new) | lesson titles Build a terrain from scratch (`from-scratch`) and How nodes work (`how-nodes-work`); their summaries "Make a terrain from an empty graph.", "Add nodes, connect them, add erosion, water and color, and build it.", "Learn how ports, wires, masks and seeds work.", "Learn what the preview and the build do."; step titles of lesson 4 Start an empty document, Add a Landform node, View the Landform, Change the kind, Add a Noise node, Make the hills lower, Add a Layer Stack node, Connect the Landform, Connect the Noise, View the layers, Add water erosion, Add rock slides, Add water, Raise the sea, Add color, Use natural colors, Color the water, Connect the water depth, Mark the height for the build, Mark the color for the build, View the result, Show the water, Save your terrain, Build the terrain; step titles of lesson 5 Open a template, Inputs and outputs, Kinds of data, Follow the data, One output, many wires, Read a mask, Use a mask, Change a seed, Viewed node and Output, Preview and build, Only changed nodes run, Read the help of a node; step button Do it for me (runs `graph.insert` or `graph.connect_types`); hidden action `graph.connect_types` (keys `from`, `to`, `add_to`) and its refusals "There is no <node> node.", "These ports need a Convert node.", "This wire makes a loop.", "The node type is not installed.", "The node type has no such port."; tutorial condition kinds `edge_added` (keys `from`, `to`, each with `type` and `port`) and `param_is` (keys `type`, `param`, `value`); lesson target key `port` (`in:<id>`, `out:<id>`) next to `node_type`; Welcome caption "Five lessons, about n min." (was "Three short lessons, about n min."); the end of the Output warning when another input of the Output has a wire: " Below Write in the inspector, click <port>." | Guide 2 (lessons) | approved |
 | Map lessons (new) | Maps (group of the Tutorials window); lesson titles Make a topographic map (`topographic-map`), Make a 3D picture (`3d-picture`), Make a weather map (`weather-map`), Make a life and civilization map (`life-and-civilization`) and their summaries; parts of the lesson card "Nodes in this graph (<n>)", "Not in this graph"; words Needed, Optional, "Other choice: <node>"; buttons Try without it, Use it again, "Replace with <node>" (the first two are also undo steps); words above the graph cards Optional, Other choice; In map types (Node guide); tutorial condition kind `bypass_is` (keys `key`, `on`); optional `key` in the conditions `node_selected`, `node_viewed`, `param_changed`, `param_is` and in the target `node_type`; document setting `guide.graph` (keys `map`, `nodes`, `wires`); data files `assets/guide/map_types.json`, `assets/guide/map_notes.json` | Map lessons | approved |
 | Generate heightmap kinds (new) | Six kinds after Island, with ids: Uniform (`uniform`), Continent (`continent`), Archipelago (`archipelago`), Atoll (`atoll`), World map (`world`; the label is not "World", which the app uses for the world settings), Equirectangular (`equirectangular`); their captions "Even relief over all of the world, with edges that join with no seam.", "A large land with mountains and lowlands, in the sea.", "Many islands of different sizes in the sea.", "A ring of low islands around a shallow lagoon, in a deep sea.", "Continents and islands in oceans, with east and west edges that join.", "A planet map in longitude and latitude, with east and west edges that join."; node notes "Even relief. Period sets the size of the hills, Amplitude their height.", "Joins the edges, so copies of the terrain fit side by side.", "The sea floor around the continent.", "The continent. Size and Height shape it; Seed gives another coast.", "The mountains of the continent. They stay on the land.", "The islands: the high points of the noise are above the sea.", "Lifts the middle, so the islands come together there.", "Keeps most islands low and makes the high ones into mountains.", "The deep sea floor.", "The reef ring. The curve makes the rim and the lagoon; Height puts the rim near the sea.", "The continents and oceans.", "Joins the edges, so the map wraps from east to west.", "Makes the coasts, the shelf and the mountains from the noise.", "Noise on a sphere: the map wraps and the poles are right."; the sheet's note "Use a world twice as wide as it is deep for true shapes."; probe keys `tiles` and `aspect_note` of `/panels/generate`. Change to the approved row "Generate heightmap command (new)": the Kind segmented control becomes a grid of tiles (kit Thumbnail, a picture of each kind), with the same Kind label | Generate kinds (owner request "add to the heightmap generator the next types") | approved |
-| Workspace layout (new) | Viewport toolbar, Camera gizmo, Node library, Properties (the panel title of the inspector; the tabs Node, Build and View stay), Sun (menu of the viewport toolbar; the word of the View tab section), Mini map, Maximize viewport, Maximize graph, Show graph panel, Reset layout, All (filter pill), In graph, Open in Node Guide, Changed, "+<n> inputs, +<n> outputs"; reused: Favourites, Recent, Frame All, Render..., Display mode, Lit, Layers, Ortho, Persp, NW, N, NE, W, Top, E, SW, S, SE; action ids `view.graph_panel`, `view.maximize_viewport`, `view.maximize_graph`, `view.minimap`, `view.reset_layout` (shortcuts Ctrl+Alt+G, Ctrl+Alt+V, Ctrl+Alt+E, Ctrl+Alt+M, Ctrl+Alt+0); prefs key `ui.layout` (keys `version`, `library` with `width` and `state` open, rail or hidden, `properties` with `width` and `visible`, `graph` with `height_frac` and `visible`, `maximized` viewport or graph, `minimap`) | Workspace layout (spec section 11; owner reply "Approve layout", 2026-12-24) | approved |
+| Workspace layout (new) | Viewport toolbar (a fixed bar above the 3D picture), Camera gizmo, Node library, Properties (the panel title of the inspector; the tabs Node, Build and View stay), Sun (menu of the viewport toolbar; the word of the View tab section), Mini map, Maximize viewport, Maximize graph, Show graph panel, Reset layout, All (filter pill), In graph, Open in Node Guide, Changed, "+<n> inputs, +<n> outputs"; reused: Favourites, Recent, Frame All, Render..., Display mode, Lit, Layers, Ortho, Persp, NW, N, NE, W, Top, E, SW, S, SE; action ids `view.graph_panel`, `view.maximize_viewport`, `view.maximize_graph`, `view.minimap`, `view.reset_layout` (shortcuts Ctrl+Alt+G, Ctrl+Alt+V, Ctrl+Alt+E, Ctrl+Alt+M, Ctrl+Alt+0); prefs key `ui.layout` (keys `version`, `library` with `width` and `state` open, rail or hidden, `properties` with `width` and `visible`, `graph` with `height_frac` and `visible`, `maximized` viewport or graph, `minimap`) | Workspace layout (spec section 11; owner reply "Approve layout", 2026-12-24) | approved |
 | Workspace layout help texts (new) | command palette lines "Show or hide the node graph below the 3D view.", "Let the 3D view fill the centre, or restore the sizes.", "Let the node graph fill the centre, or restore the sizes.", "Show or hide the mini map of the node graph.", "Default panel sizes, with every panel shown."; AccessKit name of the document name in the menu bar "<name>, unsaved changes"; probe `/ui/layout` (keys `library`, `library_width`, `properties_width`, `graph_height`, `graph_visible`, `maximized`, `minimap`, `sheet`, `forced`, `saved`) | Workspace layout L1-L3; owner reply "Approve texts", 2026-12-25 | approved |
 | Workspace layout cards and graph header (new) | card status word "Done" (was "OK"; the word of the Tutorials captions); the singular forms of the folded row "+1 input", "+1 output" (and "+<n> inputs" or "+<n> outputs" alone when the other side has none); status bar notice "New nodes have no card preview, because the graph has more than 40 nodes."; graph header buttons Tidy layout, Frame All, Mini map, Maximize graph (reused words; the button of `graph.tidy` uses the action title Tidy layout; each hover text is the label with the key caps Ctrl L, F, Ctrl Alt M, Ctrl Alt E); the AccessKit button of the folded row has the row text and the state expanded or not; probe keys `/panels/graph/open` (the cards with an open folded row), `/panels/graph/minimap`, `/panels/graph/legend` (`header` or `canvas`); HitRegistry values `open`, `folded` (disclosure role of the folded row) and "<n> cards" (thumbnail role of the mini map) | Workspace layout L5-L6; owner reply "approve" and "Both", 2026-12-26 | approved |
 | Workspace layout library and properties (new) | Nodes tab: note of the Favourites pill with no favourites "No favourites yet. Click the star of a node to add it."; note of the Recent pill with no recent nodes "No recent nodes yet. Nodes you add appear here."; the pills All, Favourites and Recent are segments (HitRegistry role segment, selected state; AccessKit radio buttons) and a search looks only inside the chosen pill; the caption "Search" over the search field goes away; a node row shows its pack (the part of the type id before the dot, for example "erosion") at the right, or the tag "In graph"; the help card ends with the link "Open in Node Guide" and the key cap F1 (F1 in the search field or over the card opens the Node guide on the highlighted node), in place of its "?" button. Node tab: the link "Open in Node Guide" under the first two sentences of the help text, in place of the "?" button of the header (the hover text of both links stays "Node guide for <node>"); the full help text is the hover text of the two sentences and is no longer at the end of the tab; the toggle "Card preview" beside Presets (the word of the card menu item; one undo step "Card preview"); "Last run" and its time move to the line of the tags; a folded group header that has the name of an optional input without a wire shows "Not connected" when the group starts with a number; kit control Link (AccessKit role link, HitRegistry role button); probe keys `/panels/sidebar/nodes/filter` (`all`, `favourites`, `recent`), `/panels/sidebar/nodes/in_graph`, `/panels/inspector/help`, `/panels/inspector/card_preview`, `/panels/inspector/groups` (`name`, `open`, `trailing`) | Workspace layout L7-L8; owner reply "approve" and "Both", 2026-12-26 | approved |
@@ -535,8 +535,10 @@ menu label in lower case with hyphens; its start is enough (`map:3d`). Action id
 ## Words for a failed node
 
 The user approved these words on 2026-12-27 ("Approve words and plan"). The texts are in
-`crates/terrane-app-core/src/failure.rs`. The card line, the pop-up and the action
-`graph.failure` come with the change of the node card.
+`crates/terrane-app-core/src/failure.rs`. The card line and the pop-up are in
+`crates/panels/terrane-panel-graph/src/canvas/why.rs`. The action `graph.failure` is also in the
+Graph menu, because the command palette lists the items of the menus. Probe key
+`/panels/graph/failure` (`node`, `rows`, `fix`).
 
 | Name | Where | Status |
 |---|---|---|
@@ -588,6 +590,39 @@ The user approved the first two texts on 2026-12-28 ("Approve all for v1.1.3").
 | "Preserve volume lifts the ground by <n> m. Much material goes into the sea." | Notice of Hydraulic Erosion; the second sentence only when the ground reaches the sea level | approved |
 | "Skirt has no effect when Mask has a wire." | Notice of Output | approved |
 | "Index asks for wire <n> of More, which is empty; wire <m> is used" | Notice of Switch, as the notice for an index after the last wire | approved |
+
+## Words of version 1.1.4
+
+The user approved these words on 2026-12-29 ("Approve all words"). The words for a failed node,
+for a dragged wire and for the debug mode have their own sections.
+
+| Text | Where | Status |
+|---|---|---|
+| Deepest cut | Setting of River Channel; new nodes start with 30 m, a missing value is 0 | approved |
+| "The river follows the ground and does not cut deeper than this, except where a guide crosses a high rim. 0 is the river of older projects." | Help of Deepest cut | approved |
+| "The guide crosses a rim. The river cuts <n> m deeper than Deepest cut." | Notice of River Channel | approved |
+| The Node Guide page of River Channel: the lines for Meander steps, Migration rate, Cutoffs, Graded profile, Deepest cut, the Water and Oxbows outputs, "Look for" and "Do not use it", and the note of its example | `docs/nodes/water.md`, `assets/examples` | approved |
+| Rill depth: By pixel, In metres | Setting of Rill Lines; new nodes start with In metres, a missing value is By pixel | approved |
+| "By pixel: large pixels give deeper rills. In metres: the depth changes much less with the pixel size, so a preview is nearer to the build." | Help of Rill depth | approved |
+| "The world has another shape than this image, so the image is stretched." | Notice of Import | approved |
+| Fit inside world | Button of that notice; the choice of the setting Fit | approved |
+| "No mask has the name <name>. Selected is empty." | Notice of Mask Split | approved |
+| "The button adds a new Path node and connects it to Route." | Node Guide: Assist route of Route Grade | approved |
+| The lines of the debug report, the log and the crash file, for example "Memory: 733 MB now" | `crates/terrane-app-core/src/debug/` | approved |
+
+The text of the progress squares of a preview (`crates/terrane-app-core/src/squares.rs`) was
+approved with the final sketch of the squares:
+
+| Text | Where | Status |
+|---|---|---|
+| "`<n>` of `<m>` nodes" (always "nodes") | Beside the squares while a preview calculates: finished nodes and all nodes that this preview runs | approved |
+| Calculation progress | Setting in Settings > Appearance: the place of the squares | approved |
+| Graph bar / Status bar | Choices of Calculation progress; Graph bar is the default | approved |
+| "Where the squares of the nodes show while a preview calculates." | Note under the setting | approved |
+
+The words of the setting are constants of `ProgressPlace` in
+`crates/terrane-app-core/src/state/prefs.rs`. The probe `/panels/settings` has `progress_place`
+(`graph_bar` or `status_bar`).
 
 ## Missing nodes
 
@@ -648,3 +683,31 @@ The user approved these words on 2026-12-28 ("Approve all for v1.1.3"). The rule
 
 New probe `/panels/graph/combine`: `bar` (`combine`, `replace` or null: the choice that is
 present under the card), `node` (the card that has the bar) and `label` (the lines at the pointer).
+
+## Debug mode
+
+The user approved these words with the plan of version 1.1.4. The texts are in
+`crates/panels/terrane-panel-shell/src/debug.rs` and `crates/terrane-app-core/src/debug/`.
+
+| Name | Where | Status |
+|---|---|---|
+| Debug mode; `help.debug_mode`; `ui.debug_mode` | Help menu item with a check mark, command palette; action id; pref | approved |
+| "Show times, memory and errors, and write a log file." | Help text of Debug mode | approved |
+| Debug; `debug` | Title of the window, button in the status bar; panel, pane and probe | approved |
+| "Open the Debug window." | Tooltip of the button in the status bar | approved |
+| Frame time: Last, Median, Slowest 10 % | Section and its rows | approved |
+| Slowest nodes: Last preview, "No node has run yet." | Section, its row, its text without data | approved |
+| Cache: Size, Entries, Hits, Removed (Misses is approved too, but has no use: nothing counts them) | Section and its rows | approved |
+| Memory: Now, Highest, Limit for nodes | Section and its rows | approved |
+| GPU: Display adapter, Compute adapter, Driver, GPU memory, Jobs, Device losses | Section and its rows | approved |
+| Last errors, "No errors." | Section, its text without errors | approved |
+| Copy report, Save report..., Show log folder | Buttons | approved |
+| "Private names are removed. Read the report before you send it." | Line above the buttons | approved |
+| "Report copied.", "Saved <file>.", "Cannot save the report: <reason>", "Cannot write the log file: <reason>" | Toasts; the last one one time for each run | approved |
+| Save report, Text files, Save | Title, file type and button of the file dialog | approved |
+| "Turn debug mode on for this run."; `--debug`; `TERRANE_DEBUG=1` | Help of the flag; the flag; the variable | approved |
+| "Read this report before you send it: Terrane removes the private names that it knows, but one can remain." | First line of the report | approved |
+| `<path>`, `<removed>` | In place of personal data in the log and the report | approved |
+| `terrane.log`, `terrane.1.log`, `crash.log`, `terrane-debug-report.txt` | File names | approved |
+
+Probe `/panels/debug`: `on`, `open`, `log_path_set`, `errors` (how many) and `slowest_node_type`.

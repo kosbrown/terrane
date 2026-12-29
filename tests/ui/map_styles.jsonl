@@ -7,7 +7,7 @@
 # Format); Cancel closes it. Light and dark screenshots of each style from the top.
 # Runs in tier A and tier B through tests/ui/_harness/run.sh.
 {"caption": "Make an island", "seconds": 2}
-{"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 10}
+{"wait": {"until": {"label": "About Terrane", "role": "popover"}}, "timeout": 10}
 {"key": "Escape"}
 {"action": "file.generate_heightmap", "args": {"kind": "island", "seed": 3}}
 {"wait": {"until": {"all": [{"state": "/panels/generate/last/outcome", "eq": "new"}, {"state": "/panels/generate/last/kind", "eq": "island"}]}}, "timeout": 30}

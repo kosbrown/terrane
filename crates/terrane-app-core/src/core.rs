@@ -26,6 +26,7 @@ use terrane_core::project::format::{Project, autosave_dir, autosave_path};
 use terrane_ui_kit::fonts::TextRole;
 use terrane_ui_kit::hit::{HitEntry, HitExt, HitRegistry, HitRole};
 use terrane_ui_kit::icons::Icon;
+use terrane_ui_kit::press::click_pending;
 use terrane_ui_kit::theme::controls::{self, Button, IconButton, key_cap};
 use terrane_ui_kit::theme::{Theme, ThemeSettings, tokens};
 use terrane_ui_kit::tokens::{Status, Tokens, metrics};
@@ -45,6 +46,7 @@ use crate::native_dialog::{self, DialogStage, NativeAnswer};
 use crate::panel::{
     AppCtx, Extensions, FileDialogs, Panel, PanelId, PlaceholderPanel, Slot, ToastEvents,
 };
+use crate::squares::{self, FrameSquares};
 use crate::state::prefs::UiPrefs;
 use crate::state::{AppState, FileRequest};
 
@@ -365,6 +367,7 @@ impl AppCore {
 
     /// One frame of the whole app into the root `ui`.
     pub fn ui(&mut self, ui: &mut Ui, gpu: &GpuHandles) {
+        let start = self.app.debug.is_some().then(std::time::Instant::now);
         let ctx = ui.ctx().clone();
         HitRegistry::begin_pass(&ctx);
         self.begin_frame_a1(&ctx, gpu);
@@ -407,6 +410,7 @@ impl AppCore {
                     })
                 });
         }
+        self.frame_squares(&ctx);
         let r = egui::Panel::bottom("terrane-statusbar")
             .exact_size(layout::STATUS_BAR_H)
             .resizable(false)
@@ -427,8 +431,29 @@ impl AppCore {
             ctx.request_repaint();
         }
         self.ext.insert(ToastEvents(events));
+        terrane_ui_kit::escape::end_pass(&ctx);
         self.typing_last_frame = ctx.egui_wants_keyboard_input();
         self.text_field_last_frame = ctx.text_edit_focused();
+        if let Some(start) = start {
+            let ms = start.elapsed().as_secs_f64() * 1e3;
+            self.app.debug_frame(self.toasts.items(), gpu, ms);
+        }
+    }
+
+    /// The squares of a running preview for this frame, before the first bar that can show them.
+    fn frame_squares(&mut self, ctx: &egui::Context) {
+        // a script and a dump see the state as it is
+        let linger = !self.host.no_animations && !self.host.accesskit;
+        let squares = self
+            .app
+            .bridge
+            .node_squares(std::time::Instant::now(), linger);
+        if squares.is_some() {
+            // the squares move, and they can stay a moment after the preview
+            ctx.request_repaint_after(std::time::Duration::from_millis(33));
+        }
+        self.ext
+            .insert(FrameSquares(squares, self.app.prefs.ui.progress_place));
     }
 
     /// The library (or its rail), the properties panel and the centre (viewport above the
@@ -537,6 +562,10 @@ impl AppCore {
                         .frame(editor_frame)
                         .show(ui, |ui| self.slot_ui(ui, Slot::Editor, gpu, true));
                     register_pane(&ctx, Slot::Editor, r.response.rect);
+                    let moving = !self.host.no_animations && ui.style().animation_time > 0.0;
+                    let now = moving.then(|| self.app.clock());
+                    let frame = self.ext.get_or_default::<FrameSquares>();
+                    squares::draw_over_graph(ui, frame, r.response.rect, now);
                 }
                 (None, _) => {
                     let r = egui::CentralPanel::default()
@@ -793,6 +822,20 @@ impl AppCore {
                                         app: &mut self.app,
                                     };
                                     self.panels[i].header_ui(ui, &mut cx);
+                                    // the space that is left between the tabs and the items
+                                    let free = ui.available_rect_before_wrap();
+                                    let moving =
+                                        !self.host.no_animations && ui.style().animation_time > 0.0;
+                                    let now = moving.then(|| self.app.clock());
+                                    if editor {
+                                        squares::draw_in_bar(
+                                            ui,
+                                            self.ext.get_or_default::<FrameSquares>(),
+                                            free,
+                                            self.app.ui.layout.fit.viewport,
+                                            now,
+                                        );
+                                    }
                                 },
                             );
                         }
@@ -977,10 +1020,9 @@ impl AppCore {
     fn begin_frame_a1(&mut self, ctx: &egui::Context, gpu: &GpuHandles) {
         ctx.options_mut(|o| o.zoom_with_keyboard = false);
         self.app.bridge.set_compute(gpu.compute.as_ref());
-        match self.virtual_clock {
-            Some(t) => self.app.frame_at(t),
-            None => self.app.frame(),
-        }
+        let now = self.virtual_clock;
+        let now = now.unwrap_or_else(|| self.app.wall_clock());
+        self.app.frame_with(now, !click_pending(ctx));
         // the appearance prefs (loaded at start-up, with the command line's `--theme` and
         // `--ui-scale` put in by the host, then changed by the keys and Settings) drive the theme
         // (the saved layout in the same prefs does not count)

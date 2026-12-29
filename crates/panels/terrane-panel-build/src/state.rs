@@ -34,6 +34,7 @@ use terrane_core::graph::{NodeDoc, NodeId};
 use terrane_core::image_size::{ImageSize, stored_width};
 use terrane_core::params::ParamValue;
 use terrane_panel_sidebar::toolbar::{BuildProfileChoice, PROFILES};
+use terrane_ui_kit::press::click_pending;
 use terrane_ui_kit::tokens::Status;
 use terrane_ui_kit::widgets::image_size_field::take_left_behind;
 
@@ -168,8 +169,10 @@ impl BuildState {
         self.follow_image_size(cx);
         self.take_actions(cx);
         self.take_out_dir_choice(cx);
-        self.poll_plan();
-        self.poll_build(cx);
+        if !click_pending(ctx) {
+            self.poll_plan();
+            self.poll_build(cx);
+        }
         self.maybe_replan(cx);
         let busy = self.build.as_ref().is_some_and(BuildRun::running)
             || matches!(self.plan, PlanState::Running(..));

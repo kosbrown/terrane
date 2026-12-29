@@ -24,6 +24,7 @@ use terrane_app_core::dispatch::Forwarded;
 use terrane_app_core::panel::{AppCtx, Panel, PanelId, Slot};
 use terrane_app_core::state::prefs::Prefs;
 use terrane_panel_sidebar::statusbar::SettingsPage;
+use terrane_ui_kit::press::click_pending;
 use terrane_ui_kit::widgets::segmented::Segmented;
 
 use crate::frame::DialogWindow;
@@ -148,6 +149,7 @@ impl SettingsPanel {
             "accent": p.ui.accent,
             "scale": p.ui.scale,
             "add_missing": p.ui.add_missing.label(),
+            "progress_place": p.ui.progress_place.id(),
             "threads": performance::threads_text(p.perf.threads),
             "compute": performance::compute_id(p.perf.compute),
             "low_priority": p.perf.low_priority,
@@ -168,6 +170,8 @@ impl SettingsPanel {
             pane: PANE,
             width: WINDOW_WIDTH,
             max_height: WINDOW_MAX_HEIGHT,
+            close_on_escape: true,
+            centred: false,
         };
         let r = window.show(ctx, |ui| self.body(ui, &mut prefs, cx));
         if prefs != cx.app.prefs {
@@ -194,7 +198,7 @@ impl Panel for SettingsPanel {
 
     fn tick(&mut self, ctx: &Context, cx: &mut AppCtx<'_>) {
         self.take_actions(cx);
-        if self.gpu.poll(cx) {
+        if !click_pending(ctx) && self.gpu.poll(cx) {
             ctx.request_repaint();
         }
         if self.open {

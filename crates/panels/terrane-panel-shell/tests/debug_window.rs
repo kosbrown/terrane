@@ -1,0 +1,183 @@
+//! The Debug window in an app core without a GPU: Save report and Copy report give the same clean
+//! text, through the file dialog of the desktop; an error gives the reason.
+
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use egui::{Context, Event, PointerButton, RawInput, Rect, pos2, vec2};
+use terrane_app_core::action::Action;
+use terrane_app_core::core::{AppCore, shell_panels};
+use terrane_app_core::ctx::{GpuHandles, HostInfo};
+use terrane_app_core::native_dialog::NativeAnswer;
+use terrane_app_core::state::AppState;
+use terrane_core::graph::NodeDoc;
+use terrane_core::registry::Registry;
+use terrane_panel_shell::debug::{COPY, DebugPanel, FOLDER, PANE, SAVE};
+use terrane_ui_kit::hit::HitRegistry;
+
+struct Harness {
+    core: AppCore,
+    ctx: Context,
+    time: f64,
+}
+
+impl Harness {
+    /// Debug mode is on, in a document of Emma.
+    fn new(dir: &Path) -> Self {
+        let mut reg = Registry::new();
+        terrane_nodes::register_all(&mut reg);
+        let mut state = AppState::new(Arc::new(reg))
+            .with_config_dir(Some(dir.join("config")))
+            .with_autosave_dir(dir.join("autosave"));
+        state.log_dir = Some(dir.join("logs"));
+        state.doc.project.name = "Emmas Reich".into();
+        let mut n = NodeDoc::new("landform.landform");
+        n.label = Some("Burg".into());
+        state.doc.project.graph.add_node(n);
+        state.queue(Action::DebugMode);
+        let host = HostInfo {
+            native_dialogs: true,
+            ..HostInfo::default()
+        };
+        let mut panels = terrane_panel_sidebar::with_shell(shell_panels());
+        panels.extend(terrane_panel_shell::panels());
+        panels.retain(|p| p.id().as_str() != PANE);
+        panels.push(Box::new(DebugPanel::with_opener(opener(dir))));
+        let mut core = AppCore::new(panels, host).with_state(state);
+        core.app_mut().prefs.extra.insert(
+            terrane_panel_sidebar::about_start::PREF_AT_START.into(),
+            serde_json::Value::Bool(false),
+        );
+        let mut h = Self {
+            core,
+            ctx: Context::default(),
+            time: 0.0,
+        };
+        (0..4).for_each(|_| drop(h.frame(Vec::new())));
+        h
+    }
+
+    /// One frame; returns the text that was copied.
+    fn frame(&mut self, events: Vec<Event>) -> Option<String> {
+        self.time += 0.1;
+        let raw = RawInput {
+            screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1600.0, 1000.0))),
+            events,
+            time: Some(self.time),
+            ..RawInput::default()
+        };
+        let core = &mut self.core;
+        let mut out = self.ctx.run_ui(raw, |ui| core.ui(ui, &GpuHandles::none()));
+        out.textures_delta.clear();
+        out.platform_output.commands.iter().find_map(|c| match c {
+            egui::OutputCommand::CopyText(t) => Some(t.clone()),
+            _ => None,
+        })
+    }
+
+    fn click(&mut self, label: &str) -> Option<String> {
+        let reg = HitRegistry::frame(&self.ctx);
+        let entries = reg.all_by_label(label);
+        let in_window = entries.iter().find(|e| e.pane.as_deref() == Some(PANE));
+        let pos = in_window.or(entries.first()).expect(label).rect.center();
+        self.frame(vec![Event::PointerMoved(pos)]);
+        let mut copied = None;
+        for pressed in [true, false] {
+            let event = Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            copied = self.frame(vec![event]).or(copied);
+        }
+        copied
+    }
+
+    /// Save the report to `path`; returns the message.
+    fn save(&mut self, path: PathBuf) -> String {
+        self.click(SAVE);
+        self.frame(Vec::new());
+        let request = self.core.take_requests().file_dialog.expect("a dialog");
+        assert_eq!(request.title, "Save report");
+        assert_eq!(request.name, "terrane-debug-report.txt");
+        self.core
+            .file_dialog_answer(request.id, NativeAnswer::Chosen(path));
+        for _ in 0..200 {
+            self.frame(Vec::new());
+            if let Some(t) = self.core.toasts().items().last() {
+                return t.text.clone();
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("no message");
+    }
+}
+
+/// A program in place of the file manager: it writes down the folder that it gets.
+fn opener(dir: &Path) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let program = dir.join("opener");
+    let script = format!("#!/bin/sh\necho \"$@\" >> '{}/opened'\n", dir.display());
+    std::fs::write(&program, script).unwrap();
+    std::fs::set_permissions(&program, PermissionsExt::from_mode(0o700)).unwrap();
+    program
+}
+
+#[test]
+fn show_log_folder_opens_the_folder_of_the_log() {
+    let d = tempfile::tempdir().unwrap();
+    let mut h = Harness::new(d.path());
+    h.click(FOLDER);
+    let mut opened = String::new();
+    for _ in 0..500 {
+        opened = std::fs::read_to_string(d.path().join("opened")).unwrap_or_default();
+        if opened.ends_with('\n') {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let logs = d.path().join("logs");
+    assert_eq!(opened, format!("{}\n", logs.display()), "once");
+    assert!(logs.join("terrane.log").exists());
+}
+
+fn assert_report(text: &str) {
+    assert!(text.contains("landform.landform (node 0)"), "{text}");
+    for name in ["Emma", "Reich", "Burg"] {
+        assert!(!text.contains(name), "{name} in {text}");
+    }
+}
+
+#[test]
+fn the_report_goes_to_the_file_that_the_user_chose() {
+    let d = tempfile::tempdir().unwrap();
+    let mut h = Harness::new(d.path());
+    // without an extension: the file type adds it
+    assert_eq!(
+        h.save(d.path().join("for the team")),
+        "Saved for the team.txt."
+    );
+    assert_report(&std::fs::read_to_string(d.path().join("for the team.txt")).unwrap());
+}
+
+#[test]
+fn the_report_goes_to_the_clipboard() {
+    let d = tempfile::tempdir().unwrap();
+    let mut h = Harness::new(d.path());
+    assert_report(&h.click(COPY).expect("a text"));
+    h.frame(Vec::new());
+    assert_eq!(h.core.toasts().items()[0].text, "Report copied.");
+}
+
+#[test]
+fn a_folder_that_is_not_there_gives_the_reason() {
+    let d = tempfile::tempdir().unwrap();
+    let mut h = Harness::new(d.path());
+    let message = h.save(d.path().join("no folder/a.txt"));
+    assert!(message.starts_with("Cannot save the report: "), "{message}");
+    assert!(!message.contains("os error"), "{message}");
+}

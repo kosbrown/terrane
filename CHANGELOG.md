@@ -4,6 +4,90 @@ All notable changes to Terrane are in this file. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The version numbers follow the rule in
 [docs/dev/versions.md](docs/dev/versions.md).
 
+## 1.1.4 - 2026-12-29
+
+### Added
+
+- **One square for each node while a preview calculates**, in the bar beside the Graph and Stack
+  tabs, with "52 of 131 nodes". Grey waits, blue calculates now, a finished node has the color of
+  its category, and a failed node is red. When the graph is closed or the bar is too narrow, the
+  squares are at the bottom of the 3D view. The line at the edge of the 3D view is now only for a
+  build of files.
+- **Choose where these squares are.** Settings > Appearance > Calculation progress puts them in the
+  graph bar (the start value) or in the status bar at the bottom of the window. When that bar is too
+  narrow, the squares are over the 3D view. While the graph is maximised and hides the 3D view,
+  they are in the graph bar, or over the graph when that bar is too narrow also.
+- **See where a wire fits.** While you drag a wire, each port that takes it has a ring. An input
+  that has a wire has a ring too when both sources can come together. Ports and cards that do not
+  take the wire are weak. A ring on a folded row says that a folded port takes it. A port without
+  a ring that is not weak takes the wire in place of the old one, or through a Convert node.
+- **A failed node says why on its card.** The last line of the card and the picture give the
+  reason in simple words, for example "No Height input", in place of "1 failed" and a text for
+  programmers. The tooltip tells what, where, when and why. Click the reason to open "Why it
+  failed" beside the card: it adds how to fix it, a button that does it, and Copy details, which
+  removes names, folders and file names from the text. It is
+  also in the menu of the card, in the Graph menu and in the command palette. The reason goes at
+  once when you repair the node.
+- **Debug mode** (Help > Debug mode, or `--debug` for one run). A window shows the frame time, the
+  slowest nodes, the cache, the memory, the GPU and the last errors, also after you repaired them.
+  Terrane also writes a log file. Copy report and Save report... make a text that you can read and
+  then send with a problem report. The names, folders and file names that Terrane
+  knows or can recognise are removed from the report and the log. Another private name can stay in
+  an error text, so read the report before you send it. Terrane sends nothing by itself.
+- **A crash leaves a record.** When Terrane stops because of a mistake in the program, it writes
+  `crash.log` in `~/.local/state/terrane/logs/`. The file stays on your computer. Names
+  are removed from it in the same way. When the system stops Terrane at once, for example because
+  the memory is full, there is no file.
+- **Deepest cut** in River Channel: the river follows the ground and cuts only its bed, and hollows
+  on its way become lakes. A new node starts with 30 m. Rivers in your projects stay as they are:
+  0 is the river of older projects. The River Valley template has the new river, and its valley
+  falls from the west to the east.
+- **Rill depth** in Rill Lines: By pixel cuts deeper on large pixels, as before. In metres keeps the
+  depth much more alike in the preview and in the build. A new node starts with In metres. Old
+  projects stay on By pixel.
+- **A notice for a stretched image.** When the world has another shape than an imported image, the
+  Import node says so, and "Fit inside world" keeps the shape of the image in one undo step.
+
+### Changed
+
+- **Terrane starts with About Terrane** in the middle of the window, in place of the Welcome sheet.
+  It shows the version, Check for updates and the licences. It closes when you open a document or
+  add the first node. The first time it closes, the tutorial offer comes. The Welcome sheet is in
+  Help > Welcome, with all its functions. New terrain, open, import and generate are in the File
+  menu, and the templates are in the Templates tab.
+- **The viewport toolbar is a fixed bar of the main window.** It fills the width at the top of the 3D
+  view, with the colour of the other bars and a thin line below. The picture starts below the bar,
+  so the bar covers no terrain. The buttons stay where they were.
+
+### Fixed
+
+- **A click is no longer lost when the preview ends at the same moment.** A result could put a
+  notice or a menu item above the pressed button. The click then did nothing, or it went to the
+  next item. Now a preview result waits until a click is complete, and an open card menu keeps
+  its items in place.
+- **High mountains no longer get far too much rain** in Climate and Weather State. The air now
+  climbs a mountain only as far as its wind can lift it, and the rest goes around. A mountain of
+  2,500 m on the equator gets 4,200 mm in a year at its wettest place, not 18,400 mm, and a steep
+  coast no longer has a bright ring. Projects with one of these nodes give another result where the
+  ground is higher than about 500 m: less rain, less snow and drier rain and snowfall masks. Low
+  ground stays about the same. A build of such a project that an older version started must start
+  again.
+- **A knot of a path keeps a Strength above 1.** The strength is a factor on the height of a Profile
+  Sweep. The fields of the Path tool and of the knot table permitted only 0 to 1, and the Path tool
+  put a higher value back to 1 when you selected the knot. They now permit 0 to 100.
+- The Canopy height of Plant Cover stays at 0 or above when the node has a resolution of its own.
+  Before, it went a little below 0 beside the trees. A build of such a project that an older
+  version started must start again.
+- Import with the Bicubic filter stays between the lowest and the highest value of the image. Before,
+  it went past both sides of a hard edge: a block of 0 and 1,000 m gave -79 to 1,154 m. Old projects
+  change only at these places. A build of such a project that an older version started must start
+  again.
+- Mask Split gives a notice for a Key that is not a mask name, for example while you type it, and
+  leaves Selected empty. Before, it stopped with an error. A build with such a Key does not start.
+- The new Path node of "Assist route" is connected to Route, so the road follows it at once. The
+  wire of the old path goes; the old Path node stays. All of it is one undo step.
+- A very narrow world, for example 262,144 x 16 px, shows in the 3D view.
+
 ## 1.1.3 - 2026-12-29
 
 ### Added

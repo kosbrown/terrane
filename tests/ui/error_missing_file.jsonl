@@ -7,7 +7,7 @@
 {"caption": "Open the import fixture", "seconds": 2}
 {"action": "file.open_path", "args": {"path": "${fixtures}/m2/N09.terrane"}}
 {"wait": {"until": {"state": "/doc/nodes", "eq": 8}}, "timeout": 30}
-{"wait": {"until": {"state": "/panels/welcome/open", "eq": false}}, "timeout": 10}
+{"wait": {"until": {"state": "/panels/help/about", "eq": false}}, "timeout": 10}
 {"wait": {"idle": true}, "timeout": 90}
 {"caption": "A project file that does not exist: a toast, no sheet", "seconds": 2}
 {"action": "file.open_path", "args": {"path": "${out}/no-such-project.terrane"}}

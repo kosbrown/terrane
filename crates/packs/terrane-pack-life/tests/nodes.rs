@@ -568,10 +568,17 @@ fn mask_split_gives_every_fixed_key_depth_and_a_chosen_key() {
     for k in terrane_core::maskset::FIXED_KEYS {
         assert!(b.output_field(k).is_some(), "{k}");
     }
-    let bad = Params::defaults(SPLIT_SPEC.params).with("key", ParamValue::Text("Bad".into()));
-    let mut b = MemBackend::new(&SPLIT_SPEC, r)
-        .with_params(&bad)
-        .unwrap()
-        .input("masks", set);
-    assert!(b.run(&MaskSplit).is_err());
+    // a half-typed name gives a notice; the other outputs stay
+    for half in ["user", "user.", "user.species.", "Bad"] {
+        let p = Params::defaults(SPLIT_SPEC.params).with("key", ParamValue::Text(half.into()));
+        let mut b = MemBackend::new(&SPLIT_SPEC, r)
+            .with_params(&p)
+            .unwrap()
+            .input("masks", set.clone());
+        b.run(&MaskSplit).unwrap();
+        let notice = format!("No mask has the name {half}. Selected is empty.");
+        assert!(b.warnings().contains(&notice), "{half}");
+        assert_eq!(field(&b, "selected").data()[0], 0.0);
+        assert_eq!(field(&b, "snow").data()[0], 0.5);
+    }
 }

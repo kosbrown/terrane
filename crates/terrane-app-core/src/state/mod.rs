@@ -24,12 +24,18 @@ use terrane_core::graph::{Edge, NodeId, PortRef};
 use terrane_core::project::format::{Loaded, ProjectError, SaveReport};
 use terrane_core::registry::Registry;
 use terrane_ui_kit::tokens::Status;
-use terrane_ui_kit::widgets::toast::Toasts;
+use terrane_ui_kit::widgets::toast::{Toast, Toasts};
 
 use crate::action::{Action, MoveMode, PanelAction, Tool};
+use crate::ctx::GpuHandles;
+use crate::debug::DebugState;
+use crate::debug::private::{self, SharedPrivate};
 use crate::dispatch::Outcome;
-use crate::edits::{EditError, Transaction};
-use crate::engine_bridge::{EngineBridge, PreviewResult, default_target, output_of};
+use crate::edits::{Edit, EditError, Transaction};
+use crate::engine_bridge::{
+    EngineBridge, NodeState, NodeStatusInfo, PreviewResult, default_target, output_of,
+};
+use crate::failure::{self, Explanation, FixAction};
 use crate::guide::tour::Closer;
 use crate::layout::{LayoutPrefs, PanelLayout};
 use crate::node_actions::NodeActionJob;
@@ -172,6 +178,9 @@ pub struct UiState {
     pub graph_ports: Vec<(NodeId, String)>,
     /// The word above the card of a node while a map lesson runs: Optional or Other choice.
     pub node_captions: BTreeMap<NodeId, &'static str>,
+    /// Failures of the small pictures on the cards ([`failure::add_card_failure`]), written by
+    /// the graph panel: also of nodes that the main preview does not calculate.
+    pub card_failures: BTreeMap<NodeId, NodeStatusInfo>,
     /// A lesson of the tutorial is running: a new node then gets only its first wire, because
     /// the lesson shows how to connect the others.
     pub lesson_running: bool,
@@ -221,6 +230,7 @@ impl Default for UiState {
             preview_limit: None,
             graph_ports: Vec::new(),
             node_captions: BTreeMap::new(),
+            card_failures: BTreeMap::new(),
             lesson_running: false,
             combined: None,
         }
@@ -375,6 +385,17 @@ pub struct AppState {
     pub last_written: Option<PathBuf>,
     /// The recently dispatched actions.
     pub action_log: ActionLog,
+    /// What must not be in the log file, the crash file or the report. The host sets the list of
+    /// the process ([`crate::debug::private::process`]).
+    pub private: SharedPrivate,
+    /// Debug mode, while it is on.
+    pub debug: Option<Box<DebugState>>,
+    /// The folder for the log file; the host sets it. `None`: debug mode writes no file.
+    pub log_dir: Option<PathBuf>,
+    /// The user knows that the log file cannot be written.
+    log_error_told: bool,
+    /// The document revision whose names are in `private`.
+    private_revision: u64,
     registry: Arc<Registry>,
     queue: Vec<Action>,
     toasts: Vec<(Status, String)>,
@@ -441,6 +462,11 @@ impl AppState {
             action_image: None,
             last_written: None,
             action_log: ActionLog::default(),
+            private: SharedPrivate::default(),
+            debug: None,
+            log_dir: None,
+            log_error_told: false,
+            private_revision: 0,
             registry,
             queue: Vec::new(),
             toasts: Vec::new(),
@@ -603,6 +629,57 @@ impl AppState {
         self.preview_pending = Some(self.preview_pending.unwrap_or(false) || dragging);
     }
 
+    /// Where the failure of node `id` is, if it has one now: in the main preview, else in the
+    /// picture of its card. A node with a result has none.
+    pub(crate) fn failure_source(&self, id: NodeId) -> Option<&BTreeMap<NodeId, NodeStatusInfo>> {
+        let main = self.bridge.statuses();
+        match main.get(&id) {
+            Some(s)
+                if s.failure.is_some()
+                    || matches!(s.state, NodeState::Error(_) | NodeState::Blocked(_)) =>
+            {
+                Some(main)
+            }
+            Some(s) if matches!(s.state, NodeState::Done | NodeState::Cached) => None,
+            _ => Some(&self.ui.card_failures).filter(|c| c.contains_key(&id)),
+        }
+    }
+
+    /// Why node `id` has no result, for its card and for everything that opens from it.
+    pub fn failure_of(&self, id: NodeId) -> Option<Explanation> {
+        let from = self.failure_source(id)?;
+        failure::explain(&self.doc.project.graph, &self.registry, from, id)
+    }
+
+    /// The text of "Copy details" for [`Self::failure_of`], without private names: it goes into a
+    /// problem report. The screen shows the names.
+    pub fn failure_details(&self, id: NodeId) -> Option<String> {
+        let from = self.failure_source(id)?;
+        let clean = |text: &str| private::clean_with(&self.private, text);
+        failure::details(&self.doc.project.graph, &self.registry, from, id, clean)
+    }
+
+    /// Do what the fix button of a failure of node `id` says.
+    pub fn run_fix(&mut self, id: NodeId, fix: FixAction) {
+        match fix {
+            FixAction::ResetParams => {
+                self.queue(Action::Select(vec![id]));
+                self.queue(Action::ResetParams);
+            }
+            FixAction::Select(n) => self.queue(Action::Select(vec![n])),
+            FixAction::Retry => self.schedule_preview(false),
+            FixAction::FitInside => {
+                let fit = Edit::SetParam {
+                    node: id,
+                    param: "fit".into(),
+                    value: Some(terrane_core::params::ParamValue::Enum("contain".into())),
+                };
+                self.history.seal();
+                self.queue(Action::Apply(Transaction::single(fit)));
+            }
+        }
+    }
+
     /// The picture does not show the open document yet, or a node action runs.
     pub fn is_calculating(&self) -> bool {
         self.preview_pending.is_some() || !self.bridge.is_idle() || !self.jobs.is_empty()
@@ -639,6 +716,7 @@ impl AppState {
     /// Replace the document: clears undo, selection, pin and view; schedules a preview.
     pub fn replace_document(&mut self, doc: Document) {
         self.doc = doc;
+        self.note_private();
         self.documents_replaced += 1;
         self.foreign_previews = self.bridge.generation_issued();
         self.history.clear();
@@ -647,6 +725,49 @@ impl AppState {
         self.viewed = None;
         self.action_image = None;
         self.schedule_preview(false);
+    }
+
+    /// Turn debug mode on or off. Off closes the log file.
+    pub fn set_debug(&mut self, on: bool) {
+        if on == self.debug.is_some() {
+            return;
+        }
+        self.debug = None;
+        if !on {
+            return;
+        }
+        let (debug, error) = DebugState::start(self);
+        self.debug = Some(Box::new(debug));
+        if let Some(e) = error
+            && !std::mem::replace(&mut self.log_error_told, true)
+        {
+            let e = e.to_string();
+            let reason = e.split(" (os error").next().unwrap_or(&e);
+            self.toast(
+                Status::Error,
+                format!("Cannot write the log file: {reason}"),
+            );
+        }
+    }
+
+    /// The end of a frame of `ms` milliseconds, for debug mode.
+    pub fn debug_frame(&mut self, toasts: &[Toast], gpu: &GpuHandles, ms: f64) {
+        if let Some(mut d) = self.debug.take() {
+            d.after_frame(self, toasts, gpu, ms);
+            self.debug = Some(d);
+        }
+    }
+
+    /// Remember the names in the document as private. This runs also with debug mode off, after
+    /// each edit and not at the crash: then the document can be half changed, it can be gone
+    /// already, and a name that was changed since is not in it. It takes about 0.3 ms with 1000
+    /// nodes.
+    pub fn note_private(&mut self) {
+        self.private_revision = self.doc.revision();
+        private::with(&self.private, |p| {
+            p.document(&self.doc, &self.registry);
+            self.prefs.recents.iter().for_each(|r| p.path(r));
+        });
     }
 
     /// The latest preview result while it shows the open document: `None` after another document
@@ -672,18 +793,30 @@ impl AppState {
         self.clock
     }
 
+    /// Seconds since the app started.
+    pub(crate) fn wall_clock(&self) -> f64 {
+        self.epoch.elapsed().as_secs_f64()
+    }
+
     /// Once per frame with the wall clock: see [`AppState::frame_at`].
     pub fn frame(&mut self) {
-        let now = self.epoch.elapsed().as_secs_f64();
-        self.frame_at(now);
+        self.frame_at(self.wall_clock());
     }
 
     /// Once per frame, before the panels: preview events, finished node actions and file jobs,
     /// the autosave timer. `now` is the app clock in seconds (the automation's virtual clock).
     pub fn frame_at(&mut self, now: f64) {
+        self.frame_with(now, true);
+    }
+
+    /// [`AppState::frame_at`]; without `take_results` the finished work waits for a later frame
+    /// ([`terrane_ui_kit::press`]).
+    pub(crate) fn frame_with(&mut self, now: f64, take_results: bool) {
         self.clock = now;
-        self.bridge.poll();
-        crate::dispatch::poll_jobs(self);
+        if take_results {
+            self.bridge.poll();
+            crate::dispatch::poll_jobs(self);
+        }
         if self.io.is_some() || self.doc.is_dirty() {
             let ev = match self.io() {
                 Some(_) => {
@@ -706,6 +839,9 @@ impl AppState {
     pub fn end_frame(&mut self) {
         let ran = crate::dispatch::run_queue(self);
         self.action_log.record(&ran);
+        if self.doc.revision() != self.private_revision {
+            self.note_private();
+        }
         if let Some(dragging) = self.preview_pending.take() {
             let target = self.preview_target();
             self.bridge.request_preview(&self.doc, target, dragging);

@@ -207,9 +207,9 @@ pub fn effective_params(specs: &[ParamSpec], raw: &Params) -> Params {
     p
 }
 
-/// Whether the parameter differs from its default (Reset is offered, a dot marks the label).
+/// Whether the parameter differs from the one of a new node (Reset is offered, a dot marks the label).
 pub fn is_changed(spec: &ParamSpec, raw: &Params) -> bool {
-    effective_value(spec, raw) != spec.default_value()
+    effective_value(spec, raw) != spec.new_value()
 }
 
 /// Whether the parameter is shown for these (effective) values.
@@ -617,7 +617,7 @@ pub fn banner_for(
     issues.first().map(|i| BannerInfo {
         status: Status::Warning,
         text: failure::issue_summary(g, reg, i),
-        fix: None,
+        fix: failure::notice_action(i),
         failure: None,
     })
 }
@@ -930,7 +930,7 @@ pub fn knot_columns(per_knot: &[&str]) -> Vec<TableColumn> {
         TableColumn::float("X", -1e9, 1e9, 1),
         TableColumn::float("Y", -1e9, 1e9, 1),
         TableColumn::float("Width", 0.0, 1e6, 1),
-        TableColumn::float("Strength", 0.0, 1.0, 2),
+        TableColumn::float("Strength", 0.0, 100.0, 2),
     ];
     for a in per_knot.iter().take(4) {
         v.push(TableColumn::float(*a, -1e9, 1e9, 2));

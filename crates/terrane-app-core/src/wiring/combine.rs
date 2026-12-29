@@ -30,7 +30,8 @@
 //! All of it is a pure function of the graph: [`combine_plan`] gives one list of graph operations,
 //! which the caller commits as one undo step.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use terrane_core::data::PortKind;
 use terrane_core::graph::{Edge, GraphDoc, GraphOp, GraphPatch, NodeDoc, NodeId, PortRef};
@@ -44,6 +45,10 @@ use super::slots::{ListOp, remap_slots};
 use super::{LOOP_MESSAGE, Link, Wiring, all_inputs, hands_on, kind_word, link, main_output};
 use crate::failure::node_name;
 use crate::guide::chains::{Chains, End, SourceFacts};
+
+mod fit;
+
+pub use fit::{Fit, Fits, port_fits};
 
 /// The tag of a node whose output holds the data of each of its inputs.
 const COMBINE_TAG: &str = "combine";
@@ -172,33 +177,104 @@ pub fn combine_plan(
     if g.would_create_cycle(from.node, to.node) {
         return Err(LOOP_MESSAGE.into());
     }
+    let lines = Lines::new(g, reg);
+    let mut d = Draft::new(g, reg);
+    let step = decide(&lines, from, out.kind, to, input, rule, choice)?;
+    d.old = step.old().map(|e| e.from.node);
+    match step {
+        Step::Free => {
+            let open = open_mask_slot(g, to);
+            let slot = match open {
+                Some(layer) => layer,
+                None if input.variadic => next_slot(g, to.node, &[&to.port]),
+                None => 0,
+            };
+            d.wire(from, out.kind, to, input.kind, slot)?;
+            if let Some(op) = open.and_then(|layer| full_layer(g, reg, to.node, layer)) {
+                d.push(op);
+            }
+            Ok(d.plan(Outcome::Free, to.node, Vec::new(), false))
+        }
+        Step::TakePlace { site, of, .. } => {
+            d.disconnect(&of);
+            d.wire(from, out.kind, &of.to, PortKind::Masks, of.slot)?;
+            Ok(d.plan(Outcome::Replaced, site, vec![of], false))
+        }
+        Step::Combine { how, site, old } => {
+            let (outcome, node) = match site {
+                Some(s) => (
+                    Outcome::Extended,
+                    d.extend(&how, s, &lines, from, out.kind)?,
+                ),
+                None => (
+                    Outcome::New,
+                    d.insert(&how, &lines, from, out.kind, &old, to)?,
+                ),
+            };
+            Ok(d.plan(outcome, node, Vec::new(), true))
+        }
+        Step::Replace { old, other } => {
+            d.disconnect(&old);
+            d.wire(from, out.kind, to, input.kind, 0)?;
+            Ok(d.plan(Outcome::Replaced, to.node, vec![old], other))
+        }
+    }
+}
+
+/// What the rules do with a wire, before any graph operation is made.
+enum Step {
+    /// The input is free, or it takes many wires.
+    Free,
+    /// A mask set takes the place of the wire `of` on the node `site` that collects them.
+    TakePlace { site: NodeId, of: Edge, old: Edge },
+    /// The two sources come together, on the node `site` or on a new one.
+    Combine {
+        how: How,
+        site: Option<NodeId>,
+        old: Edge,
+    },
+    /// The old wire goes; `other`: the two could come together too.
+    Replace { old: Edge, other: bool },
+}
+
+impl Step {
+    /// The wire that is in the input now.
+    fn old(&self) -> Option<&Edge> {
+        match self {
+            Step::Free => None,
+            Step::TakePlace { old, .. } | Step::Combine { old, .. } | Step::Replace { old, .. } => {
+                Some(old)
+            }
+        }
+    }
+}
+
+/// What a wire from `from` (an output of `kind`) to the input `to` does. The caller has checked
+/// that it makes no loop. This is the one place for the choice: the plan of a drop and the marks
+/// of a held wire ([`super::port_fits`]) come from it.
+fn decide(
+    lines: &Lines<'_>,
+    from: &PortRef,
+    kind: PortKind,
+    to: &PortRef,
+    input: &InputSpec,
+    rule: Combine,
+    choice: Choice,
+) -> Result<Step, String> {
+    let (g, reg) = (lines.g, lines.reg);
     let already = "These ports are already connected.";
-    if g.edges.iter().any(|e| &e.from == from && &e.to == to) {
+    let wires = || lines.wires_to(to);
+    if wires().any(|e| &e.from == from) {
         return Err(already.into());
     }
-    let mut d = Draft::new(g, reg);
-    let old = g.edges.iter().find(|e| &e.to == to).cloned();
-    let Some(old) = old.filter(|_| !input.variadic) else {
-        let open = open_mask_slot(g, to);
-        let slot = match open {
-            Some(layer) => layer,
-            None if input.variadic => next_slot(g, to.node, &[&to.port]),
-            None => 0,
-        };
-        d.wire(from, out.kind, to, input.kind, slot)?;
-        if let Some(op) = open.and_then(|layer| full_layer(g, reg, to.node, layer)) {
-            d.push(op);
-        }
-        return Ok(d.plan(Outcome::Free, to.node, Vec::new(), false));
-    };
-    d.old = Some(old.from.node);
     // the kinds must fit in each case
-    if link(reg, out.kind, input.kind) == Link::Impossible {
-        return Err(impossible(out.kind, input.kind));
+    if lines.link(kind, input.kind) == Link::Impossible {
+        return Err(impossible(kind, input.kind));
     }
-
-    let lines = Lines::new(g, reg);
-    let how = how(&lines, from, out.kind, &old, to, input, rule);
+    let Some(old) = wires().next().filter(|_| !input.variadic).cloned() else {
+        return Ok(Step::Free);
+    };
+    let how = how(lines, from, kind, &old, to, input, rule);
     let site = how
         .as_ref()
         .and_then(|h| h.site(g, reg, from, &old, to, rule));
@@ -209,41 +285,30 @@ pub fn combine_plan(
     }
     // a mask set that has all of one of the collected sets takes its place: the depths of the
     // two would add
-    if let (Some(How::Collect), Some(s), Choice::Auto) = (&how, site, choice)
-        && let Some(e) = sources(g, s)
+    if let (Some(How::Collect), Some(site), Choice::Auto) = (&how, site, choice)
+        && let Some(of) = sources(g, site)
             .into_iter()
             .find(|e| lines.back(from).contains(&e.from))
     {
-        d.disconnect(&e);
-        d.wire(from, out.kind, &e.to, PortKind::Masks, e.slot)?;
-        return Ok(d.plan(Outcome::Replaced, s, vec![e], false));
+        return Ok(Step::TakePlace { site, of, old });
     }
     // a Switch keeps all versions, so a later step is one more of them
-    let same_line = !matches!(how, Some(How::Switch))
-        && (lines.back(from).contains(&old.from) || lines.back(&old.from).contains(from));
+    let same_line = || {
+        !matches!(how, Some(How::Switch))
+            && (lines.back(from).contains(&old.from) || lines.back(&old.from).contains(from))
+    };
     let replace = match (choice, &how) {
         (Choice::Replace, _) | (_, None) => true,
         (Choice::Combine, Some(_)) => false,
-        (Choice::Auto, Some(_)) => same_line || rule == Combine::Choose,
+        (Choice::Auto, Some(_)) => rule == Combine::Choose || same_line(),
     };
-    match how {
-        Some(how) if !replace => {
-            let outcome = match site {
-                Some(_) => Outcome::Extended,
-                None => Outcome::New,
-            };
-            let node = match site {
-                Some(s) => d.extend(&how, s, &lines, from, out.kind)?,
-                None => d.insert(&how, &lines, from, out.kind, &old, to)?,
-            };
-            Ok(d.plan(outcome, node, Vec::new(), true))
-        }
-        how => {
-            d.disconnect(&old);
-            d.wire(from, out.kind, to, input.kind, 0)?;
-            Ok(d.plan(Outcome::Replaced, to.node, vec![old], how.is_some()))
-        }
-    }
+    Ok(match how {
+        Some(how) if !replace => Step::Combine { how, site, old },
+        how => Step::Replace {
+            old,
+            other: how.is_some(),
+        },
+    })
 }
 
 /// [`combine_plan`] for a wire whose end the user moved from another input: `moved` goes in the
@@ -259,27 +324,53 @@ pub fn move_plan(
     let Some(moved) = moved else {
         return combine_plan(g, reg, from, to, choice);
     };
-    let without = |ops: &[GraphOp]| {
-        let mut base = g.clone();
-        let patch = GraphPatch { ops: ops.to_vec() };
-        patch.apply(&mut base).map(|_| base)
-    };
-    let mut ops = vec![GraphOp::Disconnect(moved.clone())];
-    // on the same node the other wires keep their slots: the target is one of them
-    if moved.to.node != to.node {
-        let mut cleaned = ops.clone();
-        clean_up(g, reg, &mut cleaned);
-        // the wire can start at a node that the clean-up takes away, or end there
-        let there = |g: &GraphDoc| [from, to].iter().all(|p| g.nodes.contains_key(&p.node));
-        if without(&cleaned).is_ok_and(|g| there(&g)) {
-            ops = cleaned;
-        }
-    }
-    let base = without(&ops).map_err(|e| e.to_string())?;
-    let mut plan = combine_plan(&base, reg, from, to, choice)?;
+    let bases = Bases::new(g, reg, moved)?;
+    let (ops, base) = bases.of(from, to);
+    let mut plan = combine_plan(base, reg, from, to, choice)?;
+    let mut ops = ops.clone();
     ops.append(&mut plan.ops);
     plan.ops = ops;
     Ok(plan)
+}
+
+/// The graph without a wire that the user picked up, and the operations that give it.
+struct Bases<'a> {
+    moved: &'a Edge,
+    /// Only the wire is gone.
+    bare: (Vec<GraphOp>, GraphDoc),
+    /// What the wire leaves is cleaned up too ([`clean_up`]).
+    cleaned: Option<(Vec<GraphOp>, GraphDoc)>,
+}
+
+impl<'a> Bases<'a> {
+    fn new(g: &GraphDoc, reg: &Registry, moved: &'a Edge) -> Result<Self, String> {
+        let without = |ops: Vec<GraphOp>| {
+            let mut base = g.clone();
+            let patch = GraphPatch { ops };
+            patch.apply(&mut base).map(|_| (patch.ops, base))
+        };
+        let ops = vec![GraphOp::Disconnect(moved.clone())];
+        let mut cleaned = ops.clone();
+        clean_up(g, reg, &mut cleaned);
+        Ok(Self {
+            moved,
+            bare: without(ops).map_err(|e| e.to_string())?,
+            cleaned: without(cleaned).ok(),
+        })
+    }
+
+    /// The one for a wire from `from` to `to`. On the same node the other wires keep their slots:
+    /// the target is one of them. And the wire can start at a node that the clean-up takes away,
+    /// or end there.
+    fn of(&self, from: &PortRef, to: &PortRef) -> &(Vec<GraphOp>, GraphDoc) {
+        self.cleaned_for(from, to).unwrap_or(&self.bare)
+    }
+
+    fn cleaned_for(&self, from: &PortRef, to: &PortRef) -> Option<&(Vec<GraphOp>, GraphDoc)> {
+        let there = |g: &GraphDoc| [from, to].iter().all(|p| g.nodes.contains_key(&p.node));
+        let cleaned = self.cleaned.as_ref().filter(|(_, g)| there(g));
+        cleaned.filter(|_| self.moved.to.node != to.node)
+    }
 }
 
 fn impossible(from: PortKind, to: PortKind) -> String {
@@ -393,6 +484,16 @@ impl How {
         })
     }
 
+    /// The kind of the inputs that the sources come to.
+    fn kind(self) -> PortKind {
+        match self {
+            How::Color => PortKind::Color,
+            How::Height(_) | How::Switch => PortKind::Height,
+            How::Mask(_) => PortKind::Mask,
+            How::Collect => PortKind::Masks,
+        }
+    }
+
     /// The node that takes the source as one more layer: the node of the input itself, when it
     /// combines, or the node that feeds the input. Not when the user would lose something: the
     /// node feeds other inputs too, it is off, a layer has Solo, the node works only in a mask,
@@ -484,6 +585,8 @@ struct Lines<'a> {
     facts: &'a SourceFacts,
     /// Drawn wires and the hidden links of Send and Receive, by the node that they feed.
     into: BTreeMap<NodeId, Vec<Edge>>,
+    /// The kinds that were asked for: to find a Convert node looks at every installed node.
+    links: RefCell<HashMap<(PortKind, PortKind), Link>>,
 }
 
 impl<'a> Lines<'a> {
@@ -497,7 +600,22 @@ impl<'a> Lines<'a> {
             reg,
             facts: &Chains::builtin().combine,
             into,
+            links: RefCell::default(),
         }
+    }
+
+    /// [`link`], asked once for each pair of kinds.
+    fn link(&self, from: PortKind, to: PortKind) -> Link {
+        let mut known = self.links.borrow_mut();
+        *known
+            .entry((from, to))
+            .or_insert_with(|| link(self.reg, from, to))
+    }
+
+    /// The wires on the input `to`.
+    fn wires_to(&self, to: &PortRef) -> impl Iterator<Item = &Edge> {
+        let into = self.into.get(&to.node).into_iter().flatten();
+        into.filter(move |e| &e.to == to)
     }
 
     fn type_id(&self, id: NodeId) -> Option<&'a str> {
@@ -889,10 +1007,11 @@ impl<'a> Draft<'a> {
             .ok_or("The node is not installed.")?;
         let out = main_output(spec).ok_or("The node is not installed.")?.id;
         let at = self.g.nodes.get(&to.node).map_or([0.0; 2], |n| n.pos);
-        let mut node = NodeDoc::new(spec.type_id);
+        let mut node = NodeDoc::fresh(spec);
         node.pos = place_left_of(&self.g, self.reg, at, spec);
         if let How::Mask(operation) = how {
-            node.params = Params::new().with("operation", ParamValue::Enum((*operation).into()));
+            node.params
+                .set("operation", ParamValue::Enum((*operation).into()));
         }
         self.disconnect(old);
         let id = self.add(node);

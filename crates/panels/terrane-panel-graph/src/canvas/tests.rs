@@ -35,7 +35,8 @@ fn issues_follow_the_types_params_and_wires() {
         for i in app.doc.project.graph.check(&reg) {
             new.entry(i.node).or_insert(i.msg);
         }
-        assert_eq!(panel.issues.found, new);
+        let known = panel.issues.found.iter().map(|(n, i)| (*n, i.text.clone()));
+        assert_eq!(known.collect::<BTreeMap<_, _>>(), new);
         new.contains_key(&b)
     };
     let commit = |app: &mut AppState, edit: Edit| {

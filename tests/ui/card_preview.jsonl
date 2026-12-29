@@ -9,6 +9,11 @@
 # than 12 in a channel). Write them with:
 #   TERRANE_BLESS=1 tests/ui/_harness/run.sh tests/ui/card_preview.jsonl
 {"caption": "Open the alpine chain and view Thermal Erosion", "seconds": 2}
+{"wait": {"until": {"label": "About Terrane", "role": "popover"}}, "timeout": 10}
+{"key": "Escape", "comment": "About closes, the tutorial offer comes"}
+{"wait": {"until": {"state": "/panels/welcome/coach", "eq": 0}}, "timeout": 5}
+{"key": "Escape", "comment": "not now: the picture stays free"}
+{"wait": {"until": {"state": "/panels/welcome/coach", "eq": null}}, "timeout": 5}
 {"action": "file.open_path", "args": {"path": "${fixtures}/m2/chain-alpine.terrane"}}
 {"wait": {"until": {"state": "/doc/nodes", "eq": 9}}, "timeout": 60}
 {"action": "graph.view_node", "args": {"node": 3}}

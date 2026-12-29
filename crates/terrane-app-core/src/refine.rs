@@ -248,8 +248,10 @@ fn insert_in_chain(
     };
     let anchor_pos = p.graph.nodes[&anchor].pos;
     p.make_room_after(anchor);
-    let mut node = NodeDoc::new(spec.type_id);
-    node.params = typed_values(spec, &kind.values(ctx));
+    let mut node = NodeDoc::fresh(spec);
+    for (k, v) in typed_values(spec, &kind.values(ctx)).iter() {
+        node.params.set(k, v.clone());
+    }
     node.pos = [anchor_pos[0] + NODE_STEP_X, anchor_pos[1]];
     let new = p.add_node(node);
     // the wires the new node takes over: to the next chain node, a height Output, a colour value

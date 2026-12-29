@@ -1,0 +1,72 @@
+# Where a dragged wire fits: a ring around each port that takes the wire, also around a wired input
+# whose two sources come together, and on the folded row of a card whose fitting ports are folded
+# away. Ports and cards that do not take the wire are weak. It agrees with the text at the pointer
+# (graph_combine.jsonl), and does not need Graph hints. Dark and light.
+# The rules: crates/terrane-app-core/src/wiring/combine/fit.rs. Drawing: canvas/fit.rs of the graph
+# panel. Headless tier A: cargo test -p terrane-panel-graph --test graph_fit.
+# Run: tests/ui/_harness/run.sh tests/ui/graph_wire_fit.jsonl (tiers A and B).
+{"action": "file.open_path", "args": {"path": "${fixtures}/trial-landscape.terrane"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 10}}, "timeout": 30}
+{"wait": {"until": {"state": "/panels/help/about", "eq": false}}, "timeout": 10}
+{"action": "file.new"}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 0}}, "timeout": 10}
+{"action": "view.maximize_graph"}
+{"wait": {"frames": 5}}
+{"action": "graph.insert", "args": {"type_id": "landform.landform", "pos": [0, 0]}}
+{"action": "graph.insert", "args": {"type_id": "basic.noise", "pos": [0, 320]}}
+{"action": "graph.insert", "args": {"type_id": "erosion.thermal_erosion", "pos": [320, 0]}}
+{"action": "graph.insert", "args": {"type_id": "datamaps.slope", "pos": [320, 320]}}
+{"action": "graph.insert", "args": {"type_id": "color.palette_map", "pos": [640, 0]}}
+{"action": "graph.insert", "args": {"type_id": "color.color_layers", "pos": [640, 320]}}
+{"action": "graph.insert", "args": {"type_id": "path.path", "pos": [960, 0]}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 7}}, "timeout": 5}
+{"action": "graph.connect", "args": {"edge": {"from": {"node": 0, "port": "height"}, "to": {"node": 2, "port": "height"}, "slot": 0}}}
+{"action": "graph.connect", "args": {"edge": {"from": {"node": 2, "port": "height"}, "to": {"node": 3, "port": "height"}, "slot": 0}}}
+{"wait": {"until": {"state": "/doc/edges", "eq": 2}}, "timeout": 5}
+{"click": {"label": "Frame All", "role": "button"}}
+{"wait": {"idle": true}, "timeout": 120}
+{"assert": {"state": "/panels/graph/wire_fit", "eq": null}}
+{"caption": "Drag a wire from Noise: rings show where it fits", "seconds": 2}
+{"drag": {"from": {"node": 1, "port": "out:height"}, "to": {"pane": "editor", "uv": [0.35, 0.9]}, "hold": true}}
+{"wait": {"until": {"state": "/panels/graph/wire_fit/fits/0", "exists": true}}, "timeout": 5}
+{"assert": {"all": [{"state": "/panels/graph/wire_fit/fits", "contains": "2:in:height"}, {"state": "/panels/graph/wire_fit/fits", "contains": "4:in:value"}, {"state": "/panels/graph/wire_fit/fits", "contains": "3:in:height"}]}}
+{"wait": {"frames": 3}}
+{"screenshot": "height_dark.png"}
+{"caption": "The wired input takes it too: the text says how", "seconds": 2}
+{"drag": {"to": {"node": 2, "port": "in:height"}, "hold": true}}
+{"wait": {"until": {"state": "/panels/graph/combine/label", "eq": ["Combine with Landform", "Shift: replace"]}}, "timeout": 5}
+{"screenshot": "combine_dark.png"}
+{"drag": {"to": {"pane": "editor", "uv": [0.35, 0.9]}}}
+{"wait": {"until": {"state": "/panels/graph/wire_fit", "eq": null}}, "timeout": 5}
+{"key": "Escape"}
+{"wait": {"until": {"state": "/panels/graph/quick_add", "eq": null}}, "timeout": 5}
+{"caption": "A mask fits the ports that are folded away: the ring is on the folded row", "seconds": 2}
+{"drag": {"from": {"node": 3, "port": "out:mask"}, "to": {"pane": "editor", "uv": [0.35, 0.9]}, "hold": true}}
+{"wait": {"until": {"state": "/panels/graph/wire_fit/fits/0", "exists": true}}, "timeout": 5}
+{"wait": {"frames": 3}}
+{"screenshot": "mask_dark.png"}
+{"drag": {"to": {"pane": "editor", "uv": [0.35, 0.9]}}}
+{"wait": {"until": {"state": "/panels/graph/wire_fit", "eq": null}}, "timeout": 5}
+{"key": "Escape"}
+{"wait": {"until": {"state": "/panels/graph/quick_add", "eq": null}}, "timeout": 5}
+{"caption": "The light theme, and a wire that starts at an input", "seconds": 2}
+{"action": "view.theme"}
+{"wait": {"seconds": 1}}
+{"drag": {"from": {"node": 1, "port": "out:height"}, "to": {"pane": "editor", "uv": [0.35, 0.9]}, "hold": true}}
+{"wait": {"until": {"state": "/panels/graph/wire_fit/fits/0", "exists": true}}, "timeout": 5}
+{"wait": {"frames": 3}}
+{"screenshot": "height_light.png"}
+{"drag": {"to": {"pane": "editor", "uv": [0.35, 0.9]}}}
+{"wait": {"until": {"state": "/panels/graph/wire_fit", "eq": null}}, "timeout": 5}
+{"key": "Escape"}
+{"wait": {"until": {"state": "/panels/graph/quick_add", "eq": null}}, "timeout": 5}
+{"drag": {"from": {"node": 4, "port": "in:value"}, "to": {"pane": "editor", "uv": [0.35, 0.9]}, "hold": true}}
+{"wait": {"until": {"state": "/panels/graph/wire_fit/fits/0", "exists": true}}, "timeout": 5}
+{"assert": {"all": [{"state": "/panels/graph/wire_fit/fits", "contains": "0:out:height"}, {"state": "/panels/graph/wire_fit/fits", "contains": "1:out:height"}]}}
+{"wait": {"frames": 3}}
+{"screenshot": "input_light.png"}
+{"drag": {"to": {"pane": "editor", "uv": [0.35, 0.9]}}}
+{"wait": {"until": {"state": "/panels/graph/wire_fit", "eq": null}}, "timeout": 5}
+{"assert": {"state": "/history/len", "eq": 9}}
+{"key": "Escape"}
+{"action": "view.theme"}

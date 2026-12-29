@@ -8,6 +8,7 @@
 # the readout shows the dunes (about 230 to 350 m), not "Height 0 to 1 m".
 # Run: tests/ui/_harness/run.sh --tier both tests/ui/build_tab_fresh.jsonl
 {"caption": "Dune Field, then the Build tab", "seconds": 2}
+{"action": "help.welcome"}
 {"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 10}
 {"wait": {"frames": 10}, "comment": "the sheet settles (it animates in) before a click"}
 {"wait": {"idle": true}, "timeout": 30}

@@ -35,6 +35,7 @@ use terrane_app_core::engine_bridge::NodeState;
 use terrane_app_core::keymap::Keymap;
 use terrane_app_core::menus::menu_pane;
 use terrane_app_core::panel::{AppCtx, Panel, PanelId, Slot};
+use terrane_app_core::squares::{self, FrameSquares};
 use terrane_app_core::state::{AppState, PANES};
 use terrane_app_core::view_pair;
 use terrane_core::graph::{NodeId, PortRef};
@@ -647,7 +648,9 @@ impl Panel for ViewportPanel {
 
     fn ui(&mut self, ui: &mut Ui, cx: &mut AppCtx<'_>) {
         let t = tokens(ui.ctx());
-        let rect = ui.available_rect_before_wrap();
+        // the toolbar is a fixed bar at the top; everything else uses the image below it
+        let pane = ui.available_rect_before_wrap();
+        let rect = overlay::image_rect(pane);
         let ppp = ui.ctx().pixels_per_point();
         let size = picking::pixel_size(rect, ppp);
         let now = cx.app.clock();
@@ -661,6 +664,7 @@ impl Panel for ViewportPanel {
         self.want_color(cx.app);
         self.update_backend(cx.app, slot.as_mut());
         let f = FrameInfo {
+            pane,
             rect,
             ppp,
             size,
@@ -705,7 +709,9 @@ impl Panel for ViewportPanel {
         };
         overlay::caption(ui, rect, &camera_caption, false);
         overlay::caption(ui, rect, &self.terrain_caption(cx.app), true);
-        progress_ui(ui, cx.app, &f);
+        let mut others = self.tools.card_rects(rect);
+        others.push(overlay::gizmo_rect(rect));
+        progress_ui(ui, cx, &f, &others);
         self.options_bar_ui(ui, &response, cx.app, rect, keys);
         self.tools.reference.file_question(cx, &mut self.view);
         self.context_menu_ui(ui, &response, cx.app, &f);
@@ -751,7 +757,9 @@ fn selection_action(label: &str) -> Option<&'static str> {
 
 /// What one frame of the viewport knows about its image and time.
 struct FrameInfo {
-    /// The viewport rectangle in points.
+    /// The whole viewport pane in points: the toolbar and the image.
+    pane: Rect,
+    /// The rectangle of the image in points.
     rect: Rect,
     /// Pixels per point.
     ppp: f32,
@@ -1026,7 +1034,7 @@ impl ViewportPanel {
     /// Render sheet.
     fn strip_ui(&mut self, ui: &mut Ui, app: &mut AppState, f: &FrameInfo) {
         let items = self.strip_items(app);
-        let out = overlay::strip(ui, f.rect, &items, self.projection());
+        let out = overlay::strip(ui, f.pane, &items, self.projection());
         for (c, r) in items.iter().zip(out.chips.iter()) {
             let Some(r) = r else { continue };
             if c.text == GLOBE_CHIP {
@@ -1274,25 +1282,24 @@ impl ViewportPanel {
     }
 }
 
-/// The build progress line at the bottom edge of the viewport while a build or a preview runs:
-/// the done part of the build when it is known, else a moving part (a still line when
-/// animations are off).
-fn progress_ui(ui: &Ui, app: &AppState, f: &FrameInfo) {
-    let building = app.bridge.build_running();
-    if !building && app.bridge.is_idle() {
+/// The progress line at the bottom edge of the viewport while a build runs: the done part when
+/// it is known, else a moving part (a still line when animations are off). While a preview runs:
+/// its squares, when the bar that the user chose has no place for them (the graph area is closed,
+/// or the bar is narrow). They are above the captions and above the place of the tool's bar, and
+/// beside `others` (the gizmo, the cards of the tools).
+fn progress_ui(ui: &Ui, cx: &mut AppCtx<'_>, f: &FrameInfo, others: &[Rect]) {
+    if !cx.app.bridge.build_running() {
+        let bottom = options_bar::bar_rect(f.rect, 0.0).top() - 8.0;
+        let frame = cx.ext.get_or_default::<FrameSquares>();
+        let now = (f.dur > 0.0).then_some(f.now);
+        squares::draw_over_view(ui, frame, f.rect, bottom, others, now);
         return;
     }
-    let fraction = if building {
-        app.bridge.build_fraction()
-    } else {
-        None
-    };
+    let fraction = cx.app.bridge.build_fraction();
     let phase = (fraction.is_none() && f.dur > 0.0).then(|| (f.now * 0.5).fract() as f32);
     overlay::progress_line(ui, f.rect, fraction, phase);
-    if building {
-        ui.ctx()
-            .request_repaint_after(std::time::Duration::from_millis(100));
-    }
+    ui.ctx()
+        .request_repaint_after(std::time::Duration::from_millis(100));
 }
 
 fn empty(ui: &mut Ui, rect: Rect, icon: Icon, title: &str, text: &str) {
@@ -1424,7 +1431,9 @@ mod tests {
         assert_eq!(f.len(), 1);
         assert_eq!(f[0].camera.azimuth_deg, 45.0);
         assert!(!f[0].interacting);
-        // the image fills the pane
+        // the image fills the pane below the toolbar
+        let image = overlay::image_rect(viewport_rect(&ctx));
+        assert_eq!(f[0].size, picking::pixel_size(image, 1.0));
         let reg = HitRegistry::frame(&ctx);
         for l in ["Lit", "Orthographic", "Top", "SW", "Viewport image"] {
             assert!(reg.by_label(l).is_some(), "{l}");
@@ -2189,6 +2198,10 @@ mod tests {
         assert!(x("Lit") < x("Layers") && x("Layers") < x("Sun") && x("Sun") < x("Ortho"));
         assert!(x("Ortho") < x("Persp") && x("Persp") < x("Frame All"));
         assert!(x("Frame All") < x("Render..."));
+        // the bar is at the left, top and right edges; the image has the rest of the pane
+        assert_eq!((bar.min, bar.max.x), (vp.min, vp.max.x));
+        let image = entry(&ctx, "Viewport image").rect;
+        assert_eq!((image.min.y, image.max), (bar.max.y, vp.max));
         // the gizmo is under the strip at the right; the old chip labels stay as aliases
         let top = entry(&ctx, "Top");
         assert!(top.rect.min.y > bar.max.y && top.rect.min.x > vp.center().x);

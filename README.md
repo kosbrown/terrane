@@ -68,8 +68,8 @@ Contents: [Install](#install) · [Quick start](#quick-start) · [Command-line ex
 ### From the tar.gz (the guaranteed package)
 
 ```bash
-tar -xzf terrane-1.1.3-linux-x86_64.tar.gz
-cd terrane-1.1.3-linux-x86_64
+tar -xzf terrane-1.1.4-linux-x86_64.tar.gz
+cd terrane-1.1.4-linux-x86_64
 ./bin/terrane-app                 # run in place, or:
 ./install.sh                      # links terrane and terrane-app into ~/.local/bin, adds the menu entry
 ./install.sh --uninstall          # removes the links, the menu entry and the icon again
@@ -77,18 +77,18 @@ cd terrane-1.1.3-linux-x86_64
 
 The package holds `bin/terrane` (command line), `bin/terrane-app` (the app), `assets/templates`,
 `assets/examples` and `assets/tour` (share data the app reads next to `bin/`), the menu entry and icon under
-`share/`, the Blender add-on `share/terrane/blender/terrane_live_link-1.1.3.zip` (install it in
+`share/`, the Blender add-on `share/terrane/blender/terrane_live_link-1.1.4.zip` (install it in
 Blender with Install from Disk; see [`tools/blender-addon`](tools/blender-addon/README.md)),
 `install.sh`, this README, `LICENSE`, `THIRD-PARTY.md` and the licence texts of every bundled
 component under `licenses/`. `install.sh` copies nothing out of the folder: keep the folder
-where it is. Check the download with `sha256sum -c terrane-1.1.3-linux-x86_64.tar.gz.sha256`.
+where it is. Check the download with `sha256sum -c terrane-1.1.4-linux-x86_64.tar.gz.sha256`.
 
 ### AppImage (best effort)
 
 `packaging/appimage.sh <package .tar.gz> [out dir]` makes an AppDir from the tar.gz and, when
-`appimagetool` is installed, `Terrane-1.1.3-x86_64.AppImage`. The AppImage starts the app; give
+`appimagetool` is installed, `Terrane-1.1.4-x86_64.AppImage`. The AppImage starts the app; give
 `terrane` as the first argument to run the command-line tool
-(`./Terrane-1.1.3-x86_64.AppImage terrane info my.terrane`). The tar.gz is the tested package; the
+(`./Terrane-1.1.4-x86_64.AppImage terrane info my.terrane`). The tar.gz is the tested package; the
 AppImage is not part of the definition of done.
 
 ### Updates
@@ -140,7 +140,8 @@ git push origin v1.1.0
 ## Quick start
 
 1. Start the app: `terrane-app` (or Terrane in the application menu after `./install.sh`).
-2. The **Welcome** sheet shows the templates. Double-click one, for example **Dune Field**.
+2. Close **About Terrane**. The **Templates** tab at the left shows the templates (**Help > Welcome**
+   shows them too). Double-click one, for example **Dune Field**.
    Four map templates have a lesson of their own: **Help > Tutorials...**, group **Maps**.
 3. The graph is in the middle, the 3D view on the right. Click a node to see its parameters in the
    inspector; drag a slider and the view updates.
@@ -398,14 +399,16 @@ video: [`docs/dev/layout`](docs/dev/layout/README.md).
 | Feature | Where | State |
 |---|---|---|
 | Work layout | The 3D view on top, the node graph below, the node library at the left, the properties at the right. Drag the panel edges and the splitter; Ctrl+Alt+S collapses the library to a rail; Ctrl+Alt+I, Ctrl+Alt+G hide the properties and the graph; Ctrl+Alt+V, Ctrl+Alt+E maximize the 3D view or the graph; Ctrl+Alt+0 resets the layout. Terrane saves the layout. | Built |
-| Dark work theme, viewport toolbar, camera gizmo | Darker panels; one toolbar strip on the 3D view (display mode, Layers, Sun, Ortho / Persp, Frame All, Render...); a round camera gizmo. | Built |
+| Dark work theme, viewport toolbar, camera gizmo | Darker panels; one fixed toolbar above the 3D picture (display mode, Layers, Sun, Ortho / Persp, Frame All, Render...); a round camera gizmo. | Built |
 | New nodes connect their inputs | A node that you add after another node (Tab with a node selected, a wire dropped on an empty place, Add next, the node library, the stack) gets a wire for every input with one clear source. Inputs that change the terrain (Hardness, Rain, Area and similar) stay open. A message names the inputs. Click an empty place first to add a node without wires. | Built |
 | Suggestions under the selected node | Buttons under the card connect it to another card, add the next node or a missing source with its wire, or open the Build tab for an Output. Dotted lines show the suggested wires. The card menu has the same entries. Help > Graph hints turns them off. | Built |
 | Add missing nodes | A selected node that needs other nodes says what is missing under its card, with a button that adds and connects them with good start values, in one undo step. It uses the nodes of the graph first, and asks you to choose when two are equally good. Settings > Appearance > Graph: Ask, Always (together with each new node) or Never. Also in the Graph menu, the card menu and the command palette. | Built |
 | Second wire on an input | A wire that you drop on an input with a wire keeps both sources: Terrane adds the node that combines them (Layer Stack for ground and depths, Color Layers for colors, Combine Masks for masks), and a third wire becomes one more layer. The pointer says what the drop does. Under the card you can take Replace instead; Shift while you drop does the same. From the keyboard: card menu > Combine input. | Built |
+| Where a wire fits | While you drag a wire, a ring marks each port that takes it, also an input whose two sources come together. A ring on a folded row stands for the folded ports. Ports and cards that do not take the wire are weak. | Built |
 | Node cards, library and properties | Cards with the preview at the top and folded ports; graph header with Tidy layout, Frame All, Mini map, Maximize graph; library filter pills and "In graph" tags; properties header with tags, help and "Open in Node Guide". | Built |
 | Groups and filters of the node list | Eight function groups. The Filter button filters by graph type, function, use, inputs, outputs and needs, by what fits after or before the selected node, and by what is ready in the graph. Search words (`map:3d`, `out:mask`) work in the library, quick-add and the Node guide. | Built |
-| Why a node failed | The properties of a failed node say why it has no result and how to fix it. Open "Why it failed" for what, where, when, why and how to fix; Copy details copies the text for a problem report. A node that waits for a failed node names the first node that failed, with a button that selects it. The Issues list in the status bar names the node and gives the same reason, one row for one cause. | Built |
+| Why a node failed | The card of a failed node gives the reason in a few words; click it for all answers. The properties say the same and how to fix it. Open "Why it failed" for what, where, when, why and how to fix; Copy details copies the text for a problem report, without names, folders and file names. A node that waits for a failed node names the first node that failed, with a button that selects it. The Issues list in the status bar names the node and gives the same reason, one row for one cause. | Built |
+| Debug mode | Help > Debug mode, `--debug` or `TERRANE_DEBUG=1` (the last two for one run). The Debug window shows the frame time, the slowest nodes, the cache, the memory, the GPU and the last errors. Copy report and Save report... make a text for a problem report. Terrane removes names, folders and file names from the log and the report, and sends nothing. | Built |
 
 ## Troubleshooting
 
@@ -418,9 +421,9 @@ video: [`docs/dev/layout`](docs/dev/layout/README.md).
 | "refused by the disk preflight" (exit code 3) | Not enough free disk for the build's output and scratch. Free disk, choose another `--out`, or use `--force`. |
 | `terrane gpu info` says "No usable GPU" | No Vulkan driver for a card was found; everything runs on the CPU. A line `(software: ...)` is lavapipe/llvmpipe, which is not used for compute. |
 | GPU results differ a little from CPU results | Expected within the tolerances above. For bit-exact files use Compute **CPU only** (`--compute cpu`). |
-| The templates are missing in the Welcome sheet | The app reads them from `assets/templates` next to its `bin/` folder. Keep the package folder together, or set `TERRANE_ASSETS` to the `assets` folder. |
+| The templates are missing in the Templates tab | The app reads them from `assets/templates` next to its `bin/` folder. Keep the package folder together, or set `TERRANE_ASSETS` to the `assets` folder. |
 | A build was stopped | Run the same command again with `--resume`; finished tiles are kept. |
-| Where are the logs, caches and settings? | Logs go to stderr (`--log-json` for JSON). Settings: `~/.config/terrane`. GPU calibration: `~/.cache/terrane/gpu`. Build scratch: `terrane cache info`, `terrane cache clear`. |
+| Where are the logs, caches and settings? | Logs go to stderr (`--log-json` for JSON); with debug mode on also to `~/.local/state/terrane/logs/terrane.log`. A crash writes `crash.log` there, but not when the system stops the program at once (for example, when the memory is full). Settings: `~/.config/terrane`. GPU calibration: `~/.cache/terrane/gpu`. Build scratch: `terrane cache info`, `terrane cache clear`. |
 
 ## Status
 

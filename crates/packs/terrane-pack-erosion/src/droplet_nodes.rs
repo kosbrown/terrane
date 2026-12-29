@@ -22,7 +22,7 @@ use terrane_core::error::NodeError;
 use terrane_core::field::{Field, FieldKind};
 use terrane_core::node::{ConformanceCfg, Node};
 use terrane_core::ops::hash;
-use terrane_core::params::{ParamKind, ParamSpec, Params};
+use terrane_core::params::{ParamKind, ParamSpec, Params, StartValue};
 use terrane_core::spec::{Combine, InputSpec, Locality, NodeCost, NodeSpec, OutputSpec};
 
 /// Largest steps and rounds: the halo stays below the evaluator's cap of 512 px.
@@ -58,6 +58,17 @@ static RILL_PARAMS: &[ParamSpec] = &[
     number("strength", "Strength", (0.0, 4.0), (0.1, 2.0), 1.0)
         .help("How deep the rills cut. Above 1, only the largest possible depth grows, so gentle ground changes little.")
         .mutation(0.3),
+    // The default is the rule of every version up to 1.1.3, so an old project keeps its bits.
+    ParamSpec::new(
+        "depth",
+        "Rill depth",
+        ParamKind::Enum {
+            options: &[("pixel", "By pixel"), ("metres", "In metres")],
+            default: "pixel",
+        },
+    )
+    .help("By pixel: large pixels give deeper rills. In metres: the depth changes much less with the pixel size, so a preview is nearer to the build.")
+    .start(StartValue::Enum("metres")),
     number("spacing", "Spacing", (1.0, 16.0), (1.5, 6.0), 2.0)
         .help("Mean distance between droplet starts in pixels. Smaller is denser."),
     int("steps", "Steps", 4, MAX_STEPS, 32).help("How far one droplet travels, in pixels."),
@@ -148,21 +159,32 @@ pub fn settle_cfg(p: &Params, node_seed: u64) -> Result<DropCfg, NodeError> {
     })
 }
 
-/// Droplet settings of Rill Lines.
-pub fn rill_cfg(p: &Params, node_seed: u64) -> Result<DropCfg, NodeError> {
+/// Pixel size (m) at which both choices of Rill depth give the same rills.
+pub const RILL_DEPTH_PX: f64 = 4.0;
+
+/// Droplet settings of Rill Lines on pixels of `px` metres.
+///
+/// The load of a droplet and its largest cut are a part of the pixel size. In metres, they are
+/// the same part of [`RILL_DEPTH_PX`]. The width and the way of a droplet stay in pixels, so the
+/// mean depth still follows the pixel size a little.
+pub fn rill_cfg(p: &Params, node_seed: u64, px: f64) -> Result<DropCfg, NodeError> {
     let (steps, rounds) = steps_rounds(p, 32);
     let s = p.float32("strength")?.clamp(0.0, 4.0);
+    let k = match p.choice("depth")? {
+        "metres" => (RILL_DEPTH_PX / px) as f32,
+        _ => 1.0,
+    };
     Ok(DropCfg {
         spacing: p.float32("spacing")?.clamp(1.0, 16.0),
         steps,
         rounds,
         inertia: p.float32("inertia")?.clamp(0.0, 0.95),
-        capacity: 4.0,
+        capacity: 4.0 * k,
         erode: 0.25 * s.min(1.0),
         deposit: 0.0,
         evaporate: 0.02,
         min_slope: 0.01,
-        max_cut: 0.15 * s,
+        max_cut: 0.15 * s * k,
         brush: RILL_BRUSH,
         loose_only: false,
         seed: hash::combine_seeds(node_seed, p.seed("seed")?),
@@ -303,7 +325,7 @@ impl Node for RillLines {
         ctx.cancelled()?;
         let coarse = too_coarse(ctx);
         let r = ctx.region();
-        let cfg = rill_cfg(ctx.p(), ctx.seed())?;
+        let cfg = rill_cfg(ctx.p(), ctx.seed(), r.px)?;
         let hin = input(ctx, "height")?;
         let w = hin.region;
         check_region(ctx, &w)?;

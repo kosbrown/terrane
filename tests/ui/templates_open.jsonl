@@ -5,6 +5,7 @@
 # template) from the Templates tab. Light and dark screenshots.
 # Runs in tier A and tier B through tests/ui/_harness/run.sh.
 {"caption": "Templates on the Welcome sheet", "seconds": 2}
+{"action": "help.welcome"}
 {"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 10}
 {"assert": {"all": [{"target": {"label": "Mountain Range", "role": "thumbnail"}, "enabled": true}, {"target": {"label": "Cliff Face", "role": "thumbnail"}, "enabled": true}, {"target": {"label": "Planet / Material Tile", "role": "thumbnail"}, "enabled": true}]}}
 {"screenshot": "welcome_templates.png"}

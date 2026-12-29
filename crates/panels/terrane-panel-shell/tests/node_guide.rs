@@ -52,7 +52,7 @@ impl Harness {
             .with_autosave_dir(dir.join("autosave"));
         let mut core = AppCore::new(panels(), HostInfo::default()).with_state(state);
         core.app_mut().prefs.extra.insert(
-            terrane_panel_sidebar::welcome::PREF_AT_START.into(),
+            terrane_panel_sidebar::about_start::PREF_AT_START.into(),
             serde_json::Value::Bool(false),
         );
         Self {

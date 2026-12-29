@@ -421,6 +421,8 @@ impl RenderSheet {
             pane: PANE,
             width: WINDOW_WIDTH,
             max_height: WINDOW_MAX_HEIGHT,
+            close_on_escape: true,
+            centred: false,
         };
         let mut started = false;
         let r = window.show(ctx, |ui| started = self.body(ui, cx));

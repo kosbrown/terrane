@@ -375,14 +375,19 @@ impl ReferenceOverlay {
         }
     }
 
+    /// The place of the card in the viewport `rect`, while it is open.
+    pub fn card_rect(&self, rect: Rect) -> Option<Rect> {
+        self.open
+            .then(|| Rect::from_min_size(rect.min + vec2(12.0, 40.0), vec2(300.0, 196.0)))
+    }
+
     /// The card (while open).
     pub fn card(&mut self, ui: &mut Ui, rect: Rect, app: &mut AppState, view: &mut ViewOptions) {
-        if !self.open {
+        let Some(r) = self.card_rect(rect) else {
             return;
-        }
+        };
         let t = tokens(ui.ctx());
         let cur = ReferenceSettings::of(app);
-        let r = Rect::from_min_size(rect.min + vec2(12.0, 68.0), vec2(300.0, 196.0));
         ui.painter().rect(
             r,
             metrics::RADIUS_SURFACE as f32,

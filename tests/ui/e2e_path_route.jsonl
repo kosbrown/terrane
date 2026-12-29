@@ -2,10 +2,11 @@
 # course inserts a knot (one undo step) and the swept valley evaluates again; a new Path drawn
 # from the top view feeds a new Route Grade over the eroded height; the node action Assist route
 # finds a least-cost route between the two knots (a new Path node with the routed curve, one undo
-# step), wired into the Route Grade in place of the drawn Path, and the road evaluates without
-# issues. Light and dark screenshots.
+# step) and wires it into the Route Grade in place of the drawn Path, and the road evaluates
+# without issues. Light and dark screenshots.
 # Run: tools/ui-golden.sh tests/ui/e2e_path_route.jsonl (tiers A and B).
 {"caption": "River Valley, seen from the top", "seconds": 2}
+{"action": "help.welcome"}
 {"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 10}
 {"wait": {"frames": 10}, "comment": "the sheet settles (it animates in) before a click"}
 {"wait": {"idle": true}, "timeout": 30}
@@ -66,11 +67,8 @@
 {"wait": {"frames": 20}}
 {"click": {"label": "Assist route", "role": "button"}}
 {"wait": {"until": {"state": "/history/undo_label", "eq": "Assist route"}}, "timeout": 300}
-{"assert": {"all": [{"state": "/doc/nodes", "eq": 14}, {"state": "/doc/types/13", "eq": "path.path"}, {"state": "/selection/primary", "eq": 13}]}}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 14}, {"state": "/doc/types/13", "eq": "path.path"}, {"state": "/selection/primary", "eq": 13}, {"state": "/doc/edges", "eq": 16}]}, "comment": "16: the wire of the routed curve took the place of the wire of the drawn Path"}
 {"caption": "The routed curve feeds the Route Grade", "seconds": 2}
-{"action": "graph.connect", "args": {"edge": {"from": {"node": 13, "port": "path"}, "to": {"node": 12, "port": "route"}}}, "comment": "replaces the wire from the drawn Path"}
-{"wait": {"until": {"state": "/history/undo_label", "eq": "Connect"}}, "timeout": 10}
-{"assert": {"state": "/doc/edges", "eq": 16}}
 {"action": "graph.select", "args": {"nodes": [12]}}
 {"wait": {"idle": true}, "timeout": 900}
 {"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 900}
@@ -81,9 +79,7 @@
 {"wait": {"frames": 5}}
 {"screenshot": "assist_route_light.png"}
 {"action": "view.theme"}
-{"caption": "Undo takes the wire and the routed curve back", "seconds": 2}
-{"key": "Ctrl+Z"}
-{"wait": {"until": {"state": "/history/undo_label", "eq": "Assist route"}}, "timeout": 10}
+{"caption": "One undo takes the wire and the routed curve back", "seconds": 2}
 {"key": "Ctrl+Z"}
 {"wait": {"until": {"state": "/doc/nodes", "eq": 13}}, "timeout": 10}
 {"assert": {"state": "/doc/edges", "eq": 16}}

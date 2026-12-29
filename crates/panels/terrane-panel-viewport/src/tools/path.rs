@@ -488,7 +488,7 @@ impl PathTool {
         draw_tag(
             cx.ui,
             &painter,
-            cx.map.rect.min + vec2(12.0, 40.0),
+            cx.map.rect.min + vec2(12.0, 12.0),
             &format!("Editing: {}", self.label),
             path_col,
         );
@@ -582,17 +582,23 @@ impl PathTool {
         }
     }
 
+    /// The place of the segment card in the viewport `rect`, while it is shown.
+    pub fn card_rect(&self, rect: Rect) -> Option<Rect> {
+        let s = self.segment.as_ref()?;
+        let over = s.limit.is_some_and(|l| s.grade > l);
+        Some(Rect::from_min_size(
+            rect.max - vec2(212.0, 150.0),
+            vec2(200.0, if over { 96.0 } else { 84.0 }),
+        ))
+    }
+
     /// The segment card at the bottom right of the viewport.
     pub fn card(&self, ui: &mut Ui, rect: Rect) {
-        let Some(s) = &self.segment else {
+        let (Some(s), Some(r)) = (&self.segment, self.card_rect(rect)) else {
             return;
         };
         let t = tokens(ui.ctx());
         let over = s.limit.is_some_and(|l| s.grade > l);
-        let r = Rect::from_min_size(
-            rect.max - vec2(212.0, 150.0),
-            vec2(200.0, if over { 96.0 } else { 84.0 }),
-        );
         let painter = ui.painter_at(rect);
         painter.rect(
             r,
@@ -673,7 +679,7 @@ impl PathTool {
         {
             match name {
                 "width" => k.width = v.max(0.0) as f32,
-                "strength" => k.strength = v.clamp(0.0, 1.0) as f32,
+                "strength" => k.strength = v.max(0.0) as f32,
                 _ => {
                     k.elevation = v.is_finite().then_some(v as f32);
                 }
@@ -715,6 +721,7 @@ impl PathTool {
     }
 }
 
+// a value outside `range` stays as it is until the user changes it: only an edit gives `Some`
 fn num_field(
     ui: &mut Ui,
     label: &str,
@@ -727,6 +734,7 @@ fn num_field(
     let r = ui.add(
         egui::DragValue::new(&mut x)
             .range(range)
+            .clamp_existing_to_range(false)
             .speed(0.5)
             .max_decimals(2),
     );
@@ -794,7 +802,7 @@ impl ToolOptions for PathTool {
                     self.attr_edit = Some(("elevation", x));
                 }
             }
-            if let Some(v) = num_field(ui, "Strength", f64::from(k.strength), 0.0..=1.0) {
+            if let Some(v) = num_field(ui, "Strength", f64::from(k.strength), 0.0..=100.0) {
                 self.attr_edit = Some(("strength", v));
             }
         }
@@ -822,6 +830,37 @@ mod tests {
             knots: pts.iter().map(|p| Knot::at(DVec2::new(p.0, p.1))).collect(),
             closed,
             kind: Default::default(),
+        }
+    }
+
+    #[test]
+    fn the_squares_of_a_preview_go_aside_for_the_segment_card() {
+        use terrane_ui_kit::widgets::node_squares::over_view;
+        let info = |grade: f64| SegmentInfo {
+            from: 0,
+            to: 1,
+            length: 100.0,
+            rise: grade,
+            grade,
+            limit: Some(8.0),
+        };
+        let mut tool = PathTool::default();
+        // 3D views of a small window
+        for size in [vec2(720.0, 500.0), vec2(480.0, 300.0)] {
+            let view = Rect::from_min_size(Pos2::new(230.0, 60.0), size);
+            tool.segment = None;
+            assert_eq!(tool.card_rect(view), None);
+            for grade in [5.0, 20.0] {
+                tool.segment = Some(info(grade));
+                let card = tool.card_rect(view).unwrap();
+                assert!(view.contains_rect(card));
+                let bottom = crate::options_bar::bar_rect(view, 0.0).top() - 8.0;
+                let place = |others: &[Rect]| {
+                    over_view(view, bottom, others, 131, vec2(96.0, 14.0), 1.0).unwrap()
+                };
+                assert!(place(&[]).rect().intersects(card), "the plate is wide");
+                assert!(!place(&[card]).rect().intersects(card));
+            }
         }
     }
 
@@ -861,6 +900,24 @@ mod tests {
     fn grade_limit_comes_from_the_node_or_its_consumer() {
         let app = AppState::default();
         assert_eq!(grade_limit(&app, NodeId(1)), None);
+    }
+
+    #[test]
+    fn a_knot_field_changes_nothing_by_itself() {
+        // the River Valley template has knots with a strength above 1
+        let ctx = egui::Context::default();
+        let mut edits = Vec::new();
+        for _ in 0..3 {
+            let mut out = ctx.run_ui(Default::default(), |ui| {
+                for v in [0.5, 1.7, 100.0, 250.0, -2.0] {
+                    ui.push_id(v.to_string(), |ui| {
+                        edits.extend(num_field(ui, "Strength", v, 0.0..=100.0));
+                    });
+                }
+            });
+            out.textures_delta.clear();
+        }
+        assert_eq!(edits, Vec::<f64>::new());
     }
 
     #[test]

@@ -3,8 +3,9 @@
 //! - `--template NAME`: open the template NAME (an approved name of `docs/names.md` or a document
 //!   in `assets/templates/`, matched without case or by its file slug) as a new untitled document,
 //!   through the same opener as the Templates tab and the Welcome sheet. `Blank` needs no file.
-//!   The Welcome sheet is not shown then. A name that does not exist or whose document is not
-//!   installed is an error (exit 2). Together with FILE it is an error too.
+//!   The About window of the start is not shown then, nor with FILE. A name that does not exist
+//!   or whose document is not installed is an error (exit 2). Together with FILE it is an error
+//!   too.
 //! - `--fixtures`: use the fixture documents (`tests/fixtures/*.terrane`, built from the trial
 //!   pack): the folder is `TERRANE_FIXTURES`, else the first `tests/fixtures` above the working
 //!   folder or the executable (an error when none is found). A relative FILE that does not exist
@@ -208,11 +209,14 @@ pub fn apply(mut core: AppCore, st: &Startup) -> AppCore {
             .queue(terrane_app_core::action::Action::Open(f.clone()));
     }
     let mut splash = Splash::new(st.splash_min_s);
+    if st.file.is_some() {
+        splash = splash.without_about();
+    }
     if let Some(t) = &st.template {
         let mut opener = core.extensions().remove::<Opener>().unwrap_or_default();
         opener.request(core.app_mut(), t);
         core.extensions().insert(opener);
-        splash = splash.without_welcome();
+        splash = splash.without_about();
     }
     core.extensions().insert(splash);
     core
@@ -328,7 +332,7 @@ mod tests {
     }
 
     #[test]
-    fn apply_opens_a_blank_template_without_the_welcome_sheet() {
+    fn apply_opens_a_blank_template_without_the_about_window() {
         let st = plan_with(&args(&["--template", "Blank"]), None, None).unwrap();
         let mut core = apply(
             AppCore::new(Vec::new(), Default::default()),
@@ -338,7 +342,7 @@ mod tests {
             },
         );
         let s = core.extensions().get::<Splash>().cloned().expect("splash");
-        assert!(!s.welcome);
+        assert!(!s.about);
         let o = core.extensions().get::<Opener>().expect("opener");
         assert_eq!(o.opened.as_deref(), Some(BLANK));
         assert_eq!(
@@ -349,6 +353,13 @@ mod tests {
             AppCore::new(Vec::new(), Default::default()),
             &Startup::default(),
         );
-        assert!(core.extensions().get::<Splash>().expect("splash").welcome);
+        assert!(core.extensions().get::<Splash>().expect("splash").about);
+        // nor with a file
+        let st = Startup {
+            file: Some(PathBuf::from("/f/a.terrane")),
+            ..Startup::default()
+        };
+        let mut core = apply(AppCore::new(Vec::new(), Default::default()), &st);
+        assert!(!core.extensions().get::<Splash>().expect("splash").about);
     }
 }

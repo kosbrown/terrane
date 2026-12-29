@@ -41,6 +41,7 @@ use crate::eval::fuse::fuse;
 use crate::eval::global::{prepare_region, sim_res, supersample};
 use crate::eval::levels::{cover, level_chain, level_regions};
 use crate::eval::mask_blend::{self, MASK_PORT};
+use crate::eval::progress::{NodeProgress, is_node_work};
 use crate::eval::request::{
     CancelToken, EvalError, EvalOpts, EvalReport, NodeStatus, OVERRIDE_RES_RANGE, ResourceTable,
     StepTiming,
@@ -1353,12 +1354,20 @@ pub(crate) struct RunCtx<'a> {
     pub(crate) opts: &'a EvalOpts,
     pub(crate) cancel: &'a CancelToken,
     pub(crate) snap: &'a BackendSnapshot,
+    pub(crate) progress: Option<&'a NodeProgress>,
 }
 
 impl RunCtx<'_> {
     /// False when the request bypasses the cache.
     pub(crate) fn use_cache(&self) -> bool {
         !self.opts.bypass_cache
+    }
+
+    /// Step `st` does not run: a node before it failed.
+    pub(crate) fn blocked(&self, st: &Step) {
+        if let Some(p) = self.progress.filter(|_| is_node_work(st)) {
+            p.failed(st.node);
+        }
     }
 }
 
@@ -2108,7 +2117,6 @@ impl Engine {
         }
         let n = plan.steps.len();
         let consumers = plan.consumers();
-        let run = RunCtx { opts, cancel, snap };
         let roots = plan.roots.iter().map(|(step, _)| *step);
         let (needed, keys) = pull_pass(
             n,
@@ -2116,7 +2124,7 @@ impl Engine {
             |i| plan.steps[i].store.then_some(plan.steps[i].key),
             |i| plan.steps[i].deps(),
             &self.cache,
-            run.use_cache(),
+            !opts.bypass_cache,
         );
         // The pinned entries of the pull pass stay until they are used.
         let mut pre = PrePins {
@@ -2124,6 +2132,16 @@ impl Engine {
             keys,
         };
         let runs = |j: usize, pre: &PrePins| needed[j] && pre.keys[j].is_none();
+        let progress = opts.progress.as_ref().map(|hook| {
+            let steps = plan.steps.iter().enumerate();
+            hook.begin(steps.filter(|(i, _)| runs(*i, &pre)).map(|(_, st)| st))
+        });
+        let run = RunCtx {
+            opts,
+            cancel,
+            snap,
+            progress: progress.as_deref(),
+        };
         let mut remaining: Vec<usize> = consumers
             .iter()
             .map(|c| c.iter().filter(|j| runs(**j, &pre)).count())
@@ -2151,6 +2169,7 @@ impl Engine {
             if let Some(origin) = deps.iter().find_map(|d| state.failed[*d]) {
                 state.failed[i] = Some(origin);
                 report.set_status(st.node, NodeStatus::Blocked(origin));
+                run.blocked(st);
             } else if let Err(end) =
                 self.run_ready_step(plan, i, &mut prepinned, &mut state, run, report)
             {
@@ -2289,7 +2308,8 @@ impl Engine {
 
     /// Run step `i` of `plan` from the values of its inputs in `slots` (the reference code that
     /// both executors use): the special kinds, then input binding, then `prepare` or the GPU
-    /// attempt and `eval` under `catch_unwind`, validation and the mask blend.
+    /// attempt and `eval` under `catch_unwind`, validation and the mask blend. It tells the
+    /// request's progress when the step starts and ends.
     pub(crate) fn run_step(
         &self,
         plan: &Plan,
@@ -2299,6 +2319,29 @@ impl Engine {
         report: &mut EvalReport,
     ) -> Result<CacheValue, StepFail> {
         let st = &plan.steps[i];
+        let Some(progress) = run.progress.filter(|_| is_node_work(st)) else {
+            return self.run_step_inner(st, slots, run, report);
+        };
+        progress.start(st.node);
+        let r = self.run_step_inner(st, slots, run, report);
+        match &r {
+            Ok(_) => progress.step_done(st.node),
+            Err(StepFail::Node(e)) if e.is_cancelled() || run.cancel.is_cancelled() => {}
+            Err(StepFail::Node(_) | StepFail::Strict(_)) => progress.failed(st.node),
+            // the request is planned again
+            Err(StepFail::Replan) => {}
+        }
+        progress.stop(st.node);
+        r
+    }
+
+    fn run_step_inner(
+        &self,
+        st: &Step,
+        slots: &[Option<Slot>],
+        run: RunCtx<'_>,
+        report: &mut EvalReport,
+    ) -> Result<CacheValue, StepFail> {
         let spec = match &st.kind {
             StepKind::Invalid(e) => return Err(StepFail::Node(e.clone())),
             _ => self.reg.spec(&st.type_id).ok_or_else(unknown_type)?,

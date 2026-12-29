@@ -22,6 +22,11 @@
 //! 256 px evaluation. The job skips a node whose shown picture is of the same
 //! [`PreviewKey`] (what the node computes, the world, the mode), makes each thumbnail of at most
 //! [`THUMB_PX`] px and sends it back; the UI thread only uploads the small texture.
+//!
+//! **When there is no picture.** A failed node says why in place of its picture. The job keeps the
+//! error as it is, and [`terrane_app_core::failure`] makes the text, the same as in the properties.
+//! The text goes as soon as the node changes. After each new request of the main preview ("Try
+//! again") what failed runs again.
 
 pub mod render;
 
@@ -29,8 +34,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
+use std::time::{Instant, SystemTime};
 
 use egui::epaint::RectShape;
+use egui::text::LayoutJob;
 use egui::{
     Color32, Context, CornerRadius, FontId, Painter, Rect, Shape, Stroke, StrokeKind,
     TextureHandle, TextureOptions, Ui, pos2, vec2,
@@ -38,12 +45,13 @@ use egui::{
 use serde_json::{Map, Value, json};
 use terrane_app_core::edits::Edit;
 use terrane_app_core::engine_bridge::{node_signature, output_of};
+use terrane_app_core::failure::{self, CardRun};
 use terrane_app_core::state::AppState;
 use terrane_core::data::PortKind;
 use terrane_core::eval::backend::JobSize;
 use terrane_core::eval::engine::Engine;
 use terrane_core::eval::preview::{LADDER, ladder};
-use terrane_core::eval::request::{CancelToken, DIRECT_MAX_PX, EvalOpts};
+use terrane_core::eval::request::{CancelToken, DIRECT_MAX_PX, EvalError, EvalOpts};
 use terrane_core::graph::{GraphDoc, GraphSnapshot, NodeId, PortRef};
 use terrane_core::project::format::Project;
 use terrane_core::region::Region;
@@ -51,6 +59,7 @@ use terrane_core::registry::Registry;
 use terrane_core::world::WorldInfo;
 use terrane_ui_kit::fonts::{self, Weight};
 use terrane_ui_kit::hit::{HitEntry, HitRegistry, HitRole};
+use terrane_ui_kit::press::click_pending;
 use terrane_ui_kit::tokens::{Tokens, metrics};
 
 pub use render::{PreviewMode, THUMB_PX, Thumbnail};
@@ -188,7 +197,16 @@ pub struct Picture {
 /// The shown preview of a node: a picture or the reason there is none.
 pub struct Shown {
     pub key: PreviewKey,
-    pub picture: Result<Picture, String>,
+    pub picture: Result<Picture, NoPicture>,
+}
+
+/// Why a card has no picture.
+#[derive(Clone, Debug)]
+pub enum NoPicture {
+    /// The node or a node before it failed. The text comes from [`terrane_app_core::failure`].
+    Failed { error: EvalError, run: CardRun },
+    /// The node has a result that has no picture.
+    Text(String),
 }
 
 /// One finished node of a job.
@@ -196,7 +214,13 @@ struct Finished {
     node: NodeId,
     key: PreviewKey,
     /// The thumbnail and whether it shows the colours of a colour output.
-    result: Result<(Thumbnail, bool), String>,
+    result: Result<(Thumbnail, bool), JobError>,
+}
+
+/// Why a job has no thumbnail.
+enum JobError {
+    Eval(EvalError),
+    Render(String),
 }
 
 /// One output a job previews.
@@ -220,10 +244,15 @@ pub struct CardPreviews {
     modes: PreviewModes,
     /// Document revision the modes were read at.
     modes_revision: Option<u64>,
+    /// Document revision the failures were compared with.
+    failures_revision: Option<u64>,
     shown: BTreeMap<NodeId, Shown>,
     job: Option<Job>,
     /// Document revision of the last job started.
     job_revision: Option<u64>,
+    /// The newest request of the main preview when that job started: a later one can be "Try
+    /// again" after the user repaired a file, which does not change the document.
+    job_generation: u64,
 }
 
 impl CardPreviews {
@@ -251,26 +280,69 @@ impl CardPreviews {
             self.modes = PreviewModes::load(&app.doc.project);
             self.modes_revision = Some(revision);
         }
-        self.collect(ctx);
+        let mut changed = self.collect(ctx, app);
         let modes = &self.modes;
         self.shown.retain(|id, _| modes.get(*id).is_some());
+        if self.failures_revision != Some(revision) {
+            self.failures_revision = Some(revision);
+            self.drop_repaired(app);
+            changed = true;
+        }
+        if changed {
+            self.publish_failures(app);
+        }
         if self.modes.is_empty() {
             self.cancel();
             self.job_revision = None;
             return;
         }
-        if self.job_revision == Some(revision) {
+        let generation = app.bridge.generation_issued();
+        let again = self.job_generation != generation && self.failures().next().is_some();
+        if self.job_revision == Some(revision) && !again {
             return;
         }
         self.cancel();
         if !gesture && app.bridge.is_idle() {
             self.start(ctx, app);
             self.job_revision = Some(revision);
+            self.job_generation = generation;
         }
     }
 
+    /// The nodes whose picture failed.
+    fn failures(&self) -> impl Iterator<Item = (NodeId, &EvalError, CardRun)> {
+        self.shown.iter().filter_map(|(id, s)| match &s.picture {
+            Err(NoPicture::Failed { error, run }) => Some((*id, error, *run)),
+            _ => None,
+        })
+    }
+
+    /// Forget a failure of a node that changed since, or of which a node before it changed: it is
+    /// not true any more, and the new picture can take a while.
+    fn drop_repaired(&mut self, app: &AppState) {
+        let p = &app.doc.project;
+        if self.failures().next().is_none() {
+            return;
+        }
+        let world = world_hash(&p.world);
+        self.shown.retain(|id, s| {
+            !matches!(s.picture, Err(NoPicture::Failed { .. }))
+                || s.key.signature == combine(node_signature(&p.graph, *id), world)
+        });
+    }
+
+    /// Give the failures to the app, which explains them ([`AppState::failure_of`]).
+    fn publish_failures(&self, app: &mut AppState) {
+        let mut out = BTreeMap::new();
+        let g = &app.doc.project.graph;
+        for (id, error, run) in self.failures() {
+            failure::add_card_failure(&mut out, g, app.registry(), id, error, run);
+        }
+        app.ui.card_failures = out;
+    }
+
     /// The script probe: `{id: {mode, ready, summary}}` and whether a job runs.
-    pub fn probe(&self) -> Value {
+    pub fn probe(&self, app: &AppState) -> Value {
         let nodes: Map<String, Value> = self
             .modes
             .iter()
@@ -278,7 +350,7 @@ impl CardPreviews {
                 let shown = self.shown.get(&id).filter(|s| s.key.mode == mode);
                 let summary = shown.map(|s| match &s.picture {
                     Ok(p) => p.summary.clone(),
-                    Err(e) => e.clone(),
+                    Err(e) => no_picture_text(app, id, e),
                 });
                 let ready = shown.is_some_and(|s| s.picture.is_ok());
                 let v = json!({"mode": mode.label(), "ready": ready, "summary": summary});
@@ -295,23 +367,39 @@ impl CardPreviews {
         }
     }
 
-    /// Take every finished picture of the running job and upload it.
-    fn collect(&mut self, ctx: &Context) {
-        let Some(job) = &self.job else { return };
+    /// Take every finished picture of the running job and upload it; true when one came.
+    fn collect(&mut self, ctx: &Context, app: &AppState) -> bool {
+        let Some(job) = &self.job else { return false };
+        if click_pending(ctx) {
+            return false;
+        }
+        let mut any = false;
         loop {
             match job.results.try_recv() {
                 Ok(done) => {
-                    let picture = done.result.map(|(t, c)| upload(ctx, done.node, t, c));
+                    any = true;
+                    let status = app.bridge.node_status(done.node);
+                    let run = CardRun {
+                        res: PREVIEW_RES,
+                        backend: status.map(|s| s.backend).unwrap_or_default(),
+                        at: SystemTime::now(),
+                        since: Instant::now(),
+                    };
+                    let picture = match done.result {
+                        Ok((t, c)) => Ok(upload(ctx, done.node, t, c)),
+                        Err(JobError::Eval(error)) => Err(NoPicture::Failed { error, run }),
+                        Err(JobError::Render(text)) => Err(NoPicture::Text(text)),
+                    };
                     let shown = Shown {
                         key: done.key,
                         picture,
                     };
                     self.shown.insert(done.node, shown);
                 }
-                Err(TryRecvError::Empty) => return,
+                Err(TryRecvError::Empty) => return any,
                 Err(TryRecvError::Disconnected) => {
                     self.job = None;
-                    return;
+                    return any;
                 }
             }
         }
@@ -374,7 +462,12 @@ impl CardPreviews {
                 Some(Item {
                     port: PortRef::new(id, output_of(g, reg, id)?),
                     mode: self.modes.get(id)?,
-                    shown: self.shown.get(&id).map(|s| s.key),
+                    // what failed runs again: its file can be there now
+                    shown: self
+                        .shown
+                        .get(&id)
+                        .filter(|s| !matches!(s.picture, Err(NoPicture::Failed { .. })))
+                        .map(|s| s.key),
                 })
             })
             .collect()
@@ -393,7 +486,7 @@ struct JobWork {
 impl JobWork {
     /// Evaluate and draw each item; stops at a cancel, sends each picture as it is ready.
     fn run(self, token: &CancelToken, tx: &Sender<Finished>, repaint: &Context) {
-        let world = world_hash(&self.opts);
+        let world = world_hash(&self.opts.world);
         for item in &self.items {
             if token.is_cancelled() {
                 return;
@@ -414,10 +507,11 @@ impl JobWork {
             ) {
                 Ok(data) => {
                     let colour = render::is_colour(&data);
-                    render::render(&data, item.mode).map(|t| (t, colour))
+                    let drawn = render::render(&data, item.mode);
+                    drawn.map(|t| (t, colour)).map_err(JobError::Render)
                 }
                 Err(e) if e.is_cancelled() => return,
-                Err(e) => Err(e.to_string()),
+                Err(e) => Err(JobError::Eval(e)),
             };
             let node = item.port.node;
             if tx.send(Finished { node, key, result }).is_err() {
@@ -431,7 +525,7 @@ impl JobWork {
 /// The region of a preview of `res` pixels. A very long world has fewer pixels, as in the main
 /// preview, because its depth would need the memory of a very large image.
 fn preview_region(world: &WorldInfo, res: u32) -> Region {
-    world.grid_region(world.preview_res(res))
+    world.preview_region(world.preview_res(res))
 }
 
 /// The preview's options for a job: one low-priority thread, and the largest job of the
@@ -453,9 +547,9 @@ fn job_opts(mut opts: EvalOpts, res_cap: u32) -> EvalOpts {
 }
 
 /// A hash of the world settings (size, heights, sea level, seed) a result depends on.
-fn world_hash(opts: &EvalOpts) -> u64 {
+fn world_hash(world: &WorldInfo) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    serde_json::to_string(&opts.world)
+    serde_json::to_string(world)
         .unwrap_or_default()
         .hash(&mut h);
     h.finish()
@@ -483,12 +577,25 @@ fn upload(ctx: &Context, id: NodeId, t: Thumbnail, colour: bool) -> Picture {
     }
 }
 
+/// The text in place of a picture. A failure that is not true any more has none: the new picture
+/// is on its way.
+fn no_picture_text(app: &AppState, id: NodeId, e: &NoPicture) -> String {
+    match e {
+        NoPicture::Failed { .. } => app
+            .failure_of(id)
+            .map_or_else(|| WAITING_TEXT.to_string(), |e| e.why),
+        NoPicture::Text(t) => t.clone(),
+    }
+}
+
 /// Draw the preview of node `id` in the picture `area` (screen) of its card at zoom `z`, and
 /// register it in the HitRegistry. `shown` is the node's shown preview (`None` while it waits).
+#[allow(clippy::too_many_arguments)]
 pub fn paint(
     ui: &Ui,
     painter: &Painter,
     tokens: &Tokens,
+    app: &AppState,
     area: Rect,
     z: f32,
     id: NodeId,
@@ -504,9 +611,10 @@ pub fn paint(
             }
             p.summary.clone()
         }
-        Some((Err(reason), _)) => {
-            paint_caption(painter, tokens, area, z, reason);
-            reason.clone()
+        Some((Err(e), _)) => {
+            let reason = no_picture_text(app, id, e);
+            paint_caption(painter, tokens, area, z, &reason);
+            reason
         }
         None => {
             paint_caption(painter, tokens, area, z, WAITING_TEXT);
@@ -600,15 +708,20 @@ fn paint_tag(painter: &Painter, area: Rect, z: f32, text: &str) {
     painter.galley(plate.min + pad, galley, Color32::WHITE);
 }
 
-/// A short caption in the middle of an empty preview ("Updating...", or why there is none).
+/// A short caption in the middle of an empty preview ("Updating...", or why there is none). A
+/// text that is too long for the picture ends in an ellipsis: the tooltip has all of it.
 fn paint_caption(painter: &Painter, tokens: &Tokens, area: Rect, z: f32, text: &str) {
     let font = FontId::new(metrics::TEXT_CAPTION * z, fonts::family(Weight::Regular));
-    let galley = painter.layout(
+    let room = area.shrink(metrics::RADIUS_SURFACE as f32 * z);
+    let row = painter.ctx().fonts_mut(|f| f.row_height(&font)).max(1.0);
+    let mut job = LayoutJob::simple(
         text.to_string(),
         font,
         tokens.text_secondary,
-        area.width() - 2.0 * metrics::RADIUS_SURFACE as f32 * z,
+        room.width().max(1.0),
     );
+    job.wrap.max_rows = ((room.height() / row) as usize).max(1);
+    let galley = painter.layout_job(job);
     let at = area.center() - galley.size() * 0.5;
     painter.galley(at, galley, tokens.text_secondary);
 }

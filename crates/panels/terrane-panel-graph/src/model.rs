@@ -182,28 +182,12 @@ pub fn direct(from: PortKind, to: PortKind) -> bool {
 /// The category of a spec's category string (pack categories; `None` for others such as the
 /// trial pack's `trial`).
 pub fn category(cat: &str) -> Option<Category> {
-    // case-insensitive: packs write "Weather", "Compose", ...
-    Some(match cat.trim().to_ascii_lowercase().as_str() {
-        "landform" => Category::Landform,
-        "erosion" => Category::Erosion,
-        "water" => Category::Water,
-        "snow" | "sand" | "aeolian" | "ice" | "weather" | "snow_sand" => Category::SnowSand,
-        "rock" => Category::Rock,
-        "route" | "path" => Category::RoutePath,
-        "color" | "colour" => Category::Color,
-        "life" => Category::Life,
-        "mask" => Category::Mask,
-        "output" => Category::Output,
-        _ => return None,
-    })
+    Category::of_pack(cat)
 }
 
 /// The colour of the 3 px category bar of a card.
 pub fn category_color(t: &Tokens, cat: &str) -> egui::Color32 {
-    match category(cat) {
-        Some(c) => t.category_color(c),
-        None => t.text_secondary,
-    }
+    terrane_app_core::squares::category_color(t, cat)
 }
 
 /// What a card shows beyond its spec and its wires.

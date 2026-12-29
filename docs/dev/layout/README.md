@@ -32,10 +32,11 @@ on 2026-12-24 ("Approve layout"). The text uses ASD-STE100 Simplified Technical 
    window is clamped.
 6. **Dark work theme.** Darker, low-contrast panels let the terrain stand out. The accent is
    Terrane's blue `#3D8BFD`. The light theme keeps its colours and uses the same layout.
-7. **Viewport toolbar.** One strip on top of the 3D view: Viewing, the display mode menu (for
+7. **Viewport toolbar.** One fixed bar at the top of the 3D view, with the picture below it: Viewing, the display mode menu (for
    example "Lit"), Layers, a warning when a height has no colour, Sun, then Ortho / Persp,
    Frame All and Render... A thin accent line at the bottom of the 3D view shows a running
-   preview or build.
+   build of files. A running preview shows one square for each node in the graph header, beside
+   the Stack tab. When the header has no space, the squares are at the bottom of the 3D view.
 8. **Camera gizmo.** A round gizmo replaces the grid of compass buttons. It keeps the nine
    labels (N, NE, E, SE, S, SW, W, NW, Top). It stays dark in the light theme.
 9. **Node cards.** The preview picture is at the top. Then the ports. Ports without a wire
@@ -82,7 +83,8 @@ on 2026-12-24 ("Approve layout"). The text uses ASD-STE100 Simplified Technical 
   Change the shortcut in Settings > Shortcuts if this is a problem.
 - At about 1100 pt of window width or less, the status bar notice can overlap the key hints.
   This was so before the new layout.
-- egui has no backdrop blur. The viewport toolbar uses an 88 % opaque fill.
+- egui has no backdrop blur. The camera gizmo uses an 88 % opaque fill. The viewport
+  toolbar is a fixed bar with the solid colour of the panels, and the 3D picture starts below it.
 - In the 3D view pane, Tab reaches the 3D view first, then the viewport toolbar from left to
   right, then the camera gizmo. The spec puts the 3D view last. egui gives the Tab order and
   the pointer order from the same widget order, and the 3D view must be under the toolbar for

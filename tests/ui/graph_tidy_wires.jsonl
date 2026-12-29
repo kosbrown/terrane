@@ -4,6 +4,7 @@
 # /panels/graph/drawn/wires_under_cards counts the wires under cards.
 # Runs in tier A and tier B through tests/ui/_harness/run.sh.
 {"caption": "Open Island with climate", "seconds": 2}
+{"action": "help.welcome"}
 {"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 20}
 {"wait": {"seconds": 1}, "comment": "the first frames of the real window are slow; the double-click needs quick ones"}
 {"click": {"label": "Island with climate", "role": "thumbnail"}, "count": 2}

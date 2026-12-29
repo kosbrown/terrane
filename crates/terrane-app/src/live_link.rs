@@ -25,6 +25,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use terrane_app_core::action::Action;
 use terrane_app_core::automation::probes::ScriptProbes;
+use terrane_app_core::debug::private;
 use terrane_app_core::dispatch::Forwarded;
 use terrane_app_core::file_browser::{FileBrowser, home_dir};
 use terrane_app_core::panel::{AppCtx, Panel, PanelId, Slot};
@@ -252,6 +253,8 @@ impl LiveLinkPanel {
             pane: PANE,
             width: WINDOW_WIDTH,
             max_height: WINDOW_MAX_HEIGHT,
+            close_on_escape: true,
+            centred: false,
         };
         let r = window.show(ctx, |ui| self.body(ui, cx));
         if r.closed {
@@ -429,6 +432,9 @@ impl Panel for LiveLinkPanel {
         self.probe(cx);
         // the thread works on its own; poll its status while something is on
         if self.worker.is_some() {
+            if let Some((_, _, token)) = self.status().socket {
+                private::with(&cx.app.private, |p| p.word(&token));
+            }
             ctx.request_repaint_after(std::time::Duration::from_millis(500));
         }
     }

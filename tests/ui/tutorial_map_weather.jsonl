@@ -2,7 +2,7 @@
 # Outline selects (arrows) and views (Enter) nodes, F6 goes to the card, Enter is Next. The parts of
 # the card open with Space, and "Replace with Relief Shade" is one undo step.
 # Runs in tier A and tier B through tests/ui/_harness/run.sh (needs TERRANE_CLI for the build).
-{"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 10}
+{"wait": {"until": {"label": "About Terrane", "role": "popover"}}, "timeout": 10}
 {"key": "Escape"}
 {"wait": {"until": {"state": "/panels/welcome/coach", "eq": 0}}, "timeout": 10}
 {"key": "Escape"}

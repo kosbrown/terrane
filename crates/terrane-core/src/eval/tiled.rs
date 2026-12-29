@@ -49,6 +49,7 @@ use crate::eval::cache::{CacheKey, CacheValue, Outputs};
 use crate::eval::engine::{Engine, MAX_REPLANS, Plan, StepId, StepKind};
 use crate::eval::exec::{ExecOutcome, ParallelExecutor, context_closure};
 use crate::eval::global::res_of;
+use crate::eval::progress::{NodeProgress, is_node_work};
 use crate::eval::request::{CancelToken, DIRECT_MAX_PX, EvalError, EvalOpts, EvalReport};
 use crate::eval::resample_adapter::adapt_data;
 use crate::field::{Field, FieldKind, Unit};
@@ -57,7 +58,7 @@ use crate::maskset::MaskSet;
 use crate::region::{PX_RATIO_EPS, Region};
 use crate::spec::{Locality, Upsample};
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -568,21 +569,7 @@ pub fn evaluate_tiled(
             stats,
         };
     }
-    let req = Request {
-        exec,
-        g,
-        target,
-        region,
-        opts,
-        topts,
-        cancel,
-        tile_px: topts.tile_px.max(1),
-        half: needs_tiled(&region),
-        window: topts
-            .window
-            .unwrap_or_else(|| ParallelExecutor::threads_for(opts))
-            .max(1) as usize,
-    };
+    let req = Request::new(exec, g, target, region, opts, topts, cancel);
     let mut result = Err(EvalError::Node {
         node: target.node,
         error: NodeError::Failed("too many GPU re-plans".into()),
@@ -651,6 +638,16 @@ struct Request<'a> {
     tile_px: u32,
     half: bool,
     window: usize,
+}
+
+/// The units of one attempt and what they read, before anything runs (steps 1 to 5).
+struct Layout {
+    units: Vec<UnitPlan>,
+    grid: Vec<TileSpec>,
+    /// The world-field nodes with their ports.
+    world: BTreeMap<NodeId, BTreeSet<String>>,
+    /// The order in which the units run.
+    seq: Vec<usize>,
 }
 
 enum Attempt {
@@ -845,6 +842,34 @@ fn notice(report: &mut EvalReport, text: String) {
     }
 }
 
+impl<'a> Request<'a> {
+    fn new(
+        exec: &'a ParallelExecutor,
+        g: &'a GraphSnapshot,
+        target: &'a PortRef,
+        region: Region,
+        opts: &'a EvalOpts,
+        topts: &'a TiledOpts,
+        cancel: &'a CancelToken,
+    ) -> Self {
+        Self {
+            exec,
+            g,
+            target,
+            region,
+            opts,
+            topts,
+            cancel,
+            tile_px: topts.tile_px.max(1),
+            half: needs_tiled(&region),
+            window: topts
+                .window
+                .unwrap_or_else(|| ParallelExecutor::threads_for(opts))
+                .max(1) as usize,
+        }
+    }
+}
+
 impl Request<'_> {
     fn engine(&self) -> &Engine {
         self.exec.engine()
@@ -910,12 +935,12 @@ impl Request<'_> {
         }
     }
 
-    fn attempt_inner(
+    /// Steps 1 to 5: plan every tile and find what is materialised.
+    fn lay_out(
         &self,
-        attempt: u32,
         report: &mut EvalReport,
         stats: &mut TiledStats,
-    ) -> Result<Attempt, EvalError> {
+    ) -> Result<Layout, EvalError> {
         let px = self.region.px;
         let snap = self.snapshot();
         let grid = tile_grid(&self.region, self.tile_px);
@@ -964,13 +989,40 @@ impl Request<'_> {
         let materialised: BTreeSet<NodeId> = materialised.into_iter().collect();
         // 4. Substitutions and dependencies of every unit.
         self.link_substitutions(&mut units, &materialised, &world, &mat_units)?;
-        let refs = reference_counts(&units);
         record_backends(&units, stats);
-        // 5. World fields.
-        let fields = self.evaluate_world_fields(&world, &units, report, stats)?;
-        // 6. Order: depth first from the target tiles in row-major order.
+        // 5. Order: depth first from the target tiles in row-major order.
         let seq = unit_order(&units, grid.len());
         stats.units = seq.len();
+        Ok(Layout {
+            units,
+            grid,
+            world,
+            seq,
+        })
+    }
+
+    fn attempt_inner(
+        &self,
+        attempt: u32,
+        report: &mut EvalReport,
+        stats: &mut TiledStats,
+    ) -> Result<Attempt, EvalError> {
+        let layout = self.lay_out(report, stats)?;
+        let mut progress = TiledProgress::begin(self, &layout);
+        let Layout {
+            units,
+            grid,
+            world,
+            seq,
+        } = layout;
+        let refs = reference_counts(&units);
+        let hooked = progress.as_ref().map(|p| p.opts.clone());
+        let opts = hooked.as_ref().unwrap_or(self.opts);
+        // 6. World fields.
+        let fields = self.evaluate_world_fields(&world, &units, opts, report, stats)?;
+        if let Some(p) = &mut progress {
+            p.phase_done();
+        }
         // 7. Windows.
         let mut out = WindowOutputs {
             cache: TileCache::default(),
@@ -987,7 +1039,8 @@ impl Request<'_> {
             let win = next_window(&seq, &mut pos, &units, self.window);
             stats.windows += 1;
             stats.max_window = stats.max_window.max(win.len());
-            let Some(outs) = self.run_window(&units, &win, &out.cache, &fields, report, stats)?
+            let Some(outs) =
+                self.run_window(&units, &win, &out.cache, &fields, opts, report, stats)?
             else {
                 // A GPU failure in this window: drop what earlier windows of this attempt
                 // stored for the failed kernels (GP1c fix; E1d drops only the failing
@@ -1000,6 +1053,9 @@ impl Request<'_> {
                 );
                 return Ok(Attempt::Replan);
             };
+            if let Some(p) = &mut progress {
+                p.phase_done();
+            }
             self.store_window_outputs(&units, &win, outs, &refs, &mut out, attempt)?;
             for u in &win {
                 for d in &units[*u].deps {
@@ -1155,13 +1211,47 @@ impl Request<'_> {
         Ok(())
     }
 
-    /// Step 5: evaluate each world-field node's ports on the world grid, grown to every region
-    /// its substituted steps read (a footprint at the world edge reaches past the world, and
-    /// the direct request evaluates the node there too). Returns the fields by (node, port).
+    /// The resolution of the world fields.
+    fn world_res(&self) -> u32 {
+        (res_of(&self.opts.world, &self.region).round().max(1.0) as u32).min(WORLD_FIELD_MAX_RES)
+    }
+
+    /// How the world fields are evaluated.
+    fn world_opts(&self) -> TiledOpts {
+        TiledOpts {
+            on_tile: None,
+            force: false,
+            ..self.topts.clone()
+        }
+    }
+
+    /// The requests of the world fields: each world-field node's ports on the world grid, grown
+    /// to every region its substituted steps read (a footprint at the world edge reaches past
+    /// the world, and the direct request evaluates the node there too).
+    fn world_requests(
+        &self,
+        world: &BTreeMap<NodeId, BTreeSet<String>>,
+        units: &[UnitPlan],
+    ) -> Vec<(PortRef, Region)> {
+        let wr = self.opts.world.grid_region(self.world_res());
+        let mut out = Vec::new();
+        for (n, ports) in world {
+            let reach = units
+                .iter()
+                .flat_map(|u| &u.subs)
+                .filter(|s| s.world && s.node == *n)
+                .fold(wr, |acc, s| acc.union(&cover_on(&wr, &s.region)));
+            out.extend(ports.iter().map(|p| (PortRef::new(*n, p), reach)));
+        }
+        out
+    }
+
+    /// Step 6: evaluate the world fields. Returns them by (node, port).
     fn evaluate_world_fields(
         &self,
         world: &BTreeMap<NodeId, BTreeSet<String>>,
         units: &[UnitPlan],
+        opts: &EvalOpts,
         report: &mut EvalReport,
         stats: &mut TiledStats,
     ) -> Result<BTreeMap<(NodeId, String), Data>, EvalError> {
@@ -1169,20 +1259,9 @@ impl Request<'_> {
         if world.is_empty() {
             return Ok(fields);
         }
-        let res = (res_of(&self.opts.world, &self.region).round().max(1.0) as u32)
-            .min(WORLD_FIELD_MAX_RES);
-        let wr = self.opts.world.grid_region(res);
-        let sub_opts = TiledOpts {
-            on_tile: None,
-            force: false,
-            ..self.topts.clone()
-        };
-        for (n, ports) in world {
-            let reach = units
-                .iter()
-                .flat_map(|u| &u.subs)
-                .filter(|s| s.world && s.node == *n)
-                .fold(wr, |acc, s| acc.union(&cover_on(&wr, &s.region)));
+        let sub_opts = self.world_opts();
+        let res = self.world_res();
+        for n in world.keys() {
             notice(
                 report,
                 format!(
@@ -1191,20 +1270,20 @@ impl Request<'_> {
                     self.label(*n)
                 ),
             );
-            for port in ports {
-                let o = evaluate(
-                    self.exec,
-                    self.g,
-                    &PortRef::new(*n, port),
-                    reach,
-                    self.opts,
-                    &sub_opts,
-                    self.cancel,
-                );
-                report.replans += o.report.replans;
-                merge_report(report, o.report);
-                fields.insert((*n, port.clone()), o.result?);
-            }
+        }
+        for (port, reach) in self.world_requests(world, units) {
+            let o = evaluate(
+                self.exec,
+                self.g,
+                &port,
+                reach,
+                opts,
+                &sub_opts,
+                self.cancel,
+            );
+            report.replans += o.report.replans;
+            merge_report(report, o.report);
+            fields.insert((port.node, port.port), o.result?);
         }
         stats.world_fields = world.keys().copied().collect();
         Ok(fields)
@@ -1349,12 +1428,14 @@ impl Request<'_> {
 
     /// Run one window: the outputs of each unit, one per port. `None` = a GPU attempt failed
     /// (plan again).
+    #[allow(clippy::too_many_arguments)]
     fn run_window(
         &self,
         units: &[UnitPlan],
         win: &[usize],
         cache: &TileCache,
         fields: &BTreeMap<(NodeId, String), Data>,
+        opts: &EvalOpts,
         report: &mut EvalReport,
         stats: &mut TiledStats,
     ) -> Result<Option<WindowData>, EvalError> {
@@ -1399,7 +1480,7 @@ impl Request<'_> {
             .iter()
             .flat_map(|u| units[*u].plans.iter().cloned())
             .collect();
-        let out = self.exec.execute_batch(&plans, self.opts, self.cancel);
+        let out = self.exec.execute_batch(&plans, opts, self.cancel);
         unpin_all(&injected);
         let replan = out.report.replans > 0;
         merge_report(report, out.report);
@@ -1467,6 +1548,147 @@ impl Request<'_> {
             out.insert(port.clone(), assemble(tiles, s.region)?);
         }
         Ok(out)
+    }
+}
+
+/// The progress of one attempt of a tiled request: a node is finished with its last tile. The
+/// evaluation is a list of phases that run one after the other: the world fields, then each
+/// window.
+struct TiledProgress {
+    /// The request's options with the hook for its phases.
+    opts: EvalOpts,
+    progress: Arc<NodeProgress>,
+    /// The nodes of the steps that each phase runs; the first one is the running phase.
+    phases: VecDeque<Vec<NodeId>>,
+}
+
+impl TiledProgress {
+    /// `None` when nobody listens.
+    fn begin(req: &Request<'_>, layout: &Layout) -> Option<Self> {
+        let hook = req.opts.progress.as_ref()?;
+        let mut phases = VecDeque::new();
+        let (hook, progress) = hook.begin_tiled(|| {
+            phases = req.phases(layout, &mut Planned::default()).into();
+            phases.iter().flatten().copied().collect()
+        })?;
+        if let Some(p) = phases.front() {
+            progress.phase_start(p);
+        }
+        Some(Self {
+            opts: EvalOpts {
+                progress: Some(hook),
+                ..req.opts.clone()
+            },
+            progress,
+            phases,
+        })
+    }
+
+    /// The running phase ended, the next one starts.
+    fn phase_done(&mut self) {
+        if let Some(p) = self.phases.pop_front() {
+            self.progress.phase_done(&p);
+        }
+        if let Some(p) = self.phases.front() {
+            self.progress.phase_start(p);
+        }
+    }
+}
+
+/// What the phases before a step leave behind, while the phases are listed.
+#[derive(Default)]
+struct Planned {
+    /// The results that are in the cache by then.
+    stored: HashSet<CacheKey>,
+    /// The world fields that are ready by then.
+    world: Vec<(PortRef, Region)>,
+}
+
+impl Request<'_> {
+    /// The nodes of the steps that each phase of `layout` runs: the world fields, then each
+    /// window. A step that has its result in the cache is not in the list, nor what only it
+    /// needs.
+    fn phases(&self, layout: &Layout, planned: &mut Planned) -> Vec<Vec<NodeId>> {
+        let mut world = Vec::new();
+        for (port, reach) in self.world_requests(&layout.world, &layout.units) {
+            world.extend(self.world_work(port, reach, planned));
+        }
+        let mut phases = vec![world];
+        let mut pos = 0;
+        while pos < layout.seq.len() {
+            let win = next_window(&layout.seq, &mut pos, &layout.units, self.window);
+            let units = || win.iter().map(|u| &layout.units[*u]);
+            let subs = units().flat_map(|u| &u.subs).map(|s| s.key).collect();
+            phases.push(self.step_work(units().flat_map(|u| &u.plans), &subs, planned));
+        }
+        phases
+    }
+
+    /// The nodes of the steps that the world field of `port` on `reach` runs. It is a request of
+    /// its own, planned here as [`evaluate`] plans it. A plan that fails is empty: the
+    /// evaluation reports the error.
+    fn world_work(&self, port: PortRef, reach: Region, planned: &mut Planned) -> Vec<NodeId> {
+        let (cancelled, field) = (self.cancel.is_cancelled(), (port, reach));
+        if cancelled || planned.world.contains(&field) {
+            return Vec::new();
+        }
+        let port = &field.0;
+        let sub_opts = self.world_opts();
+        let work = if needs_tiled(&reach) && target_tileable(self.engine(), self.g, port) {
+            let (exec, g) = (self.exec, self.g);
+            let req = Request::new(exec, g, port, reach, self.opts, &sub_opts, self.cancel);
+            req.lay_out(&mut EvalReport::default(), &mut TiledStats::default())
+                .map(|l| req.phases(&l, planned).concat())
+        } else {
+            let snap = Engine::snapshot(self.opts, reach);
+            self.plan(port, reach, &snap)
+                .map(|p| self.step_work([&p], &HashSet::new(), planned))
+        };
+        planned.world.push(field);
+        work.unwrap_or_default()
+    }
+
+    /// The nodes of the steps that run when `plans` are one batch, in their order. `subs` are
+    /// the steps whose outputs are put into the cache first.
+    fn step_work<'p>(
+        &self,
+        plans: impl IntoIterator<Item = &'p Plan>,
+        subs: &HashSet<CacheKey>,
+        planned: &mut Planned,
+    ) -> Vec<NodeId> {
+        let cache = self.engine().cache();
+        let mut nodes = Vec::new();
+        let mut seen: HashSet<(CacheKey, NodeId)> = HashSet::new();
+        for p in plans {
+            let mut runs = vec![false; p.steps.len()];
+            if let Some(r) = runs.get_mut(p.target) {
+                *r = true;
+            }
+            for (i, st) in p.steps.iter().enumerate().rev() {
+                if !runs[i] {
+                    continue;
+                }
+                let stored = st.store && !self.opts.bypass_cache;
+                let hit = stored
+                    && (subs.contains(&st.key)
+                        || planned.stored.contains(&st.key)
+                        || cache.contains(&st.key));
+                if hit || !seen.insert((st.key, st.node)) {
+                    runs[i] = false;
+                    continue;
+                }
+                if stored {
+                    planned.stored.insert(st.key);
+                }
+                st.deps().iter().for_each(|d| runs[*d] = true);
+            }
+            let run = p.steps.iter().zip(runs).filter(|(_, r)| *r);
+            nodes.extend(
+                run.filter(|(st, _)| is_node_work(st))
+                    .map(|(st, _)| st.node),
+            );
+        }
+        nodes
     }
 }
 
@@ -1623,6 +1845,7 @@ mod tests {
     use crate::ctx::{EvalCtx, PrepareCtx};
     use crate::eval::backend::MockExecutor;
     use crate::eval::global::SIM_RES_PARAM;
+    use crate::eval::progress::ProgressHook;
     use crate::eval::request::NodeStatus;
     use crate::gpu::cost::StaticCost;
     use crate::gpu::registry::GpuRegistry;
@@ -2804,8 +3027,12 @@ mod tests {
             Arc::new(StaticCost),
         )
         .with_strict(false);
+        let plans = Arc::new(Mutex::new(Vec::new()));
+        let p2 = plans.clone();
+        let hook = ProgressHook::new(move |p| p2.lock().unwrap().push(p));
         let o = EvalOpts {
             compute: Some(setup),
+            progress: Some(hook),
             ..opts(2)
         };
         let ex = exec(GB);
@@ -2835,5 +3062,11 @@ mod tests {
         let c = calls.lock().unwrap().clone();
         assert_eq!(c.iter().filter(|a| **a == 1).count(), 16);
         assert!(c.iter().filter(|a| **a == 0).count() < 16);
+        // The progress starts again with the nodes in the same places, and ends full.
+        let p = plans.lock().unwrap();
+        assert_eq!(p.len(), 2);
+        let nodes = |i: usize| p[i].states().map(|(n, _)| n).collect::<Vec<_>>();
+        assert_eq!(nodes(0), nodes(1));
+        assert_eq!((p[0].done(), p[1].done()), (0, p[1].len()));
     }
 }

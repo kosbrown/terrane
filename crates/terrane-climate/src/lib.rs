@@ -16,6 +16,9 @@
 //! - Ocean currents, tides, storm surge and lake seiches (package N21c, [`ocean`]) are an option
 //!   of a run ([`Model::new_with_ocean`], [`run_year_with_ocean`]). Without them the sea surface
 //!   follows its ERA5 target with the delay of the source.
+//! - The air climbs a high mountain only as far as its wind can lift it, and the rest goes around
+//!   ([`MountainAir`]). The source lifts all air, which gives far too much rain on high ground;
+//!   [`MountainAir::AllLifted`] keeps its rule for the comparison.
 //! - The day cycle is always on (the Tempestarium default); the picture and statistics parts of
 //!   the source (textures, reality check, month statistics) are not ported.
 //!
@@ -90,6 +93,17 @@ pub enum Wind {
     From { degrees: f64 },
 }
 
+/// How the air passes a mountain. It decides how much of its water falls there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MountainAir {
+    /// The air climbs as far as its wind can lift it; the rest goes around the mountain.
+    FlowsAround,
+    /// All air is lifted from the sea level to the ground, as in Tempestarium. A high mountain
+    /// then gets far too much rain (18,000 mm in a year at 2,500 m on the equator). Only for the
+    /// comparison with the source.
+    AllLifted,
+}
+
 /// Settings of a model run.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Settings {
@@ -99,6 +113,8 @@ pub struct Settings {
     pub prevailing_strength: f64,
     /// Seed of the lows and highs (the series of `SIM.seed` in Tempestarium).
     pub seed: u32,
+    /// How the air passes high ground.
+    pub mountain_air: MountainAir,
 }
 
 impl Default for Settings {
@@ -107,6 +123,7 @@ impl Default for Settings {
             wind: Wind::Auto,
             prevailing_strength: 1.0,
             seed: 1,
+            mountain_air: MountainAir::FlowsAround,
         }
     }
 }

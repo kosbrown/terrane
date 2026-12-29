@@ -22,6 +22,7 @@ use terrane_core::field::{Field, FieldKind};
 use terrane_core::graph::{GraphPatch, GraphSnapshot, NodeId, PortRef};
 use terrane_core::variation;
 use terrane_ui_kit::fonts::TextRole;
+use terrane_ui_kit::press::click_pending;
 use terrane_ui_kit::theme::controls;
 use terrane_ui_kit::theme::tokens;
 use terrane_ui_kit::tokens::Status;
@@ -181,7 +182,7 @@ impl VariationsSheet {
         let opts = app.bridge.opts(&app.doc);
         let graph = app.doc.project.graph.clone();
         let world = &app.doc.project.world;
-        let region = world.grid_region(world.preview_res(THUMB_RES));
+        let region = world.preview_region(world.preview_res(THUMB_RES));
         let patches = self.patches.clone();
         let (tx, rx) = channel();
         let cancel = CancelToken::new();
@@ -223,6 +224,9 @@ impl VariationsSheet {
         let Some(run) = &self.run else {
             return;
         };
+        if click_pending(ctx) {
+            return;
+        }
         loop {
             match run.rx.try_recv() {
                 Ok((i, Ok(img))) => {

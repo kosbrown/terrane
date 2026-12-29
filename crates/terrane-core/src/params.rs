@@ -184,6 +184,27 @@ pub struct ParamSpec {
     pub visible_when: Option<Cond>,
     /// Relative jitter for variations (fraction of the soft range); `None` = never mutated.
     pub mutation: Option<f32>,
+    /// The value of a new node when it is not the default. A file without the value means the
+    /// default, so an old project keeps its result while a new node starts with the better value.
+    pub start: Option<StartValue>,
+}
+
+/// A value that a new node gets (see [`ParamSpec::start`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum StartValue {
+    Float(f64),
+    Int(i64),
+    Enum(&'static str),
+}
+
+impl From<StartValue> for ParamValue {
+    fn from(v: StartValue) -> Self {
+        match v {
+            StartValue::Float(v) => Self::Float(v),
+            StartValue::Int(v) => Self::Int(v),
+            StartValue::Enum(v) => Self::Enum(v.to_string()),
+        }
+    }
 }
 
 impl ParamSpec {
@@ -198,6 +219,7 @@ impl ParamSpec {
             help: "",
             visible_when: None,
             mutation: None,
+            start: None,
         }
     }
     pub const fn group(mut self, g: &'static str) -> Self {
@@ -218,6 +240,11 @@ impl ParamSpec {
     }
     pub const fn mutation(mut self, m: f32) -> Self {
         self.mutation = Some(m);
+        self
+    }
+    /// A new node starts with `v`; a file without the value still means the default.
+    pub const fn start(mut self, v: StartValue) -> Self {
+        self.start = Some(v);
         self
     }
 
@@ -245,7 +272,13 @@ impl ParamSpec {
         )
     }
 
-    /// The default value of this parameter.
+    /// The value of a new node: [`Self::start`], or the default.
+    pub fn new_value(&self) -> ParamValue {
+        self.start
+            .map_or_else(|| self.default_value(), ParamValue::from)
+    }
+
+    /// The default value of this parameter: what a file without the value means.
     pub fn default_value(&self) -> ParamValue {
         match self.kind {
             ParamKind::Float { default, .. } => ParamValue::Float(default),

@@ -10,13 +10,18 @@
 
 mod common;
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Instant, SystemTime};
 
 use egui::{Context, Event, RawInput, Rect, pos2, vec2};
 use terrane_app_core::edits::{Edit, Transaction};
+use terrane_app_core::engine_bridge::Backend;
+use terrane_app_core::failure::{self, CardRun};
 use terrane_app_core::state::AppState;
 use terrane_app_core::state::document::Document;
+use terrane_core::error::NodeError;
+use terrane_core::eval::request::EvalError;
 use terrane_core::graph::{Edge, NodeDoc, NodeId, PortRef};
 use terrane_core::params::ParamValue;
 use terrane_core::project::format::Project;
@@ -338,6 +343,128 @@ fn a_300_node_graph_stays_under_3_ms_of_ui_time_per_frame() {
                 r.panel_ms
             );
         }
+    }
+}
+
+/// The user takes a wire: the frame in which the drag starts finds where the wire fits in the whole
+/// graph, and the next frames only draw that. Both ends of the long chains, so that the walks over
+/// the graph are as long as they can be, and a wire that is picked up from an input.
+#[test]
+fn a_held_wire_stays_in_the_budget() {
+    let mut runs = Vec::new();
+    for (name, node, port) in [
+        ("first of a row", 0, "out:height"),
+        ("end of a row", 19, "out:height"),
+        ("picked up", 10, "in:height"),
+    ] {
+        let mut reg = common::registry(true);
+        terrane_pack_trial::register(&mut reg);
+        let mut app = AppState::new(Arc::new(reg));
+        let project = skipping_graph(app.registry());
+        let at = project.graph.nodes[&NodeId(node)].pos;
+        app.doc = Document::from_project(project, None);
+        let ctx = Context::default();
+        terrane_ui_kit::theme::Theme::dark().apply(&ctx);
+        let mut panel = GraphPanel::new();
+        let mut frame = |panel: &mut GraphPanel, events: Vec<Event>| -> f64 {
+            let raw = RawInput {
+                screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1280.0, 640.0))),
+                events,
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(raw, |ui| panel.canvas_ui(ui, &mut app));
+            out.textures_delta.clear();
+            panel.timer().last().unwrap_or(f64::NAN)
+        };
+        frame(&mut panel, vec![]);
+        panel.set_view(View {
+            pan: vec2(at[0] - 600.0, at[1] - 300.0),
+            zoom: 0.5,
+        });
+        frame(&mut panel, vec![]);
+        frame(&mut panel, vec![]);
+        let hits = terrane_ui_kit::hit::HitRegistry::frame(&ctx);
+        let from = hits.port(node, port).expect("the port").rect.center();
+        frame(&mut panel, vec![Event::PointerMoved(from)]);
+        let press = Event::PointerButton {
+            pos: from,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame(&mut panel, vec![press]);
+        let mut held = Vec::new();
+        for f in 0..60 {
+            let to = pos2(100.0 + (f * 19 % 900) as f32, 60.0 + (f * 7 % 300) as f32);
+            held.push(frame(&mut panel, vec![Event::PointerMoved(to)]));
+        }
+        // the slowest of the first frames has the start of the drag
+        let start = held[..3].iter().copied().fold(0.0, f64::max);
+        let median = percentile(&held[3..], 0.5).unwrap_or(f64::NAN);
+        println!("held wire, {name}: start {start:.3} ms, then {median:.3} ms");
+        runs.push((name, start, median));
+    }
+    if gated() {
+        for (name, start, median) in runs {
+            assert!(median < BUDGET_MS, "{name}: {median:.3} ms");
+            // one frame of 60 in a second
+            assert!(start < 16.0, "{name}: the drag starts in {start:.3} ms");
+        }
+    }
+}
+
+/// Every card has failed or waits for a failed one: the reasons are made in each frame, so they
+/// must be cheap.
+#[test]
+fn failed_cards_stay_in_the_budget() {
+    let mut reg = common::registry(true);
+    terrane_pack_trial::register(&mut reg);
+    let mut app = AppState::new(Arc::new(reg));
+    app.doc = Document::from_project(skipping_graph(app.registry()), None);
+    let g = &app.doc.project.graph;
+    let ids: Vec<NodeId> = g.nodes.keys().copied().collect();
+    let run = CardRun {
+        res: 256,
+        backend: Backend::Cpu,
+        at: SystemTime::now(),
+        since: Instant::now(),
+    };
+    let mut failures = BTreeMap::new();
+    for (i, id) in ids.iter().enumerate() {
+        let error = NodeError::Failed("cannot open `a.png` (os error 2)".into());
+        let node = if i % 2 == 0 { *id } else { ids[i - 1] };
+        let error = EvalError::Node { node, error };
+        failure::add_card_failure(&mut failures, g, app.registry(), *id, &error, run);
+    }
+    let ctx = Context::default();
+    terrane_ui_kit::theme::Theme::dark().apply(&ctx);
+    let mut panel = GraphPanel::new();
+    let frame = |panel: &mut GraphPanel, app: &mut AppState| -> f64 {
+        let raw = RawInput {
+            screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1280.0, 640.0))),
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(raw, |ui| panel.canvas_ui(ui, app));
+        out.textures_delta.clear();
+        panel.timer().last().unwrap_or(f64::NAN)
+    };
+    // the first frame of a document writes the failures of its pictures: there are none
+    frame(&mut panel, &mut app);
+    app.ui.card_failures = failures;
+    panel.set_view(View {
+        pan: vec2(-20.0, -20.0),
+        zoom: 0.5,
+    });
+    frame(&mut panel, &mut app);
+    let times: Vec<f64> = (0..60).map(|_| frame(&mut panel, &mut app)).collect();
+    let shown = terrane_ui_kit::hit::HitRegistry::frame(&ctx)
+        .all_by_label(failure::TITLE)
+        .len();
+    assert!(shown > 50, "{shown} reasons");
+    let median = percentile(&times, 0.5).unwrap_or(f64::NAN);
+    println!("{shown} failed cards at 50 %: {median:.3} ms");
+    if gated() {
+        assert!(median < BUDGET_MS, "{median:.3} ms");
     }
 }
 

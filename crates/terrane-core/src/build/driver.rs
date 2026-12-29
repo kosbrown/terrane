@@ -1012,7 +1012,7 @@ pub fn store_manifest(plan: &BuildPlan) -> StoreManifest {
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
     use super::*;
-    use crate::build::plan::BuildInput;
+    use crate::build::plan::{BuildInput, KeyMarks, build_key};
     use crate::build::profile::BuildProfile;
     use crate::ctx::EvalCtx;
     use crate::ctx::PrepareCtx;
@@ -1097,6 +1097,49 @@ mod tests {
             let r = ctx.region();
             ctx.set("height", Field::new(FieldKind::Height, r));
             ctx.set("mask", Field::new(FieldKind::Mask, r));
+            Ok(())
+        }
+    }
+
+    static WEATHER: NodeSpec = NodeSpec {
+        inputs: &[InputSpec::new("height", "Height", PortKind::Height)],
+        outputs: &[OutputSpec::new("height", "Height", PortKind::Height)],
+        ..NodeSpec::new("climate.climate", "Climate", "t")
+    };
+    /// Stands for the climate node, by its type id only.
+    struct Weather;
+    impl Node for Weather {
+        fn spec(&self) -> &'static NodeSpec {
+            &WEATHER
+        }
+        fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError> {
+            let r = ctx.region();
+            ctx.set("height", Field::new(FieldKind::Height, r));
+            Ok(())
+        }
+    }
+
+    static FILE: NodeSpec = NodeSpec {
+        params: &[ParamSpec::new(
+            "filter",
+            "Filter",
+            ParamKind::Enum {
+                options: &[("bilinear", "Bilinear"), ("bicubic", "Bicubic")],
+                default: "bicubic",
+            },
+        )],
+        outputs: &[OutputSpec::new("height", "Height", PortKind::Height)],
+        ..NodeSpec::new("import.import", "Import", "t")
+    };
+    /// Stands for the Import node, by its type id and its Filter only.
+    struct FromFile;
+    impl Node for FromFile {
+        fn spec(&self) -> &'static NodeSpec {
+            &FILE
+        }
+        fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError> {
+            let r = ctx.region();
+            ctx.set("height", Field::new(FieldKind::Height, r));
             Ok(())
         }
     }
@@ -1373,6 +1416,8 @@ mod tests {
         reg.add(Pts);
         reg.add(Out);
         reg.add(Sim);
+        reg.add(Weather);
+        reg.add(FromFile);
         assert!(reg.problems().is_empty(), "{:?}", reg.problems());
         ParallelExecutor::new(Arc::new(Engine::new(Arc::new(reg), Budget::new(GB))))
     }
@@ -1741,7 +1786,13 @@ mod tests {
             let plan = BuildPlan::new(&input).unwrap();
             let mut world = WorldInfo::default();
             world.seed = profile.effective_seed(world.seed, 0);
-            let key = |mark| crate::build::plan::build_key(&input, &world, &plan.region, mark);
+            let key = |enlarges_mask| {
+                let marks = KeyMarks {
+                    enlarges_mask,
+                    ..KeyMarks::default()
+                };
+                build_key(&input, &world, &plan.region, marks)
+            };
             (plan.key.clone(), key(false), key(true))
         };
         for own in [None, Some(512), Some(1024)] {
@@ -1783,7 +1834,13 @@ mod tests {
             let plan = BuildPlan::new(&input).unwrap();
             let mut world = WorldInfo::default();
             world.seed = profile.effective_seed(world.seed, 0);
-            let key = |mark| crate::build::plan::build_key(&input, &world, &plan.region, mark);
+            let key = |enlarges_mask| {
+                let marks = KeyMarks {
+                    enlarges_mask,
+                    ..KeyMarks::default()
+                };
+                build_key(&input, &world, &plan.region, marks)
+            };
             let levels = plan.nodes.values().any(|n| !n.refine_levels.is_empty());
             (plan.key.clone(), key(false), key(true), levels)
         };
@@ -1793,6 +1850,93 @@ mod tests {
         // with a resolution of its own, the mask is enlarged
         let (key, _, new, _) = key_and_marks(Some(256));
         assert_eq!(key, new);
+    }
+
+    /// Up to version 1.1.3 high mountains got far too much rain. A build with a climate node that
+    /// such a version started must not go on here. A climate node that no Output uses does not
+    /// count.
+    #[test]
+    fn only_a_build_that_uses_the_climate_gets_a_new_key() {
+        let ex = executor();
+        for used in [false, true] {
+            let mut g = GraphDoc::new();
+            let k = g.add_node(NodeDoc::new("t.konst"));
+            let c = g.add_node(NodeDoc::new("climate.climate"));
+            let o = output(&mut g, "land", &[]);
+            wire(&mut g, k, "height", c, "height");
+            wire(&mut g, if used { c } else { k }, "height", o, "height");
+            let g = GraphSnapshot::new(g, 1);
+            let profile = profile(64, 32);
+            let input = BuildInput {
+                engine: ex.engine(),
+                graph: &g,
+                world: WorldInfo::default(),
+                resources: Arc::new(ResourceTable::new()),
+                profile: &profile,
+                threads: 1,
+                compute: None,
+                budget: GB,
+                variant: 0,
+            };
+            let plan = BuildPlan::new(&input).unwrap();
+            let mut world = WorldInfo::default();
+            world.seed = profile.effective_seed(world.seed, 0);
+            let key = |climate| {
+                let marks = KeyMarks {
+                    climate,
+                    ..KeyMarks::default()
+                };
+                build_key(&input, &world, &plan.region, marks)
+            };
+            assert_ne!(key(false), key(true));
+            assert_eq!(plan.key, key(used), "used: {used}");
+        }
+    }
+
+    /// Version 1.1.3 let Bicubic go outside the heights of the image. The other filters stay in
+    /// that range, so their builds keep their key.
+    #[test]
+    fn only_an_import_with_bicubic_gets_a_new_key() {
+        let ex = executor();
+        for (filter, marked) in [
+            (None, true),
+            (Some("bicubic"), true),
+            (Some("bilinear"), false),
+        ] {
+            let mut g = GraphDoc::new();
+            let mut n = NodeDoc::new("import.import");
+            if let Some(f) = filter {
+                n.params.set("filter", ParamValue::Enum(f.into()));
+            }
+            let i = g.add_node(n);
+            let o = output(&mut g, "land", &[]);
+            wire(&mut g, i, "height", o, "height");
+            let g = GraphSnapshot::new(g, 1);
+            let profile = profile(64, 32);
+            let input = BuildInput {
+                engine: ex.engine(),
+                graph: &g,
+                world: WorldInfo::default(),
+                resources: Arc::new(ResourceTable::new()),
+                profile: &profile,
+                threads: 1,
+                compute: None,
+                budget: GB,
+                variant: 0,
+            };
+            let plan = BuildPlan::new(&input).unwrap();
+            let mut world = WorldInfo::default();
+            world.seed = profile.effective_seed(world.seed, 0);
+            let key = |bicubic_import| {
+                let marks = KeyMarks {
+                    bicubic_import,
+                    ..KeyMarks::default()
+                };
+                build_key(&input, &world, &plan.region, marks)
+            };
+            assert_ne!(key(false), key(true));
+            assert_eq!(plan.key, key(marked), "{filter:?}");
+        }
     }
 
     #[test]

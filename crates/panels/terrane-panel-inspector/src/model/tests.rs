@@ -302,6 +302,22 @@ fn banners_name_the_problem_and_a_fix() {
         (Status::Warning, "A wire is odd.")
     );
     assert!(b.fix.is_none() && b.failure.is_none());
+    // a notice that one step can end
+    let stretched = Issue {
+        text: terrane_app_core::import::STRETCHED_NOTICE.into(),
+        ..issue(None)
+    };
+    let b = banner_for(&g, &r, &statuses, &[stretched], id).unwrap();
+    assert_eq!(b.text, terrane_app_core::import::STRETCHED_NOTICE);
+    let (label, fix) = b.fix.expect("a button");
+    assert_eq!(fix, FixAction::FitInside);
+    let mut all = Registry::new();
+    terrane_nodes::register_all(&mut all);
+    let spec = all.spec(terrane_app_core::import::IMPORT_TYPE).unwrap();
+    let ParamKind::Enum { options, .. } = spec.param("fit").unwrap().kind else {
+        panic!("Fit is a choice");
+    };
+    assert!(options.contains(&("contain", label.as_str())), "{label}");
     let cause = NodeError::bad_param("value", "too odd");
     let b = banner_for(&g, &r, &statuses, &[issue(Some(cause))], id).unwrap();
     assert_eq!(
@@ -609,6 +625,8 @@ fn knot_tables_edit_paths() {
     let mut cells = knot_cells(&p, 0, &["grade"]);
     assert_eq!(cells[0][0], Cell::Float(1.0));
     assert_eq!(cells[0].len(), 5);
+    // a strength above 1 (the River Valley template) stays: the table only clamps to its range
+    assert_eq!(cols[3].kind.coerce(&Cell::Float(1.7)), Cell::Float(1.7));
     cells[0][2] = Cell::Float(8.0);
     cells[0][4] = Cell::Float(0.5);
     cells.push(vec![Cell::Float(10.0), Cell::Float(20.0)]);

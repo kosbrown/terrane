@@ -12,7 +12,7 @@ use std::path::PathBuf;
 
 use serde_json::{Value, json};
 use terrane_core::data::Connect;
-use terrane_core::graph::{Edge, GraphOp, GraphPatch, NodeDoc, NodeId, PortRef};
+use terrane_core::graph::{Edge, GraphOp, GraphPatch, NodeDoc, NodeId, PortRef, fresh_params};
 use terrane_core::project::format::{Loaded, Project};
 use terrane_ui_kit::tokens::Status;
 
@@ -82,7 +82,7 @@ impl PanelAction for Forwarded {
 pub fn owner_panel(a: &Action) -> Option<PanelId> {
     use Action::*;
     Some(PanelId(match a {
-        QuickAdd | Tidy | AddFrame => "graph",
+        QuickAdd | Tidy | AddFrame | WhyFailed => "graph",
         Frame | TopView | ToggleProjection | ToggleGlobe | CameraPreset(_) | ToggleLayer(_)
         | ReferenceOverlay | Variations => "viewport",
         Render => "render",
@@ -142,6 +142,10 @@ pub fn is_enabled(state: &AppState, id: &str) -> bool {
             let w = Wiring::new(&state.doc.project.graph, state.registry());
             !w.needs(n).is_empty()
         }),
+        "graph.failure" => {
+            let node = state.selection.primary();
+            node.is_some_and(|n| state.failure_of(n).is_some())
+        }
         "file.revert" => state.doc.path.is_some() && state.doc.is_dirty(),
         "build.cancel" => state.bridge.build_running(),
         // The Globe view does not wrap the Flat 2D map (the viewport says why).
@@ -484,6 +488,15 @@ fn view_action(state: &mut AppState, action: Action) -> Routed {
             state.prefs.ui.graph_hints = !state.prefs.ui.graph_hints;
             save_prefs(state);
         }
+        DebugMode => {
+            let on = state.debug.is_none();
+            state.set_debug(on);
+            if let Some(d) = &mut state.debug {
+                d.window_open = true;
+            }
+            state.prefs.ui.debug_mode = on;
+            save_prefs(state);
+        }
         NextPane => state.ui.go_to_pane(next_pane(&state.ui, 1)),
         PrevPane => state.ui.go_to_pane(next_pane(&state.ui, PANES.len() - 1)),
         not_mine => return Routed::NotMine(not_mine),
@@ -522,16 +535,22 @@ fn graph_action(state: &mut AppState, action: Action) -> Routed {
             }
             None => Outcome::Refused("This node has no output to view.".into()),
         },
-        ResetParams => edit_selected_nodes(state, "Reset parameters", |id, n| {
-            n.params
-                .iter()
-                .map(|(k, _)| Edit::SetParam {
-                    node: id,
-                    param: k.to_string(),
-                    value: None,
-                })
-                .collect()
-        }),
+        ResetParams => {
+            let reg = state.registry().clone();
+            edit_selected_nodes(state, "Reset parameters", |id, n| {
+                // The values of a new node; every other stored value goes (then it is the default).
+                let new = reg.spec(&n.type_id).map(fresh_params).unwrap_or_default();
+                let old = n.params.iter().filter(|(k, _)| new.get(k).is_none());
+                old.map(|(k, _)| (k.to_string(), None))
+                    .chain(new.iter().map(|(k, v)| (k.to_string(), Some(v.clone()))))
+                    .map(|(param, value)| Edit::SetParam {
+                        node: id,
+                        param,
+                        value,
+                    })
+                    .collect()
+            })
+        }
         Select(ids) => {
             let g = &state.doc.project.graph;
             let ids: Vec<NodeId> = ids
@@ -1054,7 +1073,7 @@ fn insert_node(
         p
     });
     let id = NodeId(g.next_id);
-    let mut node = NodeDoc::new(spec.type_id);
+    let mut node = NodeDoc::fresh(spec);
     node.pos = pos;
     let more = if complete {
         let rules = AddRules {
@@ -1132,7 +1151,7 @@ fn connect_types(state: &mut AppState, from: &TypePort, to: &TypePort, add_to: b
         }
         None if add_to => {
             let id = NodeId(g.next_id);
-            let mut node = NodeDoc::new(to_spec.type_id);
+            let mut node = NodeDoc::fresh(to_spec);
             node.pos = [from_node.pos[0] + ADD_TO_GAP[0], from_node.pos[1]];
             let taken = |p: [f32; 2], n: &NodeDoc| {
                 (n.pos[0] - p[0]).abs() < ADD_TO_GAP[0] && (n.pos[1] - p[1]).abs() < ADD_TO_GAP[1]
@@ -1348,7 +1367,7 @@ mod tests {
     use std::time::Duration;
     use terrane_core::data::ResourceId;
     use terrane_core::paint::PaintLayer;
-    use terrane_core::params::ParamValue;
+    use terrane_core::params::{ParamValue, Params};
     use terrane_core::registry::Registry;
 
     const WAIT: Duration = Duration::from_secs(120);
@@ -1388,6 +1407,49 @@ mod tests {
             from: PortRef::new(from, "height"),
             to: PortRef::new(to, "height"),
             slot: 0,
+        }
+    }
+
+    /// A new node starts with the values for new nodes. A node of an older project has no such
+    /// value and keeps the default, also through a copy, until the user resets it.
+    #[test]
+    fn a_new_node_starts_with_other_values_than_an_old_one() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let mut r = Registry::new();
+        terrane_nodes::register_all(&mut r);
+        let mut s = AppState::new(Arc::new(r)).with_config_dir(Some(dir.path().join("config")));
+        let river = Params::new()
+            .with("meander_steps", ParamValue::Int(400))
+            .with("belt", ParamValue::Float(500.0))
+            .with("max_cut", ParamValue::Float(30.0));
+        let rills = Params::new().with("depth", ParamValue::Enum("metres".into()));
+        for (type_id, want) in [
+            ("water.river_channel", river),
+            ("erosion.rill_lines", rills),
+        ] {
+            let id = insert(&mut s, type_id);
+            let params = |s: &AppState, id: NodeId| s.doc.project.graph.nodes[&id].params.clone();
+            assert_eq!(params(&s, id), want, "{type_id}");
+            // an old node: nothing is stored
+            let old = NodeId(s.doc.project.graph.next_id);
+            let node = NodeDoc::new(type_id);
+            let tx = Transaction::new("Old").with(Edit::AddNode { id: old, node });
+            dispatch(&mut s, Action::Apply(tx));
+            dispatch(&mut s, Action::Select(vec![old]));
+            dispatch(&mut s, Action::Copy);
+            dispatch(&mut s, Action::Paste);
+            let copy = s.selection.primary().expect("the copy");
+            assert_ne!(copy, old);
+            assert_eq!(params(&s, copy), Params::new(), "{type_id}");
+            // Reset makes it a new one, and drops a value that is not of a new node
+            let set = Edit::SetParam {
+                node: copy,
+                param: "seed".into(),
+                value: Some(ParamValue::Seed(7)),
+            };
+            dispatch(&mut s, Action::Apply(Transaction::single(set)));
+            dispatch(&mut s, Action::ResetParams);
+            assert_eq!(params(&s, copy), want, "{type_id}");
         }
     }
 
@@ -1743,6 +1805,22 @@ mod tests {
         assert!(!s.prefs.ui.graph_hints);
         assert_eq!(dispatch(&mut s, Action::GraphHints), Outcome::Done);
         assert!(s.prefs.ui.graph_hints);
+    }
+
+    #[test]
+    fn debug_mode_is_a_saved_switch_with_a_check_mark() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let mut s = state(dir.path());
+        s.log_dir = Some(dir.path().join("logs"));
+        let file = dir.path().join("logs/terrane.log");
+        assert!(s.debug.is_none() && !s.prefs.ui.debug_mode);
+        let a = Action::from_id("help.debug_mode", &serde_json::Value::Null).expect("known id");
+        assert_eq!(a.id(), "help.debug_mode");
+        assert_eq!(dispatch(&mut s, a), Outcome::Done);
+        assert!(s.debug.as_ref().is_some_and(|d| d.window_open) && s.prefs.ui.debug_mode);
+        assert!(file.exists());
+        assert_eq!(dispatch(&mut s, Action::DebugMode), Outcome::Done);
+        assert!(s.debug.is_none() && !s.prefs.ui.debug_mode);
     }
 
     #[test]

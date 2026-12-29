@@ -50,20 +50,7 @@ pub fn entries(registry: &Registry) -> Vec<LibraryEntry> {
 /// The UI-kit category of a pack's category string (`None` for others, such as the trial
 /// pack's `trial`).
 pub fn category(cat: &str) -> Option<Category> {
-    // case-insensitive: packs write "Weather", "Compose", ...
-    Some(match cat.trim().to_ascii_lowercase().as_str() {
-        "landform" => Category::Landform,
-        "erosion" => Category::Erosion,
-        "water" => Category::Water,
-        "snow" | "sand" | "aeolian" | "ice" | "weather" | "snow_sand" => Category::SnowSand,
-        "rock" => Category::Rock,
-        "route" | "path" => Category::RoutePath,
-        "color" | "colour" => Category::Color,
-        "life" => Category::Life,
-        "mask" => Category::Mask,
-        "output" => Category::Output,
-        _ => return None,
-    })
+    Category::of_pack(cat)
 }
 
 /// The name of a category: the UI-kit label for known categories, else the category string
@@ -178,7 +165,7 @@ pub fn plan_after(
     let id = NodeId(graph.next_id);
     let prev = after.filter(|a| graph.nodes.contains_key(a));
     let p = insert_pos(graph, after, pos);
-    let mut node = NodeDoc::new(spec.type_id);
+    let mut node = NodeDoc::fresh(spec);
     node.pos = p;
     let mut wired = None;
     if let Some((a, (o, i))) = prev.zip(link) {
@@ -249,7 +236,7 @@ pub fn plan_before(
     while pos.is_none() && covered(p) {
         p[1] += BELOW_STEP;
     }
-    let mut node = NodeDoc::new(spec.type_id);
+    let mut node = NodeDoc::fresh(spec);
     node.pos = p;
     let mut ops = vec![GraphOp::AddNode { id, node }];
     let to = PortRef::new(next, fit.to);

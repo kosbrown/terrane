@@ -1,0 +1,77 @@
+# The start without a document: the About Terrane window shows in the middle of the window, Check
+# for updates in it works, and Escape closes it; then the tutorial offer comes. Everything the
+# user needs to begin is in reach: new terrain, templates, open a file, import and generate a
+# heightmap, and Help > Welcome with the whole Welcome sheet. The releases come from
+# tests/fixtures/update (run.sh sets TERRANE_UPDATE_SOURCE; only debug builds read it).
+# also-at: 1100x700
+# Run: tests/ui/_harness/run.sh tests/ui/start_about.jsonl (tiers A and B).
+{"caption": "The app starts with About Terrane", "seconds": 2}
+{"wait": {"until": {"label": "About Terrane", "role": "popover"}}, "timeout": 10}
+{"wait": {"seconds": 3}, "comment": "the caption fades out before the pictures"}
+{"assert": {"all": [{"state": "/panels/help/about", "eq": true}, {"state": "/panels/welcome/about", "eq": true}, {"state": "/panels/welcome/open", "eq": false}, {"state": "/panels/welcome/coach", "eq": null}, {"label": "Close", "role": "button", "pane": "about"}]}}
+{"screenshot": "start_dark.png"}
+{"dump_ui": "start.json"}
+{"action": "view.theme"}
+{"wait": {"seconds": 1}}
+{"screenshot": "start_light.png"}
+{"action": "view.theme"}
+{"caption": "Check for updates works at start", "seconds": 1}
+{"click": {"label": "Check for updates", "role": "button", "pane": "about"}}
+{"wait": {"until": {"state": "/panels/update/shown", "eq": "offer"}}, "timeout": 10}
+{"assert": {"all": [{"state": "/panels/help/about", "eq": true}, {"label": "Later", "role": "button"}]}}
+{"wait": {"seconds": 2}}
+{"screenshot": "start_update.png"}
+{"click": {"label": "Later", "role": "button"}}
+{"wait": {"until": {"state": "/panels/update/shown", "eq": null}}, "timeout": 5}
+{"caption": "Escape closes it; the tutorial offer follows", "seconds": 1}
+{"key": "Escape"}
+{"wait": {"until": {"state": "/panels/welcome/coach", "eq": 0}}, "timeout": 5}
+{"assert": {"all": [{"state": "/panels/help/about", "eq": false}, {"label": "New to Terrane?", "role": "popover"}, {"not": {"label": "About Terrane", "role": "popover"}}]}}
+{"wait": {"seconds": 2}}
+{"screenshot": "closed_dark.png"}
+{"action": "view.theme"}
+{"wait": {"seconds": 1}}
+{"screenshot": "closed_light.png"}
+{"action": "view.theme"}
+{"click": {"label": "Not now", "role": "button"}}
+{"wait": {"until": {"state": "/panels/welcome/coach", "eq": null}}, "timeout": 5}
+{"caption": "File: new, open, import, generate", "seconds": 1}
+{"click": {"label": "File", "role": "menu_button"}}
+{"wait": {"until": {"label": "Generate heightmap...", "role": "menu_item"}}, "timeout": 5}
+{"assert": {"all": [{"target": {"label": "New", "role": "menu_item"}, "enabled": true}, {"target": {"label": "Open...", "role": "menu_item"}, "enabled": true}, {"target": {"label": "Import heightmap...", "role": "menu_item"}, "enabled": true}, {"target": {"label": "Generate heightmap...", "role": "menu_item"}, "enabled": true}]}}
+{"click": {"label": "Generate heightmap...", "role": "menu_item"}}
+{"wait": {"until": {"label": "Generate heightmap", "role": "sheet"}}, "timeout": 10}
+{"key": "Escape"}
+{"wait": {"until": {"target": {"label": "Generate heightmap", "role": "sheet"}, "exists": false}}, "timeout": 5}
+{"click": {"label": "File", "role": "menu_button"}}
+{"wait": {"until": {"label": "Import heightmap...", "role": "menu_item"}}, "timeout": 5}
+{"click": {"label": "Import heightmap...", "role": "menu_item"}}
+{"wait": {"until": {"label": "Import heightmap", "role": "sheet"}}, "timeout": 10}
+{"key": "Escape"}
+{"wait": {"until": {"target": {"label": "Import heightmap", "role": "sheet"}, "exists": false}}, "timeout": 5}
+{"click": {"label": "File", "role": "menu_button"}}
+{"wait": {"until": {"label": "Open...", "role": "menu_item"}}, "timeout": 5}
+{"click": {"label": "Open...", "role": "menu_item"}}
+{"wait": {"until": {"label": "Open", "role": "sheet"}}, "timeout": 10}
+{"key": "Escape"}
+{"wait": {"until": {"target": {"label": "Open", "role": "sheet"}, "exists": false}}, "timeout": 5}
+{"caption": "Help > Welcome opens the Welcome sheet", "seconds": 1}
+{"click": {"label": "Help", "role": "menu_button"}}
+{"wait": {"until": {"label": "Welcome", "role": "menu_item"}}, "timeout": 5}
+{"click": {"label": "Welcome", "role": "menu_item"}}
+{"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 5}
+{"assert": {"all": [{"label": "New terrain", "role": "button"}, {"label": "Open file", "role": "button"}, {"label": "Import heightmap", "role": "button"}, {"label": "Generate heightmap", "role": "button"}, {"label": "Take the tutorial"}]}}
+{"key": "Escape"}
+{"wait": {"until": {"state": "/panels/welcome/open", "eq": false}}, "timeout": 5}
+{"caption": "A template from the Templates tab", "seconds": 1}
+{"click": {"label": "Templates", "role": "tab"}}
+{"wait": {"until": {"label": "Dune Field", "role": "thumbnail"}}, "timeout": 10}
+{"click": {"label": "Dune Field", "role": "thumbnail"}, "count": 2}
+{"wait": {"until": {"state": "/title", "eq": "Dune Field - Terrane"}}, "timeout": 30}
+{"wait": {"idle": true}, "timeout": 300}
+{"caption": "File > New", "seconds": 1}
+{"click": {"label": "File", "role": "menu_button"}}
+{"wait": {"until": {"label": "New", "role": "menu_item"}}, "timeout": 5}
+{"click": {"label": "New", "role": "menu_item"}}
+{"wait": {"until": {"state": "/title", "eq": "Untitled - Terrane"}}, "timeout": 10}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 0}, {"state": "/panels/help/about", "eq": false}, {"state": "/panels/welcome/open", "eq": false}]}}

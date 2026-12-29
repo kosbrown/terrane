@@ -35,8 +35,8 @@ pub enum AdaptMode {
 
 /// Bring `src` onto `dst` by `rule`. Same region: a copy of the `Arc`-free data; inside the
 /// source on the same grid: a crop (exact). Going up, `DeltaOf` uses `delta` (the named input at
-/// full resolution) and falls back to `Smooth` without it. Going down (or sideways), `Smooth`
-/// and `DeltaOf` use the area average and `Nearest` stays nearest.
+/// full resolution) and falls back to `Smooth` without it. Going down (or sideways),
+/// `Smooth`, `SmoothFromZero` and `DeltaOf` use the area average and `Nearest` stays nearest.
 ///
 /// The smooth filters go a little past both sides of a hard edge. A mask must stay between 0 and
 /// 1, so an enlarged mask is cut to that range. (Up to version 1.1.2 it was not: see `build_key`
@@ -67,7 +67,10 @@ pub fn adapt_field(
             }
             _ => resample_smooth(src, dst),
         },
-        Upsample::Smooth | Upsample::DeltaOf(_) => resample_smooth(src, dst),
+        Upsample::SmoothFromZero if finer => upsample(src, dst, rule, None)?,
+        Upsample::Smooth | Upsample::SmoothFromZero | Upsample::DeltaOf(_) => {
+            resample_smooth(src, dst)
+        }
     };
     if finer && out.kind == FieldKind::Mask {
         for v in out.data_mut() {
@@ -291,6 +294,28 @@ mod tests {
 
     /// The smooth enlargement of a hard edge goes past both sides of it. A height keeps that; a
     /// mask stays a mask, also inside a mask set.
+    #[test]
+    fn an_enlarged_height_from_zero_stays_above_0() {
+        let at = |px: f64, w: u32| Region::on_grid(px, 0, 0, w, w);
+        // single crowns of 20 m on bare ground
+        let src = Field::from_fn(FieldKind::Scalar, at(4.0, 16), |x, y, _| {
+            if x % 5 == 2 && y % 5 == 2 { 20.0 } else { 0.0 }
+        });
+        let fine = |rule| adapt_field(&src, at(1.0, 64), rule, None).unwrap();
+        let (old, new) = (fine(Upsample::Smooth), fine(Upsample::SmoothFromZero));
+        assert!(
+            old.min_max(0).unwrap().0 < -0.5,
+            "the edge does not test the rule"
+        );
+        assert_eq!(new.min_max(0).unwrap().0, 0.0);
+        for (o, n) in old.data().iter().zip(new.data()) {
+            assert_eq!(n.to_bits(), o.max(0.0).to_bits());
+        }
+        // going down nothing changes
+        let coarse = |rule| adapt_field(&src, at(8.0, 8), rule, None).unwrap();
+        assert!(coarse(Upsample::Smooth).bits_eq(&coarse(Upsample::SmoothFromZero)));
+    }
+
     #[test]
     fn an_enlarged_mask_stays_between_0_and_1() {
         let coarse = Region::on_grid(4.0, 0, 0, 8, 8);

@@ -7,7 +7,8 @@
 //!   until the colour library registers its tab) and Outline.
 //! - [`ToolbarPanel`]: the toolbar with labels and the overflow menu.
 //! - [`StatusBarPanel`]: the status bar with the compute chip and the keys of the focused pane;
-//!   it hosts the window overlays: the Welcome sheet, the guided tutorial and file drop.
+//!   it hosts the window overlays: the Welcome sheet, the guided tutorial and file drop, and it
+//!   decides about the About window of the start ([`about_start`]).
 //! - [`WelcomeInbox`]: the panel id `welcome` that Help > Welcome is forwarded to.
 //! - [`TutorialInbox`]: the panel id `tutorial` of Help > Tutorials... and the tutorial
 //!   actions; the guided tutorial itself is drawn by the overlays ([`tutorial_card`]).
@@ -21,6 +22,7 @@
 //! Hosts put these panels in place of the A0 shell's toolbar, sidebar and status bar with
 //! [`with_shell`] (or take them all from [`panels`]).
 
+pub mod about_start;
 pub mod coach;
 pub mod drop;
 pub mod export_color;

@@ -127,7 +127,7 @@ effect fill_slope: A low value makes a wide, gentle bank below the road. A high 
 effect ditch_depth: A higher value makes a deeper ditch at the side of the road where it cuts into the ground. 0 gives no ditch. You see it only in a near view.
 effect ditch_width: A higher value makes a wider ditch and moves the bank away from the road. With 0 the bank starts at the road.
 effect max_influence: The ground does not change farther from the road than this. It matters only for deep cuts and high banks. A low value then stops the bank early and makes a steep step.
-effect assist_curve: Only for the Assist route button. It selects the line, when the route has more than one. The button adds a new Path node. Connect that node to Route to see the new road.
+effect assist_curve: Only for the Assist route button. It selects the line, when the route has more than one. The button adds a new Path node and connects it to Route.
 effect assist_from: Only for the Assist route button. The new way starts at this point of the line. The ground does not change before you use the button.
 effect assist_to: Only for the Assist route button. The new way ends at this point of the line. The ground does not change before you use the button.
 port height: The ground for the road.
