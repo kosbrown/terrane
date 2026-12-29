@@ -38,7 +38,8 @@ use crate::eval::tiled::WORLD_FIELD_MAX_RES;
 use crate::field::FieldKind;
 use crate::gpu::types::{ComputePolicy, GpuSetup};
 use crate::graph::{GraphSnapshot, NodeId, PortRef};
-use crate::params::Params;
+use crate::maskset::key_problem;
+use crate::params::{ParamValue, Params};
 use crate::region::Region;
 use crate::spec::{Locality, NodeSpec, OutputSpec, Upsample};
 use crate::world::WorldInfo;
@@ -49,6 +50,8 @@ use thiserror::Error;
 
 /// Largest edge of one block of the sweep (the direct-request limit, plan 2.4).
 pub const BLOCK_PX: u32 = crate::eval::request::DIRECT_MAX_PX;
+/// The node type whose Key names one mask ([`wrong_mask_key`]).
+const MASK_SPLIT: &str = "life.mask_split";
 /// Ratio between refine levels (plan 2.5 point 5: S x 4, S x 16 ...).
 pub const REFINE_RATIO: u32 = 4;
 /// File bytes of one mesh vertex and one triangle in binary PLY (3 + 2 floats; 1 + 3 x 4 bytes).
@@ -71,6 +74,13 @@ pub enum PlanError {
     MissingOutput(NodeId),
     #[error("Output {node:?}: {msg}")]
     Output { node: NodeId, msg: String },
+    /// A setting of a node, by the name on its card.
+    #[error("{label}: {msg}")]
+    Node {
+        node: NodeId,
+        label: String,
+        msg: String,
+    },
     #[error("planning failed: {0}")]
     Eval(String),
 }
@@ -262,6 +272,7 @@ impl BuildPlan {
         let reference = reference_tile(&tiles);
         let (nodes, mut marks) =
             plan_nodes(input, &outputs, &opts, &snap, reference, &mut notices)?;
+        wrong_mask_key(input.graph, &nodes)?;
         let device = device_info(input.compute.as_ref());
         let estimate = estimate_build(input, &region, &tiles, tile_px, &outputs, &nodes);
         marks.climate = (nodes.values()).any(|n| CLIMATE_NODES.contains(&n.type_id.as_str()));
@@ -435,6 +446,29 @@ fn output_nodes(input: &BuildInput<'_>) -> Result<Vec<PlannedOutput>, PlanError>
         });
     }
     Ok(outputs)
+}
+
+/// Refuses a Mask Split with a Key that no mask can have. In the preview this is a notice and an
+/// empty mask, because a person can be typing. The files of a build would be wrong.
+fn wrong_mask_key(
+    graph: &GraphSnapshot,
+    nodes: &BTreeMap<NodeId, NodePlan>,
+) -> Result<(), PlanError> {
+    for (id, plan) in nodes.iter().filter(|(_, n)| n.type_id == MASK_SPLIT) {
+        let doc = graph.node(*id).filter(|n| !n.bypass);
+        let Some(ParamValue::Text(key)) = doc.and_then(|n| n.params.get("key")) else {
+            continue;
+        };
+        let key = key.trim();
+        if let Some(msg) = key_problem(key).filter(|_| !key.is_empty()) {
+            return Err(PlanError::Node {
+                node: *id,
+                label: plan.label.clone(),
+                msg,
+            });
+        }
+    }
+    Ok(())
 }
 
 /// The Tempestarium files have fixed names (plan 5.1), so a build writes at most one.
@@ -614,8 +648,9 @@ fn plan_nodes(
     Ok((nodes, marks))
 }
 
-/// True when a step of the plan brings an output that `which` names from larger to smaller pixels: a node with a
-/// resolution of its own, or a node whose halo is too wide for the build resolution. A refine
+/// True when a step of the plan brings an output that `which` names from larger to smaller
+/// pixels: a node with a resolution of its own, or a node whose halo is too wide for the build
+/// resolution. A refine
 /// level of a Global node does not count: it can read the enlarged height of the level below, but
 /// no node of the package reads a mask of it, so its result is the one of version 1.1.2.
 fn enlarges(input: &BuildInput<'_>, plan: &Plan, which: fn(&OutputSpec) -> bool) -> bool {

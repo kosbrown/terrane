@@ -19,7 +19,7 @@ All notable changes to Terrane are in this file. The format follows
   Before, it went a little below 0 beside the trees. A build of such a project that an older
   version started must start again.
 - Mask Split gives a notice for a Key that is not a mask name, for example while you type it, and
-  leaves Selected empty. Before, it stopped with an error.
+  leaves Selected empty. Before, it stopped with an error. A build with such a Key does not start.
 - The new Path node of "Assist route" is connected to Route, so the road follows it at once. The
   wire of the old path goes; the old Path node stays. All of it is one undo step.
 
