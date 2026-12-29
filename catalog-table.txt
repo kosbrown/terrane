@@ -1,0 +1,105 @@
+# type | functions (first = main) | graph types (* = main node) | use cases
+# t topographic, r render3d, w weather, c civilization, p planet_tile
+aeolian.snow_cover | nature | r w c | snow mountains
+aeolian.wind_sand | nature | r | desert
+basic.band_select | mask | t r w c | any
+basic.blur | edit | t r w c p | any
+basic.clamp | edit | t r c p | any
+basic.constant | create | t r w c p | any
+basic.convert | output | t r w c p | any
+basic.field_math | edit | t r w c p | any
+basic.frequency_bands | edit | t r | mountains imported
+basic.invert | edit | r p | any
+basic.mask_blend | edit | t r c | any
+basic.mask_morphology | mask | t r w c | any
+basic.mask_regions | mask | t r w c | any
+basic.noise | create | t* r* w* c* p | any
+basic.output | output | t* r* w* c* p* | any
+basic.receive | output | t r w c p | any
+basic.remap | edit | t r w c p | any
+basic.send | output | t r w c p | any
+basic.switch | output | t r w c p | any
+basic.wire_point | output | t r w c p | any
+carto.map_sheet | color output | t* | any
+carto.value_lines | color mask | t* w c | any
+climate.climate | nature mask | w* c | any
+climate.weather_state | nature mask | w* | any
+color.color_layers | color | t r w c* | any
+color.lookup_map | color | t r w c | any
+color.palette_map | color | t* r* w c* p* | any
+color.photo_gradient | color | t r c p | imported
+color.water_tint | color | t r* w c* | rivers coast
+compose.cliff_boost | erode edit | r | mountains desert
+compose.detail_transfer | edit | r | imported mountains
+compose.gradient_blend | edit | r c | mountains imported
+compose.layer_stack | edit | t r* w c | any
+compose.placement | edit | t r w c p | any
+compose.point_stamp | create edit | r c | mountains desert coast
+compose.seamless_tile | edit output | p* | any
+datamaps.coastal_fetch | mask | t r w c | coast
+datamaps.curvature | mask | t r | mountains rivers
+datamaps.direction_hue | mask color | t r w | any
+datamaps.drainage_metrics | mask | t r w c | rivers life
+datamaps.feature_select | mask | t r c | mountains rivers
+datamaps.landform_classes | mask | t r c | mountains rivers
+datamaps.map_clusters | mask | t w c | any
+datamaps.occlusion | mask color | t r p | any
+datamaps.slope | mask | t r c | any
+datamaps.soil_cover | mask | r c | life rivers
+datamaps.sun_exposure | mask | t r w c | snow life mountains
+datamaps.sun_shadow | mask color | t r | any
+datamaps.terrain_metrics | mask | t r c | mountains rivers
+erosion.cut_deepen | erode | r | desert rivers
+erosion.debris_settle | erode | r | rivers mountains
+erosion.hydraulic_erosion | erode | t* r* w* c* | mountains rivers coast imported
+erosion.rill_lines | erode | r | desert mountains
+erosion.talus_apron | erode | r | mountains desert
+erosion.thermal_erosion | erode | t r* w c | mountains desert snow
+form3d.pattern | create | p* | any
+form3d.sphere_noise | create | w p* | any
+form3d.terrain_resynthesis | create edit | r c | imported
+form3d.variant | edit | r | imported
+form3d.volume_displace | erode | r | mountains
+ice.ice_carve | erode nature | r | snow mountains
+ice.ice_flow | nature | r w | snow mountains
+ice.pack_ice | nature | r w | snow coast
+import.import | create | t* r* w* c* p | imported
+landform.landform | create | t* r* w* c* | mountains desert coast
+landform.plane | create | t r w c | any
+life.fragment_scatter | nature | r | mountains desert
+life.habitat_layers | nature | r c | life
+life.mask_collector | mask | r c | snow desert rivers life
+life.mask_split | mask | r c | snow desert rivers life
+life.plant_cover | nature | r c* | life
+life.rock_scatter | nature | r | mountains rivers
+paint.paint_mask | mask | t r w c | any
+paint.sketch_height | create | t r w c | any
+path.contour_surface | create path | t r c | imported mountains
+path.distance_field | mask path | t r c | rivers life
+path.flatten_area | path edit | t r c* | life
+path.path | path create | t r c* | rivers life coast
+path.path_offset | path | t r c | life rivers
+path.path_resample | path | t r c | life rivers
+path.path_roughen | path | t r c | rivers coast
+path.profile_sweep | path edit | r c | rivers mountains life
+path.region_mask | mask path | t r w c | any
+render.camera_view | color output | r* | any
+render.light_bake | color | r c | any
+render.relief_shade | color | t* w c* | any
+rock.branching_gullies | erode | r | mountains desert
+rock.gully_carve | erode | r | mountains desert
+rock.rock_masses | erode create | r | mountains
+route.road_network | path nature | t c* | life
+route.route_grade | path | t r c* | life
+surface.deposit_smooth | erode edit | r | desert rivers
+surface.fine_detail | erode | r p* | any
+surface.rock_joints | erode | r p | mountains desert
+surface.rock_layers | erode | r p | desert mountains
+surface.step_terraces | erode | r c | desert life
+surface.surface_style | erode | r* | mountains desert imported
+water.coastline_shaper | nature erode | t r w c | coast
+water.river_channel | nature path | t r c | rivers
+water.water_bodies | nature | t* r* w* c* | rivers coast
+water.water_flow | nature | r c | rivers
+weather.mineral_staining | color | r | desert mountains
+weather.pigment_transport | color | r | desert rivers imported

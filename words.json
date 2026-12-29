@@ -1,0 +1,110 @@
+[
+ {
+  "text": "Missing: <inputs>. / Add <node> / Add <n> missing nodes / Connect",
+  "where": "Line and button under the card of a new node"
+ },
+ {
+  "text": "Adds <nodes>, and connects them. / Connects <inputs> to nodes in the graph. / No node can supply this input. Connect it yourself.",
+  "where": "Hover texts of that line"
+ },
+ {
+  "text": "Add missing nodes / Adds and connects the nodes that the selected node needs. / Add <node> and missing nodes / Added: <nodes>.",
+  "where": "Card menu, command palette, undo step, message"
+ },
+ {
+  "text": "Graph / Ask / Always / Never / A new node can need other nodes. Ask shows a button under its card.",
+  "where": "Settings > Appearance, new section"
+ },
+ {
+  "text": "Missing: File. / Missing: Path. / Missing: Strokes. / Missing: Channel. / Missing: Towns.",
+  "where": "Line under nodes that need something from the user"
+ },
+ {
+  "text": "No ground is below the sea level. This node changes nothing.",
+  "where": "Notice of coast nodes"
+ },
+ {
+  "text": "Skirt has no effect when Mask has a wire. / Preserve volume lifts the ground by <n> m. Much material goes into the sea.",
+  "where": "Notices of Output and Hydraulic Erosion"
+ },
+ {
+  "text": "Filter / Graph type / Function / Used for / Inputs and outputs / Input / Output / Needs / Nothing / Two or more inputs",
+  "where": "Filter button and its popover"
+ },
+ {
+  "text": "Fits the selected node / Off / After / Before / Select a node in the graph first. / Ready in this graph / Each required input has a source in your graph. / <n> nodes / Clear filters",
+  "where": "Filter popover"
+ },
+ {
+  "text": "After <node> / Before <node> / After: no node / Before: no node / Input: <kind> / Output: <kind> / Remove filter <name>",
+  "where": "Filter chips"
+ },
+ {
+  "text": "Main nodes / Optional nodes / Usual next / Usual before / Other nodes that fit / Other",
+  "where": "Sections of the filtered node list"
+ },
+ {
+  "text": "No node matches / Remove a filter to see more nodes. / Nodes with this input / Nodes with this output / Enter adds the filter / No filter has this name. / Search word: <word>",
+  "where": "Empty list and search hints"
+ },
+ {
+  "text": "Needs: <inputs>. / Needs: a Send node.",
+  "where": "Help card of a node"
+ },
+ {
+  "text": "Make ground / Combine and edit / Erosion and rock / Water, weather and life / Masks and measures / Paths and roads / Color and light / Output and wires",
+  "where": "The 8 function groups, each with one help sentence"
+ },
+ {
+  "text": "Topographic map / 3D picture / Weather map / Life and civilization map / Planet or tile",
+  "where": "Graph types"
+ },
+ {
+  "text": "Mountains and rock / Rivers and lakes / Coasts and islands / Deserts and canyons / Snow and ice / Plants, fields and roads / Imported terrain / Any terrain",
+  "where": "Uses"
+ },
+ {
+  "text": "in: out: needs: fn: map: use: pack: after:selected before:selected ready:yes, with the values in section 4 of the plan",
+  "where": "Search words of the node list, quick-add and the Node guide"
+ },
+ {
+  "text": "Maps / Make a topographic map / Make a 3D picture / Make a weather map / Make a life and civilization map",
+  "where": "Tutorials window"
+ },
+ {
+  "text": "Draw contour lines, lakes, heights and a scale bar. / Set the camera, the sun, the air and the water, and make a picture. / Show the rain of one year and the clouds of one moment. / Show forests, towns, fields, roads and a border on one map.",
+  "where": "Summaries of the four lessons"
+ },
+ {
+  "text": "Topographic Map / 3D Picture / Weather Map / Life and Civilization",
+  "where": "New templates"
+ },
+ {
+  "text": "Nodes in this graph (<n>) / Not in this graph / Needed / Optional / Other choice: <node> / Try without it / Use it again / Replace with <node> / In map types / Map Sheet does this",
+  "where": "Lesson card, node cards during a map lesson, Node guide"
+ },
+ {
+  "text": "The step texts, the reasons and the node notes of the four lessons",
+  "where": "Plan sections 5.3 and 5.4, and the four graph files. Read them there"
+ },
+ {
+  "text": "Tour of all nodes / See every node in one graph. Start at any chapter. / <n> of <m> nodes seen / Find a node",
+  "where": "Tutorials window"
+ },
+ {
+  "text": "Make the first shape / Combine heights / Change heights / Select areas with masks / Draw paths and areas / Add rock and small shapes / Erosion / Sea, lakes and rivers / Climate, snow, ice and wind / Plants, rocks and roads / Measure the terrain / Color / Maps, light and files",
+  "where": "The 13 chapters of the tour"
+ },
+ {
+  "text": "In this graph / How it works / When to use it / When not to use it / Similar nodes / Only when <condition>. / Go closer / Skip chapter / Show in the tour / Open full page / Not described yet. / You see it in: <output>.",
+  "where": "Node page in the tour and in the Node guide"
+ },
+ {
+  "text": "This tour uses a small size, so that each step is fast. Your own terrain can have more detail.",
+  "where": "First page of the tour"
+ },
+ {
+  "text": "All sentences of the five sample pages, the shared effect texts, and the 126 notes of the tour",
+  "where": "Sample pages file and tour project. Read them there"
+ }
+]
