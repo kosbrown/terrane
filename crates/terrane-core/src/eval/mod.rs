@@ -9,6 +9,7 @@ pub mod engine;
 pub mod exec;
 pub mod fuse;
 pub mod global;
+pub mod heap;
 pub mod levels;
 pub mod mask_blend;
 pub mod preview;

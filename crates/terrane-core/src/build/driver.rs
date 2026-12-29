@@ -29,7 +29,7 @@
 //! it between requests and returns [`BuildOutcome::Cancelled`] with a resumable journal and
 //! `"complete": false` in the manifest.
 
-use crate::build::estimate::{Preflight, preflight};
+use crate::build::estimate::{Estimate, Preflight, preflight};
 use crate::build::export::{
     ExportError, ExportSource, OutputInputs, PlannedOutput, WrittenFile, export_output_with,
 };
@@ -39,6 +39,7 @@ use crate::build::journal::{self, JOURNAL_VERSION, Journal, JournalState, Record
 use crate::build::plan::{Block, BuildPlan, DeviceInfo};
 use crate::build::profile::OnGpuFailure;
 use crate::data::Data;
+use crate::eval::budget::Budget;
 use crate::eval::exec::ParallelExecutor;
 use crate::eval::request::{CancelToken, EvalError};
 use crate::eval::threads::{EvalPool, IoThreads, enter_low_priority};
@@ -184,9 +185,49 @@ pub fn run_build(
     opts: &BuildOptions,
     cancel: &CancelToken,
 ) -> Result<BuildReport, BuildError> {
+    let _limit = EngineLimit::set(exec.engine().budget(), engine_limit(&plan.estimate));
     let mut run = Run::start(exec, graph, plan, opts, cancel)?;
     let outcome = run.sweep()?;
     run.finish(outcome)
+}
+
+/// Memory inside the nodes that the engine does not count (300 MiB measured with 4 workers).
+const SHORT_LIVED_BYTES: u64 = 512 << 20;
+
+/// The bytes that the engine may use in a build. The tile store keeps tiles in memory that the
+/// engine does not count, so its share is taken from the budget, and a part for the short-lived
+/// memory inside the nodes. The prepare states and one worker always fit, as in the plan.
+fn engine_limit(e: &Estimate) -> u64 {
+    let store = e.tile_cache_bytes.min(e.scratch_bytes);
+    let least = e.prepare_bytes.saturating_add(e.peak_worker_bytes);
+    let short_lived = (e.budget / 8).min(SHORT_LIVED_BYTES);
+    e.budget
+        .saturating_sub(store + short_lived)
+        .max(least.min(e.budget))
+}
+
+/// The lower limit of the engine's budget while a build runs.
+struct EngineLimit {
+    budget: Budget,
+    before: u64,
+}
+
+impl EngineLimit {
+    /// Never raises the limit that the process was given.
+    fn set(budget: &Budget, limit: u64) -> Self {
+        let before = budget.limit();
+        budget.set_limit(limit.min(before));
+        Self {
+            budget: budget.clone(),
+            before,
+        }
+    }
+}
+
+impl Drop for EngineLimit {
+    fn drop(&mut self) {
+        self.budget.set_limit(self.before);
+    }
 }
 
 /// One run of the driver.
@@ -956,7 +997,6 @@ mod tests {
     use crate::data::PortKind;
     use crate::error::NodeError;
     use crate::eval::backend::MockExecutor;
-    use crate::eval::budget::Budget;
     use crate::eval::engine::Engine;
     use crate::eval::request::ResourceTable;
     use crate::gpu::cost::StaticCost;
@@ -1364,6 +1404,46 @@ mod tests {
     }
 
     // ---- tests ----
+
+    #[test]
+    fn the_engine_leaves_the_share_of_the_tile_store() {
+        let mib = |n: u64| n << 20;
+        let e = Estimate {
+            budget: mib(8000),
+            tile_cache_bytes: mib(1000),
+            scratch_bytes: mib(4000),
+            prepare_bytes: mib(300),
+            peak_worker_bytes: mib(900),
+            ..Estimate::default()
+        };
+        assert_eq!(engine_limit(&e), mib(6488));
+        // a small build fills only a part of the store
+        let small = Estimate {
+            scratch_bytes: mib(100),
+            ..e.clone()
+        };
+        assert_eq!(engine_limit(&small), mib(7388));
+        // one worker always fits, but never more than the budget
+        let wide = Estimate {
+            peak_worker_bytes: mib(7200),
+            ..e.clone()
+        };
+        assert_eq!(engine_limit(&wide), mib(7500));
+        let too_wide = Estimate {
+            peak_worker_bytes: mib(9000),
+            ..e
+        };
+        assert_eq!(engine_limit(&too_wide), mib(8000));
+
+        let b = Budget::new(1000);
+        {
+            let _l = EngineLimit::set(&b, 700);
+            assert_eq!(b.limit(), 700);
+        }
+        assert_eq!(b.limit(), 1000);
+        let _l = EngineLimit::set(&b, 2000);
+        assert_eq!(b.limit(), 1000, "never raised");
+    }
 
     #[test]
     fn a_cpu_build_writes_every_output_and_a_complete_manifest() {
