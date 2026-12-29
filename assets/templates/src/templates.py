@@ -773,8 +773,12 @@ def registry(terrane):
 
 
 def card_height(spec):
-    """Card height of a node type (model::card_size; maskable nodes show the mask input too)."""
-    inputs = len(spec["inputs"]) + (1 if spec.get("maskable") else 0)
+    """Card height of a node type (model::card_size; maskable nodes show the mask input too).
+
+    `terrane nodes` lists the mask input since version 1.1.3; older programs only say maskable.
+    """
+    ids = [i["id"] for i in spec["inputs"]]
+    inputs = len(ids) + (1 if spec.get("maskable") and "fx.mask" not in ids else 0)
     rows = max(inputs, len(spec["outputs"]), 1)
     return HEADER_H + PAD * 2 + ROW_H * rows + INFO_H
 
