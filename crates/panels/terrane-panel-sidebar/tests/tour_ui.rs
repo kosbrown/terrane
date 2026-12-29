@@ -140,11 +140,14 @@ fn the_keyboard_starts_the_tour_and_goes_through_every_node() {
         let ground = tour.ground_of(graph, rig.app().registry(), id, &port);
         assert_eq!(viewed, Some(ground.unwrap_or(port)), "{type_id}");
         assert_eq!(rig.place().seen_of(tour.nodes()), i + 1);
+        // the graph shows no "Missing: ..." line and no suggestions in the tour
+        assert!(rig.app().ui.lesson_running, "{type_id}");
         let last = i + 1 == total;
         let label = if last { "Finish" } else { "Next" };
         rig.run(&format!("{{\"assert\": {{\"target\": {{\"label\": \"{label}\", \"role\": \"button\"}}, \"focused\": true}}}}\n{}", press("Enter")));
     }
     assert!(rig.place().is_done(tour));
+    assert!(!rig.app().ui.lesson_running);
     rig.run(r#"{"assert": {"state": "/panels/tutorial/open", "eq": false}}"#);
 }
 

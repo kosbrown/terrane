@@ -21,7 +21,7 @@
 //! writes the type id in the start mark: `<!-- guide-page: basic.send -->`.
 
 use terrane_core::field::Unit;
-use terrane_core::params::{ParamKind, ParamSpec, ParamValue};
+use terrane_core::params::{ParamKind, ParamSpec, ParamValue, Params};
 use terrane_core::spec::NodeSpec;
 use terrane_core::spec::framework::FX_MASK;
 
@@ -180,8 +180,13 @@ impl PageText {
             e.push(format!("{} try values", self.tries.len()));
         }
         for t in &self.tries {
-            if let Err(why) = TryValue::read(spec, t) {
-                e.push(format!("try {}: {why}", t.setting));
+            match TryValue::read(spec, t) {
+                Err(why) => e.push(format!("try {}: {why}", t.setting)),
+                // the user must see the setting that the button changes
+                Ok(v) if v.hidden(spec, Params::defaults(spec.params)) => {
+                    e.push(format!("try {}: the setting is hidden", t.setting));
+                }
+                Ok(_) => {}
             }
         }
         let long = (self.how.iter())
@@ -255,6 +260,18 @@ impl TryValue {
             set.push((p.id, v));
         }
         Ok(TryValue { set, label })
+    }
+
+    /// The properties do not show the setting of the button after the try, when the node had the
+    /// values `now`: the setting has no effect then, or the user cannot see what changed.
+    pub fn hidden(&self, spec: &NodeSpec, mut now: Params) -> bool {
+        for (id, v) in &self.set {
+            now.set(*id, v.clone());
+        }
+        (self.set.iter()).any(|(id, _)| {
+            let when = spec.param(id).and_then(|p| p.visible_when);
+            when.is_some_and(|c| !c.eval(&now))
+        })
     }
 }
 

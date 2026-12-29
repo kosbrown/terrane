@@ -30,7 +30,7 @@ use terrane_core::eval::request::{CancelToken, EvalOpts};
 use terrane_core::eval::tiled::{self, TiledOpts};
 use terrane_core::field::Unit;
 use terrane_core::graph::{GraphDoc, GraphSnapshot, NodeId, PortRef};
-use terrane_core::params::{ParamKind, ParamSpec, ParamValue};
+use terrane_core::params::{ParamKind, ParamSpec, ParamValue, Params};
 use terrane_core::project::format::Project;
 use terrane_core::registry::Registry;
 
@@ -182,6 +182,15 @@ impl Runner {
             if old == *value {
                 errors.push(format!(
                     "{type_id}: {name}: the tour has this value already"
+                ));
+            }
+            let mut now_set = Params::defaults(spec.params);
+            for (setting, v) in node.params.iter() {
+                now_set.set(setting, v.clone());
+            }
+            if t.hidden(spec, now_set) {
+                errors.push(format!(
+                    "{type_id}: {name}: the setting is hidden in the tour"
                 ));
             }
             let mut tried = g.clone();
