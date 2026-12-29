@@ -1575,6 +1575,45 @@ mod tests {
         assert!(matches!(r, Err(BuildError::KeyChanged)), "{r:?}");
     }
 
+    /// Version 1.1.2 did not cut an enlarged mask to 0 to 1. A build that it started must not go
+    /// on here, but only when the rule changes something: other builds keep their key.
+    #[test]
+    fn only_a_build_that_enlarges_a_mask_gets_a_new_key() {
+        let ex = executor();
+        let key_and_marks = |port: &str, own_resolution: Option<u32>| {
+            let mut g = GraphDoc::new();
+            let k = g.add_node(NodeDoc::new("t.konst"));
+            let o = output(&mut g, "land", &[("port", port)]);
+            g.nodes.get_mut(&o).unwrap().override_res = own_resolution;
+            wire(&mut g, k, "height", o, port);
+            let g = GraphSnapshot::new(g, 1);
+            let profile = profile(512, 256);
+            let input = BuildInput {
+                engine: ex.engine(),
+                graph: &g,
+                world: WorldInfo::default(),
+                resources: Arc::new(ResourceTable::new()),
+                profile: &profile,
+                threads: 1,
+                compute: None,
+                budget: GB,
+                variant: 0,
+            };
+            let plan = BuildPlan::new(&input).unwrap();
+            let mut world = WorldInfo::default();
+            world.seed = profile.effective_seed(world.seed, 0);
+            let key = |mark| crate::build::plan::build_key(&input, &world, &plan.region, mark);
+            (plan.key.clone(), key(false), key(true))
+        };
+        for own in [None, Some(512), Some(1024)] {
+            let (key, old, new) = key_and_marks("mask", own);
+            assert_ne!(old, new);
+            assert_eq!(key, old, "{own:?}");
+        }
+        let (key, _, new) = key_and_marks("mask", Some(128));
+        assert_eq!(key, new);
+    }
+
     #[test]
     fn preflight_refuses_without_force() {
         let g = GraphSnapshot::new(graph(), 1);

@@ -48,6 +48,9 @@ All notable changes to Terrane are in this file. The format follows
 - The build refuses a color as RAW, and a color or a mask as a mesh. Before, it wrote only one
   channel, without a message.
 - The build gives a notice when an Output writes an input that has no wire.
+- A mask stays between 0 and 1 when a node has a resolution of its own. Before, it went a little
+  below 0 and above 1 at hard edges. A build of such a project that an older version started must
+  start again.
 - A program that you build from the source shows the correct version. It said 1.0.0 for each
   version after 1.0.0, and then offered an update that it already had. The packages of the releases
   were correct.
