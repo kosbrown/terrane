@@ -679,7 +679,7 @@ impl PathTool {
         {
             match name {
                 "width" => k.width = v.max(0.0) as f32,
-                "strength" => k.strength = v.clamp(0.0, 1.0) as f32,
+                "strength" => k.strength = v.max(0.0) as f32,
                 _ => {
                     k.elevation = v.is_finite().then_some(v as f32);
                 }
@@ -721,6 +721,7 @@ impl PathTool {
     }
 }
 
+// a value outside `range` stays as it is until the user changes it: only an edit gives `Some`
 fn num_field(
     ui: &mut Ui,
     label: &str,
@@ -733,6 +734,7 @@ fn num_field(
     let r = ui.add(
         egui::DragValue::new(&mut x)
             .range(range)
+            .clamp_existing_to_range(false)
             .speed(0.5)
             .max_decimals(2),
     );
@@ -800,7 +802,7 @@ impl ToolOptions for PathTool {
                     self.attr_edit = Some(("elevation", x));
                 }
             }
-            if let Some(v) = num_field(ui, "Strength", f64::from(k.strength), 0.0..=1.0) {
+            if let Some(v) = num_field(ui, "Strength", f64::from(k.strength), 0.0..=100.0) {
                 self.attr_edit = Some(("strength", v));
             }
         }
@@ -898,6 +900,23 @@ mod tests {
     fn grade_limit_comes_from_the_node_or_its_consumer() {
         let app = AppState::default();
         assert_eq!(grade_limit(&app, NodeId(1)), None);
+    }
+
+    #[test]
+    fn a_knot_field_changes_nothing_by_itself() {
+        // the River Valley template has knots with a strength above 1
+        let ctx = egui::Context::default();
+        let mut edits = Vec::new();
+        for _ in 0..3 {
+            let _ = ctx.run_ui(Default::default(), |ui| {
+                for v in [0.5, 1.7, 100.0, 250.0, -2.0] {
+                    ui.push_id(v.to_string(), |ui| {
+                        edits.extend(num_field(ui, "Strength", v, 0.0..=100.0));
+                    });
+                }
+            });
+        }
+        assert_eq!(edits, Vec::<f64>::new());
     }
 
     #[test]

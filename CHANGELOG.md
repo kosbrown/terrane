@@ -72,6 +72,9 @@ All notable changes to Terrane are in this file. The format follows
   ground is higher than about 500 m: less rain, less snow and drier rain and snowfall masks. Low
   ground stays about the same. A build of such a project that an older version started must start
   again.
+- **A knot of a path keeps a Strength above 1.** The strength is a factor on the height of a Profile
+  Sweep. The fields of the Path tool and of the knot table permitted only 0 to 1, and the Path tool
+  put a higher value back to 1 when you selected the knot. They now permit 0 to 100.
 - The Canopy height of Plant Cover stays at 0 or above when the node has a resolution of its own.
   Before, it went a little below 0 beside the trees. A build of such a project that an older
   version started must start again.

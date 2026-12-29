@@ -79,7 +79,7 @@ impl App {
         let mut p = Project::new("Squares");
         p.graph = g;
         let app = core.app_mut();
-        let start = terrane_panel_sidebar::welcome::PREF_AT_START;
+        let start = terrane_panel_sidebar::about_start::PREF_AT_START;
         app.prefs.extra.insert(start.into(), false.into());
         app.prefs.ui.set_theme_mode(mode);
         app.prefs.ui.progress_place = place;

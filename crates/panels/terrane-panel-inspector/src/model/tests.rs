@@ -625,6 +625,8 @@ fn knot_tables_edit_paths() {
     let mut cells = knot_cells(&p, 0, &["grade"]);
     assert_eq!(cells[0][0], Cell::Float(1.0));
     assert_eq!(cells[0].len(), 5);
+    // a strength above 1 (the River Valley template) stays: the table only clamps to its range
+    assert_eq!(cols[3].kind.coerce(&Cell::Float(1.7)), Cell::Float(1.7));
     cells[0][2] = Cell::Float(8.0);
     cells[0][4] = Cell::Float(0.5);
     cells.push(vec![Cell::Float(10.0), Cell::Float(20.0)]);
