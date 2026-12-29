@@ -501,10 +501,11 @@ struct Climb {
 
 /// How far the air climbs ground of `height_m` metres when it comes with `speed` m/s.
 ///
-/// Stable air has the energy to rise by about `speed / STABILITY` only. On a higher mountain,
-/// the air below that level under the top goes around (Sheppard 1956; Snyder et al. 1985: a
-/// Froude number below 1). So the air climbs a lower mountain: nearly the real one up to half of
-/// that rise, and never more than that rise. The slope share is the derivative of that height.
+/// Stable air pulls a parcel back with a force of `STABILITY^2` for each metre of its rise, so the
+/// energy of its motion, `speed^2 / 2`, lifts it by `speed / STABILITY` only. On a higher
+/// mountain, the air that cannot reach the top goes around. So the air climbs a lower mountain:
+/// nearly the real one up to half of that rise, and never more than that rise. The curve between
+/// the two is a choice of this model. The slope share is the derivative of that height.
 fn climb(height_m: f64, speed: f64) -> Climb {
     let most = (speed / STABILITY).max(LEAST_CLIMB_M);
     let r2 = (height_m / most) * (height_m / most);
