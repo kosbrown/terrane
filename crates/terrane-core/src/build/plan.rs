@@ -233,6 +233,7 @@ impl BuildPlan {
             ..EvalOpts::build(context_res)
         };
         let outputs = output_nodes(input)?;
+        notices.extend(empty_output_notices(input.graph, &outputs));
         let points_region = points_region(&region, &outputs, &mut notices);
         let snap = Engine::snapshot(
             &opts,
@@ -474,6 +475,43 @@ fn planned_output(input: &BuildInput<'_>, id: NodeId) -> Result<PlannedOutput, P
         Some(msg) => Err(PlanError::Output { node: id, msg }),
         None => Ok(planned),
     }
+}
+
+/// The Outputs that write an input without a wire: their files are empty. The Output node gives
+/// the same sentences in the graph, but a build does not show the notices of that node.
+fn empty_output_notices(graph: &GraphSnapshot, outputs: &[PlannedOutput]) -> Vec<String> {
+    const PORTS: [OutPort; 4] = [
+        OutPort::Height,
+        OutPort::Mask,
+        OutPort::Color,
+        OutPort::Points,
+    ];
+    let mut notices = Vec::new();
+    for out in outputs {
+        // The splat layout reads Layers, and the plan refuses it without a wire there.
+        if out.settings.layout == OutLayout::Splat {
+            continue;
+        }
+        let has_wire = |port: OutPort| !graph.inputs(out.node, port.id()).is_empty();
+        let port = out.settings.port;
+        if has_wire(port) {
+            continue;
+        }
+        let mut notice = format!(
+            "Output writes {} but nothing is connected there.",
+            port.label()
+        );
+        if let Some(wired) = PORTS.into_iter().find(|p| has_wire(*p)) {
+            notice.push_str(&format!(
+                " Below Write in the inspector, click {}.",
+                wired.label()
+            ));
+        }
+        if !notices.contains(&notice) {
+            notices.push(notice);
+        }
+    }
+    notices
 }
 
 /// Point sets are evaluated once on the build region, coarsened to at most 8192 pixels per

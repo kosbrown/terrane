@@ -1700,6 +1700,22 @@ mod tests {
             refused(64, "", &[("port", "points")]),
             "points are written as CSV or PLY points",
         );
+        let color = "Color cannot be written as RAW.";
+        for depth in ["u16", "f32"] {
+            for layout in ["single", "tiles"] {
+                let raw = [("port", "color"), ("format", "raw")];
+                let how = [("depth", depth), ("layout", layout)];
+                says(refused(128, "", &[raw, how].concat()), color);
+            }
+        }
+        for (port, name) in [("color", "Color"), ("mask", "Mask")] {
+            for (format, mesh) in [("obj", "OBJ mesh"), ("ply_mesh", "PLY mesh")] {
+                says(
+                    refused(64, "", &[("port", port), ("format", format)]),
+                    &format!("{name} cannot be written as {mesh}."),
+                );
+            }
+        }
         let tiles = |depth| [("layout", "tiles"), ("depth", depth)];
         says(refused(128, "", &tiles("f16")), "png tiles cannot hold f16");
         says(refused(128, "{name}_{x}", &tiles("u16")), "two tiles");
