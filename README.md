@@ -17,7 +17,8 @@ viewport uses wgpu.
 > model, six more GPU kernels, four more nodes and a live link to Blender (101 nodes in 21 packs).
 > After M5, **map styles** add one-click map looks (Natural, Old map, Inverse grey), Export color
 > image and two nodes, Relief Shade and Value Lines (103 nodes in 21 packs); see
-> [`docs/dev/map-styles/README.md`](docs/dev/map-styles/README.md).
+> [`docs/dev/map-styles/README.md`](docs/dev/map-styles/README.md). Version 1.1.3 adds the node
+> Combine Masks (104 nodes in 21 packs).
 > See [Built in M5](#built-in-m5) and [Status](#status).
 
 Contents: [Install](#install) · [Quick start](#quick-start) · [Command-line examples](#command-line-examples)
@@ -396,6 +397,7 @@ video: [`docs/dev/layout`](docs/dev/layout/README.md).
 | New nodes connect their inputs | A node that you add after another node (Tab with a node selected, a wire dropped on an empty place, Add next, the node library, the stack) gets a wire for every input with one clear source. Inputs that change the terrain (Hardness, Rain, Area and similar) stay open. A message names the inputs. Click an empty place first to add a node without wires. | Built |
 | Suggestions under the selected node | Buttons under the card connect it to another card, add the next node or a missing source with its wire, or open the Build tab for an Output. Dotted lines show the suggested wires. The card menu has the same entries. Help > Graph hints turns them off. | Built |
 | Add missing nodes | A selected node that needs other nodes says what is missing under its card, with a button that adds and connects them with good start values, in one undo step. It uses the nodes of the graph first, and asks you to choose when two are equally good. Settings > Appearance > Graph: Ask, Always (together with each new node) or Never. Also in the Graph menu, the card menu and the command palette. | Built |
+| Second wire on an input | A wire that you drop on an input with a wire keeps both sources: Terrane adds the node that combines them (Layer Stack for ground, Color Layers for colors, Combine Masks for masks), and a third wire becomes one more layer. The pointer says what the drop does. Under the card you can take Replace instead; Shift while you drop does the same. From the keyboard: card menu > Combine input. | Built |
 | Node cards, library and properties | Cards with the preview at the top and folded ports; graph header with Tidy layout, Frame All, Mini map, Maximize graph; library filter pills and "In graph" tags; properties header with tags, help and "Open in Node Guide". | Built |
 | Why a node failed | The properties of a failed node say why it has no result and how to fix it. Open "Why it failed" for what, where, when, why and how to fix; Copy details copies the text for a problem report. A node that waits for a failed node names the first node that failed, with a button that selects it. The Issues list in the status bar names the node and gives the same reason, one row for one cause. | Built |
 

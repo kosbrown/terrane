@@ -284,7 +284,7 @@ theme. Tier A and tier B, through `tests/ui/_harness/run.sh`.
    Body: "Double-click the Slope node." / "A mask has a value from 0 to 1 at each point." / "White is 1: here, steep ground." / "Black is 0: here, flat ground."
    T `{"node_type": "datamaps.slope"}`; D `node_viewed datamaps.slope`.
 7. `mask-use`, "Use a mask".
-   Body: "Drag from Mask of Slope to Area of Thermal Erosion." / "Thermal Erosion now works only where the mask is white." / "Most inputs take one wire, and a new wire replaces the old one." / "Layers of Layer Stack is an input that takes many wires."
+   Body: "Drag from Mask of Slope to Area of Thermal Erosion." / "Thermal Erosion now works only where the mask is white." / "An input takes one wire. A second wire adds a node that combines both." / "Layers of Layer Stack is an input that takes many wires."
    T `{"node_type": "erosion.thermal_erosion", "port": "in:area"}`; D `edge_added datamaps.slope:mask -> erosion.thermal_erosion:area`; B "Do it for me".
 8. `seed`, "Change a seed".
    Body: "Click the Noise node." / "Change Seed in the inspector." / "The same seed always gives the same terrain, on each computer."

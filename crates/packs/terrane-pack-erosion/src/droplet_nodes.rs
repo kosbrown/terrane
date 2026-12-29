@@ -23,7 +23,7 @@ use terrane_core::field::{Field, FieldKind};
 use terrane_core::node::{ConformanceCfg, Node};
 use terrane_core::ops::hash;
 use terrane_core::params::{ParamKind, ParamSpec, Params};
-use terrane_core::spec::{InputSpec, Locality, NodeCost, NodeSpec, OutputSpec};
+use terrane_core::spec::{Combine, InputSpec, Locality, NodeCost, NodeSpec, OutputSpec};
 
 /// Largest steps and rounds: the halo stays below the evaluator's cap of 512 px.
 const MAX_STEPS: i64 = 32;
@@ -74,7 +74,9 @@ pub static SETTLE_SPEC: NodeSpec = NodeSpec {
     params: SETTLE_PARAMS,
     inputs: &[
         InputSpec::new("height", "Height", PortKind::Height),
-        InputSpec::new("loose", "Loose", PortKind::Height).optional(),
+        InputSpec::new("loose", "Loose", PortKind::Height)
+            .optional()
+            .combine(Combine::Add),
     ],
     outputs: &[
         OutputSpec::new("height", "Height", PortKind::Height),

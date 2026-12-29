@@ -116,6 +116,8 @@
 {"wait": {"frames": 1}}
 {"assert": {"all": [{"state": "/doc/nodes", "eq": 10}, {"state": "/history/can_undo", "eq": false}]}}
 {"caption": "A short note on a node, shown under its card; undo removes it (HL13)", "seconds": 2}
+{"click": {"label": "Frame All", "role": "button", "pane": "editor"}, "comment": "the new node above moved the graph"}
+{"wait": {"frames": 3}}
 {"click": {"node": 2}, "button": "secondary"}
 {"wait": {"until": {"label": "Add note...", "role": "menu_item"}}, "timeout": 5}
 {"click": {"label": "Add note...", "role": "menu_item"}}

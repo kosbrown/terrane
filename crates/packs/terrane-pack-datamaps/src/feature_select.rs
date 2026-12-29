@@ -53,7 +53,7 @@ use terrane_core::ops::gradient::{self, Curvature as Kind};
 use terrane_core::ops::par;
 use terrane_core::params::{Cond, CondValue, ParamKind, ParamSpec, Params, UiHint};
 use terrane_core::region::{DRect, Region};
-use terrane_core::spec::{InputSpec, Locality, NodeCost, NodeSpec, OutputSpec};
+use terrane_core::spec::{Combine, InputSpec, Locality, NodeCost, NodeSpec, OutputSpec};
 
 /// Mode ids and labels (labels: docs/names.md, "Feature Select modes").
 pub const MODES: &[(&str, &str)] = &[
@@ -176,7 +176,9 @@ pub static SPEC: NodeSpec = NodeSpec {
     params: PARAMS,
     inputs: &[
         InputSpec::new("height", "Height", PortKind::Height),
-        InputSpec::new("b", "Height B", PortKind::Height).optional(),
+        InputSpec::new("b", "Height B", PortKind::Height)
+            .optional()
+            .combine(Combine::Choose),
     ],
     outputs: &[OutputSpec::new("mask", "Mask", PortKind::Mask)],
     locality: Locality::Halo,

@@ -27,7 +27,7 @@ use terrane_core::node::{ConformanceCfg, GlobalState, Node, SimState, Structural
 use terrane_core::ops::fmath;
 use terrane_core::params::{ParamKind, ParamSpec, Params};
 use terrane_core::region::Region;
-use terrane_core::spec::{InputSpec, Locality, NodeCost, NodeSpec, OutputSpec, Upsample};
+use terrane_core::spec::{Combine, InputSpec, Locality, NodeCost, NodeSpec, OutputSpec, Upsample};
 
 /// Local pyramid factors of the tile phase (plan 3.11: 1/4, 1/2, full).
 const LEVELS: [u32; 3] = [4, 2, 1];
@@ -127,7 +127,9 @@ pub static THERMAL_SPEC: NodeSpec = NodeSpec {
     params: THERMAL_PARAMS,
     inputs: &[
         InputSpec::new("height", "Height", PortKind::Height),
-        InputSpec::new("debris", "Debris", PortKind::Height).optional(),
+        InputSpec::new("debris", "Debris", PortKind::Height)
+            .optional()
+            .combine(Combine::Add),
         InputSpec::new("area", "Area", PortKind::Mask).optional(),
         InputSpec::new("removal", "Removal", PortKind::Mask).optional(),
         InputSpec::new("masks", "Masks", PortKind::Masks).optional(),

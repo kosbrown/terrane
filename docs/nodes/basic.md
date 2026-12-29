@@ -1,8 +1,8 @@
 # Pack basic (N01)
 
 The basic building blocks: a noise source, simple arithmetic on fields, masks from height or
-slope, a blur, a band equalizer (Frequency Bands), mask morphology (Mask Morphology, Mask
-Regions), the Convert node the graph inserts between kinds, the Output node that marks
+slope, a blur, a band equalizer (Frequency Bands), Combine Masks, mask morphology (Mask Morphology,
+Mask Regions), the Convert node the graph inserts between kinds, the Output node that marks
 what a build writes, and the wiring helpers Switch, Wire Point, Send and Receive. All nodes run on the CPU; the CPU result is the reference. Noise and Blur
 get GPU kernels later (GP3, GP4a), which must match the CPU result.
 
@@ -17,6 +17,7 @@ The guideline (plan 2.3, rule 11) is 100 ns per pixel per core for point-by-poin
 | Constant | `basic.constant` | Pointwise | about 2 ns/px | |
 | Field Math | `basic.field_math` | Pointwise | about 3 ns/px | maskable |
 | Mask Blend | `basic.mask_blend` | Pointwise | about 3 ns/px | |
+| Combine Masks | `basic.combine_masks` | Pointwise | about 2 ns/px per mask | v1.1.3; takes two or more masks |
 | Remap | `basic.remap` | Pointwise | about 3 ns/px | maskable |
 | Clamp | `basic.clamp` | Pointwise | about 2 ns/px | maskable |
 | Invert | `basic.invert` | Pointwise | about 2 ns/px | maskable |
@@ -369,6 +370,29 @@ Tips:
 - Connect two heights to A and B, and a mask to Mask.
 - Use the Mask output of Landform or a Paint Mask as the mask.
 - Black areas of the mask show A, and white areas show B.
+<!-- /guide-tips -->
+
+## Combine Masks
+
+<!-- example: basic.combine_masks -->
+![Combine Masks example](examples/basic.combine_masks.png)
+
+*Example (`assets/examples/basic.combine_masks.terrane`): Joins the steep ground and the high ground into one mask.*
+<!-- /example -->
+
+Joins two or more masks into one. Each wire on Masks is one mask, and there is always room for one
+more. Operation says how: Union keeps all areas (the larger value), Overlap keeps only the areas
+that all masks have (the smaller value), Subtract removes the other masks from the first one
+(`min(a, 1 - b)`, so soft edges stay soft), and Average takes the mean value. An empty slot does
+not count. The app adds this node when you drop a second wire on an input that takes one mask.
+
+<!-- guide-tips -->
+Tips:
+
+- Drop a second mask on a mask input: Terrane adds this node and connects both masks.
+- Use Overlap to limit a mask, for example steep ground only above the snow line.
+- Use Subtract to keep an area free: the first wire is the mask, and each other wire is cut out.
+- With Subtract the order of the wires is important, and with the other operations it is not.
 <!-- /guide-tips -->
 
 ## Remap

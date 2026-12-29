@@ -24,7 +24,7 @@ use terrane_core::field::Unit;
 use terrane_core::node::{ConformanceCfg, Node};
 use terrane_core::ops::par;
 use terrane_core::params::{Cond, CondValue, ParamKind, ParamSpec, Params};
-use terrane_core::spec::{InputSpec, Locality, NodeCost, NodeSpec, OutputSpec};
+use terrane_core::spec::{Combine, InputSpec, Locality, NodeCost, NodeSpec, OutputSpec};
 
 /// Side of the lookup table.
 pub const TABLE: u32 = 256;
@@ -137,8 +137,10 @@ pub static SPEC: NodeSpec = NodeSpec {
            column and Y the row of a 256 x 256 colour table.",
     params: PARAMS,
     inputs: &[
-        InputSpec::new("x", "X", PortKind::Scalar),
-        InputSpec::new("y", "Y", PortKind::Scalar).optional(),
+        InputSpec::new("x", "X", PortKind::Scalar).combine(Combine::Choose),
+        InputSpec::new("y", "Y", PortKind::Scalar)
+            .optional()
+            .combine(Combine::Choose),
     ],
     outputs: &[OutputSpec::new("color", "Color", PortKind::Color)],
     locality: Locality::Pointwise,

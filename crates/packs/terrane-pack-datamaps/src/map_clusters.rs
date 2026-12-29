@@ -36,7 +36,7 @@ use terrane_core::ops::{hash, par};
 use terrane_core::params::{ParamKind, ParamSpec, Params};
 use terrane_core::region::Region;
 use terrane_core::spec::{
-    InputSpec, Locality, NodeCost, NodeSpec, OutputSpec, Upsample, framework::SIM_RES,
+    Combine, InputSpec, Locality, NodeCost, NodeSpec, OutputSpec, Upsample, framework::SIM_RES,
 };
 
 /// Most Lloyd rounds.
@@ -94,9 +94,11 @@ pub static SPEC: NodeSpec = NodeSpec {
     help: "Groups the pixels into classes by the values of two or three maps (k-means): pixels with similar values fall in one class. Each map is first scaled to 0..1. Class 1 has the lowest values of Map A. The Class output holds the class number; the Masks output holds one mask per class. The class centres are found on the whole world at the simulation resolution; the edges follow the full-resolution maps.",
     params: PARAMS,
     inputs: &[
-        InputSpec::new("a", "Map A", PortKind::Scalar),
-        InputSpec::new("b", "Map B", PortKind::Scalar),
-        InputSpec::new("c", "Map C", PortKind::Scalar).optional(),
+        InputSpec::new("a", "Map A", PortKind::Scalar).combine(Combine::Choose),
+        InputSpec::new("b", "Map B", PortKind::Scalar).combine(Combine::Choose),
+        InputSpec::new("c", "Map C", PortKind::Scalar)
+            .optional()
+            .combine(Combine::Choose),
     ],
     outputs: &[
         OutputSpec::new("class", "Class", PortKind::Scalar).upsample(Upsample::Nearest),

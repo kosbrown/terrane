@@ -28,6 +28,7 @@
 //! The panel never edits the document itself: every change is an `Action` queued on the app
 //! state (one undo step each; a drag is one coalesced step).
 
+mod combine;
 mod missing;
 mod suggest;
 
@@ -43,7 +44,7 @@ use serde_json::json;
 use terrane_app_core::action::Action;
 use terrane_app_core::automation::ScriptProbes;
 use terrane_app_core::dispatch::Forwarded;
-use terrane_app_core::edits::{FrameDoc, Transaction};
+use terrane_app_core::edits::{Edit, FrameDoc, Transaction};
 use terrane_app_core::engine_bridge::NodeState;
 use terrane_app_core::guide::chains::Chains;
 use terrane_app_core::layout::Maximized;
@@ -53,7 +54,7 @@ use terrane_app_core::panel::{AppCtx, Panel, PanelId, Slot, StatusNotices};
 use terrane_app_core::state::AppState;
 use terrane_app_core::wiring::{AddRules, Group, GroupKind, Suggestion, Wiring};
 use terrane_core::data::PortKind;
-use terrane_core::graph::{Edge, NodeId, PortRef, links};
+use terrane_core::graph::{Edge, GraphOp, NodeId, PortRef, links};
 use terrane_core::params::Params;
 use terrane_core::registry::Registry;
 use terrane_core::spec::NodeSpec;
@@ -249,6 +250,8 @@ pub struct GraphPanel {
     suggest: suggest::Suggest,
     /// A new node whose "Missing:" line has no place: it gets a message with the button.
     no_place: Option<NodeId>,
+    /// A wire on an input that has one already.
+    combine: combine::CombineUi,
     /// That message and its node.
     message_of: Option<(u64, NodeId)>,
     /// "Choose file..." was pressed for this setting of a node, and the file browser is open for
@@ -311,6 +314,7 @@ impl GraphPanel {
             routes: Routes::default(),
             suggest: suggest::Suggest::default(),
             no_place: None,
+            combine: combine::CombineUi::default(),
             message_of: None,
             missing_file: None,
             waiting_file: None,
@@ -425,6 +429,7 @@ impl GraphPanel {
         self.refresh_issues(app, &reg);
         self.input(ui, rect, &resp, app, &reg);
         self.paint(ui, rect, app, &reg);
+        self.end_choice(app);
         self.hints_ui(ui, rect, app, &reg);
         self.tooltip(ui, rect, &resp, app);
         self.context_menu(ui, rect, &resp, app, &reg);
@@ -492,10 +497,15 @@ impl GraphPanel {
                     self.delete(app, &ids);
                 }
                 Action::Delete if !app.selection.edges().is_empty() => {
-                    let mut tx = Transaction::new("Delete wire");
-                    for e in app.selection.edges() {
-                        tx.push(terrane_app_core::edits::Edit::Disconnect(e.clone()));
-                    }
+                    let wires = app.selection.edges().iter().cloned();
+                    let mut ops: Vec<GraphOp> = wires.map(GraphOp::Disconnect).collect();
+                    terrane_app_core::wiring::clean_up(
+                        &app.doc.project.graph,
+                        app.registry(),
+                        &mut ops,
+                    );
+                    let patch = terrane_core::graph::GraphPatch { ops };
+                    let tx = Transaction::new("Delete wire").with(Edit::Graph(patch));
                     app.selection.clear();
                     app.history.seal();
                     app.queue(Action::Apply(tx));
@@ -1134,7 +1144,7 @@ impl GraphPanel {
                 side,
                 kind: _,
                 detached,
-            } => self.drop_wire(rect, app, reg, anchor, side, detached, end),
+            } => self.drop_wire(ui, rect, app, reg, anchor, side, detached, end),
             Gesture::Pan | Gesture::Minimap | Gesture::None => {}
         }
     }
@@ -1148,6 +1158,7 @@ impl GraphPanel {
     #[allow(clippy::too_many_arguments)]
     fn drop_wire(
         &mut self,
+        ui: &Ui,
         rect: Rect,
         app: &mut AppState,
         reg: &Registry,
@@ -1156,9 +1167,7 @@ impl GraphPanel {
         detached: Option<Edge>,
         end: Pos2,
     ) {
-        let g = app.doc.project.graph.clone();
-        let target = self.hit(rect, app, end);
-        let result = match (&target, side) {
+        let message = match (self.hit(rect, app, end), side) {
             (
                 Hit::Port {
                     node,
@@ -1168,20 +1177,8 @@ impl GraphPanel {
                 },
                 Side::Out,
             ) => {
-                let to = PortRef::new(*node, port);
-                if detached.as_ref().is_some_and(|d| d.to == to) {
-                    return; // put back where it was
-                }
-                let mut base = g.clone();
-                if let Some(d) = &detached {
-                    base.disconnect(d);
-                }
-                ops::plan_connect(&base, reg, &anchor, &to).map(|mut p| {
-                    if let Some(d) = detached.clone() {
-                        p.ops.insert(0, terrane_core::graph::GraphOp::Disconnect(d));
-                    }
-                    p
-                })
+                let to = PortRef::new(node, port);
+                return self.drop_on_input(ui, app, reg, anchor, to, detached);
             }
             (
                 Hit::Port {
@@ -1191,9 +1188,12 @@ impl GraphPanel {
                     ..
                 },
                 Side::In,
-            ) => ops::plan_connect(&g, reg, &PortRef::new(*node, port), &anchor),
-            (Hit::Port { .. }, _) => Err("Connect an output to an input.".to_string()),
-            (Hit::Node(_) | Hit::Fold(_), _) => Err("Drop the wire on a port.".to_string()),
+            ) => {
+                let from = PortRef::new(node, port);
+                return self.drop_on_input(ui, app, reg, from, anchor, None);
+            }
+            (Hit::Port { .. }, _) => "Connect an output to an input.",
+            (Hit::Node(_) | Hit::Fold(_), _) => "Drop the wire on a port.",
             _ => {
                 // empty canvas: a picked-up wire is removed, a new one opens quick-add
                 match detached {
@@ -1207,7 +1207,8 @@ impl GraphPanel {
                             Side::In => Pending::FromInput(anchor),
                         };
                         let first = if app.prefs.ui.graph_hints {
-                            hints::suggested_types(&g, reg, Chains::builtin(), &pending)
+                            let g = &app.doc.project.graph;
+                            hints::suggested_types(g, reg, Chains::builtin(), &pending)
                         } else {
                             Vec::new()
                         };
@@ -1220,17 +1221,7 @@ impl GraphPanel {
                 return;
             }
         };
-        match result {
-            Ok(plan) => {
-                let select = plan.converted;
-                app.history.seal();
-                app.queue(Action::Apply(plan.into_tx()));
-                if let Some(c) = select {
-                    self.message = Some(format!("Convert node {} inserted", c.0));
-                }
-            }
-            Err(e) => self.refuse(app, &e),
-        }
+        self.refuse(app, message);
     }
 
     /// What a node added with Tab or Add Node connects to: the selected node. Without a
@@ -1453,6 +1444,7 @@ impl GraphPanel {
         let target = self.menu.clone().unwrap_or(Hit::Canvas);
         let state = self.menu_state(&target, app, reg);
         let mut suggested = None;
+        let mut combine = None;
         // from the keyboard the menu opens at the card
         let place = match &target {
             Hit::Node(n) => self.geo(app).rect_of(*n),
@@ -1463,8 +1455,14 @@ impl GraphPanel {
             .filter(Rect::is_positive)
             .unwrap_or(rect);
         let clicked = context_menu_at(ui, resp, place, |m| {
-            fill_menu(m, &target, &state, &mut suggested);
+            fill_menu(m, &target, &state, &mut suggested, &mut combine);
         });
+        if let Some(a) = combine {
+            self.combine.focus = self.menu_focus;
+            app.history.seal();
+            app.queue(a);
+            self.menu = None;
+        }
         if !context_menu::is_open(ui, resp) {
             // a closed menu has no target: it would ask for suggestions after each change
             self.menu = None;
@@ -1509,6 +1507,9 @@ impl GraphPanel {
             suggested: node.map(|n| self.area_suggestions(app, reg, n)),
             needs_nodes: node
                 .is_some_and(|n| !Wiring::new(&app.doc.project.graph, reg).needs(n).is_empty()),
+            combine: node.map_or_else(Rc::default, |n| {
+                self.suggest.combine_of(&app.doc.project.graph, reg, n)
+            }),
         }
     }
 
@@ -1777,6 +1778,7 @@ impl GraphPanel {
             Some(_) => None,
             None => self.ghost_source(app, reg),
         };
+        let feedback = self.wire_feedback(ui, rect, &t, app, reg);
         let geo = self.geo(app);
         let ghosts = match &missing {
             Some(m) => m.ghosts(),
@@ -1822,11 +1824,15 @@ impl GraphPanel {
             } else {
                 col = col.gamma_multiply(0.85);
             }
-            painter.add(Shape::line(
-                self.route_screen(rect, route),
-                Stroke::new(w, col),
-            ));
+            let points = self.route_screen(rect, route);
             stats.wires += 1;
+            if feedback.gone.contains(e) {
+                // the drop would take this wire away: broken, not only weaker
+                let stroke = Stroke::new(w, col.gamma_multiply(0.6));
+                painter.extend(Shape::dashed_line(&points, stroke, 6.0, 6.0));
+                continue;
+            }
+            painter.add(Shape::line(points, Stroke::new(w, col)));
         }
         self.paint_hidden_links(&painter, rect, &t, app);
         self.paint_ghosts(&painter, rect, &t, ghosts, width);
@@ -1873,23 +1879,12 @@ impl GraphPanel {
                         Side::Out => (a, p),
                         Side::In => (p, a),
                     };
-                    // feedback on the port under the pointer
-                    let target = self.hit(rect, app, p);
-                    let (col, msg) = self.wire_feedback(&t, app, reg, anchor, *side, &target);
-                    let col = col.unwrap_or(model::kind_color(&t, *kind));
+                    let col = feedback.color.unwrap_or(model::kind_color(&t, *kind));
                     painter.add(Shape::line(
                         view::wire_points(from, to, 16),
                         Stroke::new(width + 0.5, col),
                     ));
-                    if let Some(m) = msg {
-                        painter.text(
-                            p + vec2(14.0, -14.0),
-                            Align2::LEFT_BOTTOM,
-                            m,
-                            TextRole::Caption.font(),
-                            t.status_text(Status::Error),
-                        );
-                    }
+                    Self::paint_drop_text(&painter, rect, &t, p, &feedback);
                 }
             }
             _ => {}
@@ -1988,44 +1983,121 @@ impl GraphPanel {
         }
     }
 
-    /// The colour and message for a wire dragged over `target`.
+    /// What a wire that the user holds would do where the pointer is.
     fn wire_feedback(
-        &self,
+        &mut self,
+        ui: &Ui,
+        rect: Rect,
         t: &Tokens,
         app: &AppState,
         reg: &Registry,
-        anchor: &PortRef,
-        side: Side,
-        target: &Hit,
-    ) -> (Option<Color32>, Option<String>) {
-        let g = &app.doc.project.graph;
-        let plan = match (target, side) {
-            (
-                Hit::Port {
-                    node,
-                    side: Side::In,
-                    port,
-                    ..
-                },
-                Side::Out,
-            ) => ops::plan_connect(g, reg, anchor, &PortRef::new(*node, port)),
-            (
-                Hit::Port {
-                    node,
-                    side: Side::Out,
-                    port,
-                    ..
-                },
-                Side::In,
-            ) => ops::plan_connect(g, reg, &PortRef::new(*node, port), anchor),
-            _ => return (None, None),
-        };
-        match plan {
-            Ok(p) if p.converted.is_some() => (Some(t.warn), Some("Adds a Convert node".into())),
-            Ok(_) => (Some(t.ok), None),
-            Err(e) if e.starts_with("These ports") => (None, None),
-            Err(e) => (Some(t.error), Some(e)),
+    ) -> WireFeedback {
+        let mut out = WireFeedback::default();
+        if let Gesture::Wire {
+            anchor,
+            side,
+            detached,
+            ..
+        } = &self.gesture
+        {
+            let (anchor, side, moved) = (anchor.clone(), *side, detached.clone());
+            let p = ui.ctx().pointer_latest_pos().unwrap_or(rect.center());
+            let ends = match (self.hit(rect, app, p), side) {
+                (
+                    Hit::Port {
+                        node,
+                        side: Side::In,
+                        port,
+                        ..
+                    },
+                    Side::Out,
+                ) => Some((anchor, PortRef::new(node, port), moved)),
+                (
+                    Hit::Port {
+                        node,
+                        side: Side::Out,
+                        port,
+                        ..
+                    },
+                    Side::In,
+                ) => Some((PortRef::new(node, port), anchor, None)),
+                _ => None,
+            };
+            // over the input that it comes from the wire only goes back
+            let ends = ends.filter(|(_, to, m)| m.as_ref().is_none_or(|m| m.to != *to));
+            if let Some((from, to, moved)) = ends {
+                match self.drop_plan(ui, app, reg, from, to, moved) {
+                    Ok(plan) => {
+                        let g = &app.doc.project.graph;
+                        out.gone = plan.gone.clone();
+                        out.color = Some(t.ok);
+                        out.text = terrane_app_core::wiring::combine_text(g, reg, plan);
+                        if plan.converted.is_some() {
+                            out.color = Some(t.warn);
+                            if out.text.is_empty() {
+                                out.text.push("Adds a Convert node".into());
+                            }
+                        }
+                    }
+                    Err(e) if e.starts_with("These ports") => {}
+                    Err(e) => {
+                        out.error = true;
+                        out.color = Some(t.error);
+                        out.text.push(e.clone());
+                    }
+                }
+            }
         }
+        self.drop_text(out.text.clone());
+        out
+    }
+
+    /// The text of the drop above the pointer, or below it at the top of the graph, on a panel so
+    /// that it can be read over cards and wires.
+    fn paint_drop_text(
+        painter: &egui::Painter,
+        rect: Rect,
+        t: &Tokens,
+        at: Pos2,
+        f: &WireFeedback,
+    ) {
+        if f.text.is_empty() {
+            return;
+        }
+        let color = if f.error {
+            t.status_text(Status::Error)
+        } else {
+            t.text
+        };
+        let mut job = egui::text::LayoutJob::default();
+        for (i, line) in f.text.iter().enumerate() {
+            let (role, color) = match i {
+                0 => (TextRole::Label, color),
+                _ => (TextRole::Caption, t.text_secondary),
+            };
+            let line = if i == 0 {
+                line.clone()
+            } else {
+                format!("\n{line}")
+            };
+            job.append(&line, 0.0, egui::TextFormat::simple(role.font(), color));
+        }
+        let galley = painter.layout_job(job);
+        let size = galley.size() + vec2(16.0, 12.0);
+        let mut min = at + vec2(14.0, -14.0 - size.y);
+        if min.y < rect.top() {
+            min.y = at.y + 20.0;
+        }
+        min.x = min.x.min(rect.right() - size.x).max(rect.left());
+        let r = Rect::from_min_size(min, size);
+        painter.rect(
+            r,
+            CornerRadius::same(metrics::RADIUS_CONTROL),
+            t.panel,
+            Stroke::new(metrics::BORDER, t.separator),
+            StrokeKind::Inside,
+        );
+        painter.galley(r.min + vec2(8.0, 6.0), galley, t.text);
     }
 
     fn paint_grid(&self, painter: &egui::Painter, rect: Rect, t: &Tokens) {
@@ -2611,6 +2683,7 @@ impl GraphPanel {
                 }),
                 "tooltip": self.hints.tooltip,
             },
+            "combine": self.combine_probe(cx.app),
             "ui_ms": self.timer.last(),
             "ui_ms_median": self.timer.median(),
         });
@@ -2692,6 +2765,17 @@ fn in_view(r: &Route, vis: [f32; 4]) -> bool {
     b[0] <= vis[2] && vis[0] <= b[2] && b[1] <= vis[3] && vis[1] <= b[3]
 }
 
+/// What a wire that the user holds would do ([`GraphPanel::wire_feedback`]).
+#[derive(Default)]
+struct WireFeedback {
+    color: Option<Color32>,
+    /// One line for each entry.
+    text: Vec<String>,
+    error: bool,
+    /// The wires that the drop takes away.
+    gone: Vec<Edge>,
+}
+
 /// What the graph's context menu shows enabled or checked for its target.
 struct MenuState {
     has_selection: bool,
@@ -2703,6 +2787,8 @@ struct MenuState {
     suggested: Option<Rc<suggest::Shown>>,
     /// The node has an open input that "Add missing nodes" can fill.
     needs_nodes: bool,
+    /// The wired inputs that can take one more source.
+    combine: Rc<Vec<combine::CombineInput>>,
 }
 
 /// The items of the context menu of `target`; a suggestion that is clicked is put in
@@ -2712,9 +2798,12 @@ fn fill_menu(
     target: &Hit,
     state: &MenuState,
     suggested: &mut Option<Suggestion>,
+    combine: &mut Option<Action>,
 ) {
     match target {
-        Hit::Node(_) | Hit::Fold(_) | Hit::Port { .. } => node_menu(m, state, suggested),
+        Hit::Node(_) | Hit::Fold(_) | Hit::Port { .. } => {
+            node_menu(m, state, suggested, combine);
+        }
         Hit::Wire(_) => {
             m.item("Insert Node", None);
             m.destructive("Delete", Some("Delete"));
@@ -2795,6 +2884,7 @@ fn node_menu(
     m: &mut terrane_ui_kit::widgets::context_menu::MenuUi<'_>,
     state: &MenuState,
     suggested: &mut Option<Suggestion>,
+    combine: &mut Option<Action>,
 ) {
     m.ui().set_max_width(context_menu::MENU_MAX_WIDTH);
     if let Some(s) = state.suggested.as_ref().filter(|s| !s.groups.is_empty()) {
@@ -2806,6 +2896,7 @@ fn node_menu(
     } else {
         m.disabled(MISSING_ITEM, None);
     }
+    combine::menu(m, &state.combine, combine);
     m.separator();
     m.item("View", Some("Double-click"));
     m.item("Pin", Some("Ctrl+P"));

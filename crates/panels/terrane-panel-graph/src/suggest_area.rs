@@ -11,8 +11,9 @@
 //! 3. else the same two without the last group, then with fewer chips;
 //! 4. else nothing: the card menu has all entries.
 //!
-//! The [`Line`] about what the node still needs is always the first group, and the last one that
-//! is left out.
+//! The lines come first: the bar "Combine | Replace" after a drop on a wired input, then the
+//! [`Line`] about what the node still needs. They are the last ones that are left out, the bar
+//! after the other one.
 //!
 //! Each chip keeps a target of 44 pt (HIG) in both shapes.
 
@@ -71,7 +72,8 @@ impl Shape {
     }
 }
 
-/// The line "Missing: Color, Water Depth." with its buttons, above the suggestions.
+/// A line with buttons above the suggestions: "Missing: Color, Water Depth.", or the bar, which
+/// has no text.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Line {
     pub text: String,
@@ -83,7 +85,23 @@ pub struct Line {
 pub struct LineButton {
     pub label: String,
     pub tip: Option<String>,
+    /// For a button that is one of a choice: this is the present one. It has a check mark.
+    pub chosen: Option<bool>,
     pub act: LineAct,
+}
+
+/// The bar "Combine | Replace" for a drop that `replaced` the wire or combined the two.
+pub fn choice_bar(replaced: bool) -> Line {
+    let button = |label: &str, replace: bool| LineButton {
+        label: label.into(),
+        tip: None,
+        chosen: Some(replace == replaced),
+        act: LineAct::Choose { replace },
+    };
+    Line {
+        text: String::new(),
+        buttons: vec![button("Combine", false), button("Replace", true)],
+    }
 }
 
 /// What a button of the [`Line`] does.
@@ -95,6 +113,8 @@ pub enum LineAct {
     ChooseFile(String),
     /// Edit in the viewport with this tool.
     Tool(Tool),
+    /// Take this choice for the last drop.
+    Choose { replace: bool },
 }
 
 /// The widths of one group, screen points.
@@ -123,20 +143,25 @@ pub struct Place {
     pub rect: Rect,
 }
 
+/// How many of the groups are lines.
+fn line_count(groups: &[GroupSize]) -> usize {
+    groups.iter().take_while(|g| g.line).count()
+}
+
 /// All forms for these groups, the best first.
 pub fn forms(groups: &[GroupSize]) -> Vec<Form> {
     let all: Vec<usize> = groups.iter().map(|g| g.chips.len()).collect();
-    let line = usize::from(groups.first().is_some_and(|g| g.line));
+    let line = line_count(groups);
     let fewer_groups = (line + 1..=all.len()).rev().map(|n| all[..n].to_vec());
     let fewer_chips = (1..all.get(line).copied().unwrap_or(0)).rev().map(|n| {
         let mut chips = all[..line].to_vec();
         chips.push(n);
         chips
     });
-    let only_line = (line > 0).then(|| all[..line].to_vec());
+    let only_lines = (1..=line).rev().map(|n| all[..n].to_vec());
     fewer_groups
         .chain(fewer_chips)
-        .chain(only_line)
+        .chain(only_lines)
         .flat_map(|chips| {
             [Shape::Row, Shape::Column].map(|shape| Form {
                 shape,
@@ -316,8 +341,12 @@ fn one_line(ui: &Ui, text: &str, role: TextRole, color: Color32, max_width: f32)
     ui.painter().layout_job(job)
 }
 
-/// The widths of the `line` and of `groups` in the fonts of `ui`.
-pub fn measure(ui: &Ui, line: Option<&Line>, groups: &[Group]) -> Vec<GroupSize> {
+/// The space for the check mark of a chosen button. Both buttons of a choice have it, so that
+/// nothing moves when the choice changes.
+const CHECK_W: f32 = 16.0;
+
+/// The widths of the `lines` and of `groups` in the fonts of `ui`.
+pub fn measure(ui: &Ui, lines: &[Line], groups: &[Group]) -> Vec<GroupSize> {
     let caption = |text: &str| {
         let font = TextRole::Caption.font();
         let g = ui
@@ -329,17 +358,19 @@ pub fn measure(ui: &Ui, line: Option<&Line>, groups: &[Group]) -> Vec<GroupSize>
         let w = chip_text(ui, text, Color32::WHITE).size().x.ceil();
         (w + 2.0 * CHIP_PAD).max(TARGET_H)
     };
-    let line = line.map(|l| GroupSize {
+    let button = |b: &LineButton| chip(&b.label) + b.chosen.map_or(0.0, |_| CHECK_W);
+    let text = |l: &Line| line_text(ui, &l.text, Color32::WHITE).size().x.ceil();
+    let lines = lines.iter().map(|l| GroupSize {
         line: true,
-        caption: Some(line_text(ui, &l.text, Color32::WHITE).size().x.ceil()),
-        chips: l.buttons.iter().map(|b| chip(&b.label)).collect(),
+        caption: (!l.text.is_empty()).then(|| text(l)),
+        chips: l.buttons.iter().map(button).collect(),
     });
     let groups = groups.iter().map(|g| GroupSize {
         line: false,
         caption: g.kind.caption().map(caption),
         chips: g.entries.iter().map(|s| chip(&s.text)).collect(),
     });
-    line.into_iter().chain(groups).collect()
+    lines.chain(groups).collect()
 }
 
 /// What the user did with the chips in a frame.
@@ -375,14 +406,16 @@ pub fn ghost_color(t: &Tokens, kind: Color32, strength: f32) -> Color32 {
         .unwrap_or(t.text)
 }
 
-/// Draw the `line` and the chips of `groups` at `place`. Each chip is a button in the Tab order with the name of
+/// Draw the `lines` and the chips of `groups` at `place`. With `focus` the chosen button of the
+/// bar takes the keyboard focus. Each chip is a button in the Tab order with the name of
 /// its suggestion ([`Suggestion::name`]).
 pub fn show(
     ui: &Ui,
     place: &Place,
     sizes: &[GroupSize],
-    line: Option<&Line>,
+    lines: &[Line],
     groups: &[Group],
+    focus: bool,
 ) -> Picked {
     let t = tokens(ui.ctx());
     let mut picked = Picked::default();
@@ -403,9 +436,9 @@ pub fn show(
                 egui::StrokeKind::Inside,
             );
             let parts = parts(place, sizes);
-            let first = usize::from(line.is_some());
+            let first = lines.len();
             for (g, at) in parts.captions {
-                if let Some(l) = line.filter(|_| g == 0) {
+                if let Some(l) = lines.get(g) {
                     paint_line(ui, place, l, at, &t);
                     continue;
                 }
@@ -419,8 +452,12 @@ pub fn show(
                 );
             }
             for (g, i, rect) in parts.chips {
-                if let Some(l) = line.filter(|_| g == 0) {
-                    line_button(ui, place, &l.buttons[i], rect, &t, &mut picked);
+                if let Some(l) = lines.get(g) {
+                    let b = &l.buttons[i];
+                    match b.chosen {
+                        Some(on) => choice_button(ui, l, i, rect, focus && on, &mut picked),
+                        None => line_button(ui, place, b, rect, &t, &mut picked),
+                    }
                     continue;
                 }
                 let g = g - first;
@@ -492,6 +529,67 @@ fn line_button(
     }
     if let Some(tip) = &button.tip {
         tooltip(place, &resp, tip);
+    }
+}
+
+/// Button `i` of the bar. The present choice has a check mark and the main fill. The arrow keys
+/// take the other one, as in a group of radio buttons.
+fn choice_button(ui: &Ui, bar: &Line, i: usize, rect: Rect, focus: bool, picked: &mut Picked) {
+    let t = tokens(ui.ctx());
+    let id = |i: usize| ui.scope_id().with(("choice", i));
+    let button = &bar.buttons[i];
+    let on = button.chosen == Some(true);
+    let resp = ui.interact(rect, id(i), Sense::click());
+    let (kind, color) = match on {
+        true => (ButtonKind::Primary, t.on_accent),
+        false => (ButtonKind::Secondary, t.text),
+    };
+    let text = chip_text(ui, &button.label, color);
+    let value = if on { "on" } else { "off" };
+    let space = pos2(rect.left() + CHIP_PAD, rect.center().y);
+    crate::hints::paint_button_at(
+        ui,
+        &resp,
+        (text, if on { CHECK_W * 0.5 } else { 0.0 }),
+        &button.label,
+        value,
+        kind,
+        CHIP_H,
+    );
+    resp.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, &button.label)
+    });
+    if on {
+        let at = |x: f32, y: f32| space + vec2(x, y);
+        let mark = vec![at(0.0, 0.0), at(3.5, 3.5), at(10.0, -4.0)];
+        let stroke = Stroke::new(1.8, color);
+        ui.painter().add(egui::Shape::line(mark, stroke));
+    }
+    if focus {
+        resp.request_focus();
+    }
+    if resp.clicked() {
+        picked.pressed = Some(button.act.clone());
+    }
+    if resp.has_focus() {
+        let arrows = egui::EventFilter {
+            horizontal_arrows: true,
+            vertical_arrows: true,
+            ..Default::default()
+        };
+        ui.memory_mut(|m| m.set_focus_lock_filter(resp.id, arrows));
+        let pressed = |k| ui.input(|i| i.key_pressed(k));
+        let next = pressed(egui::Key::ArrowRight) || pressed(egui::Key::ArrowDown);
+        let before = pressed(egui::Key::ArrowLeft) || pressed(egui::Key::ArrowUp);
+        let other = match (next, before) {
+            (true, false) => (i + 1).min(bar.buttons.len() - 1),
+            (false, true) => i.saturating_sub(1),
+            _ => i,
+        };
+        if other != i {
+            ui.memory_mut(|m| m.request_focus(id(other)));
+            picked.pressed = Some(bar.buttons[other].act.clone());
+        }
     }
 }
 

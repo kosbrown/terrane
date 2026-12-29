@@ -32,7 +32,7 @@ use terrane_core::node::{ConformanceCfg, GlobalState, Node, SimState};
 use terrane_core::ops::{blur, fmath, hash};
 use terrane_core::params::{ParamKind, ParamSpec, Params};
 use terrane_core::region::Region;
-use terrane_core::spec::{InputSpec, Locality, NodeCost, NodeSpec, OutputSpec, Upsample};
+use terrane_core::spec::{Combine, InputSpec, Locality, NodeCost, NodeSpec, OutputSpec, Upsample};
 
 /// Avalanche steps of the tile phase (plan 3.13).
 pub const TILE_STEPS: u32 = 16;
@@ -122,7 +122,9 @@ pub static SPEC: NodeSpec = NodeSpec {
     params: PARAMS,
     inputs: &[
         InputSpec::new("height", "Height", PortKind::Height),
-        InputSpec::new("sand", "Sand", PortKind::Height).optional(),
+        InputSpec::new("sand", "Sand", PortKind::Height)
+            .optional()
+            .combine(Combine::Add),
         InputSpec::new("collect", "Collect", PortKind::Mask).optional(),
         InputSpec::new("block", "Block", PortKind::Mask).optional(),
         InputSpec::new("masks", "Masks", PortKind::Masks).optional(),

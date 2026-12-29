@@ -25,7 +25,7 @@ use terrane_core::node::Node;
 use terrane_core::ops::par;
 use terrane_core::params::{Cond, CondValue, ParamKind, ParamSpec, Params, UiHint};
 use terrane_core::region::Region;
-use terrane_core::spec::{InputSpec, NodeCost, NodeSpec, OutputSpec};
+use terrane_core::spec::{Combine, InputSpec, NodeCost, NodeSpec, OutputSpec};
 use terrane_core::world::WorldInfo;
 
 const RANGE: &[(&str, &str)] = &[("world", "World height range"), ("custom", "Custom")];
@@ -74,7 +74,9 @@ pub static SPEC: NodeSpec = NodeSpec {
     inputs: &[
         InputSpec::new("height", "Height", PortKind::Height).optional(),
         InputSpec::new("mask", "Mask", PortKind::Mask).optional(),
-        InputSpec::new("scalar", "Scalar", PortKind::Scalar).optional(),
+        InputSpec::new("scalar", "Scalar", PortKind::Scalar)
+            .optional()
+            .combine(Combine::Choose),
         InputSpec::new("color", "Color", PortKind::Color).optional(),
     ],
     outputs: &[

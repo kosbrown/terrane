@@ -27,11 +27,24 @@ All notable changes to Terrane are in this file. The format follows
   *Always* adds the missing nodes together with each new node, in one undo step. *Never* shows
   nothing; the command stays in the menus. `graph.insert` has a new option `add_missing` for
   scripts.
+- **A second wire on an input keeps both sources.** Drop a wire on an input that has one, and
+  Terrane adds the node that combines them: Layer Stack for two shapes, Color Layers for colors,
+  Combine Masks for masks, Field Math for depths. A third wire becomes one more layer of the same
+  node. While you hold the wire, a text at the pointer says what the drop does. Under the card you
+  can take Replace instead of Combine, and Shift while you drop always replaces. All of this is one
+  undo step. From the keyboard: the menu of the card, then "Combine input". A wire that would be
+  the same ground once more, or a later step of the same chain, replaces the old wire as before.
+- **Combine Masks**, a new node: joins two or more masks into one with Union, Overlap, Subtract or
+  Average.
 - Coastline Shaper, Coastal Fetch, Pack Ice and Water Bodies give a notice when no ground is below
   the sea level, because then they change nothing.
 
 ### Changed
 
+- When you delete a source or a wire of a Layer Stack, a Color Layers or a Combine Masks node, no
+  empty layer stays, and a node of this kind with only one source left goes away when you did not
+  change it.
+- "Paint…" shows in the properties also for a mask that has a wire: what you paint is added to it.
 - "Add next:" offers an Output as its last button while the graph has no Output.
 - **A new node comes into view with its suggestions.** The graph moves, if necessary, so that you
   see the new card and the buttons under it.

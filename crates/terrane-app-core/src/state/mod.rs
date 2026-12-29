@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 
 use terrane_core::eval::threads::{IoThreads, IoTicket};
 use terrane_core::field::Field;
-use terrane_core::graph::{NodeId, PortRef};
+use terrane_core::graph::{Edge, NodeId, PortRef};
 use terrane_core::project::format::{Loaded, ProjectError, SaveReport};
 use terrane_core::registry::Registry;
 use terrane_ui_kit::tokens::Status;
@@ -141,6 +141,24 @@ pub struct UiState {
     /// A lesson of the tutorial is running: a new node then gets only its first wire, because
     /// the lesson shows how to connect the others.
     pub lesson_running: bool,
+    /// The last drop on a wired input, while the user can still change his mind.
+    pub combined: Option<Combined>,
+}
+
+/// A drop on an input that had a wire: what it did, and what the other choice needs to know
+/// (the bar "Combine | Replace" of the graph).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Combined {
+    pub from: PortRef,
+    pub to: PortRef,
+    /// The wire whose end the user moved here.
+    pub moved: Option<Edge>,
+    /// The new wire is in the place of the old one.
+    pub replaced: bool,
+    /// The node that the bar is under.
+    pub node: NodeId,
+    /// The document revision after the drop: any other edit ends the choice.
+    pub revision: u64,
 }
 
 impl Default for UiState {
@@ -166,6 +184,7 @@ impl Default for UiState {
             preview_limit: None,
             graph_ports: Vec::new(),
             lesson_running: false,
+            combined: None,
         }
     }
 }
@@ -175,6 +194,13 @@ impl UiState {
     pub fn reveal_nodes(&mut self, node: NodeId, with: Vec<NodeId>) {
         self.graph_reveal = Some(node);
         self.graph_reveal_with = with;
+    }
+
+    /// The current step of a lesson waits for a wire into this input: a drop there then replaces
+    /// the wire that is there, as the lesson says.
+    pub fn lesson_waits_for(&self, to: &PortRef) -> bool {
+        let port = format!("in:{}", to.port);
+        self.lesson_running && self.graph_ports.contains(&(to.node, port))
     }
 
     /// The focused pane's name.

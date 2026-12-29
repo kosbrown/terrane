@@ -12,7 +12,7 @@ use std::fmt;
 use std::path::PathBuf;
 
 use serde_json::Value;
-use terrane_core::graph::{Edge, NodeId};
+use terrane_core::graph::{Edge, NodeId, PortRef};
 use terrane_core::params::ParamValue;
 
 use crate::dispatch::Outcome;
@@ -24,6 +24,7 @@ use crate::map_style::export::{ExportSettings, ImageFormat};
 use crate::panel::PanelId;
 use crate::state::AppState;
 use crate::state::prefs::Prefs;
+use crate::wiring::Choice;
 
 /// Menus of the in-window menu bar (plan 4), plus `Hidden` for actions that have no menu item
 /// (they take arguments, or are gestures).
@@ -393,6 +394,11 @@ pub const ACTIONS: &[ActionInfo] = &[
         "End a drag (one undo step).",
     ),
     x("graph.connect", "Connect", "Connect an output to an input."),
+    x(
+        "graph.combine",
+        "Combine",
+        "Connect an output to an input and keep the source that is there.",
+    ),
     x("graph.disconnect", "Disconnect", "Remove a wire."),
     x(
         "graph.connect_types",
@@ -923,6 +929,15 @@ pub enum Action {
     },
     EndGesture,
     Connect(Edge),
+    /// Wire `from` to `to` as a drop on the graph does: a second source on an input that takes one
+    /// wire combines with the first one ([`crate::wiring::combine_plan`]).
+    Combine {
+        from: PortRef,
+        to: PortRef,
+        /// The wire whose end the user moved here; it goes in the same undo step.
+        moved: Option<Edge>,
+        choice: Choice,
+    },
     /// Wire `from` to `to` on the first (lowest id) node of each type, in one undo step. With
     /// `add_to` and no node of the `to` type, add one right of the `from` node first.
     ConnectTypes {
@@ -1063,6 +1078,7 @@ impl Action {
             SetParam { .. } => "graph.set_param",
             EndGesture => "graph.end_gesture",
             Connect(_) => "graph.connect",
+            Combine { .. } => "graph.combine",
             ConnectTypes { .. } => "graph.connect_types",
             Disconnect(_) => "graph.disconnect",
             MoveNodes { .. } => "graph.move",
@@ -1268,6 +1284,24 @@ impl Action {
             },
             "graph.end_gesture" => EndGesture,
             "graph.connect" => Connect(de(id, parse("edge")?, "edge")?),
+            "graph.combine" => Combine {
+                from: de(id, parse("from")?, "from")?,
+                to: de(id, parse("to")?, "to")?,
+                moved: match args.get("moved") {
+                    Some(v) if !v.is_null() => Some(de(id, v.clone(), "moved")?),
+                    _ => None,
+                },
+                choice: match args.get("choice").and_then(Value::as_str) {
+                    None | Some("auto") => Choice::Auto,
+                    Some("combine") => Choice::Combine,
+                    Some("replace") => Choice::Replace,
+                    Some(_) => {
+                        return Err(format!(
+                            "action `{id}`: `choice` must be auto, combine or replace"
+                        ));
+                    }
+                },
+            },
             "graph.connect_types" => ConnectTypes {
                 from: de(id, parse("from")?, "from")?,
                 to: de(id, parse("to")?, "to")?,
@@ -1419,6 +1453,10 @@ mod tests {
             (
                 "graph.connect",
                 json!({"edge": {"from": {"node": 1, "port": "o"}, "to": {"node": 2, "port": "i"}}}),
+            ),
+            (
+                "graph.combine",
+                json!({"from": {"node": 1, "port": "o"}, "to": {"node": 2, "port": "i"}, "choice": "replace"}),
             ),
             (
                 "graph.disconnect",

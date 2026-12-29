@@ -241,6 +241,13 @@ EXAMPLES = {
          n("blend", "basic.mask_blend")],
         ["soft.height -> blend.a", "sharp.height -> blend.b", "pattern.height -> to_mask.height",
          "to_mask.mask -> blend.mask"], ("blend", "height")),
+    "basic.combine_masks": ex(
+        "Joins the steep ground and the high ground into one mask.",
+        [hills(), n("steep", "basic.band_select", by="slope", low=11.0, high=90.0, falloff=2.0),
+         n("high", "basic.band_select", low=660.0, high=3000.0, falloff=20.0),
+         n("both", "basic.combine_masks")],
+        ["ground.height -> steep.height", "ground.height -> high.height",
+         "steep.mask -> both.masks", "high.mask -> both.masks slot 1"], ("both", "mask")),
     "basic.mask_morphology": ex(
         "Opens the mask of the high ground: small specks go, the big areas stay.",
         [hills(), n("band", "basic.band_select", low=650.0, high=3000.0, falloff=20.0),

@@ -30,6 +30,8 @@
 //!   [`Wiring::connect_to`] and [`Wiring::connect_from`] for one port (see `suggest.rs`).
 //! - [`Wiring::missing_plan`]: the nodes and wires that a node still needs to give a result (see
 //!   `missing.rs`).
+//! - [`combine_plan`]: what a second wire on an input that takes one wire does, and [`clean_up`]
+//!   when one of the two goes again (see `combine.rs`).
 //!
 //! # What gets no wire by itself
 //!
@@ -58,11 +60,23 @@ use crate::import::OUTPUT_TYPE;
 use crate::state::AppState;
 use crate::state::prefs::MissingNodes;
 
+mod combine;
+mod convert;
 mod missing;
+mod slots;
 mod suggest;
 
+pub use combine::{
+    Choice, CombineInput, CombinePlan, Outcome, clean_up, combine_inputs, combine_plan,
+    combine_text, connect_layer_mask, is_step_before, move_plan, open_mask_slot,
+};
+pub use convert::{CONVERT_TAG, ConvertPick, Link, find_convert, kind_word, link};
 pub use missing::{MissingPlan, card_height, missing_message, place_missing, placed_nodes};
+pub use slots::{ListOp, remap_slots};
 pub use suggest::{Group, GroupKind, MAX_SUGGESTIONS, Step, Suggestion};
+
+/// The message of a refused loop (plan 4).
+pub const LOOP_MESSAGE: &str = "This would create a loop";
 
 /// How well an output fits an input, best first (see the module text).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
