@@ -161,6 +161,11 @@ What was built and when. This file is generated from the git history by `tools/d
 ## Log
 
 
+### 2026-12-29
+
+- **00:33** `9924cb5` Repairs before v1.1.3: empty layer slots keep their number, and safer first wires (45 files)
+  - An input that takes many wires now hands the slot numbers to the node (contract row 18), so a removed mask in Color Layers does not move the masks after it. Layer Stack, Switch and the splat maps of Output follow the same rule. An added Output writes the input with the wire. Water Tint does not take a height as Water Depth, and the mask of a blend comes from the node in B. A build of points only i
+
 ### 2026-12-28
 
 - **20:03** `09c4e8a` Version of a build from the source: 1.1.2, and a test that keeps it right (8 files)
