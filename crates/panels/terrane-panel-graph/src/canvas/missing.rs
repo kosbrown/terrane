@@ -79,6 +79,7 @@ fn content_button(kind: &ParamKind, param: &str) -> Option<LineButton> {
     Some(LineButton {
         label: label.into(),
         tip: None,
+        chosen: None,
         act,
     })
 }
@@ -116,6 +117,7 @@ fn plan_button(
     Some(LineButton {
         label,
         tip: Some(tip),
+        chosen: None,
         act: LineAct::AddMissing,
     })
 }
@@ -290,6 +292,7 @@ impl GraphPanel {
     pub(super) fn take_line(&mut self, app: &mut AppState, n: NodeId, act: LineAct) {
         match act {
             LineAct::AddMissing => app.queue(Action::AddMissing),
+            LineAct::Choose { replace } => self.take_choice(app, replace),
             LineAct::ChooseFile(param) => self.missing_file = Some((n, param)),
             LineAct::Tool(t) => {
                 // the tool works in the 3D view, which a maximized graph hides

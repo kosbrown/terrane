@@ -84,6 +84,32 @@ Tips:
 - Use it after Palette Map.
 <!-- /guide-tips -->
 
+<!-- guide-page -->
+how: Water takes some color from the ground where it wears the ground away. It takes this color down the slope. It puts it down on flat ground, in lakes and along the streams.
+effect pickup: A higher value moves more color down. The valleys then take the color of the high ground. With 0 nothing moves.
+effect travel: A low value puts the color down near its start, so each small slope gets a thin trail. A high value takes it to the valleys and lakes. With a very high value, more color leaves the map.
+effect settle_slope: Only when Wear or Deposit has no wire. A higher value moves less color, because less ground counts as steep. A low value gives stronger trails and lakes.
+effect flow_spread: Adaptive keeps the trails thin on steep ground and wide on flat ground. Fixed uses the same width everywhere. The difference is small.
+effect focus: Only when Flow spread is Fixed. A higher value makes the trails a little thinner. A lower value makes them wider.
+effect strength: A lower value shows less of the moved color. With 0 the input color stays as it is. The Pigment mask does not change.
+effect guide: Only when the view or the build is finer than Simulation resolution. A low value gives the trails sharp edges. A high value makes them soft and wide.
+effect sim_res: The size of the grid for the water. A low value gives wide, coarse trails. A higher value gives thin trails and takes more time. 0 uses the setting of the build.
+port color: The color map before the water moves it. It can also be an imported picture.
+port height: The ground that leads the water down.
+port wear: White where the water wears the ground away. Connect Wear of Hydraulic Erosion. Without it, steep ground gives the color.
+port deposit: White where the water puts material down. Connect Deposit of Hydraulic Erosion. Without it, flat ground takes the color.
+port fx.mask: Shows the moved color only where the mask is white. The Pigment output does not change.
+port color: The color map with the moved color.
+port pigment: White where much of the color came from higher ground.
+when: Use it after erosion and after the first color node. Use it to join the rock color and the valley color in a natural way.
+not: Do not use it when all ground has the same color, because you then see no change. Do not put it after Water Tint, because it then also moves the water color.
+similar weather.mineral_staining: Adds a new color in thin lines.
+similar color.color_layers: Puts a color where a mask is white. It does not follow the water.
+look: The low ground takes some color of the rock above it. The Pigment output shows the trails best.
+try pickup: 1
+try travel: 100
+<!-- /guide-page -->
+
 ## Mineral Staining
 
 <!-- example: weather.mineral_staining -->
@@ -148,6 +174,44 @@ Tips:
 - Mineral sets the color of the stains.
 - Use it after Palette Map.
 <!-- /guide-tips -->
+
+<!-- guide-page -->
+how: Minerals come out of the rock at some places on steep ground. From each place, a colored line runs down the slope and becomes weaker. Hollows without a way out get white salt: rings at the edge and a crust on the floor.
+effect preset: Selects the color of the lines. Iron is rust brown, Manganese is dark, Copper is green and Carbonate is pale. Custom uses Stain color. The lines stay at the same places.
+effect stain_color: Only when Mineral is Custom. Gives the lines this color.
+effect amount: A higher value makes the lines cover the ground color more. With 0 you see no lines. The Stain mask does not change.
+effect streak_length: A higher value makes the lines longer and stronger at their end. A low value gives short, weak lines. Above 1,000 m the change is small.
+effect streak_spacing: A low value gives many thin lines close together. A high value gives a few wide lines.
+effect coverage: A higher value makes more places give minerals, so you see more lines. With 0 there are none.
+effect patch_size: A low value spreads the lines over all steep ground. A high value puts them in a few groups, with clean rock between them.
+effect source_slope: A lower value lets lines start also on gentle ground. A high value leaves lines only on the steepest walls. On soft hills it then removes all lines.
+effect seed: Puts the lines at other places. A higher value is not better.
+effect base_color: Only when Color has no wire. The color of all ground below the lines and the salt.
+effect salt: A higher value makes the salt whiter. With 0 there is no salt.
+effect salt_color: The color of the rings and of the crust.
+effect ring_spacing: A low value puts the rings close together, and the hollow becomes one white area. A high value gives wide rings and a smaller crust.
+effect rings: More rings show more of the old shore and leave a smaller white crust. With 1 almost all of the hollow is white.
+effect min_depth: A higher value keeps salt only in the deep hollows.
+effect min_size: A higher value removes the salt from the small hollows. Use it when you see too many white spots.
+effect crust_slope: A higher value lets the crust also cover floors that are not flat. The change is small.
+effect guide: Only when the view or the build is finer than Simulation resolution. A low value makes the lines follow the small shapes of the ground, with rough edges. A high value makes them soft.
+effect sim_res: The size of the grid that finds the lines and the hollows. A higher value gives thinner lines and other small hollows, and takes more time. 0 uses the setting of the build.
+port height: The ground. Its steep parts give the lines and its hollows give the salt.
+port color: The color map that gets the lines. Usually this is Color of Palette Map.
+port source: Lines start only where this mask is white. Without a wire they can start on all steep ground. It does not change the salt.
+port fx.mask: Shows the new colors only where the mask is white. The Stain and Salt outputs do not change.
+port color: The color map with the mineral lines and the salt.
+port stain: White where the lines are. It becomes darker toward the end of each line.
+port salt: White where salt lies.
+when: Use it on rock walls, canyons and dry land. Put it after Palette Map and before the water.
+not: Do not use it on soft hills, because there is no steep ground for the lines. Set Salt to 0 when lakes fill the hollows.
+similar weather.pigment_transport: Moves the colors that are there. It does not add a new color.
+similar color.color_layers: Adds a color where a mask is white, but it draws no lines.
+look: Thin colored lines go down the steep walls. Some hollows are white.
+try preset: copper
+try coverage: 1
+try salt: 0
+<!-- /guide-page -->
 
 ## Speed
 

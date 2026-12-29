@@ -51,7 +51,7 @@ use terrane_core::params::{ParamKind, ParamSpec, Params};
 use terrane_core::paths::{CurveKind, Knot, PathCurve, PathSet};
 use terrane_core::points::PointSet;
 use terrane_core::region::Region;
-use terrane_core::spec::{InputSpec, Locality, NodeCost, NodeSpec, OutputSpec};
+use terrane_core::spec::{Combine, InputSpec, Locality, NodeCost, NodeSpec, OutputSpec};
 use terrane_core::world::WorldInfo;
 
 /// Most towns the node links; the largest are kept (the search runs once per built link).
@@ -163,7 +163,9 @@ pub static SPEC: NodeSpec = NodeSpec {
     params: PARAMS,
     inputs: &[
         InputSpec::new("towns", "Towns", PortKind::Points).optional(),
-        InputSpec::new("height", "Height", PortKind::Height).optional(),
+        InputSpec::new("height", "Height", PortKind::Height)
+            .optional()
+            .combine(Combine::Ground),
     ],
     outputs: &[OutputSpec::new("roads", "Roads", PortKind::Path)],
     locality: Locality::Vector,

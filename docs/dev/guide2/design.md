@@ -284,7 +284,7 @@ theme. Tier A and tier B, through `tests/ui/_harness/run.sh`.
    Body: "Double-click the Slope node." / "A mask has a value from 0 to 1 at each point." / "White is 1: here, steep ground." / "Black is 0: here, flat ground."
    T `{"node_type": "datamaps.slope"}`; D `node_viewed datamaps.slope`.
 7. `mask-use`, "Use a mask".
-   Body: "Drag from Mask of Slope to Area of Thermal Erosion." / "Thermal Erosion now works only where the mask is white." / "Most inputs take one wire, and a new wire replaces the old one." / "Layers of Layer Stack is an input that takes many wires."
+   Body: "Drag from Mask of Slope to Area of Thermal Erosion." / "Thermal Erosion now works only where the mask is white." / "An input takes one wire. A second wire adds a node that combines both." / "Layers of Layer Stack is an input that takes many wires."
    T `{"node_type": "erosion.thermal_erosion", "port": "in:area"}`; D `edge_added datamaps.slope:mask -> erosion.thermal_erosion:area`; B "Do it for me".
 8. `seed`, "Change a seed".
    Body: "Click the Noise node." / "Change Seed in the inspector." / "The same seed always gives the same terrain, on each computer."
@@ -428,8 +428,8 @@ Made by a pure function `guide::pages::page(spec, chains, docs) -> GuidePage` in
    GUIDE writes tips for the 15 nodes of lessons 4 and 5 and of the chains table head; the other
    nodes get tips later.
 
-The list on the left has the headings of the Nodes tab ("Wind and snow", in its order), with
-the search of today (label, category, type id, tags). (Review: grouped by pack it showed pack ids
+The list on the left has the headings of the Nodes tab (since version 1.1.3 the function groups,
+for example "Make ground", in its order), with its search, search words and Filter button. (Review: grouped by pack it showed pack ids
 such as "aeolian", which the sidebar does not use.)
 
 ### D.3 Ways to open it

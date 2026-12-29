@@ -1021,7 +1021,8 @@ fn run_action(
         node,
         action: aspec,
     } = resolve_action(project, reg, node_sel, action_id)?;
-    let res = aspec.needs.inputs_res.unwrap_or(a.res);
+    let params = &project.graph.nodes[&id].params;
+    let res = node.action_inputs_res(action_id, params).unwrap_or(a.res);
     let mut b = action_backend(project, setup, id, doc, node.spec(), aspec, res)?;
     std::fs::create_dir_all(&a.out)
         .map_err(|e| CliError::Failed(format!("{}: {e}", a.out.display())))?;

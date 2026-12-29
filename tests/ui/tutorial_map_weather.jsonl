@@ -1,0 +1,575 @@
+# The lesson "Make a weather map" to its end with the keyboard only: Ctrl+K starts actions, the
+# Outline selects (arrows) and views (Enter) nodes, F6 goes to the card, Enter is Next. The parts of
+# the card open with Space, and "Replace with Relief Shade" is one undo step.
+# Runs in tier A and tier B through tests/ui/_harness/run.sh (needs TERRANE_CLI for the build).
+{"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 10}
+{"key": "Escape"}
+{"wait": {"until": {"state": "/panels/welcome/coach", "eq": 0}}, "timeout": 10}
+{"key": "Escape"}
+{"wait": {"until": {"state": "/panels/welcome/coach", "eq": null}}, "timeout": 5}
+{"caption": "Ctrl+K, Tutorials, then the arrows and Enter", "seconds": 2}
+{"key": "Ctrl+K"}
+{"wait": {"until": {"state": "/ui/palette_open", "eq": true}}, "timeout": 5}
+{"type": "Tutorials"}
+{"wait": {"frames": 2}}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/ui/palette_open", "eq": false}}, "timeout": 5}
+{"wait": {"until": {"state": "/panels/tutorial/window", "eq": true}}, "timeout": 5}
+{"wait": {"frames": 5}}
+{"key": "Down"}
+{"key": "Down"}
+{"key": "Down"}
+{"key": "Down"}
+{"key": "Down"}
+{"key": "Down"}
+{"key": "Down"}
+{"wait": {"frames": 5}}
+{"screenshot": "window_focus.png"}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/tutorial/lesson", "eq": "weather-map"}}, "timeout": 5}
+{"caption": "1. Open Weather Map", "seconds": 2}
+{"key": "Ctrl+K"}
+{"wait": {"until": {"state": "/ui/palette_open", "eq": true}}, "timeout": 5}
+{"type": "Templates"}
+{"wait": {"frames": 2}}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/ui/palette_open", "eq": false}}, "timeout": 5}
+{"wait": {"until": {"state": "/ui/sidebar_tab", "eq": "templates"}}, "timeout": 5}
+{"wait": {"frames": 20}}
+{"key": "Shift+F6"}
+{"wait": {"until": {"state": "/ui/pane", "eq": "sidebar"}}, "timeout": 5}
+{"wait": {"frames": 3}}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"wait": {"frames": 10}}
+{"screenshot": "k_templates.png"}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/title", "eq": "Weather Map - Terrane"}}, "timeout": 30}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 2}}, "timeout": 900}
+{"wait": {"frames": 10}}
+{"action": "file.save_to", "args": {"path": "${out}/map.terrane"}, "comment": "files go into this run's folder"}
+{"wait": {"until": {"state": "/title", "eq": "map - Terrane"}}, "timeout": 30}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"seconds": 2.5}, "comment": "the caption fades out"}
+{"screenshot": "k_step2.png"}
+{"key": "Ctrl+K"}
+{"wait": {"until": {"state": "/ui/palette_open", "eq": true}}, "timeout": 5}
+{"type": "Outline"}
+{"wait": {"frames": 2}}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/ui/palette_open", "eq": false}}, "timeout": 5}
+{"wait": {"until": {"state": "/panels/sidebar/outline/focused", "eq": true}}, "timeout": 5}
+{"wait": {"frames": 5}}
+{"key": "Shift+F6"}
+{"wait": {"until": {"state": "/panels/tutorial/card_stop", "eq": true}}, "timeout": 5}
+{"screenshot": "k_card.png"}
+{"wait": {"until": {"target": {"label": "Next", "role": "button"}, "focused": true}}, "timeout": 5}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 3}}, "timeout": 900}
+{"wait": {"frames": 10}}
+{"caption": "3. The Map Sheet node of the rain, viewed with Enter", "seconds": 2}
+{"key": "Ctrl+K"}
+{"wait": {"until": {"state": "/ui/palette_open", "eq": true}}, "timeout": 5}
+{"type": "Templates"}
+{"wait": {"frames": 2}}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/ui/palette_open", "eq": false}}, "timeout": 5}
+{"wait": {"until": {"state": "/ui/sidebar_tab", "eq": "templates"}}, "timeout": 5}
+{"key": "Ctrl+K"}
+{"wait": {"until": {"state": "/ui/palette_open", "eq": true}}, "timeout": 5}
+{"type": "Outline"}
+{"wait": {"frames": 2}}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/ui/palette_open", "eq": false}}, "timeout": 5}
+{"wait": {"until": {"state": "/panels/sidebar/outline/focused", "eq": true}}, "timeout": 5}
+{"key": "Home"}
+{"key": "Down"}
+{"key": "Down"}
+{"key": "Down"}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/inspector/type", "eq": "carto.map_sheet"}}, "timeout": 10}
+{"wait": {"frames": 5}}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 4}}, "timeout": 900}
+{"wait": {"frames": 10}}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"seconds": 2.5}, "comment": "the caption fades out"}
+{"screenshot": "k_step4_rain.png"}
+{"caption": "4. Escape leaves the list, F6 goes to the 3D view, then 5", "seconds": 2}
+{"key": "Escape"}
+{"key": "F6"}
+{"wait": {"until": {"state": "/ui/pane", "eq": "viewport"}}, "timeout": 5}
+{"key": "5"}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 5}}, "timeout": 900}
+{"wait": {"frames": 10}}
+{"caption": "5. Climate", "seconds": 2}
+{"key": "Ctrl+K"}
+{"wait": {"until": {"state": "/ui/palette_open", "eq": true}}, "timeout": 5}
+{"type": "Templates"}
+{"wait": {"frames": 2}}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/ui/palette_open", "eq": false}}, "timeout": 5}
+{"wait": {"until": {"state": "/ui/sidebar_tab", "eq": "templates"}}, "timeout": 5}
+{"key": "Ctrl+K"}
+{"wait": {"until": {"state": "/ui/palette_open", "eq": true}}, "timeout": 5}
+{"type": "Outline"}
+{"wait": {"frames": 2}}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/ui/palette_open", "eq": false}}, "timeout": 5}
+{"wait": {"until": {"state": "/panels/sidebar/outline/focused", "eq": true}}, "timeout": 5}
+{"key": "Home"}
+{"key": "Down"}
+{"key": "Down"}
+{"wait": {"until": {"state": "/panels/inspector/type", "eq": "climate.climate"}}, "timeout": 10}
+{"wait": {"frames": 5}}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 6}}, "timeout": 900}
+{"wait": {"frames": 10}}
+{"caption": "6. Tab to Map: Temperature, then Rainfall", "seconds": 2}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"wait": {"frames": 2}}
+{"wait": {"until": {"target": {"label": "Map", "role": "menu_button"}, "focused": true}}, "timeout": 5}
+{"key": "Enter"}
+{"wait": {"until": {"label": "Temperature", "role": "menu_item"}}, "timeout": 5}
+{"wait": {"frames": 3}}
+{"key": "Down"}
+{"key": "Down"}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/inspector/values/map/v", "eq": "temperature"}}, "timeout": 5}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"seconds": 2.5}, "comment": "the caption fades out"}
+{"screenshot": "k_temperature.png"}
+{"assert": {"state": "/panels/tutorial/step", "eq": 6}}
+{"wait": {"until": {"target": {"label": "Map", "role": "menu_button"}, "focused": true}}, "timeout": 5}
+{"key": "Enter"}
+{"wait": {"until": {"label": "Rainfall", "role": "menu_item"}}, "timeout": 5}
+{"wait": {"frames": 3}}
+{"key": "Up"}
+{"key": "Up"}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/inspector/values/map/v", "eq": "rainfall"}}, "timeout": 5}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 7}}, "timeout": 900}
+{"wait": {"frames": 10}}
+{"caption": "7. Wind from 90, then 270", "seconds": 2}
+{"key": "Shift+Tab"}
+{"key": "Shift+Tab"}
+{"key": "Shift+Tab"}
+{"key": "Shift+Tab"}
+{"key": "Shift+Tab"}
+{"key": "Shift+Tab"}
+{"key": "Shift+Tab"}
+{"key": "Shift+Tab"}
+{"key": "Shift+Tab"}
+{"key": "Shift+Tab"}
+{"key": "Shift+Tab"}
+{"key": "Shift+Tab"}
+{"key": "Shift+Tab"}
+{"key": "Shift+Tab"}
+{"key": "Shift+Tab"}
+{"key": "Shift+Tab"}
+{"wait": {"frames": 3}}
+{"wait": {"until": {"target": {"label": "Wind from value", "role": "number_field"}, "focused": true}}, "timeout": 5}
+{"key": "Ctrl+A"}
+{"type": "90"}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/inspector/values/wind_from/v", "eq": 90.0}}, "timeout": 5}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"seconds": 2.5}, "comment": "the caption fades out"}
+{"screenshot": "k_wind.png"}
+{"assert": {"state": "/panels/tutorial/step", "eq": 7}}
+{"key": "Ctrl+K"}
+{"wait": {"until": {"state": "/ui/palette_open", "eq": true}}, "timeout": 5}
+{"type": "Templates"}
+{"wait": {"frames": 2}}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/ui/palette_open", "eq": false}}, "timeout": 5}
+{"wait": {"until": {"state": "/ui/sidebar_tab", "eq": "templates"}}, "timeout": 5}
+{"key": "Ctrl+K"}
+{"wait": {"until": {"state": "/ui/palette_open", "eq": true}}, "timeout": 5}
+{"type": "Outline"}
+{"wait": {"frames": 2}}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/ui/palette_open", "eq": false}}, "timeout": 5}
+{"wait": {"until": {"state": "/panels/sidebar/outline/focused", "eq": true}}, "timeout": 5}
+{"key": "Home"}
+{"key": "Down"}
+{"key": "Down"}
+{"wait": {"until": {"state": "/panels/inspector/type", "eq": "climate.climate"}}, "timeout": 10}
+{"wait": {"frames": 5}}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"wait": {"frames": 2}}
+{"wait": {"until": {"target": {"label": "Wind from value", "role": "number_field"}, "focused": true}}, "timeout": 5}
+{"key": "Ctrl+A"}
+{"type": "270"}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 8}}, "timeout": 900}
+{"wait": {"frames": 10}}
+{"caption": "8. The clouds", "seconds": 2}
+{"key": "Ctrl+K"}
+{"wait": {"until": {"state": "/ui/palette_open", "eq": true}}, "timeout": 5}
+{"type": "Templates"}
+{"wait": {"frames": 2}}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/ui/palette_open", "eq": false}}, "timeout": 5}
+{"wait": {"until": {"state": "/ui/sidebar_tab", "eq": "templates"}}, "timeout": 5}
+{"key": "Ctrl+K"}
+{"wait": {"until": {"state": "/ui/palette_open", "eq": true}}, "timeout": 5}
+{"type": "Outline"}
+{"wait": {"frames": 2}}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/ui/palette_open", "eq": false}}, "timeout": 5}
+{"wait": {"until": {"state": "/panels/sidebar/outline/focused", "eq": true}}, "timeout": 5}
+{"key": "Home"}
+{"key": "Down"}
+{"key": "Down"}
+{"key": "Down"}
+{"key": "Down"}
+{"key": "Down"}
+{"key": "Down"}
+{"key": "Down"}
+{"key": "Down"}
+{"key": "Down"}
+{"key": "Down"}
+{"key": "Down"}
+{"key": "Down"}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/inspector/type", "eq": "color.color_layers"}}, "timeout": 10}
+{"wait": {"frames": 5}}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 9}}, "timeout": 900}
+{"wait": {"frames": 10}}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"seconds": 2.5}, "comment": "the caption fades out"}
+{"screenshot": "k_clouds.png"}
+{"caption": "9. Another Seed", "seconds": 2}
+{"key": "Ctrl+K"}
+{"wait": {"until": {"state": "/ui/palette_open", "eq": true}}, "timeout": 5}
+{"type": "Templates"}
+{"wait": {"frames": 2}}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/ui/palette_open", "eq": false}}, "timeout": 5}
+{"wait": {"until": {"state": "/ui/sidebar_tab", "eq": "templates"}}, "timeout": 5}
+{"key": "Ctrl+K"}
+{"wait": {"until": {"state": "/ui/palette_open", "eq": true}}, "timeout": 5}
+{"type": "Outline"}
+{"wait": {"frames": 2}}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/ui/palette_open", "eq": false}}, "timeout": 5}
+{"wait": {"until": {"state": "/panels/sidebar/outline/focused", "eq": true}}, "timeout": 5}
+{"key": "Home"}
+{"key": "Down"}
+{"key": "Down"}
+{"key": "Down"}
+{"key": "Down"}
+{"wait": {"until": {"state": "/panels/inspector/type", "eq": "climate.weather_state"}}, "timeout": 10}
+{"wait": {"frames": 5}}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"wait": {"frames": 2}}
+{"wait": {"until": {"target": {"label": "Seed", "role": "text_field"}, "focused": true}}, "timeout": 5}
+{"key": "Ctrl+A"}
+{"type": "7"}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 10}}, "timeout": 900}
+{"wait": {"frames": 10}}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"seconds": 2.5}, "comment": "the caption fades out"}
+{"screenshot": "k_seed.png"}
+{"caption": "10. Blur: Ctrl+E two times", "seconds": 2}
+{"key": "Ctrl+K"}
+{"wait": {"until": {"state": "/ui/palette_open", "eq": true}}, "timeout": 5}
+{"type": "Templates"}
+{"wait": {"frames": 2}}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/ui/palette_open", "eq": false}}, "timeout": 5}
+{"wait": {"until": {"state": "/ui/sidebar_tab", "eq": "templates"}}, "timeout": 5}
+{"key": "Ctrl+K"}
+{"wait": {"until": {"state": "/ui/palette_open", "eq": true}}, "timeout": 5}
+{"type": "Outline"}
+{"wait": {"frames": 2}}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/ui/palette_open", "eq": false}}, "timeout": 5}
+{"wait": {"until": {"state": "/panels/sidebar/outline/focused", "eq": true}}, "timeout": 5}
+{"key": "Home"}
+{"key": "Down"}
+{"key": "Down"}
+{"key": "Down"}
+{"key": "Down"}
+{"key": "Down"}
+{"key": "Down"}
+{"key": "Down"}
+{"key": "Down"}
+{"key": "Down"}
+{"wait": {"until": {"state": "/panels/inspector/type", "eq": "basic.blur"}}, "timeout": 10}
+{"wait": {"frames": 5}}
+{"key": "Ctrl+E"}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"seconds": 2.5}, "comment": "the caption fades out"}
+{"screenshot": "k_hard.png"}
+{"assert": {"state": "/panels/tutorial/step", "eq": 10}}
+{"key": "Ctrl+E"}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 11}}, "timeout": 900}
+{"wait": {"frames": 10}}
+{"caption": "11. The part Nodes in this graph, opened with Space", "seconds": 2}
+{"key": "F6"}
+{"key": "F6"}
+{"key": "F6"}
+{"wait": {"until": {"state": "/panels/tutorial/card_stop", "eq": true}}, "timeout": 5}
+{"wait": {"frames": 3}}
+{"key": "Shift+Tab"}
+{"key": "Shift+Tab"}
+{"key": "Shift+Tab"}
+{"wait": {"until": {"target": {"label": "Nodes in this graph (15)", "role": "disclosure"}, "focused": true}}, "timeout": 5}
+{"key": "Space"}
+{"wait": {"frames": 10}}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"wait": {"frames": 5}}
+{"screenshot": "k_replace.png"}
+{"wait": {"until": {"target": {"label": "Replace with Relief Shade", "role": "button"}, "focused": true}}, "timeout": 5}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/doc/types/11", "eq": "render.relief_shade"}}, "timeout": 5}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"seconds": 3}}
+{"wait": {"idle": true}, "timeout": 900}
+{"screenshot": "k_replaced.png"}
+{"wait": {"until": {"target": {"label": "Relief Shade", "role": "button"}, "focused": true}}, "timeout": 5}
+{"key": "Ctrl+Z"}
+{"wait": {"until": {"state": "/doc/types/11", "eq": "carto.map_sheet"}}, "timeout": 5}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"until": {"target": {"label": "Map Sheet", "role": "button"}, "focused": true}}, "timeout": 5}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"wait": {"frames": 3}}
+{"wait": {"until": {"target": {"label": "Next", "role": "button"}, "focused": true}}, "timeout": 5}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 12}}, "timeout": 900}
+{"wait": {"frames": 10}}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 13}}, "timeout": 900}
+{"wait": {"frames": 10}}
+{"caption": "13. Not in this graph, opened with Space", "seconds": 2}
+{"key": "Shift+Tab"}
+{"key": "Shift+Tab"}
+{"wait": {"until": {"target": {"label": "Not in this graph", "role": "disclosure"}, "focused": true}}, "timeout": 5}
+{"key": "Space"}
+{"wait": {"frames": 10}}
+{"wait": {"seconds": 2.5}, "comment": "the caption fades out"}
+{"screenshot": "k_left_out.png"}
+{"key": "Tab"}
+{"key": "Tab"}
+{"wait": {"until": {"target": {"label": "Next", "role": "button"}, "focused": true}}, "timeout": 5}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 14}}, "timeout": 900}
+{"wait": {"frames": 10}}
+{"caption": "14. Ctrl+B builds", "seconds": 2}
+{"key": "Ctrl+B"}
+{"wait": {"until": {"state": "/panels/build/state", "eq": "finished"}}, "timeout": 1800}
+{"wait": {"until": {"target": {"label": "Finish", "role": "button"}, "enabled": true}}, "timeout": 60}
+{"wait": {"until": {"target": {"label": "Finish", "role": "button"}, "focused": true}}, "timeout": 5}
+{"screenshot": "k_end.png"}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/tutorial/open", "eq": false}}, "timeout": 5}
+{"assert": {"state": "/panels/tutorial/progress/weather-map/done", "eq": true}}

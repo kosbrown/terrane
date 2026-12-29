@@ -53,7 +53,9 @@ use terrane_core::node::{ConformanceCfg, GlobalState, InputPlan, InputRequest, N
 use terrane_core::ops::{fmath, par};
 use terrane_core::params::{Cond, CondValue, ParamKind, ParamSpec, Params, UiHint};
 use terrane_core::region::{PX_RATIO_EPS, Region};
-use terrane_core::spec::{InputSpec, Locality, NodeCost, NodeSpec, OutputSpec, framework::SIM_RES};
+use terrane_core::spec::{
+    Combine, InputSpec, Locality, NodeCost, NodeSpec, OutputSpec, framework::SIM_RES,
+};
 use terrane_core::world::WorldInfo;
 
 /// Mode ids and labels (labels: docs/names.md, "Seamless Tile modes").
@@ -152,7 +154,9 @@ pub static SPEC: NodeSpec = NodeSpec {
     inputs: &[
         InputSpec::new("height", "Height", PortKind::Height).optional(),
         InputSpec::new("mask", "Mask", PortKind::Mask).optional(),
-        InputSpec::new("scalar", "Scalar", PortKind::Scalar).optional(),
+        InputSpec::new("scalar", "Scalar", PortKind::Scalar)
+            .optional()
+            .combine(Combine::Choose),
         InputSpec::new("color", "Color", PortKind::Color).optional(),
     ],
     outputs: &[

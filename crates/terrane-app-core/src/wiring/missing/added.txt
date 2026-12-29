@@ -4,6 +4,7 @@ aeolian.wind_sand | basic.noise | wires | -
 basic.band_select | landform.landform | wires | -
 basic.blur | landform.landform | wires | -
 basic.clamp | landform.landform | wires | -
+basic.combine_masks | landform.landform + datamaps.slope | datamaps.slope | datamaps.slope
 basic.constant | - | - | -
 basic.convert | landform.landform | wires | -
 basic.field_math | landform.landform | wires | -

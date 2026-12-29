@@ -23,7 +23,7 @@ pub use lesson::{Known, Lesson, LessonTarget, Step, validate};
 pub use progress::{Progress, Status};
 
 /// The lessons in the order of the Tutorials window: (file stem, file content).
-pub const LESSON_FILES: [(&str, &str); 5] = [
+pub const LESSON_FILES: [(&str, &str); 9] = [
     (
         "first-terrain",
         include_str!("../../../../assets/tutorials/first-terrain.json"),
@@ -43,6 +43,23 @@ pub const LESSON_FILES: [(&str, &str); 5] = [
     (
         "how-nodes-work",
         include_str!("../../../../assets/tutorials/how-nodes-work.json"),
+    ),
+    // the group Maps
+    (
+        "topographic-map",
+        include_str!("../../../../assets/tutorials/topographic-map.json"),
+    ),
+    (
+        "3d-picture",
+        include_str!("../../../../assets/tutorials/3d-picture.json"),
+    ),
+    (
+        "weather-map",
+        include_str!("../../../../assets/tutorials/weather-map.json"),
+    ),
+    (
+        "life-and-civilization",
+        include_str!("../../../../assets/tutorials/life-and-civilization.json"),
     ),
 ];
 
@@ -105,11 +122,19 @@ mod tests {
                 "import-and-refine",
                 "color-and-render",
                 "from-scratch",
-                "how-nodes-work"
+                "how-nodes-work",
+                "topographic-map",
+                "3d-picture",
+                "weather-map",
+                "life-and-civilization"
             ]
         );
-        let minutes: u32 = l.lessons.iter().map(|l| l.minutes).sum();
-        assert!((40..=55).contains(&minutes), "about 48 minutes: {minutes}");
+        let (maps, basic): (Vec<_>, Vec<_>) = l.lessons.iter().partition(|l| l.is_map());
+        let minutes = |l: &[&Arc<Lesson>]| l.iter().map(|l| l.minutes).sum::<u32>();
+        assert_eq!((basic.len(), maps.len()), (5, 4));
+        let (basic, maps) = (minutes(&basic), minutes(&maps));
+        assert!((40..=55).contains(&basic), "about 48 minutes: {basic}");
+        assert!((40..=55).contains(&maps), "about 47 minutes: {maps}");
         assert!(l.get("color-and-render").is_some() && l.get("nope").is_none());
     }
 

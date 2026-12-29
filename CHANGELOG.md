@@ -8,6 +8,11 @@ All notable changes to Terrane are in this file. The format follows
 
 ### Added
 
+- **Tour of all nodes** (Help > Tutorials...). One graph has an example of each node type, in 13
+  chapters. A card tells what the node does and what to look for, and shows the ground before and
+  after it. "Try" changes a setting. The tour keeps your place.
+- **Longer pages in the Node guide.** Each page tells how the node works, what each setting
+  changes, and when to use another node.
 - **Image size.** A project has one image size, Width x Height in pixels, from 16 to 262,144 px for
   each side, for example 800 x 600 or 8000 x 16000. It is the first row of Landform and Noise, a
   row of the World section, and it replaces the Resolution list of the Build tab (the old sizes are
@@ -22,6 +27,11 @@ All notable changes to Terrane are in this file. The format follows
   a node that the click adds with its wire. A dotted line shows each suggested wire. Hold the pointer over a button to
   see its wire more clearly, or over a port to see the wires of that port only. Each click is one
   undo step. The same entries are in the menu of the card.
+- **Filters for the node list.** The Filter button beside the search field finds nodes by graph
+  type, function, use, inputs, outputs and needs. After and Before show the nodes that fit the
+  selected node, and add a node with its wire. "Ready in this graph" shows the nodes whose
+  required inputs have a source. Search words such as `map:3d` or `out:mask` do the same, also in
+  quick-add and in the Node guide.
 - Every node type now has a next step. Before, some node types had none, for example Plane. An
   Output with a wire offers "Open Build tab".
 - **Add missing nodes.** A selected node that needs other nodes says so under its card, for
@@ -35,16 +45,43 @@ All notable changes to Terrane are in this file. The format follows
   *Always* adds the missing nodes together with each new node, in one undo step. *Never* shows
   nothing; the command stays in the menus. `graph.insert` has a new option `add_missing` for
   scripts.
+- **A second wire on an input keeps both sources.** Drop a wire on an input that has one, and
+  Terrane adds the node that combines them: Layer Stack for two shapes, Color Layers for colors,
+  Combine Masks for masks, Field Math for depths. A third wire becomes one more layer of the same
+  node. While you hold the wire, a text at the pointer says what the drop does. Under the card you
+  can take Replace instead of Combine, and Shift while you drop always replaces. All of this is one
+  undo step. From the keyboard: the menu of the card, then "Combine input". A wire that would be
+  the same ground once more, or a later step of the same chain, replaces the old wire as before.
+- **Combine Masks**, a new node: joins two or more masks into one with Union, Overlap, Subtract or
+  Average.
 - Coastline Shaper, Coastal Fetch, Pack Ice and Water Bodies give a notice when no ground is below
   the sea level, because then they change nothing.
+- **Four map templates and four lessons:** Topographic Map, 3D Picture, Weather Map, and Life and
+  Civilization. The lesson card shows which nodes the map needs, which are optional and which it
+  does not need. "Try without it" takes an optional node out of the map, and "Use it again" brings
+  it back. The Node guide shows the part of a node in each type of map.
 
 ### Changed
 
+- **Camera View** reads its inputs at 1,024 px for a picture of 1,280 px or less, so Render needs
+  much less memory and time (an example of 1,280 x 720 px: 1.4 GB and 25 s, before 6.3 GB and
+  118 s). A larger picture reads 2,048 px as before.
+- **Eight groups in the node list.** Groups such as "Make ground" and "Erosion and rock" take the
+  place of the 20 headings. They are closed at the start. The Node guide has the same groups, and
+  all node searches now give the same order.
 - The map of the build region has the shape of the world. Before, it was always a square.
 - The preview of a world that is more than 4 times as deep as it is wide has fewer pixels.
+- When you delete a source or a wire of a Layer Stack, a Color Layers or a Combine Masks node, no
+  empty layer stays, and a node of this kind with only one source left goes away when you did not
+  change it.
+- "Paint…" shows in the properties also for a mask that has a wire: what you paint is added to it.
 - "Add next:" offers an Output as its last button while the graph has no Output.
 - **A new node comes into view with its suggestions.** The graph moves, if necessary, so that you
   see the new card and the buttons under it.
+- **The Tutorials window works better with the keyboard.** The first lesson has the focus when the
+  window opens, and one press of Up or Down moves one lesson. Before, it moved two.
+- A lesson step with a render or an export ends when the file is written, not when the work starts.
+  It does not end when the render fails.
 - An Output that you add after a color, a mask or points writes that input. Before, it wrote
   Height, which had no wire, and you had to set Write.
 - Water Tint no longer takes a height as its Water Depth when you add it after a height node. A
@@ -63,6 +100,8 @@ All notable changes to Terrane are in this file. The format follows
 
 ### Fixed
 
+- A large graph in which many wires leave the same nodes no longer waits for seconds before each
+  preview.
 - **An empty layer slot no longer moves the layers after it.** When you removed the mask of layer
   2 in Color Layers, the mask of each layer above it moved one layer down, and the last layer
   covered all of the map. The same is correct now in Layer Stack, in Switch and in the splat maps

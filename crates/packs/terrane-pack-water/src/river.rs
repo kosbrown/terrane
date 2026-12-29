@@ -37,7 +37,7 @@ use terrane_core::ops::sdf::{Polyline, SegmentGrid};
 use terrane_core::params::{ParamKind, ParamSpec, Params};
 use terrane_core::paths::{CurveKind, Knot, PathCurve, PathSet, draw_tolerance};
 use terrane_core::region::{DRect, Region};
-use terrane_core::spec::{InputSpec, Locality, NodeCost, NodeSpec, OutputSpec, Upsample};
+use terrane_core::spec::{Combine, InputSpec, Locality, NodeCost, NodeSpec, OutputSpec, Upsample};
 
 /// Most guide curves that become channels.
 pub const MAX_CHANNELS: usize = 16;
@@ -129,7 +129,9 @@ pub static SPEC: NodeSpec = NodeSpec {
     inputs: &[
         InputSpec::new("height", "Height", PortKind::Height),
         InputSpec::new("guide", "Guide", PortKind::Path).optional(),
-        InputSpec::new("reference", "Reference", PortKind::Height).optional(),
+        InputSpec::new("reference", "Reference", PortKind::Height)
+            .optional()
+            .combine(Combine::Choose),
         InputSpec::new("hardness", "Hardness", PortKind::Mask).optional(),
         InputSpec::new("masks", "Masks", PortKind::Masks).optional(),
     ],

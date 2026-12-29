@@ -126,6 +126,8 @@ terrane eval project.terrane --action "<node label>:export_svg" --out DIR
 - Map Sheet is a "detail" node: thin lines and text do not average away when the resolution
   halves, so the resolution coherence rule does not apply to it.
 - A tile of a build equals the same pixels of the whole map, bit for bit.
+- For depth colors in a sea chart, connect Height and Fresh water of Water Bodies, not Water
+  surface and Water.
 
 <!-- guide-tips -->
 Tips:
@@ -134,6 +136,40 @@ Tips:
 - Connect a color map to Colour and a water mask to Water.
 - Use Export SVG to write the map as vector lines.
 <!-- /guide-tips -->
+
+<!-- guide-page -->
+how: The node draws a map from the height. It adds colors, shaded slopes, height lines, numbers, a scale bar and a north arrow. The button Export SVG writes the lines as a vector file.
+effect style: Topographic has soft land colors and brown lines. Hypsometric has strong green and orange colors. Ink is black on white. Nautical shows the sea depth and has plain land. Blueprint has white lines on blue.
+effect interval: The height step between two lines. A lower value draws more lines, and steep ground becomes dark. A higher value gives a clean map with a few lines.
+effect index_every: Every line with this number is thick and can have a number. A lower value gives more thick lines. With 0 there are no thick lines and no numbers.
+effect contours: Off removes the height lines and their numbers. The colors and the shading stay.
+effect line_width: A higher value makes the lines wider. In a small picture, values below 1 look the same, because a line cannot be thinner than 0.6 pixels.
+effect hillshade: A higher value makes the slopes darker on the side away from the light. With 0 the map is flat and light.
+effect exaggeration: A higher value makes the shading stronger, also on gentle ground. The heights do not change. With Hillshade 0 it does nothing.
+effect light_azimuth: Changes the side that the light comes from. 315 is the usual north-west. With light from the south, valleys can look like ridges.
+effect sea: On colors all ground below sea level blue and draws the coast. Off shows it as land. Without ground below sea level, nothing changes.
+effect labels: Off removes the numbers on the thick lines. The lines then have no gaps.
+effect label_size: A higher value makes the numbers larger. The scale bar and the north arrow also grow.
+effect label_spacing: A lower value writes more numbers on the map. A higher value writes fewer.
+effect grid: On draws thin straight lines over the map.
+effect grid_spacing: You see it only when Grid is on. A higher value gives fewer grid lines. With 0 the node selects a round distance.
+effect scale_bar: Off removes the bar in the lower left corner.
+effect north_arrow: Off removes the arrow in the upper right corner.
+effect svg_size: Only for Export SVG. Sets the longer side of the drawing, in pixels. A small value also makes a smaller file. The picture in the app does not change.
+effect simplify: Only for Export SVG. A higher value gives simpler lines and a much smaller file. With 0 the file is about ten times larger. The picture in the app does not change.
+port height: The ground for the map. Use the final height.
+port tint: The input Colour. Your colors replace the colors of the style. Shading and lines go on top. A dark color map makes the lines hard to see.
+port water: White where rivers and lakes are. The map colors them blue and draws a line around them. Connect Water of Water Bodies.
+port color: The finished map.
+when: Use it for a map to print or to look at. Use Export SVG when you want to edit the lines in a drawing program.
+not: Do not put its color on a 3D surface, because the lines and numbers are part of the picture. Do not use it when you want only the lines. Value Lines does that.
+similar carto.value_lines: Draws only lines, as a mask for your own colors.
+similar render.relief_shade: Adds only the shading to your own colors.
+look: Lines go around the mountains. Lines that are close together show steep ground.
+try style: ink
+try interval: 200
+try hillshade: 1
+<!-- /guide-page -->
 
 ## Value Lines
 
@@ -204,3 +240,27 @@ Tips:
 - Connect a water mask to Mask and set Source to Mask edge for a coastline.
 - Connect Lines to a layer mask of Color Layers.
 <!-- /guide-tips -->
+
+<!-- guide-page -->
+how: With Source Value, the node draws a line where the value is the same, as on a hiking map. With Mask edge, it draws lines around the edge of a white area. The result is a mask: white lines on black.
+effect source: Value draws height lines over all of the ground. Mask edge draws a coast or an outline. Without a mask, Mask edge uses the Value input and Edge Level.
+effect side: Only when Source is Mask edge. Outside draws lines only in the black area, Inside only in the white area. Both draws them on the two sides.
+effect interval: The step between two lines. For a height, it is in metres. A lower value gives more lines. With Mask edge it is a distance in pixels, and a higher value gives a wider group of lines.
+effect first: Moves the lines. For a height, 25 with a step of 50 puts the lines at 25 m, 75 m and so on. With Mask edge, a higher value moves the first line away from the edge.
+effect count: With Value, 0 draws lines at all heights. Another number draws only that many lines, from First up. With Mask edge, 0 and 1 draw one line. More than 16 has no effect.
+effect width: A higher value makes the lines wider. In a small picture, values below 1 look the same.
+effect softness: A higher value makes the sides of the lines soft and the lines wider. With Mask edge it gives a glow along the coast.
+effect edge_level: Only when Source is Mask edge. It works only when Mask has no wire. Lines go around the area where the value is at or above this number.
+effect fade: Makes each next line weaker. With 1 the last line is not visible. It works only when Count is more than 1.
+port value: The value for the lines, for example the final height.
+port mask: With Mask edge, the lines go around the white area. With Value, lines show only in the white area. This input takes many wires.
+port lines: White on the lines and black between them.
+when: Use it to draw height lines on your own color map. Use it for a coast line with ripple lines in the sea.
+not: Do not use it when you want a finished map. Map Sheet also draws numbers and a scale.
+similar carto.map_sheet: Draws a full map with the same kind of lines.
+similar basic.band_select: Makes one white band between two heights, not thin lines.
+look: White lines follow the same height around the mountains. Connect them to a layer mask of Color Layers to give them a color.
+try source: mask_edge
+try interval: 200
+try width: 3
+<!-- /guide-page -->

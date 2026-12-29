@@ -593,6 +593,9 @@ impl CtxBackend for Holding<'_> {
     fn warn(&mut self, msg: String) {
         self.inner.warn(msg)
     }
+    fn warn_unless_finer(&mut self, limit_px: f64, msg: String) {
+        self.inner.warn_unless_finer(limit_px, msg)
+    }
     fn is_cancelled(&self) -> bool {
         self.inner.is_cancelled()
     }

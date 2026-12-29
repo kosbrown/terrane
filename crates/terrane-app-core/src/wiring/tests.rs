@@ -8,7 +8,7 @@ const WORLD: DRect = DRect {
     max: glam::DVec2::splat(16384.0),
 };
 
-fn registry() -> Registry {
+pub(in crate::wiring) fn registry() -> Registry {
     let mut r = Registry::new();
     terrane_nodes::register_all(&mut r);
     r

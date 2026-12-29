@@ -8,8 +8,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use terrane_app_core::edits::{Edit, Transaction};
 use terrane_app_core::engine_bridge::{Issue, NodeState, NodeStatusInfo};
 use terrane_app_core::failure::{self, Explanation, FixAction};
+use terrane_app_core::wiring::{self, Choice};
 use terrane_core::data::PortKind;
-use terrane_core::graph::{Edge, GraphDoc, NodeDoc, NodeId, PortRef};
+use terrane_core::graph::{Edge, GraphDoc, GraphOp, GraphPatch, NodeDoc, NodeId, PortRef};
 use terrane_core::params::{ParamKind, ParamSpec, ParamValue, Params, UiHint};
 use terrane_core::paths::PathSet;
 use terrane_core::registry::Registry;
@@ -543,7 +544,8 @@ pub fn paint_mask_type(reg: &Registry) -> Option<(&'static str, &'static str)> {
 pub const PAINT_NODE_OFFSET: [f32; 2] = [-240.0, 140.0];
 
 /// "Paint..." on a mask input: one transaction that adds the paint-mask node left of `node`,
-/// wires its mask output into `port` (replacing a wire that was there) and returns the new id.
+/// wires its mask output into `port` and returns the new id. A mask that was there stays: a node
+/// joins both, so what the user paints adds to it.
 pub fn paint_mask_plan(
     g: &GraphDoc,
     reg: &Registry,
@@ -562,16 +564,21 @@ pub fn paint_mask_plan(
         nd.pos[0] + PAINT_NODE_OFFSET[0],
         nd.pos[1] + PAINT_NODE_OFFSET[1],
     ];
+    let (from, to) = (PortRef::new(id, out), PortRef::new(node, port));
     let mut tx = Transaction::new("Paint mask");
-    tx.push(Edit::AddNode { id, node: n });
-    for e in wires_into(g, node, port) {
-        tx.push(Edit::Disconnect(e));
+    tx.push(Edit::AddNode {
+        id,
+        node: n.clone(),
+    });
+    if wires_into(g, node, port).is_empty() {
+        tx.push(Edit::Connect(Edge { from, to, slot: 0 }));
+    } else {
+        let mut with = g.clone();
+        with.nodes.insert(id, n);
+        with.next_id = id.0 + 1;
+        let plan = wiring::combine_plan(&with, reg, &from, &to, Choice::Combine)?;
+        tx.push(Edit::Graph(GraphPatch { ops: plan.ops }));
     }
-    tx.push(Edit::Connect(Edge {
-        from: PortRef::new(id, out),
-        to: PortRef::new(node, port),
-        slot: 0,
-    }));
     Ok((tx, id))
 }
 
@@ -779,81 +786,19 @@ impl LayerMap {
     }
 }
 
-/// A change of the order of layer items; also maps the slots of their variadic inputs.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ListOp {
-    /// A new item at this index.
-    Insert(usize),
-    /// The item at this index is removed.
-    Remove(usize),
-    /// The item at `from` moves to `to` (remove, then insert).
-    Move { from: usize, to: usize },
-}
+pub use terrane_app_core::wiring::ListOp;
 
-impl ListOp {
-    /// Apply to a list; `new` makes the inserted item.
-    pub fn apply<T: Clone>(&self, items: &mut Vec<T>, new: impl FnOnce() -> T) {
-        match *self {
-            ListOp::Insert(i) => items.insert(i.min(items.len()), new()),
-            ListOp::Remove(i) => {
-                if i < items.len() {
-                    items.remove(i);
-                }
-            }
-            ListOp::Move { from, to } => {
-                if from < items.len() {
-                    let x = items.remove(from);
-                    items.insert(to.min(items.len()), x);
-                }
-            }
-        }
-    }
-
-    /// Where the connection in slot `s` goes (`None`: it is removed with its item).
-    pub fn map_slot(&self, s: u32) -> Option<u32> {
-        let s = s as usize;
-        let r = match *self {
-            ListOp::Insert(i) => Some(if s >= i { s + 1 } else { s }),
-            ListOp::Remove(i) => match s.cmp(&i) {
-                std::cmp::Ordering::Less => Some(s),
-                std::cmp::Ordering::Equal => None,
-                std::cmp::Ordering::Greater => Some(s - 1),
-            },
-            ListOp::Move { from, to } => Some(if s == from {
-                to
-            } else if from < to && s > from && s <= to {
-                s - 1
-            } else if from > to && s >= to && s < from {
-                s + 1
-            } else {
-                s
-            }),
-        };
-        r.and_then(|x| u32::try_from(x).ok())
-    }
-}
-
-/// Edits that move the connections of `inputs` of `node` as `op` moves the items: every moved
-/// wire is disconnected first, then connected in its new slot (wires of a removed item stay
-/// disconnected).
+/// Edits that move the connections of `inputs` of `node` as `op` moves the items
+/// ([`terrane_app_core::wiring::remap_slots`]).
 pub fn remap_slots(g: &GraphDoc, node: NodeId, inputs: &[&str], op: ListOp) -> Vec<Edit> {
-    let moved: Vec<(Edge, Option<u32>)> = g
-        .edges
-        .iter()
-        .filter(|e| e.to.node == node && inputs.contains(&e.to.port.as_str()))
-        .map(|e| (e.clone(), op.map_slot(e.slot)))
-        .filter(|(e, s)| *s != Some(e.slot))
-        .collect();
-    let mut v: Vec<Edit> = moved
-        .iter()
-        .map(|(e, _)| Edit::Disconnect(e.clone()))
-        .collect();
-    for (e, s) in moved {
-        if let Some(slot) = s {
-            v.push(Edit::Connect(Edge { slot, ..e }));
-        }
-    }
-    v
+    let ops = terrane_app_core::wiring::remap_slots(g, node, inputs, op);
+    ops.into_iter()
+        .filter_map(|op| match op {
+            GraphOp::Connect(e) => Some(Edit::Connect(e)),
+            GraphOp::Disconnect(e) => Some(Edit::Disconnect(e)),
+            _ => None,
+        })
+        .collect()
 }
 
 /// The number of items that the wires into `inputs` of `node` need: one more than the highest

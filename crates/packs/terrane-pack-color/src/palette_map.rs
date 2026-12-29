@@ -28,7 +28,7 @@ use terrane_core::node::{ActionResult, ConformanceCfg, Node};
 use terrane_core::ops::{fmath, gradient, par};
 use terrane_core::params::{Cond, CondValue, ParamKind, ParamSpec, Params};
 use terrane_core::spec::{
-    ActionNeeds, ActionSpec, InputSpec, Locality, NodeCost, NodeSpec, OutputSpec,
+    ActionNeeds, ActionSpec, Combine, InputSpec, Locality, NodeCost, NodeSpec, OutputSpec,
 };
 
 const NATURAL: Cond = Cond::Is {
@@ -128,7 +128,7 @@ pub static SPEC: NodeSpec = NodeSpec {
     params: PARAMS,
     actions: ACTIONS,
     inputs: &[
-        InputSpec::new("value", "Value", PortKind::Scalar),
+        InputSpec::new("value", "Value", PortKind::Scalar).combine(Combine::Choose),
         InputSpec::new("flow", "Flow", PortKind::Mask).optional(),
     ],
     outputs: &[OutputSpec::new("color", "Color", PortKind::Color)],

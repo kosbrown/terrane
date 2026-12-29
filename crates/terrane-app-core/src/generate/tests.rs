@@ -610,6 +610,7 @@ fn lesson_two_takes_the_generated_path_past_import_settings() {
             seq: 1,
             id: "file.generate_heightmap".into(),
             ok: true,
+            finished: None,
         }],
         ..crate::tutorial::Facts::default()
     };

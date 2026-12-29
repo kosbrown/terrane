@@ -12,7 +12,7 @@ use std::fmt;
 use std::path::PathBuf;
 
 use serde_json::Value;
-use terrane_core::graph::{Edge, NodeId};
+use terrane_core::graph::{Edge, NodeId, PortRef};
 use terrane_core::params::ParamValue;
 
 use crate::dispatch::Outcome;
@@ -24,6 +24,7 @@ use crate::map_style::export::{ExportSettings, ImageFormat};
 use crate::panel::PanelId;
 use crate::state::AppState;
 use crate::state::prefs::Prefs;
+use crate::wiring::Choice;
 
 /// Menus of the in-window menu bar (plan 4), plus `Hidden` for actions that have no menu item
 /// (they take arguments, or are gestures).
@@ -393,6 +394,11 @@ pub const ACTIONS: &[ActionInfo] = &[
         "End a drag (one undo step).",
     ),
     x("graph.connect", "Connect", "Connect an output to an input."),
+    x(
+        "graph.combine",
+        "Combine",
+        "Connect an output to an input and keep the source that is there.",
+    ),
     x("graph.disconnect", "Disconnect", "Remove a wire."),
     x(
         "graph.connect_types",
@@ -487,6 +493,7 @@ pub const ACTIONS: &[ActionInfo] = &[
         "Search the node library.",
     ),
     a("window.nodes", "Nodes", W, "Sidebar: node library."),
+    x("library.filter", "Filter", "Filter the node list."),
     a("window.templates", "Templates", W, "Sidebar: templates."),
     a("window.colors", "Colors", W, "Sidebar: colour library."),
     a("window.outline", "Outline", W, "Sidebar: node list."),
@@ -516,6 +523,11 @@ pub const ACTIONS: &[ActionInfo] = &[
         "help.start_lesson",
         "Start lesson",
         "Start a tutorial lesson: `lesson` (its id), optional `from_start`.",
+    ),
+    x(
+        "help.tour",
+        "Tour of all nodes",
+        "Start the tour of all nodes where it stopped, or at the node `type_id` (optional).",
     ),
     x(
         "tutorial.next",
@@ -923,6 +935,15 @@ pub enum Action {
     },
     EndGesture,
     Connect(Edge),
+    /// Wire `from` to `to` as a drop on the graph does: a second source on an input that takes one
+    /// wire combines with the first one ([`crate::wiring::combine_plan`]).
+    Combine {
+        from: PortRef,
+        to: PortRef,
+        /// The wire whose end the user moved here; it goes in the same undo step.
+        moved: Option<Edge>,
+        choice: Choice,
+    },
     /// Wire `from` to `to` on the first (lowest id) node of each type, in one undo step. With
     /// `add_to` and no node of the `to` type, add one right of the `from` node first.
     ConnectTypes {
@@ -963,6 +984,9 @@ pub enum Action {
     // Window
     CommandPalette,
     LibrarySearch,
+    /// Set the filters of the node list from search words such as `map:3d in:mask` (argument
+    /// `words`); no words take all filters away.
+    LibraryFilter(String),
     SidebarTab(&'static str),
     InspectorTab(&'static str),
     // Help
@@ -979,6 +1003,8 @@ pub enum Action {
         lesson: String,
         from_start: bool,
     },
+    /// Start the tour of all nodes: at the node of this type, or where it stopped.
+    Tour(Option<String>),
     /// A button of the tutorial card.
     TutorialStep(TutorialStep),
     /// Ask GitHub for the newest version and show the answer.
@@ -1063,6 +1089,7 @@ impl Action {
             SetParam { .. } => "graph.set_param",
             EndGesture => "graph.end_gesture",
             Connect(_) => "graph.connect",
+            Combine { .. } => "graph.combine",
             ConnectTypes { .. } => "graph.connect_types",
             Disconnect(_) => "graph.disconnect",
             MoveNodes { .. } => "graph.move",
@@ -1092,6 +1119,7 @@ impl Action {
             OpenBuildFolder => "build.open_folder",
             CommandPalette => "window.command_palette",
             LibrarySearch => "window.library_search",
+            LibraryFilter(_) => "library.filter",
             SidebarTab(t) => match *t {
                 "templates" => "window.templates",
                 "colors" => "window.colors",
@@ -1109,6 +1137,7 @@ impl Action {
             Welcome => "help.welcome",
             Tutorials => "help.tutorials",
             StartLesson { .. } => "help.start_lesson",
+            Tour(_) => "help.tour",
             TutorialStep(s) => match s {
                 self::TutorialStep::Next => "tutorial.next",
                 self::TutorialStep::Back => "tutorial.back",
@@ -1268,6 +1297,24 @@ impl Action {
             },
             "graph.end_gesture" => EndGesture,
             "graph.connect" => Connect(de(id, parse("edge")?, "edge")?),
+            "graph.combine" => Combine {
+                from: de(id, parse("from")?, "from")?,
+                to: de(id, parse("to")?, "to")?,
+                moved: match args.get("moved") {
+                    Some(v) if !v.is_null() => Some(de(id, v.clone(), "moved")?),
+                    _ => None,
+                },
+                choice: match args.get("choice").and_then(Value::as_str) {
+                    None | Some("auto") => Choice::Auto,
+                    Some("combine") => Choice::Combine,
+                    Some("replace") => Choice::Replace,
+                    Some(_) => {
+                        return Err(format!(
+                            "action `{id}`: `choice` must be auto, combine or replace"
+                        ));
+                    }
+                },
+            },
             "graph.connect_types" => ConnectTypes {
                 from: de(id, parse("from")?, "from")?,
                 to: de(id, parse("to")?, "to")?,
@@ -1308,6 +1355,7 @@ impl Action {
             "build.open_folder" => OpenBuildFolder,
             "window.command_palette" => CommandPalette,
             "window.library_search" => LibrarySearch,
+            "library.filter" => LibraryFilter(opt_string("words").unwrap_or_default()),
             "window.nodes" => SidebarTab("nodes"),
             "window.templates" => SidebarTab("templates"),
             "window.colors" => SidebarTab("colors"),
@@ -1327,6 +1375,7 @@ impl Action {
                     .and_then(Value::as_bool)
                     .unwrap_or(false),
             },
+            "help.tour" => Tour(opt_string("type_id")),
             "tutorial.next" => TutorialStep(self::TutorialStep::Next),
             "tutorial.back" => TutorialStep(self::TutorialStep::Back),
             "tutorial.skip" => TutorialStep(self::TutorialStep::Skip),
@@ -1421,6 +1470,10 @@ mod tests {
                 json!({"edge": {"from": {"node": 1, "port": "o"}, "to": {"node": 2, "port": "i"}}}),
             ),
             (
+                "graph.combine",
+                json!({"from": {"node": 1, "port": "o"}, "to": {"node": 2, "port": "i"}, "choice": "replace"}),
+            ),
+            (
                 "graph.disconnect",
                 json!({"edge": {"from": {"node": 1, "port": "o"}, "to": {"node": 2, "port": "i"}, "slot": 0}}),
             ),
@@ -1430,7 +1483,9 @@ mod tests {
             ("graph.run_action", json!({"node": 1, "action": "measure"})),
             ("terrain.preview_res", json!({"res": 512})),
             ("help.start_lesson", json!({"lesson": "first-terrain"})),
+            ("help.tour", json!({"type_id": "basic.noise"})),
             ("help.node_reference", json!({"type_id": "basic.noise"})),
+            ("library.filter", json!({"words": "map:3d in:mask"})),
             ("tutorial.next", Value::Null),
             ("tutorial.close", Value::Null),
             (

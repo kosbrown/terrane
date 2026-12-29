@@ -75,7 +75,7 @@ use terrane_core::node::{ConformanceCfg, GlobalState, Node, SimState, Structural
 use terrane_core::ops::{fmath, hash};
 use terrane_core::params::{Cond, CondValue, ParamKind, ParamSpec, Params};
 use terrane_core::region::Region;
-use terrane_core::spec::{InputSpec, Locality, NodeCost, NodeSpec, OutputSpec, Upsample};
+use terrane_core::spec::{Combine, InputSpec, Locality, NodeCost, NodeSpec, OutputSpec, Upsample};
 use terrane_core::world::WorldInfo;
 
 /// `K dt` per iteration at erosion strength 1.
@@ -443,8 +443,12 @@ pub static HYDRO_SPEC: NodeSpec = NodeSpec {
         InputSpec::new("hardness", "Hardness", PortKind::Mask).optional(),
         InputSpec::new("rain", "Rain", PortKind::Mask).optional(),
         InputSpec::new("area", "Area", PortKind::Mask).optional(),
-        InputSpec::new("loose", "Loose", PortKind::Height).optional(),
-        InputSpec::new("bedrock", "Bedrock", PortKind::Height).optional(),
+        InputSpec::new("loose", "Loose", PortKind::Height)
+            .optional()
+            .combine(Combine::Add),
+        InputSpec::new("bedrock", "Bedrock", PortKind::Height)
+            .optional()
+            .combine(Combine::Max),
         InputSpec::new("outlets", "Outlets", PortKind::Mask).optional(),
         InputSpec::new("uplift", "Uplift", PortKind::Mask).optional(),
         InputSpec::new("masks", "Masks", PortKind::Masks).optional(),

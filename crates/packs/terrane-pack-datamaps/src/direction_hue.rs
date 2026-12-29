@@ -20,7 +20,7 @@ use terrane_core::field::{Field, FieldKind, Unit};
 use terrane_core::node::Node;
 use terrane_core::ops::{fmath, gradient, par};
 use terrane_core::params::{ParamKind, ParamSpec, Params};
-use terrane_core::spec::{InputSpec, Locality, NodeCost, NodeSpec, OutputSpec};
+use terrane_core::spec::{Combine, InputSpec, Locality, NodeCost, NodeSpec, OutputSpec};
 
 static PARAMS: &[ParamSpec] = &[
     number("full", "Full Length", (1e-6, 1e6), (0.05, 5.0), 1.0, Unit::None)
@@ -33,8 +33,12 @@ pub static SPEC: NodeSpec = NodeSpec {
     help: "Shows a direction map as colour: the hue tells the direction, the strength tells the length. Wire a direction map, or a height to see which way the ground faces downhill.",
     params: PARAMS,
     inputs: &[
-        InputSpec::new("vector", "Direction", PortKind::Vector2).optional(),
-        InputSpec::new("height", "Height", PortKind::Height).optional(),
+        InputSpec::new("vector", "Direction", PortKind::Vector2)
+            .optional()
+            .combine(Combine::One),
+        InputSpec::new("height", "Height", PortKind::Height)
+            .optional()
+            .combine(Combine::Ground),
     ],
     outputs: &[OutputSpec::new("color", "Color", PortKind::Color)],
     locality: Locality::Halo,

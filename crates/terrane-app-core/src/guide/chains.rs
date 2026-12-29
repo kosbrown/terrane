@@ -11,7 +11,9 @@
 //! The other lists are for the wires and nodes that the program adds by itself
 //! ([`crate::wiring`]): `only` and `follow` limit what an input takes, and `sources`,
 //! `needs_one`, `never_add`, `set` and `content` say what a node needs to give a result
-//! ([`crate::wiring::Wiring::missing_plan`]). A table can leave out each of them.
+//! ([`crate::wiring::Wiring::missing_plan`]). `combine` says what an output holds when two
+//! sources come together on one input ([`crate::wiring::combine`]). A table can leave out each of
+//! them.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
@@ -80,6 +82,31 @@ pub struct Chains {
     /// Nodes that need something which only the user can give.
     #[serde(default)]
     pub content: Vec<Content>,
+    /// Facts about outputs that a second wire needs.
+    #[serde(default)]
+    pub combine: SourceFacts,
+}
+
+/// Facts about outputs that their kind does not tell, for a second wire on an input.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct SourceFacts {
+    /// Colors that are good only in a part of the world, with the mask output of that part.
+    pub own_mask: Vec<MaskedColor>,
+    /// Colors with their own transparency.
+    pub own_alpha: Vec<End>,
+    /// Heights that add a new shape to the ground of their input: not a version of that ground.
+    pub new_shape: Vec<End>,
+    /// Heights besides the main output that are the full ground too, not a depth.
+    pub ground: Vec<End>,
+}
+
+/// A color output and the mask output that says where the color is good.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct MaskedColor {
+    #[serde(flatten)]
+    pub color: End,
+    pub mask: String,
 }
 
 /// The start values of an added node: a node with its defaults is not always a good source. A
@@ -476,6 +503,43 @@ impl Chains {
             if !known {
                 errors.push(format!("content {}: no such setting or input", c.type_id));
             }
+        }
+        errors.extend(self.check_combine(reg));
+        errors
+    }
+
+    /// The part of [`Chains::check`] for [`SourceFacts`].
+    fn check_combine(&self, reg: &Registry) -> Vec<String> {
+        let facts = &self.combine;
+        let kind = |type_id: &str, port: &str| {
+            let out = reg.spec(type_id).and_then(|s| s.output(port));
+            out.map(|o| o.kind)
+        };
+        let mut errors = Vec::new();
+        let mut check = |list: &str, e: &End, want: PortKind| {
+            if kind(&e.type_id, &e.port) != Some(want) {
+                errors.push(format!(
+                    "{list} {}:{}: no such {want:?} output",
+                    e.type_id, e.port
+                ));
+            }
+        };
+        for m in &facts.own_mask {
+            check("own_mask", &m.color, PortKind::Color);
+            let mask = End {
+                type_id: m.color.type_id.clone(),
+                port: m.mask.clone(),
+            };
+            check("own_mask", &mask, PortKind::Mask);
+        }
+        for e in &facts.own_alpha {
+            check("own_alpha", e, PortKind::Color);
+        }
+        for e in &facts.new_shape {
+            check("new_shape", e, PortKind::Height);
+        }
+        for e in &facts.ground {
+            check("ground", e, PortKind::Height);
         }
         errors
     }

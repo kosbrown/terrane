@@ -1,0 +1,108 @@
+# The filters of the node list with the keyboard only: filter words that become chips, the Filter
+# button with its popover and menus, After and Before with their wires, the empty list, and the
+# Filter button of the Node guide. Dark and light, and once in a small window.
+# The rules: crates/terrane-app-core/src/guide/find.rs.
+# also-at: 1100x700
+# Runs in tier A and tier B through tests/ui/_harness/run.sh.
+{"caption": "Open a terrain; the Welcome sheet closes", "seconds": 2}
+{"action": "file.open_path", "args": {"path": "${fixtures}/trial-landscape.terrane"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 10}}, "timeout": 30}
+{"wait": {"until": {"state": "/panels/welcome/open", "eq": false}}, "timeout": 10}
+{"action": "file.new"}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 0}}, "timeout": 10}
+{"caption": "The function groups", "seconds": 2}
+{"key": "Ctrl+F"}
+{"wait": {"until": {"target": {"label": "Find a node", "role": "search"}, "focused": true}}, "timeout": 5}
+{"assert": {"all": [{"label": "Make ground", "role": "disclosure"}, {"label": "Combine and edit", "role": "disclosure"}, {"state": "/panels/sidebar/nodes/filters/count", "eq": 0}]}}
+{"screenshot": "library_groups_dark.png"}
+{"type": "Landform"}
+{"wait": {"until": {"state": "/panels/sidebar/nodes/current", "eq": "landform.landform"}}, "timeout": 5}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 1}}, "timeout": 5}
+{"type": "Hydraulic Erosion"}
+{"wait": {"until": {"state": "/panels/sidebar/nodes/current", "eq": "erosion.hydraulic_erosion"}}, "timeout": 5}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 2}}, "timeout": 5}
+{"caption": "A filter word and Enter make a chip", "seconds": 2}
+{"type": "map:civ"}
+{"wait": {"frames": 3}}
+{"assert": {"label": "Find a node", "role": "search"}}
+{"screenshot": "library_filter_word_dark.png"}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/sidebar/nodes/filters/words", "eq": "map:life"}}, "timeout": 5}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 2}, {"state": "/panels/sidebar/nodes/query", "eq": ""}, {"label": "Main nodes", "role": "disclosure"}, {"label": "Remove filter Life and civilization map", "role": "button"}]}}
+{"type": "after:selected "}
+{"wait": {"until": {"state": "/panels/sidebar/nodes/filters/count", "eq": 2}}, "timeout": 5}
+{"assert": {"label": "Usual next", "role": "disclosure"}}
+{"screenshot": "library_chips_dark.png"}
+{"caption": "Tab to the Filter button; Enter opens the popover", "seconds": 2}
+{"key": "Tab"}
+{"wait": {"until": {"target": {"label": "Filter", "role": "menu_button"}, "focused": true}}, "timeout": 5}
+{"key": "Enter"}
+{"wait": {"until": {"target": {"label": "Graph type", "role": "menu_button"}, "focused": true}}, "timeout": 5}
+{"wait": {"frames": 3}}
+{"screenshot": "library_popover_dark.png"}
+{"caption": "The menu shows how many nodes each entry leaves", "seconds": 2}
+{"key": "Tab"}
+{"wait": {"until": {"target": {"label": "Function", "role": "menu_button"}, "focused": true}}, "timeout": 5}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/sidebar/nodes/filters/menu", "eq": "Function"}}, "timeout": 5}
+{"wait": {"frames": 3}}
+{"screenshot": "library_menu_dark.png"}
+{"caption": "Escape closes the menu, then the popover. The node stays selected", "seconds": 2}
+{"key": "Escape"}
+{"wait": {"until": {"state": "/panels/sidebar/nodes/filters/menu", "eq": null}}, "timeout": 5}
+{"assert": {"state": "/panels/sidebar/nodes/filters/open", "eq": true}}
+{"action": "view.theme"}
+{"wait": {"frames": 5}}
+{"screenshot": "library_popover_light.png"}
+{"key": "Escape"}
+{"wait": {"until": {"state": "/panels/sidebar/nodes/filters/open", "eq": false}}, "timeout": 5}
+{"wait": {"until": {"target": {"label": "Filter", "role": "menu_button"}, "focused": true}}, "timeout": 5}
+{"assert": {"state": "/selection/primary", "eq": 1}}
+{"screenshot": "library_chips_light.png"}
+{"caption": "Before: the new node goes into the wire of the selected node", "seconds": 2}
+{"action": "library.filter", "args": {"words": "before:selected"}}
+{"wait": {"until": {"state": "/panels/sidebar/nodes/filters/words", "eq": "before:selected"}}, "timeout": 5}
+{"key": "Ctrl+F"}
+{"type": "Blur"}
+{"wait": {"until": {"state": "/panels/sidebar/nodes/current", "eq": "basic.blur"}}, "timeout": 5}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 3}}, "timeout": 5}
+{"assert": {"all": [{"state": "/doc/edges", "eq": 2}, {"state": "/history/undo_label", "eq": "Add Blur"}]}}
+{"wait": {"frames": 5}}
+{"screenshot": "library_before_light.png"}
+{"key": "Escape"}
+{"key": "Ctrl+Z"}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 2}}, "timeout": 5}
+{"assert": {"state": "/doc/edges", "eq": 1}}
+{"caption": "No node matches", "seconds": 2}
+{"action": "library.filter", "args": {"words": "fn:output in:path out:path"}}
+{"wait": {"until": {"state": "/panels/sidebar/nodes/filters/matches", "eq": 0}}, "timeout": 5}
+{"wait": {"frames": 3}}
+{"assert": {"label": "Clear filters", "role": "button"}}
+{"screenshot": "library_empty_light.png"}
+{"click": {"label": "Clear filters", "role": "button"}}
+{"wait": {"until": {"state": "/panels/sidebar/nodes/filters/count", "eq": 0}}, "timeout": 5}
+{"caption": "The Node guide has the same filters", "seconds": 2}
+{"action": "help.node_reference", "args": {"type_id": "color.palette_map"}}
+{"wait": {"until": {"state": "/panels/help/reference", "eq": true}}, "timeout": 5}
+{"wait": {"frames": 4}}
+{"click": {"label": "Find in the node guide", "role": "search"}}
+{"type": "fn:color out:color "}
+{"wait": {"until": {"state": "/panels/help/filters/count", "eq": 2}}, "timeout": 5}
+{"wait": {"frames": 4}}
+{"screenshot": "guide_filter_light.png"}
+{"key": "Tab"}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/help/filters/open", "eq": true}}, "timeout": 5}
+{"wait": {"frames": 3}}
+{"screenshot": "guide_popover_light.png"}
+{"key": "Escape"}
+{"wait": {"until": {"state": "/panels/help/filters/open", "eq": false}}, "timeout": 5}
+{"assert": {"state": "/panels/help/reference", "eq": true}}
+{"action": "view.theme"}
+{"wait": {"frames": 5}}
+{"screenshot": "guide_filter_dark.png"}
+{"key": "Escape"}
+{"wait": {"until": {"state": "/panels/help/reference", "eq": false}}, "timeout": 5}

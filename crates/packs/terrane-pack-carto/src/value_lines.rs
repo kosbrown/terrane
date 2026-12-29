@@ -36,7 +36,7 @@ use terrane_core::node::{ConformanceCfg, InputPlan, InputRequest, Node};
 use terrane_core::ops::{distance, fmath, gradient, par};
 use terrane_core::params::{Cond, CondValue, ParamKind, ParamSpec, Params, UiHint};
 use terrane_core::region::Region;
-use terrane_core::spec::{InputSpec, Locality, NodeCost, NodeSpec, OutputSpec};
+use terrane_core::spec::{Combine, InputSpec, Locality, NodeCost, NodeSpec, OutputSpec};
 use terrane_core::world::WorldInfo;
 
 /// Largest halo of Source Mask edge, in pixels.
@@ -128,7 +128,9 @@ pub static SPEC: NodeSpec = NodeSpec {
     tags: &[],
     params: PARAMS,
     inputs: &[
-        InputSpec::new("value", "Value", PortKind::Scalar).optional(),
+        InputSpec::new("value", "Value", PortKind::Scalar)
+            .optional()
+            .combine(Combine::Choose),
         InputSpec::new("mask", "Mask", PortKind::Mask).variadic(),
     ],
     outputs: &[OutputSpec::new("lines", "Lines", PortKind::Mask)],

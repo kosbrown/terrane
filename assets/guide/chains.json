@@ -95,7 +95,10 @@
     {"from": {"type": "water.water_bodies", "port": "masks"}, "to": {"type": "life.mask_collector", "port": "masks"}, "why": "Mask Collector joins the masks of many nodes."},
     {"from": {"type": "aeolian.snow_cover", "port": "masks"}, "to": {"type": "life.mask_collector", "port": "masks_2"}, "why": "Mask Collector joins the masks of many nodes."},
     {"from": {"type": "landform.landform", "port": "height"}, "to": {"type": "carto.value_lines", "port": "value"}, "why": "Value Lines draws contour lines of the height."},
-    {"from": {"type": "erosion.hydraulic_erosion", "port": "flow_dir"}, "to": {"type": "datamaps.direction_hue", "port": "vector"}, "why": "Direction Hue colors the direction of the water."}
+    {"from": {"type": "erosion.hydraulic_erosion", "port": "flow_dir"}, "to": {"type": "datamaps.direction_hue", "port": "vector"}, "why": "Direction Hue colors the direction of the water."},
+    {"from": {"type": "datamaps.slope", "port": "mask"}, "to": {"type": "basic.combine_masks", "port": "masks"}, "why": "Combine Masks joins the steep areas with other masks."},
+    {"from": {"type": "path.region_mask", "port": "mask"}, "to": {"type": "basic.combine_masks", "port": "masks"}, "why": "Combine Masks joins the area in the line with other masks."},
+    {"from": {"type": "basic.combine_masks", "port": "mask"}, "to": {"type": "basic.mask_blend", "port": "mask"}, "why": "Mask Blend shows B in each area of the joined mask."}
   ],
   "defaults": {
     "Height": [
@@ -178,7 +181,8 @@
     {"type": "color.color_layers", "port": "base"},
     {"type": "datamaps.direction_hue", "port": "height"},
     {"type": "carto.value_lines", "port": "value"},
-    {"type": "life.mask_collector", "port": "masks"}
+    {"type": "life.mask_collector", "port": "masks"},
+    {"type": "basic.combine_masks", "port": "masks"}
   ],
   "never_add": [
     "import.import",
@@ -206,5 +210,25 @@
     {"type": "paint.sketch_height", "param": "strokes", "label": "Strokes"},
     {"type": "basic.receive", "param": "channel", "label": "Channel"},
     {"type": "route.road_network", "param": "drawn_towns", "input": "towns", "label": "Towns"}
-  ]
+  ],
+  "combine": {
+    "own_mask": [
+      {"type": "weather.mineral_staining", "port": "color", "mask": "stain"},
+      {"type": "weather.pigment_transport", "port": "color", "mask": "pigment"}
+    ],
+    "own_alpha": [
+      {"type": "life.plant_cover", "port": "color"},
+      {"type": "life.rock_scatter", "port": "color"},
+      {"type": "life.fragment_scatter", "port": "color"}
+    ],
+    "new_shape": [
+      {"type": "landform.landform", "port": "height"},
+      {"type": "path.profile_sweep", "port": "height"},
+      {"type": "compose.point_stamp", "port": "height"}
+    ],
+    "ground": [
+      {"type": "aeolian.wind_sand", "port": "bedrock"},
+      {"type": "water.water_bodies", "port": "water_surface"}
+    ]
+  }
 }

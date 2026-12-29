@@ -23,7 +23,7 @@ use terrane_core::field::{Field, FieldKind};
 use terrane_core::node::{ConformanceCfg, Node};
 use terrane_core::ops::hash;
 use terrane_core::params::{ParamKind, ParamSpec, Params};
-use terrane_core::spec::{InputSpec, Locality, NodeCost, NodeSpec, OutputSpec};
+use terrane_core::spec::{Combine, InputSpec, Locality, NodeCost, NodeSpec, OutputSpec};
 
 /// Largest steps and rounds: the halo stays below the evaluator's cap of 512 px.
 const MAX_STEPS: i64 = 32;
@@ -74,7 +74,9 @@ pub static SETTLE_SPEC: NodeSpec = NodeSpec {
     params: SETTLE_PARAMS,
     inputs: &[
         InputSpec::new("height", "Height", PortKind::Height),
-        InputSpec::new("loose", "Loose", PortKind::Height).optional(),
+        InputSpec::new("loose", "Loose", PortKind::Height)
+            .optional()
+            .combine(Combine::Add),
     ],
     outputs: &[
         OutputSpec::new("height", "Height", PortKind::Height),
@@ -209,7 +211,7 @@ fn check_region(ctx: &EvalCtx, w: &terrane_core::region::Region) -> Result<(), N
 }
 
 /// Droplets have no meaning on pixels above [`DETAIL_MAX_PX`]: the node then changes nothing and
-/// says so.
+/// says so, but not when another node only reads it on large pixels and the result is finer.
 fn too_coarse(ctx: &mut EvalCtx) -> bool {
     let px = ctx.region().px;
     if px <= DETAIL_MAX_PX {
@@ -217,9 +219,12 @@ fn too_coarse(ctx: &mut EvalCtx) -> bool {
     }
     // Rounded up to 0.1 m, so that the text never shows the limit itself.
     let shown = (px * 10.0).ceil() / 10.0;
-    ctx.warn(format!(
-        "No effect: one pixel is {shown} m wide, and this node needs {DETAIL_MAX_PX} m or less."
-    ));
+    ctx.warn_unless_finer(
+        DETAIL_MAX_PX,
+        format!(
+            "No effect: one pixel is {shown} m wide, and this node needs {DETAIL_MAX_PX} m or less."
+        ),
+    );
     true
 }
 

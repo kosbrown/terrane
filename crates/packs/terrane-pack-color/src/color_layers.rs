@@ -26,7 +26,7 @@ use terrane_core::node::{ConformanceCfg, Node};
 use terrane_core::ops::par;
 use terrane_core::params::{ParamKind, ParamSpec, Params};
 use terrane_core::region::Region;
-use terrane_core::spec::{InputSpec, Locality, NodeCost, NodeSpec, OutputSpec};
+use terrane_core::spec::{Combine, InputSpec, Locality, NodeCost, NodeSpec, OutputSpec};
 
 /// Most layers one node blends.
 pub const MAX_LAYERS: usize = 16;
@@ -160,7 +160,9 @@ pub static SPEC: NodeSpec = NodeSpec {
            blend mode; up to 16 layers.",
     params: PARAMS,
     inputs: &[
-        InputSpec::new("base", "Base", PortKind::Color).optional(),
+        InputSpec::new("base", "Base", PortKind::Color)
+            .optional()
+            .combine(Combine::Own),
         InputSpec::new("layers", "Layers", PortKind::Color)
             .optional()
             .variadic(),
@@ -172,6 +174,7 @@ pub static SPEC: NodeSpec = NodeSpec {
     locality: Locality::Pointwise,
     maskable: true,
     primary: Some(("base", "color")),
+    tags: &["combine"],
     cost: NodeCost {
         ns_per_px: 22.0, // Q1b: measured, docs/perf/final/node-costs.json
         mem_layers: 1,

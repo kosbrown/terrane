@@ -113,14 +113,13 @@
       ],
       "target": {"label": "Render", "role": "button", "pane": "render"},
       "look_for": "Render, at the bottom of the Render window.",
-      "done_when": {"kind": "action_ran", "id": "graph.run_action", "ok": true}
+      "done_when": {"kind": "action_ran", "id": "graph.run_action", "ok": true, "finished": "render"}
     },
     {
       "id": "finish",
       "title": "Find your picture",
       "body": [
-        "Wait until the render is complete.",
-        "A message then shows the name of the picture file.",
+        "A message shows the name of the picture file.",
         "You can find more lessons in Help, Tutorials.",
         "Click Finish to end the lesson."
       ],

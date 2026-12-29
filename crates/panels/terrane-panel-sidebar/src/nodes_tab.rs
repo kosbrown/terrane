@@ -1,5 +1,5 @@
-//! The Nodes tab (plan 4): search, favourites, recents, category groups, a help card, and insert
-//! by Enter, double-click or drag onto the graph. An insert is one undo step that adds the node
+//! The Nodes tab (plan 4): search, filters, favourites, recents, the function groups, a help card,
+//! and insert by Enter, double-click or drag onto the graph. An insert is one undo step that adds the node
 //! right of the selected node and wires it when the kinds fit, then selects it, so pressing
 //! Enter three times builds a chain without the pointer. Node presets (a short chain with set
 //! parameters, such as the rock presets) are listed under "Presets" and found by the search;
@@ -7,19 +7,24 @@
 //!
 //! Keyboard (search field focused): typing filters, Up/Down move the highlight, Enter inserts
 //! the highlighted node and keeps the focus in the field (the text is cleared), Escape clears,
-//! F1 opens the Node guide on the highlighted node.
+//! F1 opens the Node guide on the highlighted node. A filter word (`map:3d`) with a space or Enter
+//! after it becomes a chip, and Backspace in the empty field takes the last chip away.
 //!
-//! Workspace layout (spec section 5): the filter pills All, Favourites and Recent under the
-//! search field; 28 pt rows with the pack name at the right, or the tag "In graph" when the
-//! document uses that node type; the help card ends with the link "Open in Node Guide" (F1).
+//! Workspace layout (spec section 5): the Filter button beside the search field
+//! ([`crate::library_filter`]); the pills All, Favourites and Recent under it; 28 pt rows with
+//! the pack name at the right, or the tag "In graph" when the document uses that node type; the
+//! help card ends with the link "Open in Node Guide" (F1).
 
 use egui::{Color32, CornerRadius, Frame, Key, Margin, Modifiers, Stroke, Ui};
 use terrane_app_core::action::Action;
+use terrane_app_core::guide::catalog::Catalog;
+use terrane_app_core::guide::find::{self, Finder, Fit, Fits, Scene};
 use terrane_app_core::guide::pages::guide_label;
 use terrane_app_core::panel::AppCtx;
 use terrane_app_core::state::AppState;
 use terrane_app_core::wiring::AddRules;
 use terrane_core::registry::Registry;
+use terrane_core::spec::NodeSpec;
 use terrane_ui_kit::fonts::TextRole;
 use terrane_ui_kit::hit::{HitRegistry, HitRole};
 use terrane_ui_kit::icons::Icon;
@@ -29,7 +34,8 @@ use terrane_ui_kit::tokens::{Status, Tokens, metrics};
 use terrane_ui_kit::widgets::disclosure::Disclosure;
 use terrane_ui_kit::widgets::search_field::SearchField;
 
-use crate::library::{self, LibraryEntry, NodePreset, NodePresets};
+use crate::library::{self, InsertPlan, LibraryEntry, NodePreset, NodePresets};
+use crate::library_filter::{Enter, FilterBar, FilterView, UNKNOWN};
 use crate::sidebar::SidebarTab;
 use crate::util::{RowSpec, caption, note, pill, row};
 
@@ -41,6 +47,13 @@ pub const IN_GRAPH: &str = "In graph";
 pub const GUIDE_LINK: &str = "Open in Node Guide";
 /// Height of a node row in points.
 pub const ROW_H: f32 = 28.0;
+
+/// The list is at least this high, in points.
+const LIST_MIN: f32 = 60.0;
+/// Height of the help card and its hint before the first measurement.
+const FOOTER_H: f32 = 150.0;
+/// The bottom margin of the panel.
+const PANEL_MARGIN: f32 = 10.0;
 
 /// The filter pills over the list.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -107,6 +120,17 @@ pub fn square_color(t: &Tokens, cat: &str) -> Color32 {
 /// Insert `type_id` after the selected node (one undo step), select it and remember it in the
 /// recents. `pos` is a canvas position (`None`: right of the selection).
 pub fn insert(app: &mut AppState, type_id: &str, pos: Option<[f32; 2]>) -> bool {
+    insert_fit(app, type_id, pos, None)
+}
+
+/// [`insert`] with the wire of the filter After or Before, when the list has one for the type.
+/// Before puts the node left of the selected one.
+pub fn insert_fit(
+    app: &mut AppState,
+    type_id: &str,
+    pos: Option<[f32; 2]>,
+    fit: Option<(Fits, &Fit)>,
+) -> bool {
     let reg = app.registry().clone();
     let Some(spec) = reg.spec(type_id) else {
         app.toast(
@@ -115,16 +139,7 @@ pub fn insert(app: &mut AppState, type_id: &str, pos: Option<[f32; 2]>) -> bool 
         );
         return false;
     };
-    // a lesson shows how to connect the other inputs
-    let rules = (!app.ui.lesson_running).then(|| AddRules::of(app));
-    let plan = library::plan_insert(
-        &app.doc.project.graph,
-        &reg,
-        spec,
-        app.selection.primary(),
-        pos,
-        rules.as_ref(),
-    );
+    let plan = plan_with(app, &reg, spec, pos, fit);
     if let Some(text) = plan.message {
         app.toast(Status::Info, text);
     }
@@ -137,6 +152,29 @@ pub fn insert(app: &mut AppState, type_id: &str, pos: Option<[f32; 2]>) -> bool 
     prefs.push_recent_node(type_id);
     app.queue(Action::SetPrefs(Box::new(prefs)));
     true
+}
+
+fn plan_with(
+    app: &AppState,
+    reg: &Registry,
+    spec: &'static NodeSpec,
+    pos: Option<[f32; 2]>,
+    fit: Option<(Fits, &Fit)>,
+) -> InsertPlan {
+    let g = &app.doc.project.graph;
+    let selected = app.selection.primary();
+    // a lesson shows how to connect the other inputs
+    let rules = (!app.ui.lesson_running).then(|| AddRules::of(app));
+    let rules = rules.as_ref();
+    match (fit, selected) {
+        (Some((Fits::After, f)), Some(_)) => {
+            let link = Some((f.from, f.to));
+            library::plan_after(g, reg, spec, selected, link, pos, rules)
+        }
+        (Some((Fits::Before, f)), Some(n)) => library::plan_before(g, reg, spec, n, f, pos, rules)
+            .unwrap_or_else(|| library::plan_insert(g, reg, spec, None, pos, rules)),
+        _ => library::plan_insert(g, reg, spec, selected, pos, rules),
+    }
 }
 
 /// Insert `preset`'s chain after the selected node (one undo step) and select its last node.
@@ -191,14 +229,20 @@ pub struct NodesTab {
     cursor: usize,
     focus: bool,
     search_focused: bool,
-    dragging: Option<&'static str>,
+    dragging: Option<LibraryEntry>,
     /// The type id (or `preset:<id>`) under the cursor last frame (help card).
     current: Option<String>,
     shown: usize,
     /// Height of the help card and hint below the list, measured last frame.
     footer_h: f32,
-    /// The chosen filter pill.
+    /// The chosen pill.
     filter: Filter,
+    /// The filters with their button and chips.
+    bar: FilterBar,
+    /// The nodes that match the filters, last frame.
+    matches: usize,
+    /// The name of the selected node, last frame.
+    selected: Option<String>,
     /// The help card's area last frame (F1 over it opens the Node guide).
     card_rect: Option<egui::Rect>,
     /// The node types of the document, whose rows say "In graph".
@@ -221,110 +265,151 @@ impl NodesTab {
             dragging: None,
             current: None,
             shown: 0,
-            footer_h: 150.0,
+            footer_h: FOOTER_H,
             filter: Filter::All,
+            bar: FilterBar::default(),
+            matches: 0,
+            selected: None,
             card_rect: None,
             in_graph: Vec::new(),
         }
     }
 
-    /// The sections of the list, in drawing order.
+    /// The sections of the list, in drawing order. `finder` has the filters and the text.
     fn visible(
         &self,
-        reg: &Registry,
-        presets: &[NodePreset],
+        all: &[&'static NodeSpec],
+        finder: &Finder<'_>,
+        look: &Look<'_>,
         app: &AppState,
         ui: &Ui,
     ) -> Vec<Section> {
-        let all = library::entries(reg);
+        let presets = look.presets;
+        let reg = app.registry();
+        let entries: Vec<LibraryEntry> = library::entries(reg);
+        let as_entries = |v: Vec<&'static NodeSpec>| -> Vec<LibraryEntry> {
+            v.into_iter().map(|spec| LibraryEntry { spec }).collect()
+        };
+        let plain = |title: String, entries: Vec<LibraryEntry>, presets: Vec<usize>| Section {
+            title,
+            count: entries.len() + presets.len(),
+            entries,
+            presets,
+            group: None,
+        };
         // the set of the chosen pill; a search looks inside it
         let set = match self.filter {
-            Filter::All => all.clone(),
-            Filter::Favourites => library::pick(&all, &app.prefs.favourites),
-            Filter::Recent => library::pick(&all, &app.prefs.recent_nodes),
+            Filter::All => entries.clone(),
+            Filter::Favourites => library::pick(&entries, &app.prefs.favourites),
+            Filter::Recent => library::pick(&entries, &app.prefs.recent_nodes),
         };
-        if !self.query.trim().is_empty() {
-            let entries = library::search(&set, &self.query);
-            let found = if self.filter == Filter::All {
-                library::search_presets(presets, &self.query)
+        if !look.text.is_empty() {
+            let found = as_entries(finder.search(set.iter().map(|e| e.spec)));
+            // the catalog does not describe presets, so a filter leaves them out
+            let more = if self.filter == Filter::All && !look.filtered {
+                library::search_presets(presets, look.text)
             } else {
                 Vec::new()
             };
-            return vec![Section {
-                title: format!("{} results", entries.len() + found.len()),
-                entries,
-                presets: found,
-                group: false,
-            }];
+            let title = format!("{} results", found.len() + more.len());
+            return vec![plain(title, found, more)];
         }
         if self.filter != Filter::All {
             // the pill names the list: no caption over it
-            return vec![Section {
-                title: String::new(),
-                entries: set,
-                presets: Vec::new(),
-                group: false,
-            }];
+            let mut set = set;
+            set.retain(|e| finder.matches(e.spec));
+            return vec![plain(String::new(), set, Vec::new())];
         }
         let mut out = Vec::new();
-        let fav = library::pick(&all, &app.prefs.favourites);
-        if !fav.is_empty() {
-            out.push(Section {
-                title: "Favourites".into(),
-                entries: fav,
-                presets: Vec::new(),
-                group: false,
-            });
+        if !look.filtered {
+            let fav = library::pick(&entries, &app.prefs.favourites);
+            if !fav.is_empty() {
+                out.push(plain("Favourites".into(), fav, Vec::new()));
+            }
+            let mut rec = library::pick(&entries, &app.prefs.recent_nodes);
+            rec.truncate(5);
+            if !rec.is_empty() {
+                out.push(plain("Recent".into(), rec, Vec::new()));
+            }
         }
-        let rec: Vec<LibraryEntry> = library::pick(&all, &app.prefs.recent_nodes)
-            .into_iter()
-            .take(5)
-            .collect();
-        if !rec.is_empty() {
-            out.push(Section {
-                title: "Recent".into(),
-                entries: rec,
-                presets: Vec::new(),
-                group: false,
-            });
+        let mut groups = Vec::new();
+        for g in finder.groups(all) {
+            groups.push((g.title, g.open, as_entries(g.specs), Vec::new()));
         }
-        for (h, v) in library::groups(&all) {
-            let open = Disclosure::new(h.as_str())
-                .id_salt(("library-group", h.as_str()))
-                .default_open(true)
-                .is_open(ui);
-            out.push(Section {
-                title: h,
-                entries: if open { v } else { Vec::new() },
-                presets: Vec::new(),
-                group: true,
-            });
-        }
-        if !presets.is_empty() {
-            let open = Disclosure::new(library::PRESETS_GROUP)
-                .id_salt(("library-group", library::PRESETS_GROUP))
-                .default_open(true)
-                .is_open(ui);
+        if !presets.is_empty() && !look.filtered {
             let mut idx: Vec<usize> = (0..presets.len()).collect();
             idx.sort_by(|a, b| presets[*a].label.cmp(presets[*b].label));
+            groups.push((library::PRESETS_GROUP.into(), false, Vec::new(), idx));
+        }
+        for (title, open, entries, presets) in groups {
+            let group = GroupHead {
+                // a new filter makes new groups: each has its own open state
+                salt: format!("{}|{title}", look.words),
+                open,
+            };
+            let count = entries.len() + presets.len();
+            let shown = group.disclosure(&title, count).is_open(ui);
             out.push(Section {
-                title: library::PRESETS_GROUP.into(),
-                entries: Vec::new(),
-                presets: if open { idx } else { Vec::new() },
-                group: true,
+                title,
+                count,
+                entries: if shown { entries } else { Vec::new() },
+                presets: if shown { presets } else { Vec::new() },
+                group: Some(group),
             });
         }
         out
+    }
+
+    /// Set the filters from search words, for the action `library.filter`. False when a word is
+    /// not a filter; then the filters stay as they are.
+    fn set_words(&mut self, reg: &Registry, words: &str) -> bool {
+        let q = find::parse(Catalog::builtin(), reg, words);
+        if q.open || !q.unknown.is_empty() || !q.text.is_empty() {
+            return false;
+        }
+        self.bar.filter = q.filter;
+        self.cursor = 0;
+        true
+    }
+}
+
+/// What the list shows in one frame.
+struct Look<'a> {
+    presets: &'a [NodePreset],
+    /// The search text without the filter words.
+    text: &'a str,
+    /// A filter is on.
+    filtered: bool,
+    /// The filters as search words.
+    words: &'a str,
+}
+
+/// A section with a header that folds it.
+struct GroupHead {
+    salt: String,
+    /// Open until the user folds it.
+    open: bool,
+}
+
+impl GroupHead {
+    fn disclosure(&self, title: &str, count: usize) -> Disclosure {
+        Disclosure::new(title)
+            .id_salt(("library-group", self.salt.as_str()))
+            .default_open(self.open)
+            .trailing(count.to_string())
     }
 }
 
 struct Section {
     title: String,
+    /// The rows of the section, also while it is folded.
+    count: usize,
+    /// The rows to draw: none while the section is folded.
     entries: Vec<LibraryEntry>,
     /// Presets after the entries (indices into the presets).
     presets: Vec<usize>,
-    /// A category group (a disclosure) rather than a plain caption.
-    group: bool,
+    /// A group with a header (a disclosure) rather than a plain caption.
+    group: Option<GroupHead>,
 }
 
 impl SidebarTab for NodesTab {
@@ -341,8 +426,15 @@ impl SidebarTab for NodesTab {
         self.focus = true;
         true
     }
+    fn set_filter(&mut self, words: &str, app: &mut AppState) {
+        let reg = app.registry().clone();
+        if !self.set_words(&reg, words) {
+            app.toast(Status::Warning, UNKNOWN);
+        }
+    }
     fn probe(&self) -> serde_json::Value {
         serde_json::json!({
+            "filters": self.bar.probe(Catalog::builtin(), self.selected.as_deref(), self.matches),
             "filter": self.filter.id(),
             "in_graph": self.in_graph,
             "query": self.query,
@@ -350,18 +442,41 @@ impl SidebarTab for NodesTab {
             "current": self.current,
             "shown": self.shown,
             "search_focused": self.search_focused,
-            "dragging": self.dragging,
+            "dragging": self.dragging.map(|e| e.type_id()),
         })
     }
 
     fn ui(&mut self, ui: &mut Ui, cx: &mut AppCtx<'_>) {
         let reg = cx.app.registry().clone();
+        let catalog = Catalog::builtin();
         let presets = cx
             .ext
             .get::<NodePresets>()
             .map(|p| p.0.clone())
             .unwrap_or_default();
-        let sections = self.visible(&reg, &presets, cx.app, ui);
+        self.bar.paused = cx.app.ui.lesson_running;
+        self.bar.take_keys(ui);
+        if self.search_focused && self.query.is_empty() && self.bar.backspace(ui) {
+            self.cursor = 0;
+        }
+        let typed = find::parse(catalog, &reg, &self.query);
+        let active = self.bar.active(&typed);
+        let graph = &cx.app.doc.project.graph;
+        let scene = Scene::new(&reg, graph, cx.app.selection.primary());
+        self.selected = scene.selected_name().map(str::to_string);
+        let words = active.words(catalog);
+        let filtered = !active.is_off();
+        let ready = self.bar.ready_types(&scene, active.ready).cloned();
+        let finder = Finder::new(scene, active, &typed.text, ready.as_ref());
+        let all: Vec<&'static NodeSpec> = reg.iter().map(|n| n.spec()).collect();
+        self.matches = all.iter().filter(|s| finder.matches(s)).count();
+        let look = Look {
+            presets: &presets,
+            text: &typed.text,
+            filtered,
+            words: &words,
+        };
+        let sections = self.visible(&all, &finder, &look, cx.app, ui);
         let flat: Vec<Item> = sections
             .iter()
             .flat_map(|s| {
@@ -384,12 +499,27 @@ impl SidebarTab for NodesTab {
         {
             guide = Some(e.type_id());
         }
-        self.search_field(ui, cx.app, &flat, &presets, enter);
+        let mut add = self.top_row(ui, &reg, &flat, &presets, &finder, &all, enter);
+        if let Some(text) = self.bar.hint(&typed) {
+            ui.add_space(4.0);
+            note(ui, text);
+        }
         ui.add_space(8.0);
         self.pills_ui(ui);
         ui.add_space(6.0);
+        let selected = self.selected.clone();
+        if self.bar.chips(ui, catalog, selected.as_deref()) {
+            self.cursor = 0;
+        }
 
-        let list_h = (ui.available_height() - self.footer_h).max(60.0);
+        // in a low window with many chips there is no room for the help card: the list stays
+        let room = ui.available_height();
+        let card = room - self.footer_h >= LIST_MIN;
+        let list_h = if card {
+            room - self.footer_h
+        } else {
+            (room - PANEL_MARGIN).max(LIST_MIN)
+        };
         let favs = cx.app.prefs.favourites.clone();
         let used: std::collections::BTreeSet<&str> = cx
             .app
@@ -412,10 +542,35 @@ impl SidebarTab for NodesTab {
             favs: &favs,
             used: &used,
         };
-        let picks = self.rows_ui(ui, &sections, &presets, &reg, &marks, list_h);
+        let picks = self.rows_ui(ui, &sections, &presets, &marks, filtered, list_h);
         if let Some(k) = picks.picked {
             self.cursor = k;
             self.current = flat.get(k).and_then(|e| e.key(&presets));
+        }
+        if let Some(id) = picks.insert_node {
+            add = Some(Item::Node(id));
+        }
+        if let Some(i) = picks.insert_preset {
+            add = Some(Item::Preset(i));
+        }
+        if let Some(e) = self.drag_row_to_graph(ui, &reg) {
+            add = Some(Item::Node(e));
+        }
+        let fit = match add {
+            Some(Item::Node(e)) => finder.fit(e.type_id()).cloned(),
+            _ => None,
+        };
+        let side = finder.side();
+        match add {
+            Some(Item::Node(e)) => {
+                insert_fit(cx.app, e.type_id(), None, fit.as_ref().map(|f| (side, f)));
+            }
+            Some(Item::Preset(i)) => {
+                if let Some(p) = presets.get(i) {
+                    insert_preset(cx.app, p, None);
+                }
+            }
+            None => {}
         }
         if let Some(id) = picks.toggle_fav {
             let mut prefs = cx.app.prefs.clone();
@@ -423,14 +578,17 @@ impl SidebarTab for NodesTab {
             cx.app.prefs.favourites = prefs.favourites.clone();
             cx.app.queue(Action::SetPrefs(Box::new(prefs)));
         }
-        if let Some(id) = picks.insert_node {
-            insert(cx.app, id, None);
-        }
-        if let Some(p) = picks.insert_preset.and_then(|i| presets.get(i)) {
-            insert_preset(cx.app, p, None);
-        }
-        self.drag_row_to_graph(ui, cx.app, &reg);
-        if let Some(type_id) = self.footer_ui(ui, &flat, &presets, &reg).or(guide) {
+        let link = if card {
+            self.footer_ui(ui, &flat, &presets, &reg)
+        } else {
+            self.card_rect = None;
+            if picks.picked.is_some() {
+                // the card of the new row can be lower
+                self.footer_h = FOOTER_H;
+            }
+            None
+        };
+        if let Some(type_id) = link.or(guide) {
             cx.app
                 .queue(Action::NodeReference(Some(type_id.to_string())));
         }
@@ -450,7 +608,7 @@ struct ListPicks {
     /// A row clicked: its index in the flat list.
     picked: Option<usize>,
     /// A node row double-clicked.
-    insert_node: Option<&'static str>,
+    insert_node: Option<LibraryEntry>,
     /// A preset row double-clicked (an index into the presets).
     insert_preset: Option<usize>,
     /// A star clicked.
@@ -478,37 +636,77 @@ impl NodesTab {
         enter
     }
 
-    /// The search field. Enter inserts the row under the cursor and keeps the focus (a
-    /// single-line field gives it up on Enter). Then the cursor is clamped to the list.
+    /// The search field and the Filter button in one line. Returns the row to insert.
+    #[expect(clippy::too_many_arguments, reason = "the parts of one frame")]
+    fn top_row(
+        &mut self,
+        ui: &mut Ui,
+        reg: &Registry,
+        flat: &[Item],
+        presets: &[NodePreset],
+        finder: &Finder<'_>,
+        all: &[&'static NodeSpec],
+        enter: bool,
+    ) -> Option<Item> {
+        let selected = self.selected.clone();
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            let width = ui.available_width() - self.bar.button_width(ui) - 8.0;
+            let add = self.search_field(ui, reg, flat, presets, enter, width);
+            let view = FilterView {
+                catalog: Catalog::builtin(),
+                finder,
+                specs: all,
+                selected: selected.as_deref(),
+            };
+            if self.bar.button(ui, &view) {
+                self.cursor = 0;
+            }
+            add
+        })
+        .inner
+    }
+
+    /// The search field. Enter returns the row under the cursor to insert it, and keeps the focus (a
+    /// single-line field gives it up on Enter); after a filter word it adds the filter. Then the
+    /// cursor is clamped to the list.
     fn search_field(
         &mut self,
         ui: &mut Ui,
-        app: &mut AppState,
+        reg: &Registry,
         flat: &[Item],
         presets: &[NodePreset],
         enter: bool,
-    ) {
+        width: f32,
+    ) -> Option<Item> {
         let before = self.query.clone();
-        let r = ui.add(SearchField::new(&mut self.query, SEARCH_LABEL).label(SEARCH_LABEL));
+        let r = ui.add(
+            SearchField::new(&mut self.query, SEARCH_LABEL)
+                .label(SEARCH_LABEL)
+                .width(width),
+        );
         if self.query != before {
             self.cursor = 0;
+        }
+        let enter_here = enter && (r.lost_focus() || r.has_focus());
+        let field = &mut self.query;
+        let word = self
+            .bar
+            .take_words(Catalog::builtin(), reg, field, enter_here);
+        if self.query != before {
+            // the list of this frame does not know the new chip
+            ui.ctx().request_repaint();
         }
         if self.focus {
             r.request_focus();
             self.focus = false;
         }
-        if enter && (r.lost_focus() || r.has_focus()) {
-            if let Some(item) = flat.get(self.cursor.min(flat.len().saturating_sub(1))) {
-                match item {
-                    Item::Node(e) => {
-                        insert(app, e.type_id(), None);
-                    }
-                    Item::Preset(i) => {
-                        if let Some(p) = presets.get(*i) {
-                            insert_preset(app, p, None);
-                        }
-                    }
-                }
+        let mut add = None;
+        if enter_here {
+            if word == Enter::List {
+                add = flat.get(self.cursor.min(flat.len().saturating_sub(1)));
+            }
+            if add.is_some() {
                 self.query.clear();
                 self.cursor = 0;
             }
@@ -521,6 +719,7 @@ impl NodesTab {
             self.cursor = self.cursor.min(flat.len() - 1);
         }
         self.current = flat.get(self.cursor).and_then(|e| e.key(presets));
+        add.copied()
     }
 
     /// The filter pills All, Favourites and Recent. A new pill puts the cursor on the first
@@ -537,20 +736,18 @@ impl NodesTab {
         });
     }
 
-    /// The scrolling list: each section under a caption or in a disclosure (a category group,
-    /// with its count), and a note when nothing matches.
+    /// The scrolling list: each section under a caption or in a disclosure (a group, with its
+    /// count), and a note when nothing matches.
     fn rows_ui(
         &mut self,
         ui: &mut Ui,
         sections: &[Section],
         presets: &[NodePreset],
-        reg: &Registry,
         marks: &RowMarks<'_>,
+        filtered: bool,
         list_h: f32,
     ) -> ListPicks {
-        let empty = sections
-            .iter()
-            .all(|s| s.entries.is_empty() && s.presets.is_empty());
+        let empty = sections.iter().all(|s| s.count == 0);
         let mut picks = ListPicks::default();
         egui::ScrollArea::vertical()
             .id_salt("library-list")
@@ -560,22 +757,13 @@ impl NodesTab {
                 ui.spacing_mut().item_spacing.y = 1.0;
                 let mut k = 0usize;
                 for s in sections {
-                    if s.group {
-                        let title = s.title.clone();
-                        let count = if title == library::PRESETS_GROUP {
-                            presets.len()
-                        } else {
-                            reg.iter()
-                                .filter(|n| library::group_label(n.spec().category) == title)
-                                .count()
-                        };
-                        let _ = Disclosure::new(title.as_str())
-                            .id_salt(("library-group", title.as_str()))
-                            .default_open(true)
-                            .trailing(format!("{count}"))
-                            .show(ui, |ui| {
-                                self.section_rows(ui, s, &mut k, presets, marks, &mut picks)
-                            });
+                    if let Some(group) = &s.group {
+                        let shown = group.disclosure(&s.title, s.count).show(ui, |ui| {
+                            self.section_rows(ui, s, &mut k, presets, marks, &mut picks)
+                        });
+                        if let Some(help) = group_help(&s.title) {
+                            let _ = shown.header.on_hover_text(help);
+                        }
                     } else {
                         ui.add_space(4.0);
                         if !s.title.is_empty() {
@@ -585,7 +773,13 @@ impl NodesTab {
                         ui.add_space(4.0);
                     }
                 }
-                if empty {
+                if empty && filtered {
+                    ui.add_space(8.0);
+                    if self.bar.no_match(ui) {
+                        self.query.clear();
+                        self.cursor = 0;
+                    }
+                } else if empty {
                     let text = if self.query.trim().is_empty() {
                         self.filter.empty_note()
                     } else {
@@ -627,7 +821,7 @@ impl NodesTab {
                     square: Some(square_color(&t, e.spec.category)),
                     selected,
                     value: Some(e.type_id().to_string()),
-                    indent: if s.group { 4.0 } else { 0.0 },
+                    indent: if s.group.is_some() { 4.0 } else { 0.0 },
                     reserve_right: if star { metrics::MIN_TARGET } else { 0.0 },
                     trailing: Some(row_trailing(e.type_id(), in_graph)),
                     trailing_tag: in_graph,
@@ -665,10 +859,10 @@ impl NodesTab {
                 picks.picked = Some(*k);
             }
             if resp.double_clicked() {
-                picks.insert_node = Some(e.type_id());
+                picks.insert_node = Some(*e);
             }
             if resp.drag_started() {
-                self.dragging = Some(e.type_id());
+                self.dragging = Some(*e);
             }
             let _ = resp.on_hover_text(e.spec.help);
             *k += 1;
@@ -686,7 +880,7 @@ impl NodesTab {
                     square: Some(square_color(&t, p.category)),
                     selected,
                     value: Some(format!("preset:{}", p.id)),
-                    indent: if s.group { 4.0 } else { 0.0 },
+                    indent: if s.group.is_some() { 4.0 } else { 0.0 },
                     trailing: Some("Preset"),
                     height: ROW_H,
                     ..Default::default()
@@ -706,12 +900,11 @@ impl NodesTab {
         }
     }
 
-    /// While a node row is dragged: a ghost label at the pointer; released over the graph (the
-    /// editor pane), the node is inserted.
-    fn drag_row_to_graph(&mut self, ui: &Ui, app: &mut AppState, reg: &Registry) {
-        let Some(id) = self.dragging else {
-            return;
-        };
+    /// While a node row is dragged: a ghost label at the pointer. Returns the node when it is
+    /// released over the graph (the editor pane).
+    fn drag_row_to_graph(&mut self, ui: &Ui, reg: &Registry) -> Option<LibraryEntry> {
+        let entry = self.dragging?;
+        let id = entry.type_id();
         let t = tokens(ui.ctx());
         let ctx = ui.ctx().clone();
         let (released, pos) = ctx.input(|i| (i.pointer.any_released(), i.pointer.interact_pos()));
@@ -732,18 +925,17 @@ impl NodesTab {
                         });
                 });
         }
-        if released {
-            let over_editor = pos.is_some_and(|p| {
-                HitRegistry::frame(&ctx)
-                    .by_role(HitRole::Pane)
-                    .into_iter()
-                    .any(|e| e.pane.as_deref() == Some("editor") && e.rect.contains(p))
-            });
-            if over_editor {
-                insert(app, id, None);
-            }
-            self.dragging = None;
+        if !released {
+            return None;
         }
+        self.dragging = None;
+        let over_editor = pos.is_some_and(|p| {
+            HitRegistry::frame(&ctx)
+                .by_role(HitRole::Pane)
+                .into_iter()
+                .any(|e| e.pane.as_deref() == Some("editor") && e.rect.contains(p))
+        });
+        over_editor.then_some(entry)
     }
 
     /// The footer under the list: the help card of the row under the cursor (or the preset
@@ -775,7 +967,7 @@ impl NodesTab {
         // the list leaves room for the footer and the panel's bottom margin; measured from the
         // cursor, not `min_rect`: a side panel's ui fills its height, so `min_rect` would count
         // the list's own lost height again and the list would shrink every frame
-        let h = ui.cursor().top() - top + 10.0;
+        let h = ui.cursor().top() - top + PANEL_MARGIN;
         if (h - self.footer_h).abs() > 0.5 {
             self.footer_h = h;
             ui.ctx().request_repaint();
@@ -784,13 +976,16 @@ impl NodesTab {
     }
 }
 
-/// The help card of the highlighted node: name, group, help text, ports and the link "Open in
-/// Node Guide" with its key F1. Returns the node's type id when the link was clicked.
-fn help_card(
-    ui: &mut Ui,
-    t: &Tokens,
-    spec: Option<&'static terrane_core::spec::NodeSpec>,
-) -> Option<&'static str> {
+/// The sentence of the catalog for the heading of a function group.
+fn group_help(title: &str) -> Option<&'static str> {
+    let functions = &Catalog::builtin().functions;
+    let found = functions.iter().find(|n| n.label == title)?;
+    Some(found.help.as_str())
+}
+
+/// The help card of the highlighted node: name, function group, help text, needs, ports and the
+/// link "Open in Node Guide" with its key F1. Returns the node's type id when the link was clicked.
+fn help_card(ui: &mut Ui, t: &Tokens, spec: Option<&'static NodeSpec>) -> Option<&'static str> {
     let mut guide = None;
     Frame::new()
         .fill(t.card)
@@ -814,7 +1009,7 @@ fn help_card(
                 ui.label(TextRole::Label.rich(s.label).color(t.text));
                 ui.label(
                     TextRole::Caption
-                        .rich(&library::group_label(s.category))
+                        .rich(Catalog::builtin().group_label(s.type_id))
                         .color(t.text_secondary),
                 );
             });
@@ -824,6 +1019,9 @@ fn help_card(
                 s.help
             };
             ui.add(egui::Label::new(TextRole::Caption.rich(help).color(t.text)).wrap());
+            if let Some(needs) = find::needs_line(s) {
+                note(ui, &needs);
+            }
             note(ui, &ports_line(s));
             ui.horizontal(|ui| {
                 let link = ui
@@ -876,7 +1074,7 @@ pub fn preset_line(reg: &Registry, p: &NodePreset) -> String {
 }
 
 /// "In: Height · Out: Height, Density".
-pub fn ports_line(s: &terrane_core::spec::NodeSpec) -> String {
+pub fn ports_line(s: &NodeSpec) -> String {
     let ins: Vec<&str> = s.inputs.iter().map(|i| i.label).collect();
     let outs: Vec<&str> = s.outputs.iter().map(|o| o.label).collect();
     let part = |v: &[&str]| {

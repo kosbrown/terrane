@@ -22,6 +22,37 @@ Tips:
 - Use the Refine section of the inspector to add Blur, erosion and color.
 <!-- /guide-tips -->
 
+<!-- guide-page -->
+how: The node reads a file and puts it on the world. For an image, each pixel becomes a height: a dark pixel is low, a light pixel is high. For a 3D mesh, it looks from above and reads the surface.
+effect file: Selects the image or the mesh. Without a file the ground is flat.
+effect channel: Only for an image. Selects the part of the image that gives the height. For a gray image, Brightness, Red, Green and Blue give the same result. Alpha gives flat ground when the image has no transparent parts.
+effect levels: Only for an image. Black to white uses the full range from Low to High. Darkest to lightest makes a flat, gray image much steeper, because it uses all of the range. Values are metres reads real heights. Use it for EXR, not for a usual PNG, which becomes almost flat.
+effect low: The height of black. A higher value lifts the low ground, so the mountains look lower. The highest ground stays.
+effect high: The height of white. A higher value makes higher mountains and steeper slopes. A mesh uses it only when Fit is Stretch to world.
+effect fit: Stretch to world fills the world and can change the shape. Fit inside world keeps the shape and leaves an empty border. Set width gives the file a width in metres. For a square image in a square world, the first two look the same.
+effect width: Only when Fit is Set width. A lower value makes the imported area smaller. The ground around it is at Low.
+effect transform: Moves, turns or scales the import after Fit. Empty parts of the world show what Edge gives.
+effect edge: Only when the file does not fill the world. Cut gives flat ground at Low, with a steep step at the border. Clamp pulls the border out in long stripes. Mirror and Wrap repeat the image. Wrap can show a seam.
+effect filter: You see it only when the image has fewer pixels than the view. Nearest shows square blocks. Bilinear and Bicubic are smooth. Bicubic is the smoothest, but it can go a little above High and below Low.
+effect deband: Removes the small steps from an image with few height levels. You see it on gentle slopes: the steps become a smooth ramp. A 16-bit image almost does not change.
+effect deband_radius: Only when Deband is not Off. A higher value removes wider steps. When it is much larger than the steps, small bumps can come back.
+effect svg_px: Only for an SVG file. A low value gives soft, uneven edges. A high value gives sharp edges and takes more time.
+effect up_axis: Only for a mesh. Turns the mesh so that Y points up. Use it when the mesh lies on its side.
+effect mesh_transform: Only for a mesh. Turns the mesh before Fit. With Stretch to world, Move and Scale change nothing, because the mesh is fitted again. With the other two Fit values, a higher vertical scale makes the mesh taller.
+effect surface: Only for a mesh. Top reads the highest surface. Bottom reads the lowest. Thickness gives the distance between them, so a flat plate has the same height everywhere.
+port height: The heights of the file, in metres.
+port mask: For an image: black at Low, white at High, and black outside. For a mesh: white where the mesh is, black where it is not.
+port color: The colors of the image. A mesh gives white.
+when: Use it when you have a height picture, a drawing or a mesh. A 16-bit image is better than an 8-bit image. Put a small Blur after it when you see steps.
+not: Do not use it when you have no file. Noise and Landform make ground from settings. Do not use a usual photo as a height: its light parts become mountains.
+similar basic.noise: Makes ground without a file.
+similar paint.sketch_height: You draw the ground in the app.
+similar form3d.terrain_resynthesis: Makes a new terrain from the imported one. It comes after Import.
+look: The ground has the same shapes as your picture. Light parts are high.
+try high: 2400
+try low: 400
+<!-- /guide-page -->
+
 ## Files
 
 - **Images**: PNG (8 and 16 bit), TIFF (8, 16 bit, 32-bit float), EXR, JPEG, WebP (lossless and

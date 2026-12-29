@@ -1,0 +1,162 @@
+# The lesson "Make a 3D picture" from Help > Tutorials... to its end, by mouse, through the real
+# UI. Each step is done the way its card says; the renders use one sample per pixel. The step
+# after a render starts only when the picture is there.
+# Runs in tier A and tier B through tests/ui/_harness/run.sh.
+{"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 10}
+{"key": "Escape"}
+{"wait": {"until": {"state": "/panels/welcome/coach", "eq": 0}}, "timeout": 10}
+{"click": {"label": "Not now"}}
+{"wait": {"until": {"state": "/panels/welcome/coach", "eq": null}}, "timeout": 5}
+{"click": {"label": "Help", "role": "menu_button"}}
+{"wait": {"until": {"label": "Tutorials...", "role": "menu_item"}}, "timeout": 5}
+{"click": {"label": "Tutorials...", "role": "menu_item"}}
+{"wait": {"until": {"state": "/panels/tutorial/window", "eq": true}}, "timeout": 5}
+{"wait": {"frames": 5}}
+{"click": {"label": "Start", "role": "button", "index": 6}}
+{"wait": {"until": {"state": "/panels/tutorial/lesson", "eq": "3d-picture"}}, "timeout": 5}
+{"caption": "1. Open 3D Picture from the Templates tab", "seconds": 2}
+{"click": {"label": "Templates", "role": "tab"}}
+{"wait": {"until": {"target": {"label": "3D Picture", "role": "thumbnail"}, "enabled": true}}, "timeout": 300}
+{"scroll": {"at": {"label": "Blank", "role": "thumbnail"}, "delta": [0, -2000]}}
+{"wait": {"frames": 20}}
+{"click": {"label": "3D Picture", "role": "thumbnail"}, "count": 2}
+{"wait": {"until": {"state": "/title", "eq": "3D Picture - Terrane"}}, "timeout": 30}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 2}}, "timeout": 900}
+{"wait": {"frames": 10}}
+{"action": "file.save_to", "args": {"path": "${out}/map.terrane"}, "comment": "files go into this run's folder"}
+{"wait": {"until": {"state": "/title", "eq": "map - Terrane"}}, "timeout": 30}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"seconds": 2.5}, "comment": "the caption fades out"}
+{"screenshot": "step2.png"}
+{"caption": "2. Turn the terrain", "seconds": 2}
+{"drag": {"from": {"pane": "viewport", "uv": [0.25, 0.5]}, "to": {"pane": "viewport", "uv": [0.4, 0.45]}, "steps": 8}}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 3}}, "timeout": 900}
+{"wait": {"frames": 10}}
+{"caption": "3. Select Camera View", "seconds": 2}
+{"click": {"node": 9, "uv": [0.5, 0.08]}}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 4}}, "timeout": 900}
+{"wait": {"frames": 10}}
+{"caption": "4. Terrain > Render..., one sample per pixel", "seconds": 2}
+{"click": {"label": "Terrain", "role": "menu_button"}}
+{"wait": {"until": {"label": "Render...", "role": "menu_item"}}, "timeout": 5}
+{"click": {"label": "Render...", "role": "menu_item"}}
+{"wait": {"until": {"state": "/panels/render/open", "eq": true}}, "timeout": 5}
+{"click": {"label": "Samples", "pane": "render"}}
+{"click": {"label": "1", "role": "menu_item"}}
+{"wait": {"until": {"state": "/panels/render/choices/samples", "eq": "one"}}, "timeout": 5}
+{"wait": {"frames": 5}}
+{"wait": {"seconds": 2.5}, "comment": "the caption fades out"}
+{"screenshot": "render_window.png"}
+{"click": {"label": "Render", "role": "button", "pane": "render"}}
+{"wait": {"frames": 120}}
+{"assert": {"state": "/panels/tutorial/step", "eq": 4}, "comment": "the picture is not ready"}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 5}}, "timeout": 900}
+{"wait": {"frames": 10}}
+{"assert": {"state": "/panels/render/last_file", "contains": ".png"}}
+{"caption": "5. Look at the picture", "seconds": 2}
+{"wait": {"seconds": 2.5}, "comment": "the caption fades out"}
+{"screenshot": "step5.png"}
+{"click": {"label": "Next", "role": "button"}}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 6}}, "timeout": 900}
+{"wait": {"frames": 10}}
+{"caption": "6. Sun Elevation 10", "seconds": 2}
+{"click": {"node": 9, "uv": [0.5, 0.08]}}
+{"wait": {"until": {"state": "/panels/inspector/type", "eq": "render.camera_view"}}, "timeout": 10}
+{"scroll": {"at": {"pane": "inspector", "uv": [0.5, 0.6]}, "delta": [0, -400]}}
+{"wait": {"frames": 20}}
+{"screenshot": "camera.png"}
+{"click": {"label": "Elevation value", "role": "number_field", "pane": "inspector"}}
+{"key": "Ctrl+A"}
+{"type": "10"}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 7}}, "timeout": 900}
+{"wait": {"frames": 10}}
+{"scroll": {"at": {"pane": "inspector", "uv": [0.5, 0.6]}, "delta": [0, -500]}}
+{"wait": {"frames": 20}}
+{"caption": "7. Haze 3", "seconds": 2}
+{"click": {"label": "Haze value", "role": "number_field", "pane": "inspector"}}
+{"key": "Ctrl+A"}
+{"type": "3"}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 8}}, "timeout": 900}
+{"wait": {"frames": 10}}
+{"wait": {"idle": true}, "timeout": 900}
+{"caption": "8. Another folder, then Render", "seconds": 2}
+{"click": {"label": "Terrain", "role": "menu_button"}}
+{"wait": {"until": {"label": "Render...", "role": "menu_item"}}, "timeout": 5}
+{"click": {"label": "Render...", "role": "menu_item"}}
+{"wait": {"until": {"state": "/panels/render/open", "eq": true}}, "timeout": 5}
+{"click": {"label": "Choose folder...", "role": "button", "pane": "render"}}
+{"wait": {"until": {"label": "Render: choose a folder", "role": "sheet"}}, "timeout": 10}
+{"wait": {"frames": 5}}
+{"click": {"label": "Parent folder", "role": "button"}}
+{"wait": {"frames": 5}}
+{"click": {"label": "Choose", "role": "button"}}
+{"click": {"label": "Render", "role": "button", "pane": "render"}}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 9}}, "timeout": 900}
+{"wait": {"frames": 10}}
+{"caption": "9. Compare", "seconds": 2}
+{"wait": {"seconds": 2.5}, "comment": "the caption fades out"}
+{"screenshot": "step9.png"}
+{"click": {"label": "Next", "role": "button"}}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 10}}, "timeout": 900}
+{"wait": {"frames": 10}}
+{"caption": "10. The water", "seconds": 2}
+{"click": {"node": 5, "uv": [0.5, 0.08]}, "count": 2}
+{"wait": {"until": {"state": "/panels/viewport/target/node", "eq": 5}}, "timeout": 10}
+{"click": {"label": "Layers", "role": "button", "pane": "viewport"}}
+{"wait": {"until": {"label": "Water", "role": "toggle"}}, "timeout": 10}
+{"click": {"label": "Water", "role": "toggle"}}
+{"key": "Escape"}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 11}}, "timeout": 900}
+{"wait": {"frames": 10}}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"seconds": 2.5}, "comment": "the caption fades out"}
+{"screenshot": "step11_water.png"}
+{"caption": "11. The colors", "seconds": 2}
+{"click": {"node": 8, "uv": [0.5, 0.08]}, "count": 2}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 12}}, "timeout": 900}
+{"wait": {"frames": 10}}
+{"wait": {"idle": true}, "timeout": 900}
+{"caption": "12. Snow Cover: Ctrl+E two times", "seconds": 2}
+{"click": {"node": 4, "uv": [0.5, 0.08]}}
+{"wait": {"until": {"state": "/panels/inspector/type", "eq": "aeolian.snow_cover"}}, "timeout": 10}
+{"key": "Ctrl+E"}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"seconds": 2.5}, "comment": "the caption fades out"}
+{"screenshot": "step12_no_snow.png"}
+{"key": "Ctrl+E"}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 13}}, "timeout": 900}
+{"wait": {"frames": 10}}
+{"caption": "13. Not in this graph", "seconds": 2}
+{"click": {"label": "Not in this graph", "role": "disclosure"}}
+{"wait": {"frames": 5}}
+{"wait": {"seconds": 2.5}, "comment": "the caption fades out"}
+{"screenshot": "step13_left_out.png"}
+{"assert": {"state": "/panels/tutorial/waiting", "eq": false}}
+{"click": {"label": "Not in this graph", "role": "disclosure"}}
+{"wait": {"frames": 3}}
+{"click": {"label": "Next", "role": "button"}}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 14}}, "timeout": 900}
+{"wait": {"frames": 10}}
+{"caption": "14. Another side: View From, then Terrain > Render... and Render", "seconds": 2}
+{"click": {"node": 9, "uv": [0.5, 0.08]}}
+{"wait": {"until": {"state": "/panels/inspector/type", "eq": "render.camera_view"}}, "timeout": 10}
+{"click": {"label": "View From value", "role": "number_field", "pane": "inspector"}}
+{"key": "Ctrl+A"}
+{"type": "150"}
+{"key": "Enter"}
+{"wait": {"idle": true}, "timeout": 900}
+{"click": {"label": "Terrain", "role": "menu_button"}}
+{"wait": {"until": {"label": "Render...", "role": "menu_item"}}, "timeout": 5}
+{"click": {"label": "Render...", "role": "menu_item"}}
+{"wait": {"until": {"state": "/panels/render/open", "eq": true}}, "timeout": 5}
+{"click": {"label": "Render", "role": "button", "pane": "render"}}
+{"wait": {"until": {"state": "/panels/render/open", "eq": false}}, "timeout": 5}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"seconds": 2.5}, "comment": "the caption fades out"}
+{"screenshot": "step14.png"}
+{"wait": {"frames": 3}}
+{"click": {"label": "Finish", "role": "button"}}
+{"wait": {"until": {"state": "/panels/tutorial/open", "eq": false}}, "timeout": 5}
+{"assert": {"all": [{"state": "/panels/tutorial/progress/3d-picture/done", "eq": true}, {"not": {"label": "Optional", "role": "label", "pane": "editor"}}]}, "comment": "the words above the cards go with the lesson"}

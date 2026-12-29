@@ -1,0 +1,150 @@
+# The lesson "Make a topographic map" from Help > Tutorials... to its end, by mouse, through the
+# real UI. Each step is done the way its card says. "Try without it" in the part "Nodes in this
+# graph" takes the Blur node out in one undo step, and "Use it again" brings it back.
+# Runs in tier A and tier B through tests/ui/_harness/run.sh (needs TERRANE_CLI for the build).
+{"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 10}
+{"key": "Escape"}
+{"wait": {"until": {"state": "/panels/welcome/coach", "eq": 0}}, "timeout": 10}
+{"click": {"label": "Not now"}}
+{"wait": {"until": {"state": "/panels/welcome/coach", "eq": null}}, "timeout": 5}
+{"click": {"label": "Help", "role": "menu_button"}}
+{"wait": {"until": {"label": "Tutorials...", "role": "menu_item"}}, "timeout": 5}
+{"click": {"label": "Tutorials...", "role": "menu_item"}}
+{"wait": {"until": {"state": "/panels/tutorial/window", "eq": true}}, "timeout": 5}
+{"wait": {"frames": 5}}
+{"screenshot": "tutorials_dark.png"}
+{"click": {"label": "Start", "role": "button", "index": 5}}
+{"wait": {"until": {"state": "/panels/tutorial/lesson", "eq": "topographic-map"}}, "timeout": 5}
+{"caption": "1. Open Topographic Map from the Templates tab", "seconds": 2}
+{"click": {"label": "Templates", "role": "tab"}}
+{"wait": {"until": {"target": {"label": "Topographic Map", "role": "thumbnail"}, "enabled": true}}, "timeout": 300}
+{"scroll": {"at": {"label": "Blank", "role": "thumbnail"}, "delta": [0, -2000]}}
+{"wait": {"frames": 20}}
+{"click": {"label": "Topographic Map", "role": "thumbnail"}, "count": 2}
+{"wait": {"until": {"state": "/title", "eq": "Topographic Map - Terrane"}}, "timeout": 30}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 2}}, "timeout": 900}
+{"wait": {"frames": 10}}
+{"action": "file.save_to", "args": {"path": "${out}/map.terrane"}, "comment": "files go into this run's folder"}
+{"wait": {"until": {"state": "/title", "eq": "map - Terrane"}}, "timeout": 30}
+{"wait": {"idle": true}, "timeout": 900}
+{"assert": {"all": [{"label": "Optional", "role": "label", "pane": "editor"}, {"label": "Other choice", "role": "label", "pane": "editor"}]}}
+{"wait": {"seconds": 2.5}, "comment": "the caption fades out"}
+{"screenshot": "step2.png"}
+{"caption": "2. View the Map Sheet node", "seconds": 2}
+{"click": {"node": 5, "uv": [0.5, 0.08]}, "count": 2}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 3}}, "timeout": 900}
+{"wait": {"frames": 10}}
+{"wait": {"idle": true}, "timeout": 900}
+{"caption": "3. Look from above", "seconds": 2}
+{"click": {"label": "Top", "role": "button", "pane": "viewport"}}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 4}}, "timeout": 900}
+{"wait": {"frames": 10}}
+{"caption": "4. Contour Interval 100 m", "seconds": 2}
+{"click": {"label": "Contour Interval value", "role": "number_field", "pane": "inspector"}}
+{"key": "Ctrl+A"}
+{"type": "100"}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/inspector/values/interval/v", "eq": 100.0}}, "timeout": 10}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 5}}, "timeout": 900}
+{"wait": {"frames": 10}}
+{"caption": "5. Style Hypsometric", "seconds": 2}
+{"click": {"label": "Style", "role": "menu_button", "pane": "inspector"}}
+{"wait": {"until": {"label": "Hypsometric", "role": "menu_item"}}, "timeout": 5}
+{"click": {"label": "Hypsometric", "role": "menu_item"}}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 6}}, "timeout": 900}
+{"wait": {"frames": 10}}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"seconds": 2.5}, "comment": "the caption fades out"}
+{"screenshot": "step6_map.png"}
+{"caption": "6. Water Bodies and the Water layer", "seconds": 2}
+{"click": {"node": 3, "uv": [0.5, 0.08]}, "count": 2}
+{"wait": {"until": {"state": "/panels/viewport/target/node", "eq": 3}}, "timeout": 10}
+{"wait": {"frames": 5}}
+{"assert": {"state": "/panels/tutorial/step", "eq": 6}}
+{"click": {"label": "Layers", "role": "button", "pane": "viewport"}}
+{"wait": {"until": {"label": "Water", "role": "toggle"}}, "timeout": 10}
+{"click": {"label": "Water", "role": "toggle"}}
+{"key": "Escape"}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 7}}, "timeout": 900}
+{"wait": {"frames": 10}}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"seconds": 2.5}, "comment": "the caption fades out"}
+{"screenshot": "step7_water.png"}
+{"caption": "7. Back to the map", "seconds": 2}
+{"click": {"node": 5, "uv": [0.5, 0.08]}, "count": 2}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 8}}, "timeout": 900}
+{"wait": {"frames": 10}}
+{"caption": "8. Blur: Ctrl+E two times", "seconds": 2}
+{"click": {"node": 4, "uv": [0.5, 0.08]}}
+{"wait": {"until": {"state": "/panels/inspector/type", "eq": "basic.blur"}}, "timeout": 10}
+{"key": "Ctrl+E"}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"seconds": 2.5}, "comment": "the caption fades out"}
+{"screenshot": "step8_no_blur.png"}
+{"assert": {"state": "/panels/tutorial/step", "eq": 8}}
+{"key": "Ctrl+E"}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 9}}, "timeout": 900}
+{"wait": {"frames": 10}}
+{"caption": "9. The part Nodes in this graph: Try without it and Use it again", "seconds": 2}
+{"click": {"label": "Nodes in this graph (8)", "role": "disclosure"}}
+{"wait": {"frames": 5}}
+{"wait": {"seconds": 2.5}, "comment": "the caption fades out"}
+{"screenshot": "parts_dark.png"}
+{"action": "view.theme"}
+{"wait": {"seconds": 1}}
+{"screenshot": "parts_light.png"}
+{"action": "view.theme"}
+{"scroll": {"at": {"label": "Nodes in this graph (8)", "role": "disclosure"}, "delta": [0, -470]}}
+{"wait": {"frames": 20}}
+{"screenshot": "parts_blur.png"}
+{"click": {"label": "Blur: Try without it", "role": "button"}}
+{"wait": {"until": {"state": "/history/undo_label", "eq": "Try without it"}}, "timeout": 10}
+{"wait": {"until": {"label": "Blur: Use it again", "role": "button"}}, "timeout": 5}
+{"key": "Ctrl+Z"}
+{"wait": {"until": {"label": "Blur: Try without it", "role": "button"}}, "timeout": 5}
+{"click": {"label": "Blur: Try without it", "role": "button"}}
+{"wait": {"until": {"label": "Blur: Use it again", "role": "button"}}, "timeout": 5}
+{"click": {"label": "Blur: Use it again", "role": "button"}}
+{"wait": {"until": {"state": "/history/undo_label", "eq": "Use it again"}}, "timeout": 10}
+{"click": {"label": "Blur", "role": "button"}}
+{"wait": {"until": {"state": "/panels/inspector/type", "eq": "basic.blur"}}, "timeout": 10}
+{"scroll": {"at": {"label": "Blur: Try without it", "role": "button"}, "delta": [0, 2000]}}
+{"wait": {"frames": 20}}
+{"click": {"label": "Nodes in this graph (8)", "role": "disclosure"}}
+{"wait": {"frames": 3}}
+{"click": {"label": "Next", "role": "button"}}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 10}}, "timeout": 900}
+{"wait": {"frames": 10}}
+{"caption": "10. Not in this graph", "seconds": 2}
+{"click": {"label": "Not in this graph", "role": "disclosure"}}
+{"wait": {"frames": 5}}
+{"wait": {"seconds": 2.5}, "comment": "the caption fades out"}
+{"screenshot": "step10_left_out.png"}
+{"assert": {"state": "/panels/tutorial/waiting", "eq": false}}
+{"click": {"label": "Not in this graph", "role": "disclosure"}}
+{"wait": {"frames": 3}}
+{"click": {"label": "Next", "role": "button"}}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 11}}, "timeout": 900}
+{"wait": {"frames": 10}}
+{"caption": "11. Export SVG", "seconds": 2}
+{"click": {"node": 5, "uv": [0.5, 0.08]}}
+{"wait": {"until": {"state": "/panels/inspector/type", "eq": "carto.map_sheet"}}, "timeout": 10}
+{"scroll": {"at": {"pane": "inspector", "uv": [0.5, 0.6]}, "delta": [0, -3000]}}
+{"wait": {"frames": 20}}
+{"click": {"label": "Export SVG", "role": "button", "pane": "inspector"}}
+{"wait": {"until": {"label": "Export SVG: choose a folder", "role": "sheet"}}, "timeout": 10}
+{"wait": {"frames": 5}}
+{"click": {"label": "Choose", "role": "button"}}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 12}}, "timeout": 900}
+{"wait": {"frames": 10}}
+{"wait": {"until": {"state": "/panels/inspector/last_written", "contains": ".svg"}}, "timeout": 300}
+{"caption": "12. Build", "seconds": 2}
+{"click": {"label": "Build", "role": "button", "pane": "toolbar"}}
+{"wait": {"until": {"state": "/panels/build/state", "eq": "finished"}}, "timeout": 1800}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"seconds": 2.5}, "comment": "the caption fades out"}
+{"screenshot": "step12.png"}
+{"wait": {"frames": 3}}
+{"click": {"label": "Finish", "role": "button"}}
+{"wait": {"until": {"state": "/panels/tutorial/open", "eq": false}}, "timeout": 5}
+{"assert": {"all": [{"state": "/panels/tutorial/progress/topographic-map/done", "eq": true}, {"not": {"label": "Optional", "role": "label", "pane": "editor"}}]}, "comment": "the words above the cards go with the lesson"}

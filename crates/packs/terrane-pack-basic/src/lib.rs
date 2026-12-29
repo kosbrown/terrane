@@ -1,4 +1,4 @@
-//! Node pack `basic`: Noise, Constant, Field Math, Mask Blend, Remap, Clamp, Invert, Band Select, Convert, Blur, Output, Frequency Bands, Mask Morphology, Mask Regions, Switch, Wire Point, Send, Receive.
+//! Node pack `basic`: Noise, Constant, Field Math, Mask Blend, Remap, Clamp, Invert, Band Select, Convert, Blur, Output, Frequency Bands, Mask Morphology, Mask Regions, Switch, Wire Point, Send, Receive, Combine Masks.
 //!
 //! Owner: N01 (the whole crate). Packs depend only on terrane-core, terrane-color
 //! and (datamaps, carto, render) terrane-light. Parallel loops use `ops::par` only.
@@ -23,6 +23,7 @@
 //! | `basic.wire_point` | Wire Point | Pointwise | a dot on a wire, skipped by evaluation (HL14, M3) |
 //! | `basic.send` | Send | Pointwise | hidden link by channel name, skipped by evaluation (HL14, M3) |
 //! | `basic.receive` | Receive | Pointwise | the other end of a Send (HL14, M3) |
+//! | `basic.combine_masks` | Combine Masks | Pointwise | tag `combine`; many masks into one |
 //!
 //! The Noise and Blur nodes keep their parameter ids stable and raise `impl_version` on any
 //! change of their result: GP3 and GP4a attach GPU kernels to them by type id and version.
@@ -30,6 +31,7 @@
 pub mod band_select;
 pub mod blur;
 pub mod clamp;
+pub mod combine_masks;
 pub mod common;
 pub mod constant;
 pub mod convert;
@@ -50,7 +52,7 @@ pub mod wire_point;
 use terrane_core::registry::Registry;
 
 /// Number of nodes of this pack.
-pub const NODE_COUNT: usize = 18;
+pub const NODE_COUNT: usize = 19;
 
 /// Registers the nodes of this pack.
 pub fn register(r: &mut Registry) {
@@ -72,6 +74,7 @@ pub fn register(r: &mut Registry) {
     r.add(wire_point::WirePoint);
     r.add(send_receive::Send);
     r.add(send_receive::Receive);
+    r.add(combine_masks::CombineMasks);
 }
 
 #[cfg(test)]
@@ -140,6 +143,8 @@ mod tests {
             ("Wire Point", "basic.wire_point"),
             ("Send", "basic.send"),
             ("Receive", "basic.receive"),
+            // Terrane 1.1.3, approved in docs/names.md
+            ("Combine Masks", "basic.combine_masks"),
         ] {
             assert!(got.contains(&want), "{want:?}");
         }

@@ -119,3 +119,5 @@ Results on 2026-12-25:
   not go to the next step when that node is already viewed. Click Skip step, or view another
   node first.
 - Lesson 4 has 24 steps. It can be split after step 13 if it is too long (`design.md`, H).
+- `assets/templates/src/templates.py make` moves some Output cards of the templates down by 20:
+  Output got the input "Curves" after most template files were made. Those files stay as they are.

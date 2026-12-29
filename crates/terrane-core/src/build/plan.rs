@@ -611,18 +611,16 @@ fn plan_nodes(
 }
 
 /// True when a step of the plan brings a mask from larger to smaller pixels: a node with a
-/// resolution of its own, a node whose halo is too wide for the build resolution, or a refine
-/// level that reads the level below it.
+/// resolution of its own, or a node whose halo is too wide for the build resolution. A refine
+/// level of a Global node does not count: it can read the enlarged height of the level below, but
+/// no node of the package reads a mask of it, so its result is the one of version 1.1.2.
 fn enlarges_a_mask(input: &BuildInput<'_>, plan: &Plan) -> bool {
     let reg = input.engine.registry();
     plan.steps.iter().any(|step| {
-        let source = match &step.kind {
-            StepKind::Resample { source, .. } => Some(*source),
-            _ => step.parent,
+        let StepKind::Resample { source, .. } = &step.kind else {
+            return false;
         };
-        let enlarges = source
-            .and_then(|s| plan.steps.get(s))
-            .is_some_and(|s| s.region.px > step.region.px);
+        let enlarges = (plan.steps.get(*source)).is_some_and(|s| s.region.px > step.region.px);
         enlarges
             && reg.spec(&step.type_id).is_some_and(|spec| {
                 spec.outputs

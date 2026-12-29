@@ -30,7 +30,7 @@ use terrane_core::registry::Registry;
 
 /// The template files (`assets/templates/<stem>.terrane`), one per approved template name
 /// except Blank, which needs no file (docs/names.md "Templates"), and the proposed ones.
-const TEMPLATES: [&str; 13] = [
+const TEMPLATES: [&str; 17] = [
     "mountain-range",
     "canyon",
     "dune-field",
@@ -43,6 +43,11 @@ const TEMPLATES: [&str; 13] = [
     "layered-construction",
     "layered-erosion",
     "planet-material-tile",
+    // the maps of the four map lessons
+    "topographic-map",
+    "3d-picture",
+    "weather-map",
+    "life-and-civilization",
     // proposed name (N21b, M5), not yet approved
     "island-with-climate",
 ];

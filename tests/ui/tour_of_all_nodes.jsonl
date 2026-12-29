@@ -1,0 +1,162 @@
+# The tour of all nodes (plan-v1.1.3 part 9): Help > Tutorials has the tour with its chapters and
+# a search; a step shows its node, its page and the output that has the effect; Before and After,
+# a try button with undo, Go closer, Open full page; Skip chapter goes through the 13 chapters;
+# the place is kept after a close. Shown in the dark and light themes.
+# Run: tests/ui/_harness/run.sh tests/ui/tour_of_all_nodes.jsonl (tiers A and B).
+{"caption": "Help > Tutorials: the tour is under the lessons", "seconds": 2}
+{"action": "file.open_path", "args": {"path": "${fixtures}/trial-landscape.terrane"}}
+{"wait": {"until": {"state": "/panels/welcome/open", "eq": false}}, "timeout": 30}
+{"wait": {"seconds": 1}}
+{"wait": {"idle": true}, "timeout": 900}
+{"action": "help.tutorials"}
+{"wait": {"until": {"state": "/panels/tutorial/window", "eq": true}}, "timeout": 5}
+{"wait": {"frames": 4}}
+{"assert": {"all": [{"label": "Tour of all nodes"}, {"label": "0 of 104 nodes seen"}, {"label": "Sea, lakes and rivers", "role": "disclosure"}]}}
+{"screenshot": "tour_window_dark.png"}
+{"action": "view.theme"}
+{"wait": {"frames": 4}}
+{"screenshot": "tour_window_light.png"}
+{"action": "view.theme"}
+{"wait": {"frames": 4}}
+{"click": {"label": "Sea, lakes and rivers", "role": "disclosure"}}
+{"wait": {"frames": 4}}
+{"assert": {"label": "River Channel", "role": "row"}}
+{"screenshot": "tour_window_chapter.png"}
+{"caption": "The tour starts at its first node", "seconds": 2}
+{"action": "help.tour"}
+{"wait": {"until": {"all": [{"state": "/panels/tutorial/step_id", "eq": "basic.noise"}, {"state": "/panels/tutorial/tour/opening", "eq": false}]}}, "timeout": 30}
+{"wait": {"seconds": 1}}
+{"wait": {"idle": true}, "timeout": 900}
+{"assert": {"all": [{"label": "Tutorial", "role": "popover"}, {"label": "Next", "role": "button"}, {"label": "Skip chapter", "role": "button"}]}}
+{"screenshot": "tour_first_dark.png"}
+{"action": "view.theme"}
+{"wait": {"frames": 4}}
+{"screenshot": "tour_first_light.png"}
+{"action": "view.theme"}
+{"wait": {"frames": 4}}
+{"caption": "Each step shows the output that has the effect", "seconds": 2}
+{"action": "help.tour", "args": {"type_id": "basic.blur"}}
+{"wait": {"until": {"all": [{"state": "/panels/tutorial/step_id", "eq": "basic.blur"}, {"state": "/panels/tutorial/tour/opening", "eq": false}]}}, "timeout": 30}
+{"wait": {"seconds": 1}}
+{"wait": {"idle": true}, "timeout": 900}
+{"screenshot": "tour_blur_after.png"}
+{"click": {"label": "Before"}}
+{"wait": {"until": {"state": "/panels/tutorial/tour/before", "eq": true}}, "timeout": 5}
+{"wait": {"seconds": 1}}
+{"wait": {"idle": true}, "timeout": 900}
+{"screenshot": "tour_blur_before.png"}
+{"click": {"label": "After"}}
+{"wait": {"until": {"state": "/panels/tutorial/tour/before", "eq": false}}, "timeout": 5}
+{"wait": {"seconds": 1}}
+{"wait": {"idle": true}, "timeout": 900}
+{"caption": "Try a value, and undo it", "seconds": 2}
+{"scroll": {"at": {"pane": "tutorial", "uv": [0.5, 0.5]}, "delta": [0, -400]}}
+{"wait": {"seconds": 1}}
+{"click": {"label": "Try 1,000 m", "role": "button"}}
+{"wait": {"seconds": 1}}
+{"wait": {"idle": true}, "timeout": 900}
+{"assert": {"label": "Use default", "role": "button"}}
+{"screenshot": "tour_blur_try.png"}
+{"action": "edit.undo"}
+{"wait": {"frames": 4}}
+{"assert": {"not": {"label": "Use default", "role": "button"}}}
+{"wait": {"seconds": 1}}
+{"wait": {"idle": true}, "timeout": 900}
+{"caption": "Go closer", "seconds": 2}
+{"action": "help.tour", "args": {"type_id": "surface.rock_joints"}}
+{"wait": {"until": {"all": [{"state": "/panels/tutorial/step_id", "eq": "surface.rock_joints"}, {"state": "/panels/tutorial/tour/opening", "eq": false}]}}, "timeout": 30}
+{"wait": {"seconds": 1}}
+{"wait": {"idle": true}, "timeout": 900}
+{"screenshot": "tour_joints_far.png"}
+{"click": {"label": "Go closer", "role": "button"}}
+{"wait": {"seconds": 1}}
+{"wait": {"idle": true}, "timeout": 900}
+{"assert": {"state": "/panels/tutorial/tour/close", "eq": true}}
+{"screenshot": "tour_joints_close.png"}
+{"caption": "Go closer", "seconds": 2}
+{"action": "help.tour", "args": {"type_id": "life.rock_scatter"}}
+{"wait": {"until": {"all": [{"state": "/panels/tutorial/step_id", "eq": "life.rock_scatter"}, {"state": "/panels/tutorial/tour/opening", "eq": false}]}}, "timeout": 30}
+{"wait": {"seconds": 1}}
+{"wait": {"idle": true}, "timeout": 900}
+{"screenshot": "tour_rocks_far.png"}
+{"click": {"label": "Go closer", "role": "button"}}
+{"wait": {"seconds": 1}}
+{"wait": {"idle": true}, "timeout": 900}
+{"assert": {"state": "/panels/tutorial/tour/close", "eq": true}}
+{"screenshot": "tour_rocks_close.png"}
+{"caption": "Skip chapter goes through the 13 chapters", "seconds": 2}
+{"action": "help.tour", "args": {"type_id": "basic.noise"}}
+{"wait": {"until": {"all": [{"state": "/panels/tutorial/step_id", "eq": "basic.noise"}, {"state": "/panels/tutorial/tour/opening", "eq": false}]}}, "timeout": 30}
+{"click": {"label": "Skip chapter", "role": "button"}}
+{"wait": {"until": {"all": [{"state": "/panels/tutorial/step_id", "eq": "basic.frequency_bands"}, {"state": "/panels/tutorial/tour/opening", "eq": false}]}}, "timeout": 30}
+{"wait": {"seconds": 1}}
+{"wait": {"idle": true}, "timeout": 900}
+{"screenshot": "tour_chapter_02.png"}
+{"click": {"label": "Skip chapter", "role": "button"}}
+{"wait": {"until": {"all": [{"state": "/panels/tutorial/step_id", "eq": "basic.blur"}, {"state": "/panels/tutorial/tour/opening", "eq": false}]}}, "timeout": 30}
+{"wait": {"seconds": 1}}
+{"wait": {"idle": true}, "timeout": 900}
+{"screenshot": "tour_chapter_03.png"}
+{"click": {"label": "Skip chapter", "role": "button"}}
+{"wait": {"until": {"all": [{"state": "/panels/tutorial/step_id", "eq": "basic.band_select"}, {"state": "/panels/tutorial/tour/opening", "eq": false}]}}, "timeout": 30}
+{"wait": {"seconds": 1}}
+{"wait": {"idle": true}, "timeout": 900}
+{"screenshot": "tour_chapter_04.png"}
+{"click": {"label": "Skip chapter", "role": "button"}}
+{"wait": {"until": {"all": [{"state": "/panels/tutorial/step_id", "eq": "path.path"}, {"state": "/panels/tutorial/tour/opening", "eq": false}]}}, "timeout": 30}
+{"wait": {"seconds": 1}}
+{"wait": {"idle": true}, "timeout": 900}
+{"screenshot": "tour_chapter_05.png"}
+{"click": {"label": "Skip chapter", "role": "button"}}
+{"wait": {"until": {"all": [{"state": "/panels/tutorial/step_id", "eq": "surface.rock_layers"}, {"state": "/panels/tutorial/tour/opening", "eq": false}]}}, "timeout": 30}
+{"wait": {"seconds": 1}}
+{"wait": {"idle": true}, "timeout": 900}
+{"screenshot": "tour_chapter_06.png"}
+{"click": {"label": "Skip chapter", "role": "button"}}
+{"wait": {"until": {"all": [{"state": "/panels/tutorial/step_id", "eq": "erosion.thermal_erosion"}, {"state": "/panels/tutorial/tour/opening", "eq": false}]}}, "timeout": 30}
+{"wait": {"seconds": 1}}
+{"wait": {"idle": true}, "timeout": 900}
+{"screenshot": "tour_chapter_07.png"}
+{"click": {"label": "Skip chapter", "role": "button"}}
+{"wait": {"until": {"all": [{"state": "/panels/tutorial/step_id", "eq": "datamaps.coastal_fetch"}, {"state": "/panels/tutorial/tour/opening", "eq": false}]}}, "timeout": 30}
+{"wait": {"seconds": 1}}
+{"wait": {"idle": true}, "timeout": 900}
+{"screenshot": "tour_chapter_08.png"}
+{"click": {"label": "Skip chapter", "role": "button"}}
+{"wait": {"until": {"all": [{"state": "/panels/tutorial/step_id", "eq": "climate.climate"}, {"state": "/panels/tutorial/tour/opening", "eq": false}]}}, "timeout": 30}
+{"wait": {"seconds": 1}}
+{"wait": {"idle": true}, "timeout": 900}
+{"screenshot": "tour_chapter_09.png"}
+{"click": {"label": "Skip chapter", "role": "button"}}
+{"wait": {"until": {"all": [{"state": "/panels/tutorial/step_id", "eq": "life.mask_collector"}, {"state": "/panels/tutorial/tour/opening", "eq": false}]}}, "timeout": 30}
+{"wait": {"seconds": 1}}
+{"wait": {"idle": true}, "timeout": 900}
+{"screenshot": "tour_chapter_10.png"}
+{"click": {"label": "Skip chapter", "role": "button"}}
+{"wait": {"until": {"all": [{"state": "/panels/tutorial/step_id", "eq": "datamaps.occlusion"}, {"state": "/panels/tutorial/tour/opening", "eq": false}]}}, "timeout": 30}
+{"wait": {"seconds": 1}}
+{"wait": {"idle": true}, "timeout": 900}
+{"screenshot": "tour_chapter_11.png"}
+{"click": {"label": "Skip chapter", "role": "button"}}
+{"wait": {"until": {"all": [{"state": "/panels/tutorial/step_id", "eq": "color.palette_map"}, {"state": "/panels/tutorial/tour/opening", "eq": false}]}}, "timeout": 30}
+{"wait": {"seconds": 1}}
+{"wait": {"idle": true}, "timeout": 900}
+{"screenshot": "tour_chapter_12.png"}
+{"click": {"label": "Skip chapter", "role": "button"}}
+{"wait": {"until": {"all": [{"state": "/panels/tutorial/step_id", "eq": "carto.map_sheet"}, {"state": "/panels/tutorial/tour/opening", "eq": false}]}}, "timeout": 30}
+{"wait": {"seconds": 1}}
+{"wait": {"idle": true}, "timeout": 900}
+{"screenshot": "tour_chapter_13.png"}
+{"wait": {"frames": 4}}
+{"assert": {"not": {"label": "Skip chapter", "role": "button"}}}
+{"caption": "Close the tour; it goes on at the same node", "seconds": 2}
+{"click": {"label": "Close tutorial", "role": "button"}}
+{"wait": {"until": {"state": "/panels/tutorial/open", "eq": false}}, "timeout": 5}
+{"action": "help.tutorials"}
+{"wait": {"until": {"state": "/panels/tutorial/window", "eq": true}}, "timeout": 5}
+{"wait": {"frames": 4}}
+{"assert": {"label": "15 of 104 nodes seen"}}
+{"key": "Escape"}
+{"wait": {"until": {"state": "/panels/tutorial/window", "eq": false}}, "timeout": 5}
+{"action": "help.tour"}
+{"wait": {"until": {"all": [{"state": "/panels/tutorial/step_id", "eq": "carto.map_sheet"}, {"state": "/panels/tutorial/tour/opening", "eq": false}]}}, "timeout": 30}

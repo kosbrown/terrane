@@ -1,0 +1,115 @@
+# A wire on an input that has one: the text at the pointer, the node that combines both, the bar
+# "Combine | Replace" under it, Shift, a third wire, two masks, and the same from the keyboard with
+# "Combine input" in the card menu. Each user action is one undo step. Dark and light.
+# The rules: crates/terrane-app-core/src/wiring/combine.rs. Drawing: canvas/combine.rs of the graph
+# panel. Headless tier A: cargo test -p terrane-panel-graph --test graph_combine.
+# Run: tests/ui/_harness/run.sh tests/ui/graph_combine.jsonl (tiers A and B).
+{"action": "file.open_path", "args": {"path": "${fixtures}/trial-landscape.terrane"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 10}}, "timeout": 30}
+{"wait": {"until": {"state": "/panels/welcome/open", "eq": false}}, "timeout": 10}
+{"action": "file.new"}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 0}}, "timeout": 10}
+{"action": "view.maximize_graph"}
+{"wait": {"frames": 5}}
+{"action": "graph.insert", "args": {"type_id": "landform.landform", "pos": [0, 0]}}
+{"action": "graph.insert", "args": {"type_id": "basic.noise", "pos": [-240, 0]}}
+{"action": "graph.insert", "args": {"type_id": "erosion.thermal_erosion", "pos": [560, 0]}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 3}}, "timeout": 5}
+{"action": "graph.connect", "args": {"edge": {"from": {"node": 0, "port": "height"}, "to": {"node": 2, "port": "height"}, "slot": 0}}}
+{"wait": {"until": {"state": "/doc/edges", "eq": 1}}, "timeout": 5}
+{"click": {"label": "Frame All", "role": "button"}}
+{"wait": {"idle": true}, "timeout": 120}
+{"assert": {"state": "/history/len", "eq": 4}}
+{"caption": "Hold a second wire over the input: the text says what the drop does", "seconds": 2}
+{"drag": {"from": {"node": 1, "port": "out:height"}, "to": {"node": 2, "port": "in:height"}, "hold": true}}
+{"wait": {"until": {"state": "/panels/graph/combine/label", "eq": ["Combine with Landform", "Shift: replace"]}}, "timeout": 5}
+{"screenshot": "hold_dark.png"}
+{"caption": "Drop: Terrane adds the node that keeps both", "seconds": 2}
+{"drag": {"to": {"node": 2, "port": "in:height"}}}
+{"wait": {"until": {"state": "/panels/graph/combine/bar", "eq": "combine"}}, "timeout": 5}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 4}, {"state": "/doc/edges", "eq": 3}, {"state": "/history/len", "eq": 5}, {"state": "/panels/graph/combine/node", "eq": 3}, {"state": "/selection/nodes", "eq": [3]}]}}
+{"wait": {"idle": true}, "timeout": 120}
+{"screenshot": "bar_dark.png"}
+{"action": "view.theme"}
+{"wait": {"seconds": 1}}
+{"screenshot": "bar_light.png"}
+{"caption": "Replace takes the other choice, in the same undo step", "seconds": 2}
+{"click": {"label": "Replace", "role": "button"}}
+{"wait": {"until": {"state": "/panels/graph/combine/bar", "eq": "replace"}}, "timeout": 5}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 3}, {"state": "/doc/edges", "eq": 1}, {"state": "/history/len", "eq": 5}, {"state": "/panels/graph/combine/node", "eq": 2}]}}
+{"wait": {"seconds": 1}}
+{"screenshot": "replaced_light.png"}
+{"caption": "One Ctrl+Z gives the graph before the drop", "seconds": 2}
+{"key": "Ctrl+Z"}
+{"wait": {"until": {"state": "/panels/graph/combine/bar", "eq": null}}, "timeout": 5}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 3}, {"state": "/doc/edges", "eq": 1}, {"state": "/history/len", "eq": 4}]}}
+{"click": {"label": "Frame All", "role": "button"}}
+{"wait": {"seconds": 1}}
+{"caption": "Shift while you drop: the new wire replaces the old one", "seconds": 2}
+{"drag": {"from": {"node": 1, "port": "out:height"}, "to": {"node": 2, "port": "in:height"}, "hold": true, "modifiers": ["shift"]}}
+{"wait": {"until": {"state": "/panels/graph/combine/label", "eq": ["Replaces Landform"]}}, "timeout": 5}
+{"screenshot": "shift_light.png"}
+{"drag": {"to": {"node": 2, "port": "in:height"}, "modifiers": ["shift"]}}
+{"wait": {"until": {"state": "/panels/graph/combine/bar", "eq": "replace"}}, "timeout": 5}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 3}, {"state": "/doc/edges", "eq": 1}, {"state": "/history/len", "eq": 5}]}}
+{"key": "Ctrl+Z"}
+{"wait": {"until": {"state": "/history/len", "eq": 4}}, "timeout": 5}
+{"action": "view.theme"}
+{"caption": "From the keyboard: Shift+F10, then Combine input", "seconds": 2}
+{"click": {"label": "Frame All", "role": "button"}}
+{"wait": {"seconds": 1}}
+{"click": {"node": 2, "uv": [0.5, 0.06]}}
+{"wait": {"frames": 3}}
+{"key": "Shift+F10"}
+{"wait": {"until": {"target": {"label": "Combine input", "role": "menu_item"}}}, "timeout": 5}
+{"key": "ArrowDown"}
+{"wait": {"until": {"target": {"label": "Combine input", "role": "menu_item"}, "focused": true}}, "timeout": 5}
+{"wait": {"seconds": 0.5}, "comment": "the menu fades in"}
+{"screenshot": "menu_dark.png"}
+{"key": "Enter"}
+{"wait": {"until": {"target": {"label": "Height", "role": "menu_item"}, "focused": true}}, "timeout": 5}
+{"key": "Enter"}
+{"wait": {"until": {"target": {"label": "Noise: Height", "role": "menu_item"}, "focused": true}}, "timeout": 5}
+{"wait": {"seconds": 0.5}, "comment": "the menu fades in"}
+{"screenshot": "submenu_dark.png"}
+{"key": "Enter"}
+{"wait": {"until": {"target": {"label": "Combine", "role": "button"}, "focused": true}}, "timeout": 5}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 4}, {"state": "/history/len", "eq": 5}]}}
+{"wait": {"seconds": 1}}
+{"screenshot": "focus_dark.png"}
+{"key": "ArrowRight"}
+{"wait": {"until": {"state": "/panels/graph/combine/bar", "eq": "replace"}}, "timeout": 5}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 3}, {"state": "/history/len", "eq": 5}]}}
+{"key": "Ctrl+Z"}
+{"wait": {"until": {"state": "/history/len", "eq": 4}}, "timeout": 5}
+{"caption": "Two masks become one mask", "seconds": 2}
+{"action": "file.new"}
+{"wait": {"until": {"label": "Discard changes", "role": "button"}}, "timeout": 10}
+{"click": {"label": "Discard changes", "role": "button"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 0}}, "timeout": 10}
+{"action": "graph.insert", "args": {"type_id": "landform.landform", "pos": [0, 0]}}
+{"action": "graph.insert", "args": {"type_id": "datamaps.slope", "pos": [240, 280]}}
+{"action": "graph.insert", "args": {"type_id": "basic.band_select", "pos": [0, 420]}}
+{"action": "graph.insert", "args": {"type_id": "erosion.thermal_erosion", "pos": [720, 0]}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 4}}, "timeout": 5}
+{"action": "graph.connect", "args": {"edge": {"from": {"node": 0, "port": "height"}, "to": {"node": 1, "port": "height"}, "slot": 0}}}
+{"action": "graph.connect", "args": {"edge": {"from": {"node": 0, "port": "height"}, "to": {"node": 2, "port": "height"}, "slot": 0}}}
+{"action": "graph.connect", "args": {"edge": {"from": {"node": 0, "port": "height"}, "to": {"node": 3, "port": "height"}, "slot": 0}}}
+{"action": "graph.connect", "args": {"edge": {"from": {"node": 1, "port": "mask"}, "to": {"node": 3, "port": "area"}, "slot": 0}}}
+{"wait": {"until": {"state": "/doc/edges", "eq": 4}}, "timeout": 5}
+{"click": {"label": "Frame All", "role": "button"}}
+{"wait": {"idle": true}, "timeout": 120}
+{"drag": {"from": {"node": 2, "port": "out:mask"}, "to": {"node": 3, "port": "in:area"}, "hold": true}}
+{"wait": {"until": {"state": "/panels/graph/combine/label", "eq": ["Combine with Slope", "Shift: replace"]}}, "timeout": 5}
+{"drag": {"to": {"node": 3, "port": "in:area"}}}
+{"wait": {"until": {"state": "/panels/graph/combine/bar", "eq": "combine"}}, "timeout": 5}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 5}, {"state": "/doc/types/4", "eq": "basic.combine_masks"}, {"state": "/doc/edges", "eq": 6}, {"state": "/history/len", "eq": 9}]}}
+{"wait": {"idle": true}, "timeout": 120}
+{"screenshot": "masks_dark.png"}
+{"caption": "Delete one source: the node that joined them goes too", "seconds": 2}
+{"click": {"node": 2, "uv": [0.5, 0.06]}}
+{"key": "Delete"}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 3}}, "timeout": 5}
+{"assert": {"state": "/doc/edges", "eq": 3}}
+{"key": "Ctrl+Z"}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 5}}, "timeout": 5}

@@ -89,7 +89,7 @@
 {"click": {"label": "1", "role": "menu_item"}}
 {"wait": {"until": {"state": "/panels/render/choices/samples", "eq": "one"}}, "timeout": 5}
 {"click": {"label": "Render", "role": "button", "pane": "render"}}
-{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 10}}, "timeout": 30}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 10}}, "timeout": 900, "comment": "the step goes on when the picture is ready"}
 {"wait": {"until": {"state": "/panels/render/last_file", "contains": ".png"}}, "timeout": 900}
 {"caption": "10. Finish", "seconds": 2}
 {"screenshot": "lesson3_last.png"}

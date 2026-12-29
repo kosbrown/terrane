@@ -7,7 +7,8 @@
 //! then is passed at once. When the condition is met the card shows "Done" and the engine moves
 //! on after [`AUTO_ADVANCE_S`], unless a control of the card has keyboard focus: then it waits
 //! for Next, so the focus of a keyboard or screen-reader user never moves under them. The last
-//! step always waits for Finish.
+//! step always waits for Finish. While a picture or an action is still being calculated, the
+//! engine waits for it: the step goes on [`AUTO_ADVANCE_S`] after the result is there.
 //!
 //! A baseline must carry the same watched parameters as the facts it is compared with (the
 //! card builds the facts with every parameter of the lesson); when it does not, the engine takes
@@ -191,6 +192,11 @@ impl Engine {
             };
         };
         if let Some(met_at) = self.met_at {
+            if facts.calculating {
+                // the user must see what the step made: the time to look starts with the picture
+                self.met_at = Some(now);
+                return Vec::new();
+            }
             let auto = !self.is_last() && !facts.card_focus && now - met_at >= AUTO_ADVANCE_S;
             return if auto {
                 self.advance_at(facts, now)
@@ -467,6 +473,26 @@ mod tests {
         e.on(Event::Facts(&with_nodes(&["basic.blur"])), 2.0);
         assert_eq!(e.advance_in(2.25), Some(0.75));
         assert_eq!(e.advance_in(9.0), Some(0.0));
+    }
+
+    #[test]
+    fn a_step_goes_on_only_after_its_picture_is_there() {
+        let mut e = Engine::new(lesson(), 1);
+        e.on(Event::Facts(&with_nodes(&[])), 0.0);
+        let mut f = with_nodes(&["basic.blur"]);
+        f.calculating = true;
+        assert_eq!(
+            e.on(Event::Facts(&f), 2.0),
+            [Effect::Announce("Done.".into())]
+        );
+        for t in [3.0, 10.0, 20.0] {
+            assert!(e.on(Event::Facts(&f), t).is_empty());
+        }
+        assert_eq!(e.index(), 1, "the picture is not there");
+        f.calculating = false;
+        assert!(e.on(Event::Facts(&f), 20.5).is_empty(), "time to look");
+        e.on(Event::Facts(&f), 21.1);
+        assert_eq!(e.index(), 2);
     }
 
     #[test]

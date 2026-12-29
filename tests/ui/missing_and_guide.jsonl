@@ -1,0 +1,24 @@
+# The line "Missing: ..." under a card together with the Node guide: F1 on a node that needs other
+# nodes opens its page, the line is there again after the page closes, and its button works.
+# Run: tests/ui/_harness/run.sh tests/ui/missing_and_guide.jsonl (tiers A and B).
+{"action": "file.open_path", "args": {"path": "${fixtures}/trial-landscape.terrane"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 10}}, "timeout": 30}
+{"wait": {"until": {"state": "/panels/welcome/open", "eq": false}}, "timeout": 10}
+{"action": "file.new"}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 0}}, "timeout": 10}
+{"action": "graph.insert", "args": {"type_id": "color.water_tint", "pos": [960.0, 320.0]}}
+{"wait": {"until": {"state": "/panels/graph/hints/missing", "eq": "Missing: Color, Water Depth."}}, "timeout": 5}
+{"key": "F1"}
+{"wait": {"until": {"state": "/panels/help/reference", "eq": true}}, "timeout": 5}
+{"assert": {"state": "/panels/help/node", "eq": "color.water_tint"}}
+{"wait": {"frames": 5}}
+{"screenshot": "missing_and_guide_dark.png"}
+{"key": "Escape"}
+{"wait": {"until": {"state": "/panels/help/reference", "eq": false}}, "timeout": 5}
+{"wait": {"until": {"state": "/panels/graph/hints/missing_buttons", "eq": ["Add 3 missing nodes"]}}, "timeout": 5}
+{"click": {"label": "Add 3 missing nodes", "role": "button"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 4}}, "timeout": 5}
+{"assert": {"state": "/panels/graph/hints/missing", "eq": null}}
+{"key": "F1"}
+{"wait": {"until": {"state": "/panels/help/reference", "eq": true}}, "timeout": 5}
+{"assert": {"state": "/panels/help/node", "eq": "color.water_tint"}}
