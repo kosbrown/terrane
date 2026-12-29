@@ -177,7 +177,7 @@ fn pictures_arrive_from_the_background_and_follow_an_edit() {
     let shown = previews.shown(ids[1]).expect("blur preview");
     let summary = &shown.picture.as_ref().expect("picture").summary;
     assert!(summary.starts_with("Slope and elevation"), "{summary}");
-    let probe = previews.probe();
+    let probe = previews.probe(&app);
     assert_eq!(probe["nodes"][ids[0].0.to_string()]["ready"], json!(true));
 
     // an edit of the blur changes its picture, not the noise's
@@ -260,4 +260,68 @@ fn a_very_long_world_has_small_previews() {
         &BTreeMap::new(),
     );
     assert!(previews.shown(ids[1]).is_some());
+}
+
+/// Run `update` until the job after the last edit or request has ended.
+fn run_job(previews: &mut CardPreviews, ctx: &Context, app: &mut AppState) {
+    let end = Instant::now() + Duration::from_secs(JOB_TIMEOUT_S);
+    previews.update(ctx, app, false);
+    while previews.busy() {
+        assert!(Instant::now() < end, "the job did not end");
+        std::thread::sleep(Duration::from_millis(5));
+        previews.update(ctx, app, false);
+    }
+}
+
+fn text_of(previews: &CardPreviews, app: &AppState, id: NodeId) -> String {
+    let probe = previews.probe(app);
+    probe["nodes"][id.0.to_string()]["summary"].to_string()
+}
+
+/// The blur loses its wire: the card says so in simple words, although the main preview never
+/// asked for the node, and the text is gone in the first frame after the repair.
+#[test]
+fn a_failed_card_has_a_simple_reason_until_the_node_is_repaired() {
+    let (mut app, ids) = trial_app();
+    let (ctx, mut previews) = (Context::default(), CardPreviews::default());
+    let blur = ids[1];
+    let wire = app.doc.project.graph.edges[0].clone();
+    app.commit(Transaction::new("Cut").with(Edit::Disconnect(wire.clone())))
+        .expect("cut");
+    run_job(&mut previews, &ctx, &mut app);
+    let e = app.failure_of(blur).expect("the blur failed");
+    assert_eq!(e.why, "The input Height has no wire.");
+    assert_eq!(text_of(&previews, &app, blur), format!("{:?}", e.why));
+    assert!(e.when.is_some_and(|w| w.contains("256 px preview")));
+    assert_eq!(app.failure_of(ids[0]), None);
+    app.commit(Transaction::new("Wire").with(Edit::Connect(wire)))
+        .expect("wire");
+    // the repair: no failure in the next frame, before any new picture
+    previews.update(&ctx, &mut app, true);
+    assert_eq!(app.failure_of(blur), None);
+    assert_eq!(text_of(&previews, &app, blur), "null");
+    run_job(&mut previews, &ctx, &mut app);
+    assert!(previews.shown(blur).is_some_and(|s| s.picture.is_ok()));
+}
+
+/// "Try again" changes no node, only the request of the main preview: what failed runs again.
+#[test]
+fn a_new_request_runs_the_failed_cards_again() {
+    let (mut app, ids) = trial_app();
+    let (ctx, mut previews) = (Context::default(), CardPreviews::default());
+    let wire = app.doc.project.graph.edges[0].clone();
+    app.commit(Transaction::new("Cut").with(Edit::Disconnect(wire)))
+        .expect("cut");
+    run_job(&mut previews, &ctx, &mut app);
+    let since = |p: &CardPreviews| p.failures().map(|(_, _, run)| run.since).next();
+    let first = since(&previews).expect("a failure");
+    previews.update(&ctx, &mut app, false);
+    assert!(!previews.busy(), "nothing new: no job");
+    let noise = PortRef::new(ids[0], "height");
+    app.bridge.request_preview(&app.doc, Some(noise), false);
+    assert!(app.bridge.wait_idle(Duration::from_secs(JOB_TIMEOUT_S)));
+    run_job(&mut previews, &ctx, &mut app);
+    assert!(since(&previews).expect("it fails again") > first);
+    previews.update(&ctx, &mut app, false);
+    assert!(!previews.busy(), "one time for each request");
 }

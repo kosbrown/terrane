@@ -133,6 +133,7 @@ pub const MENU_LAYOUT: [(Menu, &[&str]); 8] = [
             "graph.add_node",
             "graph.quick_add",
             "graph.add_missing",
+            "graph.failure",
             "-",
             "graph.bypass",
             "graph.pin",
@@ -197,6 +198,7 @@ pub const MENU_LAYOUT: [(Menu, &[&str]); 8] = [
             "help.shortcuts",
             "help.tutorials",
             "help.graph_hints",
+            "help.debug_mode",
             "-",
             "help.welcome",
             "help.check_updates",
@@ -253,6 +255,8 @@ pub fn checked(state: &AppState, id: &str) -> Option<bool> {
         "window.view_tab" => u.inspector_tab == "view",
         "view.globe" => globe_on(state),
         "help.graph_hints" => state.prefs.ui.graph_hints,
+        // not the pref: --debug turns it on for one run
+        "help.debug_mode" => state.debug.is_some(),
         id => return ViewLayer::from_action_id(id).map(|l| layer_on(state, l)),
     })
 }
@@ -633,6 +637,12 @@ mod tests {
         let mm = menu_model(&max, &k);
         assert_eq!(find(&mm, "view.graph_panel").checked, Some(false));
         assert_eq!(find(&m, "help.graph_hints").checked, Some(true));
+        assert_eq!(find(&m, "help.debug_mode").checked, Some(false));
+        st.set_debug(true);
+        assert_eq!(
+            find(&menu_model(&st, &k), "help.debug_mode").checked,
+            Some(true)
+        );
         st.prefs.ui.graph_hints = false;
         assert_eq!(
             find(&menu_model(&st, &k), "help.graph_hints").checked,

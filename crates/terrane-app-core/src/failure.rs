@@ -1,8 +1,9 @@
 //! Why a node has no result, in plain English: what, where, when, why and how to fix.
 //!
 //! This is the only place that turns a [`NodeError`] into text for the user. The inspector, the
-//! Issues popover and the copied text use it, so they always say the same. It is pure: it reads
-//! the graph, the registry and the bridge's [`NodeStatusInfo`], and it draws nothing.
+//! node card, the Issues popover and the copied text use it, so they always say the same. It is
+//! pure: it reads the graph, the registry and the bridge's [`NodeStatusInfo`], and it draws
+//! nothing.
 //!
 //! Port and setting ids become the labels of the [`NodeSpec`]. A message of a node can hold text
 //! made for developers (`Region { ... }`, `NodeId(3)`, "(os error 2)"); [`plain`] removes it.
@@ -20,8 +21,17 @@ use terrane_core::registry::Registry;
 use terrane_core::spec::{NodeSpec, framework};
 use terrane_ui_kit::tokens::Status;
 
-use crate::engine_bridge::{Backend, Issue, NodeState, NodeStatusInfo};
+use crate::engine_bridge::{Backend, Issue, NodeState, NodeStatusInfo, node_signature};
 use crate::guide::pages::kind_word;
+
+/// Title of the place with all answers, and label of what opens it.
+pub const TITLE: &str = "Why it failed";
+/// Label of the button that copies [`details`].
+pub const COPY: &str = "Copy details";
+/// Label of the row that says what to do.
+pub const FIX_ROW: &str = "How to fix";
+/// Toast after a copy.
+pub const COPIED: &str = "Details copied.";
 
 /// The last failure of a node in the preview.
 #[derive(Clone, Debug, PartialEq)]
@@ -75,7 +85,7 @@ impl Explanation {
             ("Where", Some(&self.place)),
             ("When", self.when.as_ref()),
             ("Why", Some(&self.why)),
-            ("How to fix", self.fix.as_ref()),
+            (FIX_ROW, self.fix.as_ref()),
         ]
         .into_iter()
         .filter_map(|(label, text)| Some((label, text?.as_str())))
@@ -221,6 +231,61 @@ pub fn details(
     }
     out.push('\n');
     Some(out)
+}
+
+/// When and how a small preview of a card failed ([`add_card_failure`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CardRun {
+    pub res: u32,
+    pub backend: Backend,
+    pub at: SystemTime,
+    pub since: Instant,
+}
+
+/// Put the failure of the card preview of node `id` in `out`, in the form that [`explain`] reads.
+/// The main preview knows only the nodes before the viewed one; a card also shows its picture
+/// when it is not there, and its reason must have the same words. A failure of a node before `id`
+/// also explains that node.
+pub fn add_card_failure(
+    out: &mut BTreeMap<NodeId, NodeStatusInfo>,
+    g: &GraphDoc,
+    reg: &Registry,
+    id: NodeId,
+    error: &EvalError,
+    run: CardRun,
+) {
+    let failed = |node: NodeId, error: NodeError| NodeStatusInfo {
+        state: NodeState::Error(error.to_string()),
+        backend: run.backend,
+        failure: Some(FailureInfo {
+            error,
+            res: run.res,
+            tile: None,
+            backend: run.backend,
+            at: run.at,
+            since: run.since,
+            signature: node_signature(g, node),
+        }),
+        ..NodeStatusInfo::default()
+    };
+    let (first, own) = match error {
+        EvalError::Cancelled => return,
+        EvalError::Node { node, error } => (*node, Some(error.clone())),
+        EvalError::Gpu { node, error } => (*node, Some(NodeError::Failed(error.to_string()))),
+        EvalError::Blocked { by, .. } => (*by, None),
+        e => (id, Some(NodeError::Failed(request_reason(g, reg, e)))),
+    };
+    if let Some(error) = own {
+        out.insert(first, failed(first, error));
+    }
+    if first != id {
+        let waits = NodeStatusInfo {
+            state: NodeState::Blocked(first),
+            backend: run.backend,
+            ..NodeStatusInfo::default()
+        };
+        out.insert(id, waits);
+    }
 }
 
 /// The reason of a preview that could not run and names no node.
@@ -552,7 +617,7 @@ fn printed_structure(t: &str) -> Option<(&str, &str, &str)> {
 }
 
 /// "2026-12-27 10:11:12 UTC".
-fn utc(t: SystemTime) -> String {
+pub fn utc(t: SystemTime) -> String {
     let secs = t.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
     let (mut day, clock) = (secs / 86_400, secs % 86_400);
     let leap = |y: u64| y.is_multiple_of(4) && (!y.is_multiple_of(100) || y.is_multiple_of(400));

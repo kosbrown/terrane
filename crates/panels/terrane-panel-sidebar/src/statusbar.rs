@@ -5,7 +5,7 @@
 //! single-letter keys of the focused pane. It also hosts the window overlays (Welcome sheet, coach marks, file drop), because the
 //! status bar is drawn in every layout (see [`crate::overlays`]).
 
-use egui::{Align, CornerRadius, Layout, Rect, Sense, Stroke, Ui};
+use egui::{Align, Color32, CornerRadius, Layout, Rect, Sense, Stroke, Ui};
 use terrane_app_core::action::Action;
 use terrane_app_core::automation::probes::ScriptProbes;
 use terrane_app_core::ctx::GpuHandles;
@@ -33,6 +33,10 @@ pub struct SettingsPage(pub Option<String>);
 
 /// HitRegistry label of the "Issues N" button (its value is N).
 pub const ISSUES_LABEL: &str = "Issues";
+
+/// The button that opens the Debug window again; it also shows that debug mode is on.
+pub const DEBUG_LABEL: &str = "Debug";
+const DEBUG_TIP: &str = "Open the Debug window.";
 
 /// A click on "Issues N" asked for the Issues popover (drawn by the shell panel, A11).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -217,6 +221,13 @@ impl Panel for StatusBarPanel {
             if issues_button(ui, &issue_text, issues).clicked() {
                 cx.ext.insert(IssuesRequested);
             }
+            if let Some(debug) = &mut cx.app.debug
+                && text_button(ui, "debug", DEBUG_LABEL, t.text_secondary, DEBUG_TIP)
+                    .hit(ui, DEBUG_LABEL, HitRole::Button)
+                    .clicked()
+            {
+                debug.window_open = true;
+            }
             let tool = format!("Tool: {}", cx.app.ui.tool.label());
             ui.label(TextRole::Caption.rich(&tool).color(t.text_secondary));
             for n in &notices {
@@ -293,11 +304,24 @@ impl Panel for TutorialInbox {
     fn ui(&mut self, _ui: &mut Ui, _cx: &mut AppCtx<'_>) {}
 }
 
-/// "Issues N" as a button (A11): text in the 18 px row, with a click target the bar's full
-/// height so it stays at least the minimum target; opens the Issues popover.
+/// "Issues N" as a button (A11); opens the Issues popover.
 fn issues_button(ui: &mut Ui, text: &str, count: usize) -> egui::Response {
     let t = tokens(ui.ctx());
     let color = if count > 0 { t.warn } else { t.text_secondary };
+    let tip = "Show the issues of the preview";
+    let r = text_button(ui, "issues", text, color, tip);
+    HitRegistry::register(
+        ui.ctx(),
+        terrane_ui_kit::hit::HitEntry::from_response(ISSUES_LABEL, HitRole::Button, &r)
+            .with_value(count.to_string()),
+    );
+    r
+}
+
+/// A button of text in the 18 px row, with a click target the bar's full height so it stays at
+/// least the minimum target.
+fn text_button(ui: &mut Ui, id: &str, text: &str, color: Color32, tip: &str) -> egui::Response {
+    let t = tokens(ui.ctx());
     let galley = ui
         .painter()
         .layout_no_wrap(text.to_string(), TextRole::Caption.font(), color);
@@ -307,7 +331,7 @@ fn issues_button(ui: &mut Ui, text: &str, count: usize) -> egui::Response {
         rect.center(),
         egui::vec2(size.x.max(metrics::MIN_TARGET), metrics::MIN_TARGET),
     );
-    let r = ui.interact(target, ui.scope_id().with("issues"), Sense::click());
+    let r = ui.interact(target, ui.scope_id().with(id), Sense::click());
     if r.hovered() {
         let radius = CornerRadius::same(metrics::RADIUS_CONTROL);
         ui.painter().rect_filled(rect, radius, t.row_hover);
@@ -315,13 +339,7 @@ fn issues_button(ui: &mut Ui, text: &str, count: usize) -> egui::Response {
     focus_ring(ui, rect, &r);
     let at = egui::pos2(rect.left() + 4.0, rect.center().y - galley.size().y * 0.5);
     ui.painter().galley(at, galley, color);
-    let r = tooltip(r, "Show the issues of the preview", None);
-    HitRegistry::register(
-        ui.ctx(),
-        terrane_ui_kit::hit::HitEntry::from_response(ISSUES_LABEL, HitRole::Button, &r)
-            .with_value(count.to_string()),
-    );
-    r.accessible_name(text)
+    tooltip(r, tip, None).accessible_name(text)
 }
 
 /// The compute chip: icon and text in the 18 px row of the status bar. Its click target spans

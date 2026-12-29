@@ -4,6 +4,29 @@ All notable changes to Terrane are in this file. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The version numbers follow the rule in
 [docs/dev/versions.md](docs/dev/versions.md).
 
+## Unreleased
+
+### Added
+
+- **See where a wire fits.** While you drag a wire, each port that takes it has a ring. An input
+  that has a wire has a ring too when both sources can come together. Ports and cards that do not
+  take the wire are weak. A ring on a folded row says that a folded port takes it. A port without
+  a ring that is not weak takes the wire in place of the old one, or through a Convert node.
+- **A failed node says why on its card.** The last line of the card and the picture give the
+  reason in simple words, for example "No Height input", in place of "1 failed" and a text for
+  programmers. The tooltip tells what, where, when and why. Click the reason to open "Why it
+  failed" beside the card: it adds how to fix it, a button that does it, and Copy details. It is
+  also in the menu of the card, in the Graph menu and in the command palette. The reason goes at
+  once when you repair the node.
+- **Debug mode** (Help > Debug mode, or `--debug` for one run). A window shows the frame time, the
+  slowest nodes, the cache, the memory, the GPU and the last errors, also after you repaired them.
+  Terrane also writes a log file. Copy report and Save report... make a text that you can read and
+  then send with a problem report. Names, folders and file names are removed from the report and
+  the log. Terrane sends nothing by itself.
+- **A crash leaves a record.** When Terrane stops because of a mistake in the program, it writes
+  `crash.log` in `~/.local/state/terrane/logs/`. The file stays on your computer. It has no
+  names, folders or file names.
+
 ## 1.1.3 - 2026-12-29
 
 ### Added

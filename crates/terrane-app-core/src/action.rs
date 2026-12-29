@@ -358,6 +358,12 @@ pub const ACTIONS: &[ActionInfo] = &[
         "Adds and connects the nodes that the selected node needs.",
     ),
     a(
+        "graph.failure",
+        crate::failure::TITLE,
+        G,
+        "Explain why the selected node has no result.",
+    ),
+    a(
         "graph.bypass",
         "Bypass",
         G,
@@ -512,6 +518,12 @@ pub const ACTIONS: &[ActionInfo] = &[
         "Graph hints",
         H,
         "Show tips and suggestions on the graph.",
+    ),
+    a(
+        "help.debug_mode",
+        "Debug mode",
+        H,
+        "Show times, memory and errors, and write a log file.",
     ),
     a(
         "help.tutorials",
@@ -919,6 +931,8 @@ pub enum Action {
     AddMissing,
     Tidy,
     AddFrame,
+    /// Open "Why it failed" at the card of the selected node.
+    WhyFailed,
     ToggleBypass,
     PinPreview,
     ViewNode(NodeId),
@@ -995,6 +1009,8 @@ pub enum Action {
     Shortcuts,
     /// Turn the graph hints on or off (pref `ui.graph_hints`).
     GraphHints,
+    /// Turn debug mode on or off (pref `ui.debug_mode`).
+    DebugMode,
     Welcome,
     /// Open the Tutorials window.
     Tutorials,
@@ -1080,6 +1096,7 @@ impl Action {
             AddMissing => "graph.add_missing",
             Tidy => "graph.tidy",
             AddFrame => "graph.add_frame",
+            WhyFailed => "graph.failure",
             ToggleBypass => "graph.bypass",
             PinPreview => "graph.pin",
             ViewNode(_) => "graph.view_node",
@@ -1134,6 +1151,7 @@ impl Action {
             NodeReference(_) => "help.node_reference",
             Shortcuts => "help.shortcuts",
             GraphHints => "help.graph_hints",
+            DebugMode => "help.debug_mode",
             Welcome => "help.welcome",
             Tutorials => "help.tutorials",
             StartLesson { .. } => "help.start_lesson",
@@ -1280,6 +1298,7 @@ impl Action {
             "graph.add_missing" => AddMissing,
             "graph.tidy" => Tidy,
             "graph.add_frame" => AddFrame,
+            "graph.failure" => WhyFailed,
             "graph.bypass" => ToggleBypass,
             "graph.pin" => PinPreview,
             "graph.view_node" => ViewNode(node("node")?),
@@ -1366,6 +1385,7 @@ impl Action {
             "help.node_reference" => NodeReference(opt_string("type_id")),
             "help.shortcuts" => Shortcuts,
             "help.graph_hints" => GraphHints,
+            "help.debug_mode" => DebugMode,
             "help.welcome" => Welcome,
             "help.tutorials" => Tutorials,
             "help.start_lesson" => StartLesson {

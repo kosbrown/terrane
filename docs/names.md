@@ -535,8 +535,10 @@ menu label in lower case with hyphens; its start is enough (`map:3d`). Action id
 ## Words for a failed node
 
 The user approved these words on 2026-12-27 ("Approve words and plan"). The texts are in
-`crates/terrane-app-core/src/failure.rs`. The card line, the pop-up and the action
-`graph.failure` come with the change of the node card.
+`crates/terrane-app-core/src/failure.rs`. The card line and the pop-up are in
+`crates/panels/terrane-panel-graph/src/canvas/why.rs`. The action `graph.failure` is also in the
+Graph menu, because the command palette lists the items of the menus. Probe key
+`/panels/graph/failure` (`node`, `rows`, `fix`).
 
 | Name | Where | Status |
 |---|---|---|
@@ -648,3 +650,30 @@ The user approved these words on 2026-12-28 ("Approve all for v1.1.3"). The rule
 
 New probe `/panels/graph/combine`: `bar` (`combine`, `replace` or null: the choice that is
 present under the card), `node` (the card that has the bar) and `label` (the lines at the pointer).
+
+## Debug mode
+
+The user approved these words with the plan of version 1.1.4. The texts are in
+`crates/panels/terrane-panel-shell/src/debug.rs` and `crates/terrane-app-core/src/debug/`.
+
+| Name | Where | Status |
+|---|---|---|
+| Debug mode; `help.debug_mode`; `ui.debug_mode` | Help menu item with a check mark, command palette; action id; pref | approved |
+| "Show times, memory and errors, and write a log file." | Help text of Debug mode | approved |
+| Debug; `debug` | Title of the window, button in the status bar; panel, pane and probe | approved |
+| "Open the Debug window." | Tooltip of the button in the status bar | approved |
+| Frame time: Last, Median, Slowest 10 % | Section and its rows | approved |
+| Slowest nodes: Last preview, "No node has run yet." | Section, its row, its text without data | approved |
+| Cache: Size, Entries, Hits, Misses, Removed | Section and its rows | approved |
+| Memory: Now, Highest, Limit for nodes | Section and its rows | approved |
+| GPU: Display adapter, Compute adapter, Driver, GPU memory, Jobs, Device losses | Section and its rows | approved |
+| Last errors, "No errors." | Section, its text without errors | approved |
+| Copy report, Save report..., Show log folder | Buttons | approved |
+| "The report has no file names, folders, user names or project names." | Line above the buttons | approved |
+| "Report copied.", "Saved <file>.", "Cannot save the report: <reason>", "Cannot write the log file: <reason>" | Toasts; the last one one time for each run | approved |
+| Save report, Text files, Save | Title, file type and button of the file dialog | approved |
+| "Turn debug mode on for this run."; `--debug`; `TERRANE_DEBUG=1` | Help of the flag; the flag; the variable | approved |
+| `<path>`, `<removed>` | In place of personal data in the log and the report | approved |
+| `terrane.log`, `terrane.1.log`, `crash.log`, `terrane-debug-report.txt` | File names | approved |
+
+Probe `/panels/debug`: `on`, `open`, `log_path_set`, `errors` (how many) and `slowest_node_type`.

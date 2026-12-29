@@ -108,7 +108,7 @@ fn sixty_cards_with_previews_stay_within_the_frame_budget() {
         frame(&ctx, &mut panel, &mut app, f, screen);
         waiting_ms.extend(panel.timer().last());
         f += 1;
-        let probe = panel.card_previews().probe();
+        let probe = panel.card_previews().probe(&app);
         let ready = probe["nodes"]
             .as_object()
             .is_some_and(|m| m.len() == CARDS && m.values().all(|v| v["ready"] == true));

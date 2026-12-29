@@ -52,6 +52,12 @@ fn port_reach(z: f32) -> f32 {
     PORT_HIT.max(port_radius(z) + RING_GAP + RING_W)
 }
 
+/// The ring around a port at `at` that can take a wire.
+pub(super) fn paint_ring(painter: &egui::Painter, t: &Tokens, at: egui::Pos2, z: f32) {
+    let ring = Stroke::new(RING_W, t.accent);
+    painter.circle_stroke(at, port_radius(z) + RING_GAP, ring);
+}
+
 /// A wire that is suggested, with the path that it would have.
 pub(super) struct Ghost {
     key: String,
@@ -420,14 +426,12 @@ impl GraphPanel {
         geo: &Geometry<'_>,
         ghosts: &[Ghost],
     ) {
-        let port = port_radius(self.view.zoom);
-        let ring = Stroke::new(RING_W, t.accent);
         for g in ghosts {
             for (p, side) in [(&g.from, Side::Out), (&g.to, Side::In)] {
                 if let Some(at) = self.port_screen(rect, geo, p, side)
                     && !self.is_covered(rect, geo, p.node, at)
                 {
-                    painter.circle_stroke(at, port + RING_GAP, ring);
+                    paint_ring(painter, t, at, self.view.zoom);
                 }
             }
         }
@@ -436,6 +440,7 @@ impl GraphPanel {
         if let Some(card) = other.filter(|_| hovered).and_then(|n| geo.rect_of(n)) {
             let r = self.view.rect_to_screen(rect, card).expand(3.0);
             let radius = CornerRadius::same(metrics::RADIUS_SURFACE + 3);
+            let ring = Stroke::new(RING_W, t.accent);
             painter.rect_stroke(r, radius, ring, StrokeKind::Outside);
         }
     }

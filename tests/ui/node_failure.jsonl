@@ -1,0 +1,84 @@
+# Why a node failed, on its card: the info line gives the reason in simple words, also in the picture
+# of the card, the tooltip has what, where, when and why, and the pop-up "Why it failed" beside the
+# card adds how to fix it with a button and Copy details. From the reason, the card menu and the
+# action graph.failure. Pointer and keyboard; dark and light. The reason goes when the node is
+# repaired. The same words in the properties: failure_reason.jsonl.
+# Fixture m2/N09: node 3 is an Import node; its file is set to one that does not exist.
+# Headless tier A: cargo test -p terrane-panel-graph --test graph_why.
+# Run: tests/ui/_harness/run.sh tests/ui/node_failure.jsonl (tiers A and B).
+{"caption": "Open the import fixture", "seconds": 2}
+{"action": "file.open_path", "args": {"path": "${fixtures}/m2/N09.terrane"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 8}}, "timeout": 30}
+{"wait": {"until": {"state": "/panels/welcome/open", "eq": false}}, "timeout": 10}
+{"wait": {"idle": true}, "timeout": 90}
+{"action": "view.maximize_graph"}
+{"wait": {"frames": 5}}
+{"click": {"label": "Frame All", "role": "button"}}
+{"wait": {"frames": 5}}
+{"assert": {"target": {"label": "Why it failed", "role": "button"}, "exists": false}}
+{"click": {"node": 3, "uv": [0.5, 0.12]}, "button": "secondary"}
+{"click": {"label": "Card preview", "role": "menu_item"}}
+{"wait": {"until": {"state": "/panels/graph/card_previews/nodes/3/ready", "eq": true}}, "timeout": 60}
+{"action": "graph.tidy"}
+{"wait": {"frames": 5}}
+{"click": {"label": "Frame All", "role": "button"}}
+{"wait": {"frames": 5}}
+{"caption": "The file of an import is not there: the card says so", "seconds": 2}
+{"action": "graph.set_param", "args": {"node": 3, "param": "file", "value": {"t": "FilePath", "v": "tests/fixtures/m2/N09-files/no-such-drawing.svg"}}}
+{"action": "graph.view_node", "args": {"node": 4}}
+{"action": "graph.select", "args": {"nodes": []}}
+{"wait": {"until": {"target": {"label": "Why it failed", "role": "button"}, "exists": true}}, "timeout": 60}
+{"wait": {"idle": true}, "timeout": 30}
+{"wait": {"until": {"state": "/panels/graph/card_previews/nodes/3/summary", "contains": "The file `"}}, "timeout": 30}
+{"wait": {"frames": 5}}
+{"screenshot": "cards_dark.png"}
+{"caption": "The tooltip has what, where, when and why", "seconds": 2}
+{"scroll": {"at": {"label": "Why it failed", "role": "button", "index": 0}, "delta": [0, 0]}, "comment": "only moves the pointer"}
+{"wait": {"seconds": 1}}
+{"screenshot": "tooltip_dark.png"}
+{"caption": "A click on the reason opens all answers", "seconds": 2}
+{"click": {"label": "Why it failed", "role": "button", "index": 0}}
+{"wait": {"until": {"state": "/panels/graph/failure/node", "eq": 3}}, "timeout": 5}
+{"assert": {"all": [{"state": "/selection/primary", "eq": 3}, {"state": "/panels/graph/failure/rows/What", "eq": "Drawing SVG has no result."}, {"state": "/panels/graph/failure/rows/Where", "eq": "Drawing SVG"}, {"state": "/panels/graph/failure/rows/When", "contains": "px preview"}, {"state": "/panels/graph/failure/rows/Why", "contains": "The file `"}, {"state": "/panels/graph/failure/rows/How to fix", "eq": "Make sure that the file exists and that you can open it."}, {"state": "/panels/graph/failure/fix", "eq": "Try again"}]}}
+{"wait": {"frames": 5}}
+{"screenshot": "popup_dark.png"}
+{"caption": "Keyboard: Tab to Copy details, Enter, then Escape", "seconds": 2}
+{"assert": {"target": {"label": "Try again", "role": "button"}, "focused": true}}
+{"key": "Tab"}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/toasts/0", "contains": "Details copied."}}, "timeout": 5}
+{"key": "Escape"}
+{"wait": {"until": {"state": "/panels/graph/failure", "eq": null}}, "timeout": 5}
+{"wait": {"frames": 3}}
+{"assert": {"state": "/selection/nodes", "eq": [3]}, "comment": "one Escape does one thing"}
+{"key": "Escape"}
+{"wait": {"until": {"state": "/selection/nodes", "eq": []}}, "timeout": 5}
+{"caption": "The node after it waits: the pop-up selects the node that failed first", "seconds": 2}
+{"action": "graph.select", "args": {"nodes": [4]}}
+{"action": "graph.failure"}
+{"wait": {"until": {"state": "/panels/graph/failure/fix", "eq": "Select Drawing SVG"}}, "timeout": 5}
+{"wait": {"frames": 5}}
+{"screenshot": "blocked_dark.png"}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/selection/primary", "eq": 3}}, "timeout": 5}
+{"assert": {"state": "/panels/graph/failure", "eq": null}}
+{"caption": "Light theme, from the card menu", "seconds": 2}
+{"action": "view.theme"}
+{"wait": {"seconds": 1}}
+{"click": {"node": 3, "uv": [0.5, 0.12]}, "button": "secondary"}
+{"wait": {"until": {"target": {"label": "Why it failed", "role": "menu_item"}, "exists": true}}, "timeout": 5}
+{"wait": {"frames": 5}}
+{"screenshot": "menu_light.png"}
+{"click": {"label": "Why it failed", "role": "menu_item"}}
+{"wait": {"until": {"state": "/panels/graph/failure/node", "eq": 3}}, "timeout": 5}
+{"wait": {"frames": 5}}
+{"screenshot": "popup_light.png"}
+{"caption": "Undo the file: the reason and the pop-up go", "seconds": 2}
+{"action": "edit.undo"}
+{"wait": {"until": {"state": "/panels/graph/failure", "eq": null}}, "timeout": 5}
+{"wait": {"until": {"target": {"label": "Why it failed", "role": "button"}, "exists": false}}, "timeout": 5}
+{"wait": {"until": {"state": "/panels/graph/card_previews/nodes/3/ready", "eq": true}}, "timeout": 60}
+{"wait": {"idle": true}, "timeout": 60}
+{"wait": {"frames": 5}}
+{"screenshot": "repaired_light.png"}
+{"action": "view.theme"}

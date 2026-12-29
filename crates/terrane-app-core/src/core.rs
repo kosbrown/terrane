@@ -365,6 +365,7 @@ impl AppCore {
 
     /// One frame of the whole app into the root `ui`.
     pub fn ui(&mut self, ui: &mut Ui, gpu: &GpuHandles) {
+        let start = self.app.debug.is_some().then(std::time::Instant::now);
         let ctx = ui.ctx().clone();
         HitRegistry::begin_pass(&ctx);
         self.begin_frame_a1(&ctx, gpu);
@@ -429,6 +430,10 @@ impl AppCore {
         self.ext.insert(ToastEvents(events));
         self.typing_last_frame = ctx.egui_wants_keyboard_input();
         self.text_field_last_frame = ctx.text_edit_focused();
+        if let Some(start) = start {
+            let ms = start.elapsed().as_secs_f64() * 1e3;
+            self.app.debug_frame(self.toasts.items(), gpu, ms);
+        }
     }
 
     /// The library (or its rail), the properties panel and the centre (viewport above the
