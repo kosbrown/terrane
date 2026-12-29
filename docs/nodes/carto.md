@@ -126,6 +126,8 @@ terrane eval project.terrane --action "<node label>:export_svg" --out DIR
 - Map Sheet is a "detail" node: thin lines and text do not average away when the resolution
   halves, so the resolution coherence rule does not apply to it.
 - A tile of a build equals the same pixels of the whole map, bit for bit.
+- For depth colors in a sea chart, connect Height and Fresh water of Water Bodies, not Water
+  surface and Water.
 
 <!-- guide-tips -->
 Tips:

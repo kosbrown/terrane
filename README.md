@@ -140,6 +140,7 @@ git push origin v1.1.0
 
 1. Start the app: `terrane-app` (or Terrane in the application menu after `./install.sh`).
 2. The **Welcome** sheet shows the templates. Double-click one, for example **Dune Field**.
+   Four map templates have a lesson of their own: **Help > Tutorials...**, group **Maps**.
 3. The graph is in the middle, the 3D view on the right. Click a node to see its parameters in the
    inspector; drag a slider and the view updates.
 4. Open the **Build** tab in the inspector, choose a profile (Draft 1K, Preview 4K, Final 8K, ...)

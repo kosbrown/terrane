@@ -25,6 +25,10 @@ All notable changes to Terrane are in this file. The format follows
   selected node needs, connects them and gives them good start values, in one undo step. A node
   that is in the graph is used before a new one is added. When two nodes are equally good for an
   input, the message names the input and you choose.
+- **Four map templates and four lessons:** Topographic Map, 3D Picture, Weather Map, and Life and
+  Civilization. The lesson card shows which nodes the map needs, which are optional and which it
+  does not need. "Try without it" takes an optional node out of the map, and "Use it again" brings
+  it back. The Node guide shows the part of a node in each type of map.
 
 ### Changed
 
@@ -36,6 +40,8 @@ All notable changes to Terrane are in this file. The format follows
   all node searches now give the same order.
 - **A new node comes into view with its suggestions.** The graph moves, if necessary, so that you
   see the new card and the buttons under it.
+- **The Tutorials window works better with the keyboard.** The first lesson has the focus when the
+  window opens, and one press of Up or Down moves one lesson. Before, it moved two.
 - An Output that you add after a color, a mask or points writes that input. Before, it wrote
   Height, which had no wire, and you had to set Write.
 - Water Tint no longer takes a height as its Water Depth when you add it after a height node. A
