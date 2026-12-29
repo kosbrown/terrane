@@ -1,10 +1,10 @@
 # Changelog
 
 All notable changes to Terrane are in this file. The format follows
-[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version numbers follow
-[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The version numbers follow the rule in
+[docs/dev/versions.md](docs/dev/versions.md).
 
-## Unreleased
+## 1.1.3 - 2026-12-29
 
 ### Added
 
