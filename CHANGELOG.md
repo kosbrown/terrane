@@ -6,6 +6,12 @@ All notable changes to Terrane are in this file. The format follows
 
 ## 1.1.5 - 2026-12-30
 
+### Changed
+
+- **The mouse help is no longer over the 3D view.** "Drag to orbit, Shift-drag to pan ..." is now in
+  the status bar at the bottom, beside "Tool: Navigate". When the bar is too narrow, the tooltip
+  of "Tool: Navigate" has it.
+
 ### Fixed
 
 - **Terrane no longer fills the memory of the computer.** The results that Terrane keeps could use

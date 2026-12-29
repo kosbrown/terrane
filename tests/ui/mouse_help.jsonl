@@ -1,0 +1,10 @@
+# The mouse help of the 3D view is in the status bar, not over the view.
+# Run: tests/ui/_harness/run.sh tests/ui/mouse_help.jsonl (tiers A and B).
+{"wait": {"until": {"label": "About Terrane", "role": "popover"}}, "timeout": 30}
+{"key": "Escape"}
+{"wait": {"frames": 5}}
+{"key": "Escape"}
+{"scroll": {"at": {"pane": "viewport", "uv": [0.5, 0.5]}, "delta": [0, 120]}}
+{"wait": {"frames": 10}}
+{"assert": {"target": {"label": "Drag to orbit \u00b7 Shift-drag to pan \u00b7 Scroll to zoom \u00b7 Double-click for a pivot"}, "exists": true}}
+{"screenshot": "mouse_help_dark.png"}
