@@ -11,16 +11,24 @@
 //! 3. else the same two without the last group, then with fewer chips;
 //! 4. else nothing: the card menu has all entries.
 //!
+//! The [`Line`] about what the node still needs is always the first group, and the last one that
+//! is left out.
+//!
 //! Each chip keeps a target of 44 pt (HIG) in both shapes.
 
+use std::sync::Arc;
+
 use egui::text::{LayoutJob, TextWrapping};
-use egui::{Align2, Color32, Pos2, Rect, RectAlign, Sense, Stroke, Ui, Vec2, pos2, vec2};
+use egui::{Align2, Color32, Galley, Pos2, Rect, RectAlign, Sense, Stroke, Ui, Vec2, pos2, vec2};
+use terrane_app_core::action::Tool;
 use terrane_app_core::wiring::{Group, Step, Suggestion};
 use terrane_ui_kit::fonts::TextRole;
+use terrane_ui_kit::hit::{HitEntry, HitRegistry, HitRole};
+use terrane_ui_kit::theme::controls::ButtonKind;
 use terrane_ui_kit::theme::tokens;
 use terrane_ui_kit::tokens::{Tokens, contrast_ratio, metrics, mix};
 
-use crate::hints::{CHIP_H, TARGET_H, button_at};
+use crate::hints::{CHIP_H, TARGET_H, button_at, paint_button};
 
 /// Space at the left and right end of the area, and between its parts.
 const GAP: f32 = 8.0;
@@ -28,6 +36,8 @@ const GAP: f32 = 8.0;
 const CHIP_PAD: f32 = 12.0;
 /// A longer chip text ends in an ellipsis; the tooltip has all of it.
 const MAX_TEXT_W: f32 = 220.0;
+/// The longest text of the [`Line`]; a tooltip has all of a longer one.
+const MAX_LINE_W: f32 = 400.0;
 /// The height of a caption in a column.
 const CAPTION_H: f32 = 24.0;
 /// The area keeps at least this much of its width under its card.
@@ -61,9 +71,37 @@ impl Shape {
     }
 }
 
+/// The line "Missing: Color, Water Depth." with its buttons, above the suggestions.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Line {
+    pub text: String,
+    pub buttons: Vec<LineButton>,
+}
+
+/// A button of the [`Line`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct LineButton {
+    pub label: String,
+    pub tip: Option<String>,
+    pub act: LineAct,
+}
+
+/// What a button of the [`Line`] does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LineAct {
+    /// Add and connect the missing nodes (`graph.add_missing`).
+    AddMissing,
+    /// Choose the file for this setting of the node.
+    ChooseFile(String),
+    /// Edit in the viewport with this tool.
+    Tool(Tool),
+}
+
 /// The widths of one group, screen points.
 #[derive(Clone, Debug, PartialEq)]
 pub struct GroupSize {
+    /// This is the [`Line`]: it is always there, and its text does not move the chips below it.
+    pub line: bool,
     /// The width of the caption; `None` for a group without one.
     pub caption: Option<f32>,
     /// The width of each chip.
@@ -88,12 +126,17 @@ pub struct Place {
 /// All forms for these groups, the best first.
 pub fn forms(groups: &[GroupSize]) -> Vec<Form> {
     let all: Vec<usize> = groups.iter().map(|g| g.chips.len()).collect();
-    let fewer_groups = (1..=all.len()).rev().map(|n| all[..n].to_vec());
-    let fewer_chips = (1..all.first().copied().unwrap_or(0))
-        .rev()
-        .map(|n| vec![n]);
+    let line = usize::from(groups.first().is_some_and(|g| g.line));
+    let fewer_groups = (line + 1..=all.len()).rev().map(|n| all[..n].to_vec());
+    let fewer_chips = (1..all.get(line).copied().unwrap_or(0)).rev().map(|n| {
+        let mut chips = all[..line].to_vec();
+        chips.push(n);
+        chips
+    });
+    let only_line = (line > 0).then(|| all[..line].to_vec());
     fewer_groups
         .chain(fewer_chips)
+        .chain(only_line)
         .flat_map(|chips| {
             [Shape::Row, Shape::Column].map(|shape| Form {
                 shape,
@@ -105,8 +148,16 @@ pub fn forms(groups: &[GroupSize]) -> Vec<Form> {
 
 /// The width of the captions of a row: all chips start at the same place.
 fn caption_w(groups: &[GroupSize]) -> f32 {
-    let widest = groups.iter().filter_map(|g| g.caption).reduce(f32::max);
-    widest.map_or(0.0, |w| w + GAP)
+    let captions = groups.iter().filter(|g| !g.line).filter_map(|g| g.caption);
+    captions.reduce(f32::max).map_or(0.0, |w| w + GAP)
+}
+
+/// Where the chips of group `g` start in a row.
+fn chips_x(g: &GroupSize, shown: &[GroupSize]) -> f32 {
+    match g.line {
+        true => g.caption.map_or(0.0, |w| w + GAP),
+        false => caption_w(shown),
+    }
 }
 
 /// The size of `form` under a card that is `card_w` wide on the screen.
@@ -121,14 +172,15 @@ pub fn size(form: &Form, groups: &[GroupSize], card_w: f32) -> Vec2 {
     };
     match form.shape {
         Shape::Row => {
-            let widest = chips()
-                .into_iter()
-                .map(|c| c.iter().sum::<f32>() + GAP * (c.len() - 1) as f32)
-                .fold(0.0, f32::max);
-            vec2(
-                GAP + caption_w(shown) + widest + GAP,
-                TARGET_H * shown.len() as f32,
-            )
+            let width = |(g, c): (&GroupSize, &[f32])| {
+                if c.is_empty() {
+                    return g.caption.unwrap_or(0.0);
+                }
+                chips_x(g, shown) + c.iter().sum::<f32>() + GAP * c.len().saturating_sub(1) as f32
+            };
+            let rows = shown.iter().zip(chips());
+            let widest = rows.map(width).fold(0.0, f32::max);
+            vec2(GAP + widest + GAP, TARGET_H * shown.len() as f32)
         }
         Shape::Column => {
             let widest = chips()
@@ -217,7 +269,7 @@ fn parts(place: &Place, groups: &[GroupSize]) -> Parts {
                 if group.caption.is_some() {
                     captions.push((g, pos2(left, y + TARGET_H / 2.0)));
                 }
-                let mut x = left + caption_w(shown);
+                let mut x = left + chips_x(group, shown);
                 for (i, w) in group.chips[..*n].iter().enumerate() {
                     let chip = Rect::from_min_size(pos2(x, y), vec2(*w, TARGET_H));
                     chips.push((g, i, chip));
@@ -244,10 +296,19 @@ fn parts(place: &Place, groups: &[GroupSize]) -> Parts {
 }
 
 /// The text of a chip, with an ellipsis when it is too long.
-fn chip_text(ui: &Ui, text: &str, color: Color32) -> std::sync::Arc<egui::Galley> {
-    let mut job = LayoutJob::simple_singleline(text.to_string(), TextRole::Button.font(), color);
+fn chip_text(ui: &Ui, text: &str, color: Color32) -> Arc<Galley> {
+    one_line(ui, text, TextRole::Button, color, MAX_TEXT_W)
+}
+
+/// The text of the [`Line`].
+fn line_text(ui: &Ui, text: &str, color: Color32) -> Arc<Galley> {
+    one_line(ui, text, TextRole::Label, color, MAX_LINE_W)
+}
+
+fn one_line(ui: &Ui, text: &str, role: TextRole, color: Color32, max_width: f32) -> Arc<Galley> {
+    let mut job = LayoutJob::simple_singleline(text.to_string(), role.font(), color);
     job.wrap = TextWrapping {
-        max_width: MAX_TEXT_W,
+        max_width,
         max_rows: 1,
         break_anywhere: true,
         overflow_character: Some('\u{2026}'),
@@ -255,8 +316,8 @@ fn chip_text(ui: &Ui, text: &str, color: Color32) -> std::sync::Arc<egui::Galley
     ui.painter().layout_job(job)
 }
 
-/// The widths of `groups` in the fonts of `ui`.
-pub fn measure(ui: &Ui, groups: &[Group]) -> Vec<GroupSize> {
+/// The widths of the `line` and of `groups` in the fonts of `ui`.
+pub fn measure(ui: &Ui, line: Option<&Line>, groups: &[Group]) -> Vec<GroupSize> {
     let caption = |text: &str| {
         let font = TextRole::Caption.font();
         let g = ui
@@ -264,17 +325,21 @@ pub fn measure(ui: &Ui, groups: &[Group]) -> Vec<GroupSize> {
             .layout_no_wrap(text.to_string(), font, Color32::WHITE);
         g.size().x.ceil()
     };
-    let chip = |s: &Suggestion| {
-        let w = chip_text(ui, &s.text, Color32::WHITE).size().x.ceil();
+    let chip = |text: &str| {
+        let w = chip_text(ui, text, Color32::WHITE).size().x.ceil();
         (w + 2.0 * CHIP_PAD).max(TARGET_H)
     };
-    groups
-        .iter()
-        .map(|g| GroupSize {
-            caption: g.kind.caption().map(caption),
-            chips: g.entries.iter().map(chip).collect(),
-        })
-        .collect()
+    let line = line.map(|l| GroupSize {
+        line: true,
+        caption: Some(line_text(ui, &l.text, Color32::WHITE).size().x.ceil()),
+        chips: l.buttons.iter().map(|b| chip(&b.label)).collect(),
+    });
+    let groups = groups.iter().map(|g| GroupSize {
+        line: false,
+        caption: g.kind.caption().map(caption),
+        chips: g.entries.iter().map(|s| chip(&s.text)).collect(),
+    });
+    line.into_iter().chain(groups).collect()
 }
 
 /// What the user did with the chips in a frame.
@@ -283,6 +348,10 @@ pub struct Picked {
     pub clicked: Option<Suggestion>,
     /// The chip under the pointer, else the one with the keyboard focus.
     pub hovered: Option<Suggestion>,
+    /// The button of the [`Line`] that was clicked.
+    pub pressed: Option<LineAct>,
+    /// The pointer or the keyboard focus is on the button that adds the missing nodes.
+    pub on_add: bool,
 }
 
 /// The layer of the area.
@@ -306,9 +375,15 @@ pub fn ghost_color(t: &Tokens, kind: Color32, strength: f32) -> Color32 {
         .unwrap_or(t.text)
 }
 
-/// Draw the chips of `groups` at `place`. Each chip is a button in the Tab order with the name of
+/// Draw the `line` and the chips of `groups` at `place`. Each chip is a button in the Tab order with the name of
 /// its suggestion ([`Suggestion::name`]).
-pub fn show(ui: &Ui, place: &Place, sizes: &[GroupSize], groups: &[Group]) -> Picked {
+pub fn show(
+    ui: &Ui,
+    place: &Place,
+    sizes: &[GroupSize],
+    line: Option<&Line>,
+    groups: &[Group],
+) -> Picked {
     let t = tokens(ui.ctx());
     let mut picked = Picked::default();
     let mut focused = None;
@@ -328,7 +403,13 @@ pub fn show(ui: &Ui, place: &Place, sizes: &[GroupSize], groups: &[Group]) -> Pi
                 egui::StrokeKind::Inside,
             );
             let parts = parts(place, sizes);
+            let first = usize::from(line.is_some());
             for (g, at) in parts.captions {
+                if let Some(l) = line.filter(|_| g == 0) {
+                    paint_line(ui, place, l, at, &t);
+                    continue;
+                }
+                let g = g - first;
                 ui.painter().text(
                     at,
                     Align2::LEFT_CENTER,
@@ -338,6 +419,11 @@ pub fn show(ui: &Ui, place: &Place, sizes: &[GroupSize], groups: &[Group]) -> Pi
                 );
             }
             for (g, i, rect) in parts.chips {
+                if let Some(l) = line.filter(|_| g == 0) {
+                    line_button(ui, place, &l.buttons[i], rect, &t, &mut picked);
+                    continue;
+                }
+                let g = g - first;
                 let s = &groups[g].entries[i];
                 let resp = ui.interact(rect, ui.scope_id().with(s.key()), Sense::click());
                 let text = chip_text(ui, &s.text, t.text);
@@ -360,6 +446,53 @@ pub fn show(ui: &Ui, place: &Place, sizes: &[GroupSize], groups: &[Group]) -> Pi
         });
     picked.hovered = picked.hovered.or(focused);
     picked
+}
+
+/// The text of the line: a label for the screen reader and for scripts too.
+fn paint_line(ui: &Ui, place: &Place, line: &Line, at: Pos2, t: &Tokens) {
+    let text = line_text(ui, &line.text, t.text);
+    let cut = text.elided;
+    let rect = Align2::LEFT_CENTER.anchor_size(at, text.size());
+    ui.painter().galley(rect.min, text, t.text);
+    let resp = ui.interact(rect, ui.scope_id().with("missing"), Sense::hover());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &line.text));
+    HitRegistry::register(
+        ui.ctx(),
+        HitEntry::from_response(line.text.clone(), HitRole::Label, &resp)
+            .with_pane(crate::canvas::PANE),
+    );
+    if cut {
+        tooltip(place, &resp, &line.text);
+    }
+}
+
+fn line_button(
+    ui: &Ui,
+    place: &Place,
+    button: &LineButton,
+    rect: Rect,
+    t: &Tokens,
+    picked: &mut Picked,
+) {
+    let id = ui.scope_id().with(("missing", &button.label));
+    let resp = ui.interact(rect, id, Sense::click());
+    let add = button.act == LineAct::AddMissing;
+    // the one main action of the area
+    let (kind, color, value) = match add {
+        true => (ButtonKind::Primary, t.on_accent, "add_missing"),
+        false => (ButtonKind::Secondary, t.text, "content"),
+    };
+    let text = chip_text(ui, &button.label, color);
+    paint_button(ui, &resp, text, &button.label, value, kind, CHIP_H);
+    if resp.clicked() {
+        picked.pressed = Some(button.act.clone());
+    }
+    if add && (resp.hovered() || resp.has_focus()) {
+        picked.on_add = true;
+    }
+    if let Some(tip) = &button.tip {
+        tooltip(place, &resp, tip);
+    }
 }
 
 /// The tooltip of a chip, beside the area: below a row and at the right of a column. Right under
@@ -449,6 +582,7 @@ mod tests {
 
     fn group(caption: bool, chips: &[f32]) -> GroupSize {
         GroupSize {
+            line: false,
             caption: caption.then_some(60.0),
             chips: chips.to_vec(),
         }
@@ -509,6 +643,36 @@ mod tests {
         // a row of two chips is short enough to go between the cards
         assert_eq!(low(200.0), Some(vec![2]));
         assert_eq!(low(190.0), None);
+    }
+
+    #[test]
+    fn the_line_is_the_last_thing_that_is_left_out() {
+        let line = GroupSize {
+            line: true,
+            caption: Some(180.0),
+            chips: vec![130.0],
+        };
+        let sizes: Vec<GroupSize> = std::iter::once(line).chain(groups()).collect();
+        let c = card(300.0, 50.0);
+        let low = |h: f32| {
+            let canvas = Rect::from_min_size(Pos2::ZERO, vec2(800.0, h));
+            place(&sizes, canvas, c, &[]).map(|p| (p.form.chips, p.rect.width()))
+        };
+        // the long text of the line does not push the chips to the right
+        let without = place(&groups(), CANVAS, c, &[]).map(|p| p.rect.width());
+        assert_eq!(low(500.0).map(|p| p.1), without);
+        assert_eq!(low(500.0).map(|p| p.0), Some(vec![1, 3, 2]));
+        assert_eq!(low(240.0).map(|p| p.0), Some(vec![1, 3]));
+        assert_eq!(low(195.0).map(|p| p.0), Some(vec![1]));
+        assert_eq!(low(190.0), None);
+        // a node that only the user can complete has a line without a button
+        let text = GroupSize {
+            line: true,
+            caption: Some(100.0),
+            chips: Vec::new(),
+        };
+        let p = place(&[text], CANVAS, c, &[]).expect("a place");
+        assert_eq!(p.rect.size(), vec2(116.0, TARGET_H));
     }
 
     #[test]

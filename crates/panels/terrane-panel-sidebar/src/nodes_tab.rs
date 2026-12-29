@@ -18,6 +18,7 @@ use terrane_app_core::action::Action;
 use terrane_app_core::guide::pages::guide_label;
 use terrane_app_core::panel::AppCtx;
 use terrane_app_core::state::AppState;
+use terrane_app_core::wiring::AddRules;
 use terrane_core::registry::Registry;
 use terrane_ui_kit::fonts::TextRole;
 use terrane_ui_kit::hit::{HitRegistry, HitRole};
@@ -114,14 +115,15 @@ pub fn insert(app: &mut AppState, type_id: &str, pos: Option<[f32; 2]>) -> bool 
         );
         return false;
     };
+    // a lesson shows how to connect the other inputs
+    let rules = (!app.ui.lesson_running).then(|| AddRules::of(app));
     let plan = library::plan_insert(
         &app.doc.project.graph,
         &reg,
         spec,
         app.selection.primary(),
         pos,
-        // a lesson shows how to connect the other inputs
-        !app.ui.lesson_running,
+        rules.as_ref(),
     );
     if let Some(text) = plan.message {
         app.toast(Status::Info, text);
@@ -130,7 +132,7 @@ pub fn insert(app: &mut AppState, type_id: &str, pos: Option<[f32; 2]>) -> bool 
     app.queue(Action::Apply(plan.tx));
     app.queue(Action::Select(vec![plan.id]));
     // the new card (tall with its preview) pans into the graph's view
-    app.ui.graph_reveal = Some(plan.id);
+    app.ui.reveal_nodes(plan.id, plan.added);
     let mut prefs = app.prefs.clone();
     prefs.push_recent_node(type_id);
     app.queue(Action::SetPrefs(Box::new(prefs)));
@@ -140,12 +142,14 @@ pub fn insert(app: &mut AppState, type_id: &str, pos: Option<[f32; 2]>) -> bool 
 /// Insert `preset`'s chain after the selected node (one undo step) and select its last node.
 pub fn insert_preset(app: &mut AppState, preset: &NodePreset, pos: Option<[f32; 2]>) -> bool {
     let reg = app.registry().clone();
+    let rules = (!app.ui.lesson_running).then(|| AddRules::of(app));
     let plan = match library::plan_preset(
         &app.doc.project.graph,
         &reg,
         preset,
         app.selection.primary(),
         pos,
+        rules.as_ref(),
     ) {
         Ok(p) => p,
         Err(e) => {
@@ -153,11 +157,14 @@ pub fn insert_preset(app: &mut AppState, preset: &NodePreset, pos: Option<[f32; 
             return false;
         }
     };
+    if let Some(text) = plan.message {
+        app.toast(Status::Info, text);
+    }
     app.history.seal();
     app.queue(Action::Apply(plan.tx));
     app.queue(Action::Select(vec![plan.id]));
     // the last node of the chain pans into the graph's view, as a single node does
-    app.ui.graph_reveal = Some(plan.id);
+    app.ui.reveal_nodes(plan.id, plan.added);
     true
 }
 

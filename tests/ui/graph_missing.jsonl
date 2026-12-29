@@ -1,0 +1,116 @@
+# The line "Missing: ..." under the selected card: the button, the outlines of the new cards while
+# the pointer is on it, Ask / Always / Never in Settings > Appearance, what only the user can give,
+# and a new node in a narrow graph. Dark and light.
+# The rules: crates/terrane-app-core/src/wiring/missing.rs. Drawing: canvas/missing.rs of the
+# graph panel. Headless tier A: cargo test -p terrane-panel-graph --test graph_missing.
+# Run: tests/ui/_harness/run.sh tests/ui/graph_missing.jsonl (tiers A and B).
+{"action": "file.open_path", "args": {"path": "${fixtures}/trial-landscape.terrane"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 10}}, "timeout": 30}
+{"wait": {"until": {"state": "/panels/welcome/open", "eq": false}}, "timeout": 10}
+{"action": "file.new"}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 0}}, "timeout": 10}
+{"action": "view.maximize_graph"}
+{"wait": {"frames": 5}}
+{"caption": "A new Water Tint says what it needs", "seconds": 2}
+{"action": "graph.insert", "args": {"type_id": "color.water_tint", "pos": [960.0, 320.0]}}
+{"wait": {"until": {"state": "/panels/graph/hints/missing", "eq": "Missing: Color, Water Depth."}}, "timeout": 5}
+{"assert": {"state": "/panels/graph/hints/missing_buttons", "eq": ["Add 3 missing nodes"]}}
+{"wait": {"seconds": 1}}
+{"screenshot": "missing_dark.png"}
+{"caption": "The pointer on the button shows the new cards and wires", "seconds": 2}
+{"scroll": {"at": {"label": "Add 3 missing nodes", "role": "button"}, "delta": [0, 0]}, "comment": "only moves the pointer"}
+{"wait": {"until": {"state": "/panels/graph/hints/ghosts", "contains": "missing:water_depth"}}, "timeout": 5}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 1}, {"state": "/history/len", "eq": 1}]}}
+{"wait": {"seconds": 1}}
+{"screenshot": "missing_hover_dark.png"}
+{"action": "view.theme"}
+{"wait": {"seconds": 1}}
+{"screenshot": "missing_hover_light.png"}
+{"caption": "One click adds and connects them", "seconds": 2}
+{"click": {"label": "Add 3 missing nodes", "role": "button"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 4}}, "timeout": 5}
+{"assert": {"all": [{"state": "/doc/edges", "eq": 6}, {"state": "/history/undo_label", "eq": "Add missing nodes"}, {"state": "/history/len", "eq": 2}, {"state": "/selection/nodes", "eq": [0]}]}}
+{"wait": {"idle": true}, "timeout": 120}
+{"assert": {"state": "/panels/graph/hints/missing", "eq": null}}
+{"screenshot": "missing_added_light.png"}
+{"action": "view.theme"}
+{"caption": "One undo takes them away, and the line is back", "seconds": 2}
+{"key": "Ctrl+Z"}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 1}}, "timeout": 5}
+{"wait": {"until": {"state": "/panels/graph/hints/missing", "eq": "Missing: Color, Water Depth."}}, "timeout": 5}
+{"caption": "Settings: Always", "seconds": 2}
+{"key": "Ctrl+,"}
+{"wait": {"until": {"state": "/panels/settings/open", "eq": true}}, "timeout": 5}
+{"assert": {"state": "/panels/settings/add_missing", "eq": "Ask"}}
+{"click": {"label": "Always", "role": "segment", "pane": "settings"}}
+{"wait": {"until": {"state": "/panels/settings/add_missing", "eq": "Always"}}, "timeout": 5}
+{"wait": {"frames": 3}}
+{"screenshot": "missing_settings_dark.png"}
+{"key": "Escape"}
+{"wait": {"until": {"state": "/panels/settings/open", "eq": false}}, "timeout": 5}
+# the ids of the nodes go on after an undo
+{"caption": "A new node after a Landform comes with all that it needs", "seconds": 2}
+{"key": "Ctrl+Z"}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 0}}, "timeout": 5}
+{"action": "graph.insert", "args": {"type_id": "landform.landform", "pos": [0.0, 0.0]}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 1}}, "timeout": 5}
+{"click": {"node": 4, "uv": [0.5, 0.06]}}
+{"wait": {"until": {"state": "/selection/nodes", "eq": [4]}}, "timeout": 5}
+{"key": "Tab"}
+{"wait": {"until": {"state": "/panels/graph/quick_add", "eq": ""}}, "timeout": 5}
+{"type": "Water Tint"}
+{"wait": {"frames": 2}}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 4}}, "timeout": 5}
+{"assert": {"all": [{"state": "/history/undo_label", "eq": "Add Water Tint and missing nodes"}, {"state": "/history/len", "eq": 2}, {"state": "/selection/nodes", "eq": [5]}]}}
+{"wait": {"idle": true}, "timeout": 120}
+{"screenshot": "missing_always_dark.png"}
+{"caption": "Settings: Never", "seconds": 2}
+{"key": "Ctrl+,"}
+{"wait": {"until": {"state": "/panels/settings/open", "eq": true}}, "timeout": 5}
+{"click": {"label": "Never", "role": "segment", "pane": "settings"}}
+{"wait": {"until": {"state": "/panels/settings/add_missing", "eq": "Never"}}, "timeout": 5}
+{"key": "Escape"}
+{"wait": {"until": {"state": "/panels/settings/open", "eq": false}}, "timeout": 5}
+{"key": "Ctrl+Z"}
+{"key": "Ctrl+Z"}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 0}}, "timeout": 5}
+{"action": "graph.insert", "args": {"type_id": "color.water_tint", "pos": [0.0, 0.0]}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 1}}, "timeout": 5}
+{"wait": {"frames": 5}}
+{"assert": {"state": "/panels/graph/hints/missing", "eq": null}}
+{"caption": "The menu of the card has the command", "seconds": 2}
+{"click": {"node": 8, "uv": [0.5, 0.06]}, "button": "right"}
+{"wait": {"frames": 5}}
+{"screenshot": "missing_menu_dark.png"}
+{"click": {"label": "Add missing nodes", "role": "menu_item"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 4}}, "timeout": 5}
+{"caption": "Settings: Ask again", "seconds": 2}
+{"key": "Ctrl+,"}
+{"wait": {"until": {"state": "/panels/settings/open", "eq": true}}, "timeout": 5}
+{"click": {"label": "Ask", "role": "segment", "pane": "settings"}}
+{"wait": {"until": {"state": "/panels/settings/add_missing", "eq": "Ask"}}, "timeout": 5}
+{"key": "Escape"}
+{"wait": {"until": {"state": "/panels/settings/open", "eq": false}}, "timeout": 5}
+{"caption": "A Road Network needs towns, which only you can give", "seconds": 2}
+{"key": "Ctrl+Z"}
+{"key": "Ctrl+Z"}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 0}}, "timeout": 5}
+{"action": "graph.insert", "args": {"type_id": "route.road_network", "pos": [0.0, 0.0]}}
+{"wait": {"until": {"state": "/panels/graph/hints/missing", "eq": "Missing: Towns."}}, "timeout": 5}
+{"assert": {"state": "/panels/graph/hints/missing_buttons", "eq": ["Edit in viewport"]}}
+{"wait": {"seconds": 1}}
+{"screenshot": "missing_towns_dark.png"}
+{"caption": "The button opens the path tool in the 3D view", "seconds": 2}
+{"click": {"label": "Edit in viewport", "role": "button", "pane": "editor"}}
+{"wait": {"until": {"state": "/ui/tool", "eq": "path"}}, "timeout": 5}
+{"wait": {"seconds": 1}}
+{"screenshot": "missing_towns_tool_dark.png"}
+{"action": "view.maximize_graph"}
+{"caption": "An Import needs a file", "seconds": 2}
+{"action": "graph.insert", "args": {"type_id": "import.import", "pos": [0.0, 600.0]}}
+{"wait": {"until": {"state": "/panels/graph/hints/missing", "eq": "Missing: File."}}, "timeout": 5}
+{"action": "view.theme"}
+{"wait": {"seconds": 1}}
+{"screenshot": "missing_file_light.png"}
+{"action": "view.theme"}

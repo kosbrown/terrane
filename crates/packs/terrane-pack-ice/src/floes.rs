@@ -12,7 +12,7 @@
 //! in the gaps and open water the input height stays.
 
 use crate::common::{field_of, flag, input, mask_on, mask_set, metres, number};
-use terrane_core::ctx::EvalCtx;
+use terrane_core::ctx::{EvalCtx, NO_SEA_NOTICE};
 use terrane_core::data::PortKind;
 use terrane_core::error::NodeError;
 use terrane_core::field::{FieldKind, Unit};
@@ -264,6 +264,7 @@ fn eval_impl(ctx: &mut EvalCtx) -> Result<(), NodeError> {
             hin.region
         )));
     }
+    let is_dry = ctx.p().bool("use_sea_level")? && ctx.has_no_sea(hin.data());
     let area = ctx.field("area").map(|f| mask_on(Some(f), r, 1.0));
     let w = r.w as usize;
     let [ix, iy] = r.world_px();
@@ -305,6 +306,9 @@ fn eval_impl(ctx: &mut EvalCtx) -> Result<(), NodeError> {
         (h, m, d, id)
     });
     ctx.cancelled()?;
+    if is_dry {
+        ctx.warn(NO_SEA_NOTICE.into());
+    }
     let n = r.pixel_count() as usize;
     let (mut h, mut m, mut d, mut id) = (
         Vec::with_capacity(n),

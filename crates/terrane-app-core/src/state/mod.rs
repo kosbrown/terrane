@@ -125,6 +125,9 @@ pub struct UiState {
     /// tutorial asks for it when the node of a step is not on screen; `graph.insert` asks for
     /// it for the node it adds.
     pub graph_reveal: Option<NodeId>,
+    /// Nodes that were added together with [`UiState::graph_reveal`]: they come into view too
+    /// when there is room for all of them ([`UiState::reveal_nodes`]).
+    pub graph_reveal_with: Vec<NodeId>,
     /// The work layout: sizes, the library rail, the graph, maximize, mini map. With
     /// `sidebar_visible` and `inspector_visible` it is saved as `ui.layout` in the prefs.
     pub layout: PanelLayout,
@@ -158,6 +161,7 @@ impl Default for UiState {
             confirm: None,
             file_request: None,
             graph_reveal: None,
+            graph_reveal_with: Vec::new(),
             layout: PanelLayout::default(),
             preview_limit: None,
             graph_ports: Vec::new(),
@@ -167,6 +171,12 @@ impl Default for UiState {
 }
 
 impl UiState {
+    /// Ask the graph to show `node`, and the nodes `with` that came with it.
+    pub fn reveal_nodes(&mut self, node: NodeId, with: Vec<NodeId>) {
+        self.graph_reveal = Some(node);
+        self.graph_reveal_with = with;
+    }
+
     /// The focused pane's name.
     pub fn pane_name(&self) -> &'static str {
         PANES[self.pane % PANES.len()]

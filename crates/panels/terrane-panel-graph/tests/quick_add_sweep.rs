@@ -31,10 +31,12 @@
 use std::collections::BTreeMap;
 
 use terrane_app_core::guide::chains::Chains;
+use terrane_app_core::wiring::AddRules;
 use terrane_core::data::{Connect, PortKind};
 use terrane_core::graph::{
     Edge, GraphDoc, GraphIssue, GraphOp, GraphPatch, NodeDoc, NodeId, PortRef, links,
 };
+use terrane_core::project::format::Project;
 use terrane_core::registry::Registry;
 use terrane_core::spec::NodeSpec;
 use terrane_panel_graph::model::{self, PortInfo, Side};
@@ -46,6 +48,11 @@ use terrane_panel_graph::quick_add;
 const MIN_SHIPPING_NODES: usize = 84;
 /// Id of the node the wire is dragged from, in a graph that holds only that node.
 const SOURCE_ID: NodeId = NodeId(1);
+/// The rules without added nodes: these tests are about the wires.
+fn wires_only() -> AddRules {
+    AddRules::wires_only(Project::new("Test").world.rect)
+}
+
 /// Canvas position of the dropped wire's end (any free spot; snapped by `plan_add`).
 const DROP_POS: [f32; 2] = [400.0, 160.0];
 
@@ -576,7 +583,8 @@ fn wires_away(g: &GraphDoc, id: NodeId, start: &[NodeId]) -> BTreeMap<NodeId, us
 /// from the chains table, else one with the same label; the nearest; of two as near the one that
 /// is after the other. `None` when none or more than one is left. The mask of a blend (an input
 /// that follows another one in the chains table) has a clear source only in the node that feeds
-/// that other input, and only when the table has the pair.
+/// that other input, and only when the table has the pair. The ground that another input reads
+/// already, before or after a change, is no source for a second height or number.
 fn clear_source(
     reg: &Registry,
     g: &GraphDoc,
@@ -603,6 +611,20 @@ fn clear_source(
         }
         None => None,
     };
+    let is_ground = |p: &PortRef| {
+        reg.spec(&g.nodes[&p.node].type_id)
+            .and_then(|s| s.output(&p.port))
+            .is_some_and(|o| o.kind == PortKind::Height && names_match(o.label, "Height"))
+    };
+    let above = |a: NodeId, b: NodeId| a == b || wires_away(g, a, &[]).contains_key(&b);
+    let read_already = |n: NodeId| {
+        matches!(input.kind, PortKind::Height | PortKind::Scalar)
+            && g.edges.iter().any(|e| {
+                (e.to.node == id && e.to.port != port)
+                    && is_ground(&e.from)
+                    && (above(e.from.node, n) || above(n, e.from.node))
+            })
+    };
     // (how well it fits, wires away, output)
     let mut found: Vec<(u8, usize, PortRef)> = Vec::new();
     for (n, d) in away.iter().filter(|(n, _)| leader.is_none_or(|l| l == **n)) {
@@ -620,6 +642,9 @@ fn clear_source(
                 continue;
             }
             let ground = o.kind == PortKind::Height && names_match(o.label, "Height");
+            if ground && read_already(*n) {
+                continue;
+            }
             let fit = if reads_ground && ground {
                 0
             } else if table(from.type_id, o.id) {
@@ -787,7 +812,7 @@ fn the_other_inputs_of_every_node_get_safe_wires() {
                 continue;
             };
             let first = plan.ops.len();
-            ops::connect_inputs(&g, &reg, &mut plan, &start);
+            ops::connect_inputs(&g, &reg, &mut plan, &start, &wires_only());
             adds += 1;
             wires += plan.ops.len() - first;
             let mut found = check_extra_wires(&reg, &g, first, &plan);
@@ -811,7 +836,7 @@ fn a_planted_wire_to_a_control_fails_the_check() {
     let mut plan = ops::plan_add(&g, &reg, "erosion.hydraulic_erosion", DROP_POS, &after)
         .expect("Hydraulic Erosion after Thermal Erosion");
     let first = plan.ops.len();
-    ops::connect_inputs(&g, &reg, &mut plan, &[NodeId(2)]);
+    ops::connect_inputs(&g, &reg, &mut plan, &[NodeId(2)], &wires_only());
     assert_eq!(plan.ops.len(), first, "every other input is a control");
     plan.ops.push(GraphOp::Connect(Edge {
         from: PortRef::new(NodeId(9), "hardness"),
@@ -864,7 +889,7 @@ fn a_planted_open_input_with_a_clear_source_fails_the_check() {
         slot: 0,
     }));
     assert_eq!(check_required(&reg, &g, first, &wrong, &start).len(), 1);
-    ops::connect_inputs(&g, &reg, &mut plan, &start);
+    ops::connect_inputs(&g, &reg, &mut plan, &start, &wires_only());
     assert_eq!(
         check_required(&reg, &g, first, &plan, &start),
         Vec::<String>::new()

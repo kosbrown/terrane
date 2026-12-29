@@ -358,6 +358,11 @@ The first line stays when hints are off (it is what the tooltip says today, in f
 > or fewer groups and chips. Each node type has a next step (the defaults of the chains table).
 > Dotted wires show the "Connect" suggestions. While a lesson runs, only "Add next:" shows, as
 > written below.
+>
+> The first line of the area can be "Missing: <inputs>." with a button that adds the missing
+> nodes (`canvas/missing.rs`). It belongs to Settings > Appearance > Add missing nodes, not to
+> the hints, and it is the last thing that the area leaves out. While the graph has no Output,
+> the last "Add next" chip is Output.
 
 When hints are on, one node is selected, its first output has no wire, and the chains table has
 entries for that output, a row of chips is drawn under its card: "Add next:" then up to 3 chips

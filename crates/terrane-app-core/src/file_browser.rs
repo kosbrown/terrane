@@ -269,6 +269,27 @@ impl FileBrowser {
         Self::new(BrowserMode::Open, dir, "Open")
     }
 
+    /// Choose the file of a node setting that takes `filters` (`*.png`): in the folder of the
+    /// `current` file, else in the folder of the document, else at home.
+    pub fn for_setting(filters: &[String], current: &str, document: Option<&Path>) -> Self {
+        let folder = |p: &Path| p.parent().filter(|d| d.is_dir()).map(PathBuf::from);
+        let start = folder(Path::new(current))
+            .or_else(|| document.and_then(folder))
+            .or_else(home_dir)
+            .unwrap_or_else(|| PathBuf::from("/"));
+        let exts: Vec<&str> = filters
+            .iter()
+            .map(|f| f.trim_start_matches("*.").trim_start_matches('.'))
+            .filter(|f| !f.is_empty())
+            .collect();
+        let browser = Self::open_file(start).with_title("Choose file");
+        if exts.is_empty() {
+            browser
+        } else {
+            browser.with_filter(FileFilter::new("Supported files", &exts))
+        }
+    }
+
     /// Choose a file name to write, starting in `dir` with `name` in the name field.
     pub fn save_file(dir: impl Into<PathBuf>, name: impl Into<String>) -> Self {
         let mut b = Self::new(BrowserMode::Save, dir, "Save");

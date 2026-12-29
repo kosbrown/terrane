@@ -20,7 +20,7 @@
 {"click": {"label": "Add Landform", "role": "button"}}
 {"wait": {"until": {"state": "/doc/nodes", "eq": 1}}, "timeout": 5}
 {"assert": {"all": [{"state": "/doc/types/0", "eq": "landform.landform"}, {"state": "/history/undo_label", "eq": "Add Landform"}, {"state": "/selection/nodes", "eq": [0]}]}}
-{"wait": {"until": {"state": "/panels/graph/hints/chips", "eq": ["erosion.hydraulic_erosion", "basic.field_math", "surface.surface_style"]}}, "timeout": 5}
+{"wait": {"until": {"state": "/panels/graph/hints/chips", "eq": ["erosion.hydraulic_erosion", "basic.field_math", "basic.output"]}}, "timeout": 5}
 {"wait": {"frames": 3}}
 {"screenshot": "add_next_dark.png"}
 {"caption": "Add next builds the chain with clicks", "seconds": 2}
