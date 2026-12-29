@@ -163,6 +163,12 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-29
 
+- **10:30** `d69f5bd` Approved words of 1.1.4: debug line, Mask Split notice, Assist route (5 files)
+- **10:26** `226d93b` Merge the last corrections of the debug mode for 1.1.4 (3 files)
+- **10:26** `e685b94` Debug window: the whole error with the name of the node (5 files)
+  - Last errors shows the text with the names of the user; the log and the report keep the clean text. The window is higher, so the first errors are in view, and in a small main window the buttons stay on the screen.
+- **10:13** `8d10436` Copy details: without private names, as the report (7 files)
+  - The text goes into a problem report. The pop-up and the properties keep the full names. Only the values are cleaned, not the row labels: a project with the name "Why" must not remove the label.
 - **10:02** `de73ec8` Merge the corrections of the debug mode for 1.1.4 (2 files)
 - **10:02** `fc974af` Merge narrow worlds and the notice of a stretched image for 1.1.4 (8 files)
   - The button of the notice is now in AppState::run_fix, beside the other fixes.
