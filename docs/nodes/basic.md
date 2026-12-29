@@ -311,7 +311,7 @@ Tips:
 - Use Noise to start a terrain, or add it to a Landform for hills.
 - Change Seed to get a different pattern with the same settings.
 - Period sets the size of the largest hills.
-- Amplitude sets the height from the lowest to the highest point.
+- Amplitude sets the largest possible height of the hills.
 <!-- /guide-tips -->
 
 <!-- guide-page -->
@@ -1320,7 +1320,7 @@ Tips:
 
 <!-- guide-page -->
 how: Output marks a result for the build. It does not change the graph. Build writes a file, or a set of files, for each Output. The size of the picture comes from the build.
-effect port: Selects the input that goes into the file. One Output writes one kind of data, so use two Outputs for a height and a color. Without a wire on that input, the file is empty.
+effect port: Selects the input that goes into the file. One Output writes one kind of data, so use two Outputs for a height and a color. Give each Output its own Name. Without a wire on that input, the file is empty.
 effect name: Gives the file its name. With no name, the file is called terrain. Each Output needs its own name, or the build stops.
 effect format: Changes the type of the file. PNG is good for pictures. OpenEXR keeps exact values and needs a float Depth. OBJ, PLY mesh and GLB make a 3D surface. GLB also needs Layout Adaptive mesh. WebP is only for masks and colors. CSV and PLY points are only for points.
 effect depth: How many gray steps the file can hold. A height in 8-bit has visible steps. 16-bit is smooth. A 32-bit TIFF or OpenEXR holds the real metres. Use 8-bit for colors.

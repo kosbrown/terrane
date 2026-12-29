@@ -78,7 +78,7 @@
         "High ground is a little lighter, because it is colder.",
         "Then set Map to Rainfall again."
       ],
-      "target": {"label": "Map", "pane": "inspector"},
+      "target": {"label": "Map", "role": "menu_button", "pane": "inspector"},
       "look_for": "Map, in the inspector on the right.",
       "done_when": {
         "kind": "sequence",

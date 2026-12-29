@@ -13,7 +13,7 @@
 {"assert": {"state": "/panels/help/node", "eq": "color.water_tint"}}
 {"wait": {"frames": 5}}
 {"screenshot": "missing_and_guide_dark.png"}
-{"key": "Escape"}
+{"click": {"label": "Close", "role": "button"}, "comment": "Escape would also clear the selection"}
 {"wait": {"until": {"state": "/panels/help/reference", "eq": false}}, "timeout": 5}
 {"wait": {"until": {"state": "/panels/graph/hints/missing_buttons", "eq": ["Add 3 missing nodes"]}}, "timeout": 5}
 {"click": {"label": "Add 3 missing nodes", "role": "button"}}
