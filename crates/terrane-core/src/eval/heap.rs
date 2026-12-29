@@ -10,9 +10,9 @@
 //! the app is not near its budget for long. Other systems than Linux with glibc need no help.
 
 /// Blocks of this size and more go back to the system when they are free (a field of
-/// 1024 x 1024 pixels has 4 MiB).
+/// 512 x 512 pixels has 1 MiB).
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
-const LARGE_BLOCK: libc::c_int = 4 << 20;
+const LARGE_BLOCK: libc::c_int = 1 << 20;
 
 /// From now on this process gives large freed blocks back to the system at once. True if the
 /// allocator took the setting.
