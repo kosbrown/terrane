@@ -42,14 +42,17 @@ const SLOW_FRAME_MS: f64 = 100.0;
 const MEMORY_AGE: Duration = Duration::from_secs(1);
 const TARGET: &str = "terrane-debug";
 
-/// A warning or an error of this session, without personal data. It stays after the repair.
+/// A warning or an error of this session. It stays after the repair.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ErrorEntry {
     pub at: SystemTime,
     /// The node, for a failure of one.
     pub node: Option<NodeId>,
     pub status: Status,
-    /// What the user saw, with the type of the node in place of its name.
+    /// For the window only: the text with the names of the user. The log and the report never have
+    /// it.
+    pub shown: String,
+    /// For the log and the report: no personal data, the type of the node in place of its name.
     pub text: String,
     /// The message as it came from the node.
     pub raw: Option<String>,
@@ -250,14 +253,13 @@ impl DebugState {
             };
             if self.seen.failures.get(id) != Some(&f.error) {
                 let clean = |t: &str| private::clean_with(&app.private, t);
-                let why = app
-                    .failure_of(*id)
-                    .map_or_else(String::new, |e| clean(&e.why));
+                let why = app.failure_of(*id).map_or_else(String::new, |e| e.why);
                 self.error(ErrorEntry {
                     at: f.at,
                     node: Some(*id),
                     status: Status::Error,
-                    text: format!("{}: {why}", node_word(app, *id)),
+                    shown: format!("{}: {why}", user_name(app, *id)),
+                    text: format!("{}: {}", node_word(app, *id), clean(&why)),
                     raw: Some(clean(&f.error.to_string())),
                 });
             }
@@ -273,10 +275,15 @@ impl DebugState {
         for i in issues.iter().filter(|i| i.status != Status::Error) {
             let key = (i.node, i.text.clone());
             if !self.seen.warnings.contains(&key) {
+                let text = failure::issue_text(&app.doc.project.graph, app.registry(), i);
                 self.error(ErrorEntry {
                     at: SystemTime::now(),
                     node: i.node,
                     status: i.status,
+                    shown: match i.node {
+                        Some(id) => format!("{}: {text}", user_name(app, id)),
+                        None => text,
+                    },
                     text: issue_line(app, i),
                     raw: None,
                 });
@@ -302,6 +309,7 @@ impl DebugState {
                 at: SystemTime::now(),
                 node: None,
                 status: t.status,
+                shown: t.text.clone(),
                 text,
                 raw: None,
             });
@@ -374,6 +382,11 @@ fn node_word(app: &AppState, id: NodeId) -> String {
         known.map_or("unknown type", |s| s.type_id),
         id.0
     )
+}
+
+/// The name of a node on the screen.
+fn user_name(app: &AppState, id: NodeId) -> String {
+    failure::node_name(&app.doc.project.graph, app.registry(), id)
 }
 
 /// "42 ms, 1024 px, CPU".

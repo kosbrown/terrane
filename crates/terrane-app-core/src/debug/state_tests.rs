@@ -145,6 +145,11 @@ fn an_error_is_one_entry_and_stays_after_the_repair() {
     assert_eq!(first.len(), 1, "{first:?}");
     assert_eq!(first[0].status, Status::Error);
     assert_eq!(first[0].node, Some(NodeId(0)));
+    // the window has the names of the user, the text for the log and the report has not
+    let shown = &first[0].shown;
+    assert!(shown.starts_with("Omas Garten: "), "{shown}");
+    assert!(shown.contains("burg.png"), "{shown}");
+    assert_clean(&first[0].text);
     // the same failure again
     s.schedule_preview(false);
     assert!(s.run_until_idle(WAIT));

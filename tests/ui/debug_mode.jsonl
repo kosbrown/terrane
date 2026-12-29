@@ -31,6 +31,10 @@
 {"wait": {"until": {"state": "/panels/debug/errors", "eq": 1}}, "timeout": 60}
 {"wait": {"idle": true}, "timeout": 60}
 {"screenshot": "debug_dark.png"}
+{"caption": "The pointer on a cut value shows all of it", "seconds": 2}
+{"scroll": {"at": {"pane": "debug", "uv": [0.7, 0.665]}, "delta": [0, 0]}, "comment": "only moves the pointer"}
+{"wait": {"seconds": 1}}
+{"screenshot": "driver_dark.png"}
 {"caption": "The error stays after the repair", "seconds": 2}
 {"action": "edit.undo"}
 {"wait": {"idle": true}, "timeout": 60}

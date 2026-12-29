@@ -67,10 +67,12 @@ impl DialogWindow<'_> {
             .corner_radius(CornerRadius::same(metrics::RADIUS_DIALOG))
             .inner_margin(Margin::same(DIALOG_MARGIN))
             .shadow(ctx.style_of(ctx.theme()).visuals.window_shadow);
-        let max_height = self
-            .max_height
-            .min(ctx.content_rect().height() - FIRST_POSITION.y - CHROME_HEIGHT)
-            .max(CHROME_HEIGHT);
+        // the footer keeps its place: the part that scrolls gives way (its size is known after
+        // the first frame)
+        let footer_id = Id::unique(("terrane-shell-footer", self.pane));
+        let footer_height: f32 = ctx.data(|d| d.get_temp(footer_id)).unwrap_or(0.0);
+        let room = ctx.content_rect().height() - FIRST_POSITION.y - CHROME_HEIGHT;
+        let max_height = self.max_height.min(room - footer_height).max(CHROME_HEIGHT);
         let shown = egui::Window::new(self.title)
             .id(Id::unique(("terrane-shell-window", self.pane)))
             .title_bar(false)
@@ -86,7 +88,11 @@ impl DialogWindow<'_> {
                     .max_height(max_height)
                     .auto_shrink([false, true])
                     .show(ui, body);
-                footer(ui);
+                let height = ui.scope(footer).response.rect.height();
+                if height != footer_height {
+                    ui.data_mut(|d| d.insert_temp(footer_id, height));
+                    ui.ctx().request_repaint();
+                }
             });
         if let Some(r) = shown {
             let rect = r.response.rect;

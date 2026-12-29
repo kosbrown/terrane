@@ -43,7 +43,8 @@ pub const FOLDER: &str = "Show log folder";
 const CAPTION: &str = "The report has no file names, folders, user names or project names.";
 const SAVE_TAG: &str = "debug.report";
 const WIDTH: f32 = 360.0;
-const MAX_HEIGHT: f32 = 560.0;
+/// All sections and two errors; a small main window gets less, and the rest scrolls.
+const MAX_HEIGHT: f32 = 680.0;
 const FACT_HEIGHT: f32 = 16.0;
 
 type Saving = (String, IoTicket<std::io::Result<()>>);
@@ -339,7 +340,7 @@ fn error_row(ui: &mut Ui, e: &ErrorEntry) {
     // the word is there too: colour is never the only signal
     let head = format!("{} \u{b7} {}", status_word(e.status), clock);
     ui.label(TextRole::Caption.rich(&head).color(color));
-    let text = TextRole::Body.rich(&e.text).color(t.text);
+    let text = TextRole::Body.rich(&e.shown).color(t.text);
     ui.add(egui::Label::new(text).wrap());
 }
 
