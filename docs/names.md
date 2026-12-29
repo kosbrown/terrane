@@ -591,6 +591,24 @@ The user approved the first two texts on 2026-12-28 ("Approve all for v1.1.3").
 | "Skirt has no effect when Mask has a wire." | Notice of Output | approved |
 | "Index asks for wire <n> of More, which is empty; wire <m> is used" | Notice of Switch, as the notice for an index after the last wire | approved |
 
+## Words of version 1.1.4
+
+The user approved these words on 2026-12-29 ("Approve all words"). The words for a failed node,
+for a dragged wire and for the debug mode have their own sections.
+
+| Text | Where | Status |
+|---|---|---|
+| Deepest cut | Setting of River Channel; new nodes start with 30 m, a missing value is 0 | approved |
+| "The river follows the ground and does not cut deeper than this, except where a guide crosses a high rim. 0 is the river of older projects." | Help of Deepest cut | approved |
+| "The guide crosses a rim. The river cuts <n> m deeper than Deepest cut." | Notice of River Channel | approved |
+| Rill depth: By pixel, In metres | Setting of Rill Lines; new nodes start with In metres, a missing value is By pixel | approved |
+| "By pixel: large pixels give deeper rills. In metres: the depth changes much less with the pixel size, so a preview is nearer to the build." | Help of Rill depth | approved |
+| "The world has another shape than this image, so the image is stretched." | Notice of Import | approved |
+| Fit inside world | Button of that notice; the choice of the setting Fit | approved |
+| "No mask has the name <name>. Selected is empty." | Notice of Mask Split | approved |
+| "The button adds a new Path node and connects it to Route." | Node Guide: Assist route of Route Grade | approved |
+| The lines of the debug report, the log and the crash file, for example "Memory: 733 MB now" | `crates/terrane-app-core/src/debug/` | approved |
+
 ## Missing nodes
 
 The user approved these words on 2026-12-28 ("Approve all for v1.1.3"). The rules are in
@@ -669,11 +687,11 @@ The user approved these words with the plan of version 1.1.4. The texts are in
 | GPU: Display adapter, Compute adapter, Driver, GPU memory, Jobs, Device losses | Section and its rows | approved |
 | Last errors, "No errors." | Section, its text without errors | approved |
 | Copy report, Save report..., Show log folder | Buttons | approved |
-| "The report has no file names, folders, user names or project names." | Line above the buttons | approved |
+| "Private names are removed. Read the report before you send it." | Line above the buttons | approved |
 | "Report copied.", "Saved <file>.", "Cannot save the report: <reason>", "Cannot write the log file: <reason>" | Toasts; the last one one time for each run | approved |
 | Save report, Text files, Save | Title, file type and button of the file dialog | approved |
 | "Turn debug mode on for this run."; `--debug`; `TERRANE_DEBUG=1` | Help of the flag; the flag; the variable | approved |
-| "Read this report before you send it: Terrane removes the private names that it knows, but one can remain." | First line of the report | proposed |
+| "Read this report before you send it: Terrane removes the private names that it knows, but one can remain." | First line of the report | approved |
 | `<path>`, `<removed>` | In place of personal data in the log and the report | approved |
 | `terrane.log`, `terrane.1.log`, `crash.log`, `terrane-debug-report.txt` | File names | approved |
 

@@ -576,7 +576,8 @@ fn mask_split_gives_every_fixed_key_depth_and_a_chosen_key() {
             .unwrap()
             .input("masks", set.clone());
         b.run(&MaskSplit).unwrap();
-        assert!(b.warnings().iter().any(|w| w.contains(half)), "{half}");
+        let notice = format!("No mask has the name {half}. Selected is empty.");
+        assert!(b.warnings().contains(&notice), "{half}");
         assert_eq!(field(&b, "selected").data()[0], 0.0);
         assert_eq!(field(&b, "snow").data()[0], 0.5);
     }

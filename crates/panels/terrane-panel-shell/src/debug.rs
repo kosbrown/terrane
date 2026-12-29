@@ -40,7 +40,7 @@ pub const PANE: &str = "debug";
 pub const COPY: &str = "Copy report";
 pub const SAVE: &str = "Save report...";
 pub const FOLDER: &str = "Show log folder";
-const CAPTION: &str = "The report has no file names, folders, user names or project names.";
+const CAPTION: &str = "Private names are removed. Read the report before you send it.";
 const SAVE_TAG: &str = "debug.report";
 const WIDTH: f32 = 360.0;
 /// All sections and two errors; a small main window gets less, and the rest scrolls.

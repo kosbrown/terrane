@@ -180,10 +180,10 @@ impl Node for MaskSplit {
         ctx.cancelled()?;
         let r = ctx.region();
         let key = ctx.p().text("key")?.trim().to_string();
-        if let Some(problem) = key_problem(&key).filter(|_| !key.is_empty()) {
+        if !key.is_empty() && key_problem(&key).is_some() {
             // A name that is only half typed is no reason to stop the graph: no mask has it, so
             // Selected is empty. A build does not come here: its plan refuses the key.
-            ctx.warn(problem);
+            ctx.warn(format!("No mask has the name {key}. Selected is empty."));
         }
         let empty = MaskSet::default();
         let set = Arc::new(ctx.masks("masks").cloned().unwrap_or(empty));
