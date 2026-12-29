@@ -601,6 +601,7 @@ for a dragged wire and for the debug mode have their own sections.
 | Deepest cut | Setting of River Channel; new nodes start with 30 m, a missing value is 0 | approved |
 | "The river follows the ground and does not cut deeper than this, except where a guide crosses a high rim. 0 is the river of older projects." | Help of Deepest cut | approved |
 | "The guide crosses a rim. The river cuts <n> m deeper than Deepest cut." | Notice of River Channel | approved |
+| The Node Guide page of River Channel: the lines for Meander steps, Migration rate, Cutoffs, Graded profile, Deepest cut, the Water and Oxbows outputs, "Look for" and "Do not use it", and the note of its example | `docs/nodes/water.md`, `assets/examples` | approved |
 | Rill depth: By pixel, In metres | Setting of Rill Lines; new nodes start with In metres, a missing value is By pixel | approved |
 | "By pixel: large pixels give deeper rills. In metres: the depth changes much less with the pixel size, so a preview is nearer to the build." | Help of Rill depth | approved |
 | "The world has another shape than this image, so the image is stretched." | Notice of Import | approved |

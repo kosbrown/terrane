@@ -67,12 +67,14 @@ def transform(rotate=0.0, scale=(1.0, 1.0), translate=(0.0, 0.0)):
     return {"rotate_deg": rotate, "scale": list(scale), "translate": list(translate)}
 
 
-def polyline(*points):
-    """A Paths value with one open polyline through `points` (metres)."""
+def polyline(*points, strength=None):
+    """A Paths value with one open polyline through `points` (metres). `strength` gives each knot
+    its own strength (1.0 when it is left out)."""
     knot = {"attrs": [0.0, 0.0, 0.0, 0.0], "corner": False, "elevation": None,
             "handle_in": [0.0, 0.0], "handle_out": [0.0, 0.0], "strength": 1.0, "width": 1.0}
     return {"paths": [{"closed": False, "kind": "Polyline",
-                       "knots": [dict(knot, pos=[x, y]) for x, y in points]}]}
+                       "knots": [dict(knot, pos=[x, y], strength=k) for (x, y), k in
+                                 zip(points, strength or [1.0] * len(points), strict=True)]}]}
 
 
 def layer(name, mode="add", opacity=1.0, k=50.0, edge="extend", tf=None, z_scale=1.0):
@@ -245,8 +247,9 @@ RIVER_VALLEY = {
                  seed=12, period=3000.0, octaves=7, amplitude=250.0, base=500.0),
             node("course", "path.path",
                  "The course of the valley and the river. Edit it with the Path tool.",
+                 # The valley gets deeper to the east, so the river runs through all of it.
                  paths=polyline((-3000.0, 1200.0), (2400.0, 3600.0), (5200.0, 3000.0),
-                                (11000.0, 6600.0))),
+                                (11000.0, 6600.0), strength=(0.5, 0.85, 1.15, 1.7))),
             node("valley", "path.profile_sweep",
                  "Sweeps a broad valley along the course. Width (half the valley) and "
                  "Height (its depth, below zero) set its size.",
@@ -260,9 +263,10 @@ RIVER_VALLEY = {
             node("river", "water.river_channel",
                  "The river follows the main valley and grows bends. Connect the course to "
                  "Guide to lead it along the path instead.",
-                 width=50.0, depth=4.0, floodplain=250.0, valley=800.0, seed=3),
+                 width=50.0, depth=4.0, floodplain=250.0, valley=800.0, seed=3,
+                 max_cut=30.0, meander_steps=400, belt=500.0),
             node("lakes", "water.water_bodies",
-                 "Fills the river and the hollows with water.", sea="none"),
+                 "Fills the river and the hollows with water.", sea="none", min_area=0.3),
         ]),
         ("Colour", [
             node("colour", "color.palette_map",
@@ -292,7 +296,7 @@ RIVER_VALLEY = {
         "tint.color -> colour_out.color",
     ],
     "render": ("lakes.height", "tint.color"),
-    "camera": {"view_azimuth": 160.0, "view_elevation": 35.0, "distance": 1.1},
+    "camera": {"view_azimuth": 160.0, "view_elevation": 58.0, "distance": 1.0},
 }
 
 ISLAND_AND_COAST = {

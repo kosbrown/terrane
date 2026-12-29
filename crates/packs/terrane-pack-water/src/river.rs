@@ -35,7 +35,7 @@ use terrane_core::ops::fmath;
 use terrane_core::ops::hash::{hash, to_unit};
 use terrane_core::ops::resample::sample_bilinear;
 use terrane_core::ops::sdf::{Polyline, SegmentGrid};
-use terrane_core::params::{ParamKind, ParamSpec, Params};
+use terrane_core::params::{ParamKind, ParamSpec, Params, StartValue};
 use terrane_core::paths::{CurveKind, Knot, PathCurve, PathSet, draw_tolerance};
 use terrane_core::region::{DRect, Region};
 use terrane_core::spec::{Combine, InputSpec, Locality, NodeCost, NodeSpec, OutputSpec, Upsample};
@@ -73,6 +73,7 @@ static PARAMS: &[ParamSpec] = &[
     int("meander_steps", "Meander steps", 0, 3000, 1000)
         .group("Meanders")
         .help("Steps of bend growth. More steps give bigger loops and more cutoffs.")
+        .start(StartValue::Int(400))
         .mutation(0.3),
     number("migration", "Migration rate", (0.0, 0.3), (0.02, 0.15), 0.1)
         .group("Meanders")
@@ -85,7 +86,8 @@ static PARAMS: &[ParamSpec] = &[
         2000.0,
     )
     .group("Meanders")
-    .help("The river stays inside a band of this width around its start line. 0 has no limit."),
+    .help("The river stays inside a band of this width around its start line. 0 has no limit.")
+    .start(StartValue::Float(500.0)),
     number("wander", "Initial wander", (0.0, 4.0), (0.0, 2.0), 0.5)
         .group("Meanders")
         .help("Size of the first small bends, in river widths."),
@@ -118,7 +120,9 @@ static PARAMS: &[ParamSpec] = &[
         .help("0 follows the lowest terrain along the river. 1 cuts a smooth concave profile."),
     metres("max_cut", "Deepest cut", (0.0, 1000.0), (0.0, 100.0), 0.0)
         .group("Valley")
-        .help("The river follows the ground and does not cut deeper than this, except where a guide crosses a high rim. 0 is the river of older projects."),
+        .help("The river follows the ground and does not cut deeper than this, except where a guide crosses a high rim. 0 is the river of older projects.")
+        // A file without the value keeps the river of the versions up to 1.1.3.
+        .start(StartValue::Float(30.0)),
     metres("mask_depth", "Mask depth", (0.01, 1000.0), (0.5, 50.0), 5.0)
         .group("Masks")
         .help("Cut or fill depth that gives a full wear or deposit mask."),
@@ -474,8 +478,8 @@ fn prepare_impl(ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError> {
         let mut axis_lakes = vec![f32::NAN; if gentle { lakes.len() } else { 0 }];
         let level = match &ground {
             Some(f) => {
-                let l = GentleLevel::of(start, &href, f, &s)?;
-                if let Some(l) = &l {
+                let mut l = GentleLevel::of(start, &href, f, &s)?;
+                if let Some(l) = &mut l {
                     l.lakes(&href, &s, &mut axis_lakes)?;
                 }
                 l
@@ -561,7 +565,7 @@ fn prepare_impl(ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError> {
         let mut cut = Vec::new();
         if let Some(f) = &ground {
             // the same fit on the river itself: the bends are not on the valley line
-            let l = GentleLevel::along(pts.clone(), &href, f, &s);
+            let mut l = GentleLevel::along(pts.clone(), &href, f, &s);
             l.lakes(&href, &s, &mut lakes)?;
             plain = l.plain.iter().map(|v| *v as f32).collect();
             over = over.max(l.over);
@@ -687,78 +691,46 @@ impl GentleLevel {
     }
 
     /// The lakes: the connected ground below the water, where the hollow is deeper than the bed.
-    /// Each lake has the level of its outlet.
-    fn lakes(&self, href: &Field, s: &Settings, out: &mut [f32]) -> Result<(), NodeError> {
-        let r = href.region;
-        let g = Grid::of(&r)?;
+    /// Each lake has the level of its outlet. A lake whose water would run into lower water of
+    /// the river stands only as high as the pass between them, and the river goes down with it.
+    fn lakes(&mut self, href: &Field, s: &Settings, out: &mut [f32]) -> Result<(), NodeError> {
+        let g = Grid::of(&href.region)?;
         let h = href.data();
-        let [ix, iy] = r.world_px();
-        let cell = |q: DVec2| {
-            let x = ((q.x / r.px).floor() as i64 - ix).clamp(0, r.w as i64 - 1) as u32;
-            let y = ((q.y / r.px).floor() as i64 - iy).clamp(0, r.h as i64 - 1) as u32;
-            g.index(x, y)
-        };
         let mut seen = vec![0u32; h.len()];
         // from the outlet up: the first cell of a hollow that is found has its lowest level
         for i in (0..self.axis.len()).rev() {
-            let c = cell(self.axis[i]);
-            let level = (self.plain[i] - s.bank) as f32;
+            let c = cell_of(&href.region, self.axis[i]) as u32;
+            let mut level = (self.plain[i] - s.bank) as f32;
             let id = i as u32 + 1;
             if seen[c as usize] != 0 || h[c as usize] >= level {
                 continue;
             }
-            seen[c as usize] = id;
-            let (mut todo, mut deep, mut edge) = (vec![c], 0.0f32, false);
-            let mut k = 0;
-            let mut counted = std::collections::HashSet::new();
-            while k < todo.len() {
-                let a = todo[k];
-                k += 1;
-                deep = deep.max(level - h[a as usize]);
-                edge |= g.is_edge(a);
-                for d in 0..8 {
-                    let Some(b) = g.neighbour(a, d).filter(|b| h[*b as usize] < level) else {
-                        continue;
-                    };
-                    // ground that an earlier, lower water found: this water would run into it
-                    edge |= seen[b as usize] != 0 && seen[b as usize] != id;
-                    if seen[b as usize] == 0 {
-                        seen[b as usize] = id;
-                        todo.push(b);
+            let (mut cells, runs_off) = flood(h, g, c, level, &mut seen, id);
+            if runs_off {
+                let deepest = lowest(h, &cells);
+                let (pass, below) = fill_to_the_pass(h, g, deepest, level, &seen, id);
+                if is_lake(h, g, &below, pass, href.region.px, s) {
+                    for a in &cells {
+                        seen[*a as usize] = 0;
                     }
-                }
-            }
-            // a group of pits beside the river is no lake: one deep part must be large
-            let below = |a: u32| f64::from(level - h[a as usize]) > s.depth;
-            let side = LAKE_WIDTHS * s.width / r.px;
-            let least = (side * side).max(1.0);
-            let mut part = Vec::new();
-            let mut small = true;
-            for a in todo.iter().copied() {
-                if !small || !below(a) || !counted.insert(a) {
+                    for a in &below {
+                        seen[*a as usize] = id;
+                    }
+                    (level, cells) = (pass, below);
+                    // from the place where the river comes into the lake; above it nothing changes
+                    let first = (self.axis.iter())
+                        .position(|q| seen[cell_of(&href.region, *q)] == id)
+                        .unwrap_or(i);
+                    for v in &mut self.plain[first..] {
+                        *v = v.min(f64::from(pass) + s.bank);
+                    }
+                } else {
                     continue;
                 }
-                part.clear();
-                part.push(a);
-                let mut k = 0;
-                while k < part.len() {
-                    for d in 0..8 {
-                        if let Some(b) = g.neighbour(part[k], d)
-                            && seen[b as usize] == id
-                            && below(b)
-                            && counted.insert(b)
-                        {
-                            part.push(b);
-                        }
-                    }
-                    k += 1;
-                }
-                small = (part.len() as f64) < least;
-            }
-            if deep as f64 <= s.depth || edge || small {
+            } else if !is_lake(h, g, &cells, level, href.region.px, s) {
                 continue;
             }
-            for a in &todo {
+            for a in &cells {
                 out[*a as usize] = level;
                 // one cell more, so the shore follows the ground of a finer view
                 for d in 0..8 {
@@ -800,6 +772,111 @@ impl GentleLevel {
         })?;
         Field::from_vec(FieldKind::Mask, r, 1, &v)
     }
+}
+
+/// The cells below `level` that are connected to `c`, marked with `id` in `seen`. True when
+/// their water runs off: they are at the edge or beside lower water that was found earlier.
+fn flood(h: &[f32], g: Grid, c: u32, level: f32, seen: &mut [u32], id: u32) -> (Vec<u32>, bool) {
+    seen[c as usize] = id;
+    let (mut cells, mut runs_off) = (vec![c], false);
+    let mut k = 0;
+    while k < cells.len() {
+        let a = cells[k];
+        k += 1;
+        runs_off |= g.is_edge(a);
+        for b in (0..8).filter_map(|d| g.neighbour(a, d)) {
+            if h[b as usize] >= level {
+                continue;
+            }
+            let v = &mut seen[b as usize];
+            runs_off |= *v != 0 && *v != id;
+            if *v == 0 {
+                *v = id;
+                cells.push(b);
+            }
+        }
+    }
+    (cells, runs_off)
+}
+
+/// The lowest of `cells`; of equal ones the first.
+fn lowest(h: &[f32], cells: &[u32]) -> u32 {
+    let first = |a: u32, b: &u32| {
+        if h[*b as usize] < h[a as usize] {
+            *b
+        } else {
+            a
+        }
+    };
+    cells.iter().fold(cells[0], first)
+}
+
+/// The water that rises from `c` until it runs off (see [`flood`]) or is at `level`: its level
+/// and the cells below it. Only cells that `id` marks in `seen` can hold it.
+fn fill_to_the_pass(
+    h: &[f32],
+    g: Grid,
+    c: u32,
+    level: f32,
+    seen: &[u32],
+    id: u32,
+) -> (f32, Vec<u32>) {
+    // the lowest cell first; the cell number makes equal heights come in one order
+    let key = |a: u32| {
+        // the bits of a float, changed so that they sort as the numbers do
+        let b = h[a as usize].to_bits() as i32;
+        std::cmp::Reverse((b ^ ((b >> 31) as u32 >> 1) as i32, a))
+    };
+    let mut todo = std::collections::BinaryHeap::from([key(c)]);
+    let mut met = std::collections::HashSet::from([c]);
+    let (mut water, mut cells) = (f32::NEG_INFINITY, Vec::new());
+    while let Some(std::cmp::Reverse((_, a))) = todo.pop() {
+        water = water.max(h[a as usize]);
+        if g.is_edge(a) || seen[a as usize] != id {
+            cells.retain(|b| h[*b as usize] < water);
+            return (water, cells);
+        }
+        cells.push(a);
+        for b in (0..8).filter_map(|d| g.neighbour(a, d)) {
+            if h[b as usize] < level && met.insert(b) {
+                todo.push(key(b));
+            }
+        }
+    }
+    (level, cells)
+}
+
+/// True if the ground `cells` below `level` is a lake: deeper than the river, and one deep part is
+/// large. A group of pits beside the river is no lake.
+fn is_lake(h: &[f32], g: Grid, cells: &[u32], level: f32, px: f64, s: &Settings) -> bool {
+    let below = |a: u32| f64::from(level - h[a as usize]) > s.depth;
+    let side = LAKE_WIDTHS * s.width / px;
+    let least = (side * side).max(1.0);
+    let deep: std::collections::HashSet<u32> =
+        cells.iter().copied().filter(|a| below(*a)).collect();
+    let mut counted = std::collections::HashSet::new();
+    let mut part = Vec::new();
+    for a in cells.iter().copied().filter(|a| deep.contains(a)) {
+        if !counted.insert(a) {
+            continue;
+        }
+        part.clear();
+        part.push(a);
+        let mut k = 0;
+        while k < part.len() {
+            let a = part[k];
+            for b in (0..8).filter_map(|d| g.neighbour(a, d)) {
+                if deep.contains(&b) && counted.insert(b) {
+                    part.push(b);
+                }
+            }
+            k += 1;
+        }
+        if part.len() as f64 >= least {
+            return true;
+        }
+    }
+    false
 }
 
 /// The main valley is found on at most this many cells across the world, so a preview and a

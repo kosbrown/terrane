@@ -646,7 +646,7 @@ rills, so a preview and a build can differ.
 
 - **Strength**: how deep the rills cut. Above 1, only the largest possible depth grows, so gentle
   ground changes little.
-- **Rill depth**: By pixel (default, and the rule of every older project) cuts deeper on large
+- **Rill depth**: A new node starts with In metres. By pixel (the rule of every older project) cuts deeper on large
   pixels. In metres takes a fixed length of 4 m in place of the pixel size, so both choices are
   the same on 4 m pixels. Measured on a peak of 700 m, 8 m and 2 m pixels: by pixel, the deepest
   rill is 32.9 and 8.4 m and the mean 4.7 and 1.3 m; in metres 18.1 and 14.8 m, and 3.1 and

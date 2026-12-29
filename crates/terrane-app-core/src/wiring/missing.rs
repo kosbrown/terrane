@@ -152,7 +152,7 @@ impl Search<'_> {
             let from = match way {
                 Way::Wire(from) => from,
                 Way::Node(spec, port) => {
-                    let mut doc = NodeDoc::new(spec.type_id);
+                    let mut doc = NodeDoc::fresh(spec);
                     doc.pos = self.graph.nodes[&node].pos;
                     let id = self.graph.add_node(doc);
                     let needs = self.wiring().needs(id);

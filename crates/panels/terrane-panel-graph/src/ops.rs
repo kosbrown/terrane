@@ -351,7 +351,7 @@ pub fn plan_add(
         .spec(type_id)
         .ok_or_else(|| format!("The node type `{type_id}` is not installed."))?;
     let id = NodeId(g.next_id);
-    let mut node = NodeDoc::new(spec.type_id);
+    let mut node = NodeDoc::fresh(spec);
     node.pos = model::snap(pos);
     let mut after = g.clone();
     after

@@ -19,7 +19,7 @@ request resolution. Results do not depend on the thread count or on the tiling.
 <!-- example: water.river_channel -->
 ![River Channel example](examples/water.river_channel.png)
 
-*Example (`assets/examples/water.river_channel.terrane`): A meandering river with its floodplain; shown is the water mask.*
+*Example (`assets/examples/water.river_channel.terrane`): A river that follows the valley, with lakes in the hollows; shown is the water mask.*
 <!-- /example -->
 
 Cuts one river (or one per guide curve) into the terrain. The river grows bends, the bends
@@ -57,7 +57,10 @@ Settings:
   profile from source to mouth.
 - **Deepest cut**: the river follows the ground and does not cut deeper than this, except where a
   guide crosses a high rim. 0 is the river of older projects. Above 0, Graded profile has no
-  effect, hollows on the way become lakes, and loops that are cut off leave no oxbow lakes.
+  effect, hollows on the way become lakes, and loops that are cut off leave no oxbow lakes. When
+  the water of a lake can run into a lower lake beside it, the lake stands only as high as the
+  pass between them, and the river then cuts a little deeper after the lake. A new node starts
+  with 30 m, 400 meander steps and a belt of 500 m.
 - **Mask depth**: cut or fill depth that gives a full wear or deposit mask.
 - **Seed**, **Simulation resolution**.
 
@@ -90,6 +93,8 @@ Limits:
 
 Speed (CLI, development build, 4 cores, fixture project): 2.1 s at 1024 px and 13.5 s at
 4096 px including the noise terrain; `prepare` (S 512, 1400 meander steps) takes about 1.4 s.
+With Deepest cut 30 the node takes the same time as with 0 (release build, 2 threads: 1.4 s at
+S 1024, 5 s at 2048, 24 s at 4096).
 
 <!-- guide-tips -->
 Tips:
@@ -105,15 +110,16 @@ effect seed: Gives other bends in the same valley. A higher value is not better.
 effect width: A higher value makes a wider river with few, large bends. A low value makes a narrow river with many small bends. The flat ground beside the river also changes.
 effect depth: A higher value makes a deeper river. The course and the floodplain stay the same.
 effect asymmetry: The change is very small: less than 0.5 m in a river of 5 m depth. A higher value moves the deepest part to the outer side of a bend.
-effect meander_steps: A higher value makes larger bends and more old bends beside the river. 0 keeps the river on its start line. A higher value also cuts a wider valley.
-effect migration: How fast the bends grow. 0 gives no bends. A high value gives large bends and many old bends.
+effect meander_steps: A higher value makes larger bends. 0 keeps the river near its start line.
+effect migration: How fast the bends grow. With 0 the bends stay small.
 effect belt: Lower values keep the river near its start line, so the bends stay small. A higher value lets the bends go farther to the side.
 effect wander: You see only small changes in the bends. With 0 the river has almost the same bends.
-effect cutoffs: On: bends that touch are cut off and stay as old bends with water. Off: there are no old bends. With many steps the river then crosses itself.
+effect cutoffs: Works only when Deepest cut is 0. On: bends that touch are cut off and stay as old bends with water.
 effect bank_height: A higher value puts the water deeper below the flat ground, so the banks are higher. The river stays at the same place.
 effect floodplain: A higher value makes more flat ground beside the river and cuts more of the hills. 0 leaves only the ground that the bends need.
 effect valley: A low value makes steep walls beside the flat ground. A high value makes long, gentle valley sides and changes much more of the ground.
-effect grade: 0 follows the ground along the river. 1 makes one smooth slope from the start to the end, and cuts deeper where the ground is high.
+effect grade: Works only when Deepest cut is 0. 0 follows the ground along the river. 1 makes one smooth slope from the start to the end.
+effect max_cut: A low value usually gives larger lakes, because the river cuts less of the high ground. A high value lets the river cut deeper. 0 gives the river of older projects.
 effect mask_depth: Changes only the Wear and Deposit masks. A higher value makes them darker. Use a high value to see where the cut is deepest.
 effect sim_res: The size of the grid that finds the main valley and the bends. Another value gives other bends. 0 uses the setting of the build.
 port height: Ground with a wide, gentle valley.
@@ -123,20 +129,20 @@ port hardness: White is hard rock. It keeps the bends small and leaves more of t
 port masks: A mask set from an earlier node. The node adds its own masks to it.
 port height: The ground with the river bed and its flat ground.
 port water_depth: The depth of the river in metres. It is 0 on dry ground.
-port water: The river and the old bends as a mask.
+port water: The river and its lakes as a mask.
 port direction: The direction of the water at each place in the river.
 port floodplain: White on the flat ground beside the river, with a soft edge.
-port oxbows: The old bends that the river left.
+port oxbows: The old bends that the river left. Empty when Deepest cut is above 0.
 port wear: White where the node cut the ground.
 port deposit: White where the node filled low ground.
 port path: The final line of each river. You can use it as a Path.
 port masks: The mask set with water, wear and deposit.
 when: Use it to put one large river with bends into a wide, gentle valley. Use a Path at Guide when the river must go to an exact place.
-not: Do not use it on steep mountains: the flat ground then cuts deep into the hills. Do not use it for many small streams. Water Bodies draws them.
+not: Do not use it for many small streams. Water Bodies draws them.
 similar water.water_bodies: Finds lakes and streams, and does not cut a river.
 similar erosion.hydraulic_erosion: Cuts many valleys with rain. It makes no wide river bed.
 similar path.profile_sweep: Cuts one shape along a line. The line does not get bends.
-look: A river with bends lies in a flat band of ground. Old bends lie beside it.
+look: A river with bends follows the low ground. Hollows on its way are lakes.
 try meander_steps: 0
 try floodplain: 1000
 try width: 150

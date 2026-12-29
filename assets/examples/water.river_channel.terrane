@@ -1,6 +1,6 @@
 {
   "format": "terrane.project",
-  "generator": "terrane-core 1.0.0",
+  "generator": "terrane-core 1.1.3",
   "graph": {
     "edges": [
       {
@@ -54,12 +54,24 @@
         "bypass": false,
         "id": 1,
         "label": null,
-        "note": "A meandering river with its floodplain; shown is the water mask.",
+        "note": "A river that follows the valley, with lakes in the hollows; shown is the water mask.",
         "override_res": null,
         "params": {
+          "belt": {
+            "t": "Float",
+            "v": 500.0
+          },
           "depth": {
             "t": "Float",
             "v": 5.0
+          },
+          "max_cut": {
+            "t": "Float",
+            "v": 30.0
+          },
+          "meander_steps": {
+            "t": "Int",
+            "v": 400
           },
           "width": {
             "t": "Float",

@@ -207,9 +207,9 @@ pub fn effective_params(specs: &[ParamSpec], raw: &Params) -> Params {
     p
 }
 
-/// Whether the parameter differs from its default (Reset is offered, a dot marks the label).
+/// Whether the parameter differs from the one of a new node (Reset is offered, a dot marks the label).
 pub fn is_changed(spec: &ParamSpec, raw: &Params) -> bool {
-    effective_value(spec, raw) != spec.default_value()
+    effective_value(spec, raw) != spec.new_value()
 }
 
 /// Whether the parameter is shown for these (effective) values.

@@ -124,7 +124,7 @@ pub fn plan_replace(
 /// The new node: the old one's place, name, note and switches; the parameters the new type
 /// accepts unchanged.
 fn replaced_node(old: &NodeDoc, spec: &NodeSpec) -> NodeDoc {
-    let mut node = NodeDoc::new(spec.type_id);
+    let mut node = NodeDoc::fresh(spec);
     node.pos = old.pos;
     node.label = old.label.clone();
     node.note = old.note.clone();

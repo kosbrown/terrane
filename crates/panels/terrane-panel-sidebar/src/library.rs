@@ -178,7 +178,7 @@ pub fn plan_after(
     let id = NodeId(graph.next_id);
     let prev = after.filter(|a| graph.nodes.contains_key(a));
     let p = insert_pos(graph, after, pos);
-    let mut node = NodeDoc::new(spec.type_id);
+    let mut node = NodeDoc::fresh(spec);
     node.pos = p;
     let mut wired = None;
     if let Some((a, (o, i))) = prev.zip(link) {
@@ -249,7 +249,7 @@ pub fn plan_before(
     while pos.is_none() && covered(p) {
         p[1] += BELOW_STEP;
     }
-    let mut node = NodeDoc::new(spec.type_id);
+    let mut node = NodeDoc::fresh(spec);
     node.pos = p;
     let mut ops = vec![GraphOp::AddNode { id, node }];
     let to = PortRef::new(next, fit.to);

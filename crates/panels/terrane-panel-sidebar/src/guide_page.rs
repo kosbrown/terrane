@@ -207,8 +207,11 @@ impl NodePage<'_> {
             let own = self.node.and_then(|(_, params)| params.get(id)).cloned();
             own.or_else(|| {
                 let mut all = (self.page.main_settings.iter()).chain(&self.page.more_settings);
-                all.find(|l| l.spec.id == id)
-                    .map(|l| l.spec.default_value())
+                // no node: what a new node has
+                all.find(|l| l.spec.id == id).map(|l| match self.node {
+                    Some(_) => l.spec.default_value(),
+                    None => l.spec.new_value(),
+                })
             })
         };
         let value = value_of(spec.id);

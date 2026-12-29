@@ -29,10 +29,13 @@ All notable changes to Terrane are in this file. The format follows
   `crash.log` in `~/.local/state/terrane/logs/`. The file stays on your computer. Names
   are removed from it in the same way. When the system stops Terrane at once, for example because
   the memory is full, there is no file.
-- **Deepest cut** in River Channel: the river follows the ground and cuts only its bed. 0 keeps the
-  river of older projects.
+- **Deepest cut** in River Channel: the river follows the ground and cuts only its bed, and hollows
+  on its way become lakes. A new node starts with 30 m. Rivers in your projects stay as they are:
+  0 is the river of older projects. The River Valley template has the new river, and its valley
+  falls from the west to the east.
 - **Rill depth** in Rill Lines: By pixel cuts deeper on large pixels, as before. In metres keeps the
-  depth much more alike in the preview and in the build. Old projects stay on By pixel.
+  depth much more alike in the preview and in the build. A new node starts with In metres. Old
+  projects stay on By pixel.
 - **A notice for a stretched image.** When the world has another shape than an imported image, the
   Import node says so, and "Fit inside world" keeps the shape of the image in one undo step.
 

@@ -1,6 +1,6 @@
 {
   "format": "terrane.project",
-  "generator": "terrane-core 1.0.0",
+  "generator": "terrane-core 1.1.3",
   "graph": {
     "edges": [
       {
@@ -230,7 +230,7 @@
                         -3000.0,
                         1200.0
                       ],
-                      "strength": 1.0,
+                      "strength": 0.5,
                       "width": 1.0
                     },
                     {
@@ -254,7 +254,7 @@
                         2400.0,
                         3600.0
                       ],
-                      "strength": 1.0,
+                      "strength": 0.85,
                       "width": 1.0
                     },
                     {
@@ -278,7 +278,7 @@
                         5200.0,
                         3000.0
                       ],
-                      "strength": 1.0,
+                      "strength": 1.15,
                       "width": 1.0
                     },
                     {
@@ -302,7 +302,7 @@
                         11000.0,
                         6600.0
                       ],
-                      "strength": 1.0,
+                      "strength": 1.7,
                       "width": 1.0
                     }
                   ]
@@ -376,6 +376,10 @@
         "note": "The river follows the main valley and grows bends. Connect the course to Guide to lead it along the path instead.",
         "override_res": null,
         "params": {
+          "belt": {
+            "t": "Float",
+            "v": 500.0
+          },
           "depth": {
             "t": "Float",
             "v": 4.0
@@ -383,6 +387,14 @@
           "floodplain": {
             "t": "Float",
             "v": 250.0
+          },
+          "max_cut": {
+            "t": "Float",
+            "v": 30.0
+          },
+          "meander_steps": {
+            "t": "Int",
+            "v": 400
           },
           "seed": {
             "t": "Seed",
@@ -410,6 +422,10 @@
         "note": "Fills the river and the hollows with water.",
         "override_res": null,
         "params": {
+          "min_area": {
+            "t": "Float",
+            "v": 0.3
+          },
           "sea": {
             "t": "Enum",
             "v": "none"
@@ -518,7 +534,7 @@
         },
         "pos": [
           1216.0,
-          196.0
+          216.0
         ],
         "type": "basic.output"
       }
@@ -595,7 +611,7 @@
           1192.0,
           -52.0,
           1424.0,
-          376.0
+          416.0
         ],
         "title": "Outputs"
       }

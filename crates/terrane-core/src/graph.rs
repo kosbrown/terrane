@@ -16,6 +16,7 @@ use crate::data::Connect;
 use crate::error::NodeError;
 use crate::params::{ParamValue, Params};
 use crate::registry::Registry;
+use crate::spec::NodeSpec;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -61,6 +62,25 @@ impl NodeDoc {
             note: None,
         }
     }
+
+    /// A node that the user adds now: it holds the start values of its type
+    /// ([`crate::params::ParamSpec::start`]). A node of a file or of a paste is [`Self::new`].
+    pub fn fresh(spec: &NodeSpec) -> Self {
+        let mut node = Self::new(spec.type_id);
+        node.params = fresh_params(spec);
+        node
+    }
+}
+
+/// The parameters of a new node of `spec`: only those whose start value is not the default.
+pub fn fresh_params(spec: &NodeSpec) -> Params {
+    let mut params = Params::new();
+    for p in spec.params {
+        if let Some(v) = p.start {
+            params.set(p.id, v.into());
+        }
+    }
+    params
 }
 
 /// A port of a node.

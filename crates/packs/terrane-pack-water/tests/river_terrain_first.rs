@@ -1,6 +1,7 @@
 //! The river of a set Deepest cut follows the ground.
 #![allow(clippy::unwrap_used)]
 
+use glam::DVec2;
 use std::sync::Arc;
 use terrane_core::ctx::{EvalCtx, MemBackend, PrepareCtx};
 use terrane_core::error::NodeError;
@@ -9,13 +10,14 @@ use terrane_core::field::{Field, FieldKind};
 use terrane_core::node::{ConformanceCfg, GlobalState, Node};
 use terrane_core::ops::fmath;
 use terrane_core::params::{ParamKind, ParamSpec, ParamValue, Params};
+use terrane_core::paths::{CurveKind, Knot, PathCurve, PathSet};
 use terrane_core::spec::NodeSpec;
 use terrane_core::world::WorldInfo;
 use terrane_pack_water::river::{Line, RiverChannel, RiverState};
 use terrane_testkit::cfg::Tier;
 use terrane_testkit::conformance::check_node;
 
-/// The start values of a new node; Meander steps is 400.
+/// The start values of a new node; Meander steps is 400 (`the_values_of_a_new_node`).
 const NEW: [(&str, f64); 2] = [("max_cut", 30.0), ("belt", 500.0)];
 
 fn wave(x: f64) -> f64 {
@@ -45,7 +47,49 @@ fn hollow(x: f64, y: f64) -> f64 {
     300.0 + 0.02 * y + ((x - 4096.0) / 100.0).abs() * 4.0 - 100.0 * c(4096.0, 900.0)
 }
 
+/// A ridge of 60 m across the way from the north to the south.
+fn ridge(x: f64, y: f64) -> f64 {
+    let d = (y - 4096.0) / 500.0;
+    100.0 + 0.01 * y + 60.0 * (1.0 - d * d).max(0.0) + ((x - 4096.0) / 1000.0).abs()
+}
+
+/// Two hollows of 40 m on the way to the south. The ground between them is at 303 m, but a
+/// side way at 295 m joins them.
+fn two_hollows(x: f64, y: f64) -> f64 {
+    let (dx, far) = ((x - 4096.0).abs(), |cy: f64| {
+        ((x - 4096.0) * (x - 4096.0) + (y - cy) * (y - cy)).sqrt()
+    });
+    let slope = 0.02 * (y - 2000.0).min(0.0) + 0.01 * (y - 6500.0).max(0.0) + dx / 1000.0;
+    let rim = if (4000.0..4400.0).contains(&y) {
+        303.0
+    } else {
+        300.0
+    };
+    let bowl = |cy: f64| {
+        let q = far(cy) / 600.0;
+        260.0 + 60.0 * q * q
+    };
+    let ends = (3300.0..5100.0).contains(&y) && (x - 5200.0).abs() < 100.0;
+    let sides =
+        (4096.0..5300.0).contains(&x) && ((y - 3400.0).abs() < 100.0 || (y - 5000.0).abs() < 100.0);
+    let side_way = if ends || sides { 295.0 } else { f64::INFINITY };
+    (rim + slope)
+        .min(side_way)
+        .min(bowl(3400.0))
+        .min(bowl(5000.0))
+}
+
 fn run(f: fn(f64, f64) -> f64, s: u32, set: &[(&str, f64)]) -> GlobalState {
+    run_with(f, s, set, None).0
+}
+
+/// The river and its notices; `guide` in the metres of the test grounds.
+fn run_with(
+    f: fn(f64, f64) -> f64,
+    s: u32,
+    set: &[(&str, f64)],
+    guide: Option<&[(f64, f64)]>,
+) -> (GlobalState, Vec<String>) {
     let world = WorldInfo {
         sea_level: 0.0,
         ..WorldInfo::default()
@@ -62,13 +106,23 @@ fn run(f: fn(f64, f64) -> f64, s: u32, set: &[(&str, f64)]) -> GlobalState {
     for (id, v) in set {
         p = p.with(*id, ParamValue::Float(*v));
     }
-    MemBackend::new(RiverChannel.spec(), r)
-        .with_world(world)
+    let mut b = MemBackend::new(RiverChannel.spec(), r)
         .with_params(&p)
         .unwrap()
-        .input("height", h)
-        .run_prepare(&RiverChannel)
-        .unwrap()
+        .input("height", h);
+    if let Some(points) = guide {
+        let at = |(x, y): &(f64, f64)| world.rect.min + DVec2::new(*x, *y) / k;
+        let mut set = PathSet::default();
+        set.paths.push(PathCurve {
+            closed: false,
+            kind: CurveKind::Polyline,
+            knots: points.iter().map(|p| Knot::at(at(p))).collect(),
+        });
+        b = b.input("guide", set);
+    }
+    let mut b = b.with_world(world);
+    let g = b.run_prepare(&RiverChannel).unwrap();
+    (g, b.warnings().to_vec())
 }
 
 fn state(g: &GlobalState) -> &RiverState {
@@ -153,6 +207,82 @@ fn a_hollow_becomes_a_lake_and_the_rim_is_cut_no_deeper_than_the_setting() {
     assert!(s.lakes.is_some());
     let most = s.lines[0].cut.iter().fold(0.0f32, |a, b| a.max(*b));
     assert!(most <= 30.5, "cut {most}");
+}
+
+/// The upper water would run through the side way into the lower lake, so it stands as high as
+/// the side way. Before, there was no upper lake, and the river crossed the hollow on a dam.
+#[test]
+fn a_lake_beside_a_lower_lake_is_as_high_as_the_pass_between_them() {
+    let way = [(4096.0, 8000.0), (4096.0, 4000.0), (4096.0, 100.0)];
+    let set = [("max_cut", 10.0), ("belt", 500.0)];
+    let (g, _) = run_with(two_hollows, 512, &set, Some(&way));
+    let st = state(&g);
+    let lakes = st.lakes.as_ref().unwrap();
+    let world = WorldInfo::default();
+    let k = 8192.0 / world.rect.size().x;
+    let level = |y: f64| {
+        let q = world.rect.min + DVec2::new(4096.0, y) / k;
+        f64::from(terrane_core::ops::resample::sample_bilinear(lakes, q, 0))
+    };
+    let (upper, lower) = (level(5000.0), level(3400.0));
+    assert!(
+        (upper - 295.0).abs() < 0.5,
+        "the upper lake is at {upper} m"
+    );
+    assert!(
+        lower < upper && lower > 290.0,
+        "the lower lake is at {lower} m"
+    );
+    // the river has the level of the lake on its way through it, and falls after it
+    let line = &st.lines[0];
+    let near = |y: f64| {
+        let q = world.rect.min + DVec2::new(4096.0, y) / k;
+        let far = |i: &usize| line.points[*i].distance_squared(q);
+        let i = (0..line.points.len()).min_by(|a, b| far(a).total_cmp(&far(b)));
+        f64::from(line.plain[i.unwrap()]) - 2.0
+    };
+    assert!(
+        (near(5000.0) - upper).abs() < 0.1,
+        "river {} m",
+        near(5000.0)
+    );
+    assert!(line.plain.windows(2).all(|w| w[1] <= w[0]));
+}
+
+#[test]
+fn a_guide_leads_the_river_through_a_rim_with_a_notice() {
+    let way = [(4096.0, 7600.0), (4096.0, 600.0)];
+    let (g, notes) = run_with(ridge, 256, &NEW, Some(&way));
+    let line = &state(&g).lines[0];
+    let k = 8192.0 / WorldInfo::default().rect.size().x;
+    let world = WorldInfo::default().rect.min;
+    for p in &line.points {
+        let x = (p.x - world.x) * k;
+        assert!((x - 4096.0).abs() < 400.0, "{x} is far from the guide");
+    }
+    let most = line.cut.iter().fold(0.0f32, |a, b| a.max(*b));
+    assert!(most > 31.0, "cut {most}");
+    let text = format!(
+        "The guide crosses a rim. The river cuts {:.0} m deeper than Deepest cut.",
+        // down to the bed: the bank and the depth are below the level of the line
+        f64::from(most) + 2.0 + 4.0 - 30.0
+    );
+    assert_eq!(notes, [text]);
+    // a limit above the rim needs no notice
+    let (_, notes) = run_with(ridge, 256, &[("max_cut", 200.0), NEW[1]], Some(&way));
+    assert!(notes.is_empty(), "{notes:?}");
+}
+
+#[test]
+fn the_values_of_a_new_node() {
+    let new = terrane_core::graph::fresh_params(RiverChannel.spec());
+    let want = (Params::new().with("meander_steps", ParamValue::Int(400)))
+        .with("max_cut", ParamValue::Float(NEW[0].1))
+        .with("belt", ParamValue::Float(NEW[1].1));
+    assert_eq!(new, want);
+    // a file without the values is an older project
+    let old = Params::defaults(RiverChannel.spec().params);
+    assert_eq!(old.get("max_cut"), Some(&ParamValue::Float(0.0)));
 }
 
 /// River Channel with other start values (a test copy of the spec, same type id).

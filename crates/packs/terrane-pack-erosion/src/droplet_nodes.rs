@@ -22,7 +22,7 @@ use terrane_core::error::NodeError;
 use terrane_core::field::{Field, FieldKind};
 use terrane_core::node::{ConformanceCfg, Node};
 use terrane_core::ops::hash;
-use terrane_core::params::{ParamKind, ParamSpec, Params};
+use terrane_core::params::{ParamKind, ParamSpec, Params, StartValue};
 use terrane_core::spec::{Combine, InputSpec, Locality, NodeCost, NodeSpec, OutputSpec};
 
 /// Largest steps and rounds: the halo stays below the evaluator's cap of 512 px.
@@ -67,7 +67,8 @@ static RILL_PARAMS: &[ParamSpec] = &[
             default: "pixel",
         },
     )
-    .help("By pixel: large pixels give deeper rills. In metres: the depth changes much less with the pixel size, so a preview is nearer to the build."),
+    .help("By pixel: large pixels give deeper rills. In metres: the depth changes much less with the pixel size, so a preview is nearer to the build.")
+    .start(StartValue::Enum("metres")),
     number("spacing", "Spacing", (1.0, 16.0), (1.5, 6.0), 2.0)
         .help("Mean distance between droplet starts in pixels. Smaller is denser."),
     int("steps", "Steps", 4, MAX_STEPS, 32).help("How far one droplet travels, in pixels."),

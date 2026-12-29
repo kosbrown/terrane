@@ -458,7 +458,7 @@ EXAMPLES = {
     "erosion.rill_lines": ex(
         "Fine rills run down every slope.",
         [hills(period=800.0, amplitude=120.0, base=60.0),
-         n("rills", "erosion.rill_lines", strength=2.0)],
+         n("rills", "erosion.rill_lines", strength=2.0, depth="metres")],
         ["ground.height -> rills.height"], ("rills", "height"), world=WORLD_2K),
     "erosion.talus_apron": ex(
         "Debris aprons at the foot of the cliffs of a tableland.",
@@ -717,8 +717,9 @@ EXAMPLES = {
         [island(), n("coast", "water.coastline_shaper")],
         ["ground.height -> coast.height"], ("coast", "height"), world=WORLD_COAST),
     "water.river_channel": ex(
-        "A meandering river with its floodplain; shown is the water mask.",
-        [hills(amplitude=300.0), n("river", "water.river_channel", width=60.0, depth=5.0)],
+        "A river that follows the valley, with lakes in the hollows; shown is the water mask.",
+        [hills(amplitude=300.0), n("river", "water.river_channel", width=60.0, depth=5.0,
+                                   max_cut=30.0, meander_steps=400, belt=500.0)],
         ["ground.height -> river.height"], ("river", "water")),
     "water.water_bodies": ex(
         "Lakes in the basins and streams along the valleys.",

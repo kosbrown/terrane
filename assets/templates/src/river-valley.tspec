@@ -5,7 +5,7 @@ world rect 0 0 8192 8192
 world height 0 2048
 world sea 0
 world seed 0
-settings {"graph.frames":[{"id":1,"title":"Shape","rect":[-24.0,-52.0,208.0,372.0],"nodes":[0,1,2]},{"id":2,"title":"Erosion","rect":[280.0,-52.0,512.0,260.0],"nodes":[3]},{"id":3,"title":"River","rect":[584.0,-52.0,816.0,636.0],"nodes":[4,5]},{"id":4,"title":"Colour","rect":[888.0,-52.0,1120.0,452.0],"nodes":[6,7,8]},{"id":5,"title":"Outputs","rect":[1192.0,-52.0,1424.0,376.0],"nodes":[9,10]}]}
+settings {"graph.frames":[{"id":1,"title":"Shape","rect":[-24.0,-52.0,208.0,372.0],"nodes":[0,1,2]},{"id":2,"title":"Erosion","rect":[280.0,-52.0,512.0,260.0],"nodes":[3]},{"id":3,"title":"River","rect":[584.0,-52.0,816.0,636.0],"nodes":[4,5]},{"id":4,"title":"Colour","rect":[888.0,-52.0,1120.0,452.0],"nodes":[6,7,8]},{"id":5,"title":"Outputs","rect":[1192.0,-52.0,1424.0,416.0],"nodes":[9,10]}]}
 
 hills: basic.noise
   seed = 12
@@ -17,7 +17,7 @@ hills: basic.noise
   note "The hills on both sides of the valley."
 
 course: path.path
-  paths = {"paths":[{"closed":false,"kind":"Polyline","knots":[{"attrs":[0.0,0.0,0.0,0.0],"corner":false,"elevation":null,"handle_in":[0.0,0.0],"handle_out":[0.0,0.0],"strength":1.0,"width":1.0,"pos":[-3000.0,1200.0]},{"attrs":[0.0,0.0,0.0,0.0],"corner":false,"elevation":null,"handle_in":[0.0,0.0],"handle_out":[0.0,0.0],"strength":1.0,"width":1.0,"pos":[2400.0,3600.0]},{"attrs":[0.0,0.0,0.0,0.0],"corner":false,"elevation":null,"handle_in":[0.0,0.0],"handle_out":[0.0,0.0],"strength":1.0,"width":1.0,"pos":[5200.0,3000.0]},{"attrs":[0.0,0.0,0.0,0.0],"corner":false,"elevation":null,"handle_in":[0.0,0.0],"handle_out":[0.0,0.0],"strength":1.0,"width":1.0,"pos":[11000.0,6600.0]}]}]}
+  paths = {"paths":[{"closed":false,"kind":"Polyline","knots":[{"attrs":[0.0,0.0,0.0,0.0],"corner":false,"elevation":null,"handle_in":[0.0,0.0],"handle_out":[0.0,0.0],"strength":0.5,"width":1.0,"pos":[-3000.0,1200.0]},{"attrs":[0.0,0.0,0.0,0.0],"corner":false,"elevation":null,"handle_in":[0.0,0.0],"handle_out":[0.0,0.0],"strength":0.85,"width":1.0,"pos":[2400.0,3600.0]},{"attrs":[0.0,0.0,0.0,0.0],"corner":false,"elevation":null,"handle_in":[0.0,0.0],"handle_out":[0.0,0.0],"strength":1.15,"width":1.0,"pos":[5200.0,3000.0]},{"attrs":[0.0,0.0,0.0,0.0],"corner":false,"elevation":null,"handle_in":[0.0,0.0],"handle_out":[0.0,0.0],"strength":1.7,"width":1.0,"pos":[11000.0,6600.0]}]}]}
   at 0 116
   note "The course of the valley and the river. Edit it with the Path tool."
 
@@ -41,11 +41,15 @@ river: water.river_channel
   floodplain = 250.0
   valley = 800.0
   seed = 3
+  max_cut = 30.0
+  meander_steps = 400
+  belt = 500.0
   at 608 0
   note "The river follows the main valley and grows bends. Connect the course to Guide to lead it along the path instead."
 
 lakes: water.water_bodies
   sea = none
+  min_area = 0.3
   at 608 296
   note "Fills the river and the hollows with water."
 
@@ -74,7 +78,7 @@ colour_out: basic.output
   port = color
   name = colour
   depth = u8
-  at 1216 196
+  at 1216 216
   note "Writes the colour map when you build."
 
 hills.height -> valley.base

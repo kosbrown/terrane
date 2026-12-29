@@ -1007,10 +1007,11 @@ impl<'a> Draft<'a> {
             .ok_or("The node is not installed.")?;
         let out = main_output(spec).ok_or("The node is not installed.")?.id;
         let at = self.g.nodes.get(&to.node).map_or([0.0; 2], |n| n.pos);
-        let mut node = NodeDoc::new(spec.type_id);
+        let mut node = NodeDoc::fresh(spec);
         node.pos = place_left_of(&self.g, self.reg, at, spec);
         if let How::Mask(operation) = how {
-            node.params = Params::new().with("operation", ParamValue::Enum((*operation).into()));
+            node.params
+                .set("operation", ParamValue::Enum((*operation).into()));
         }
         self.disconnect(old);
         let id = self.add(node);
