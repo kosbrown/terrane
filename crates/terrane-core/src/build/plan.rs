@@ -21,7 +21,7 @@ use crate::build::estimate::{
 };
 use crate::build::export::{
     OUTPUT_TAG, OutFormat, OutLayout, OutPort, OutputLayer, OutputSettings, PlannedOutput,
-    SPLAT_INPUT,
+    SPLAT_INPUT, mesh_coarsen_factor,
 };
 use crate::build::export_mesh::adaptive_mesh_file_bytes;
 use crate::build::export_tempestarium::{file_bytes as tempestarium_file_bytes, is_tempestarium};
@@ -36,7 +36,6 @@ use crate::eval::tiled::WORLD_FIELD_MAX_RES;
 use crate::field::FieldKind;
 use crate::gpu::types::{ComputePolicy, GpuSetup};
 use crate::graph::{GraphSnapshot, NodeId, PortRef};
-use crate::io::common::MAX_MESH_VERTS;
 use crate::params::Params;
 use crate::region::Region;
 use crate::spec::{Locality, NodeSpec};
@@ -109,8 +108,11 @@ pub struct NodePlan {
     /// `prepare` at S) and refine levels.
     pub context_px: u64,
     pub materialised: bool,
-    /// Simulation resolution S of a Global node.
+    /// Simulation resolution S of a Global node (pixels across the world width).
     pub sim_res: Option<u32>,
+    /// Pixels of the simulation grid (0 for a node without one).
+    #[serde(default)]
+    pub sim_px: u64,
     /// Refine levels between S and the build resolution (resolutions across the world).
     pub refine_levels: Vec<u32>,
     /// The backend of the node's tile phase for the whole build (`cpu` or `gpu/<kv>/<device>`).
@@ -629,9 +631,12 @@ fn merge_plan(
             .or_insert_with(|| new_node_plan(input, step.node, spec));
         match step.kind {
             StepKind::Prepare => {
-                let s = step.region.w.max(step.region.h);
+                let s = step.region.w;
                 entry.sim_res = Some(s);
-                entry.refine_levels = refine_levels(s, world_res_across(input));
+                entry.sim_px = step.region.pixel_count();
+                // S and the profile both count pixels across the world width, also for a region
+                // build and for a world that is deeper than wide.
+                entry.refine_levels = refine_levels(s, input.profile.res);
             }
             StepKind::Eval if step.region.same_grid(reference) => {
                 let pad = step.region.pixel_count() as f64 / tile_px;
@@ -665,6 +670,7 @@ fn new_node_plan(input: &BuildInput<'_>, id: NodeId, spec: &NodeSpec) -> NodePla
         context_px: 0,
         materialised: false,
         sim_res: None,
+        sim_px: 0,
         refine_levels: Vec::new(),
         backend: String::new(),
         ns_per_px: f64::from(spec.cost.ns_per_px),
@@ -679,14 +685,6 @@ fn new_node_plan(input: &BuildInput<'_>, id: NodeId, spec: &NodeSpec) -> NodePla
     }
 }
 
-/// The build resolution across the whole world (the larger side of the world grid at the
-/// profile's resolution). Refine levels compare S with this, not with the size of a region
-/// build, because both count pixels across the world.
-fn world_res_across(input: &BuildInput<'_>) -> u32 {
-    let whole = input.world.grid_region(input.profile.res);
-    whole.w.max(whole.h)
-}
-
 /// Share of the world grid that a build region covers (1 for a whole-world build). A refine
 /// level is computed only over the part of the world the build asks for.
 fn region_share(input: &BuildInput<'_>, region: &Region) -> f64 {
@@ -698,13 +696,13 @@ fn region_share(input: &BuildInput<'_>, region: &Region) -> f64 {
     (region.pixel_count() as f64 / whole as f64).min(1.0)
 }
 
-/// Bytes of the refine levels of the nodes for a build covering `share` of the world.
-fn refine_bytes(nodes: &BTreeMap<NodeId, NodePlan>, share: f64) -> u64 {
+/// Bytes of the refine levels of the nodes for a build covering `share` of `world`.
+fn refine_bytes(nodes: &BTreeMap<NodeId, NodePlan>, world: &WorldInfo, share: f64) -> u64 {
     nodes
         .values()
         .flat_map(|n| n.refine_levels.iter().map(move |&l| (l, n.channels)))
         .map(|(l, c)| {
-            let world_bytes = u64::from(l) * u64::from(l) * 4 * u64::from(c);
+            let world_bytes = world.grid_region(l).pixel_count() * 4 * u64::from(c);
             (world_bytes as f64 * share).ceil() as u64
         })
         .sum()
@@ -773,7 +771,12 @@ fn estimate_build(
     nodes: &BTreeMap<NodeId, NodePlan>,
 ) -> Estimate {
     let px = region.pixel_count();
-    let tile_area = u64::from(tile_px) * u64::from(tile_px);
+    // The largest tile: a build that is smaller than a tile has no full one.
+    let tile_area = tiles
+        .iter()
+        .map(|t| t.region.pixel_count())
+        .max()
+        .unwrap_or(0);
     let node_times: Vec<NodeTime> = nodes
         .values()
         .map(|n| node_time(input, n, px, tiles.len() as u64, tile_area))
@@ -793,19 +796,17 @@ fn estimate_build(
         scratch_bytes: scratch,
     });
     let block_side = u64::from((BLOCK_PX / tile_px.max(1)).max(1));
+    let block_px = (block_side * block_side * tile_area).min(px);
     let live_scratch = nodes
         .values()
         .filter(|n| n.materialised)
-        .map(|n| block_side * block_side * tile_area * 4 * u64::from(n.channels))
+        .map(|n| block_px * 4 * u64::from(n.channels))
         .sum();
     let prepare: u64 = nodes
         .values()
-        .filter_map(|n| {
-            let s = u64::from(n.sim_res?);
-            Some(s * s * 4 * (u64::from(n.mem_layers) + u64::from(n.channels)))
-        })
+        .map(|n| n.sim_px * 4 * (u64::from(n.mem_layers) + u64::from(n.channels)))
         .sum();
-    let refine = refine_bytes(nodes, region_share(input, region));
+    let refine = refine_bytes(nodes, &input.world, region_share(input, region));
     let peak_worker = peak_worker_bytes(nodes, tile_area);
     let budget = input.profile.mem_budget.unwrap_or(input.budget);
     let tile_cache = tile_cache_bytes(budget);
@@ -856,9 +857,7 @@ fn node_time(
 ) -> NodeTime {
     const NS: f64 = 1e-9;
     let tile_phase = n.ns_per_px * px as f64 * n.padding.max(1.0) * NS;
-    let prepare = n
-        .sim_res
-        .map_or(0.0, |s| n.ns_per_px * (f64::from(s) * f64::from(s)) * NS);
+    let prepare = n.ns_per_px * n.sim_px as f64 * NS;
     let context = n.ns_per_px * n.context_px as f64 * NS;
     let gpu_seconds = n
         .backend
@@ -899,8 +898,8 @@ fn output_file_bytes(o: &PlannedOutput, region: &Region) -> u64 {
         return usd_scene_file_bytes(&o.settings, region, textured);
     }
     if o.settings.is_mesh() {
-        let side = u64::from(region.w.max(region.h).min(MAX_MESH_VERTS));
-        return side * side * mesh_bytes_per_vertex(o.settings.format);
+        let vertices = region.coarsen(mesh_coarsen_factor(region)).pixel_count();
+        return vertices * mesh_bytes_per_vertex(o.settings.format);
     }
     region.pixel_count() * o.file_bytes_per_px()
 }

@@ -225,8 +225,7 @@ pub fn adaptive_mesh_file_bytes(settings: &OutputSettings, region: &Region, text
     };
     let triangles = settings.mesh_max_triangles.min(2 * region.pixel_count());
     let texture = if textured {
-        let side = u64::from(region.w.max(region.h).min(MAX_TEXTURE_PX));
-        side * side * 4
+        texture_region(region).pixel_count() * 4
     } else {
         0
     };
@@ -454,6 +453,12 @@ pub(crate) struct Texture {
     pub png: Vec<u8>,
 }
 
+/// The grid of the colour texture of `region`: at most [`MAX_TEXTURE_PX`] pixels a side.
+pub(crate) fn texture_region(region: &Region) -> Region {
+    let side = region.w.max(region.h);
+    region.coarsen(side.div_ceil(MAX_TEXTURE_PX).max(1))
+}
+
 fn read_texture(
     src: &ExportSource<'_>,
     out: &PlannedOutput,
@@ -461,13 +466,7 @@ fn read_texture(
     let Some(layer) = out.layers.iter().find(|l| l.kind == FieldKind::Color) else {
         return Ok(None);
     };
-    let factor = src
-        .region
-        .w
-        .max(src.region.h)
-        .div_ceil(MAX_TEXTURE_PX)
-        .max(1);
-    let region = src.region.coarsen(factor);
+    let region = texture_region(&src.region);
     let color = src.store.read_region(&layer.layer, region, Filter::Area)?;
     let png = encode_field(&color, FieldEncoding::PngRgba8 { dither: false })?;
     Ok(Some(Texture { region, png }))
@@ -550,6 +549,15 @@ fn mesh_meta(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_texture_is_counted_with_its_real_pixels() {
+        let long = Region::on_grid(1.0, 0, 0, 1000, 16_000);
+        let t = texture_region(&long);
+        assert_eq!((t.w, t.h), (500, 8000));
+        let square = texture_region(&Region::on_grid(1.0, 0, 0, 4096, 4096));
+        assert_eq!((square.w, square.h), (4096, 4096));
+    }
 
     #[test]
     fn spans_share_their_end_points_and_cover_the_build() {

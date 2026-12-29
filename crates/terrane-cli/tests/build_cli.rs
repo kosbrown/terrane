@@ -815,3 +815,66 @@ fn a_build_and_a_plan_have_the_image_size_of_the_project() {
     let image = terrane_core::io::image_in::read_image(&out.join("n01.png")).unwrap();
     assert_eq!((image.w, image.h), (80, 60));
 }
+
+/// The estimate counts the pixels that a world has, not a square of its longer side: a world of
+/// 128 x 2048 px needs as much as one of 512 x 512 px.
+#[test]
+fn the_estimate_of_a_long_world_counts_its_real_pixels() {
+    let dir = tempfile::tempdir().unwrap();
+    let base = fixture("../trial-landscape.terrane");
+    let mut v: Value = serde_json::from_str(&std::fs::read_to_string(base).unwrap()).unwrap();
+    let thermal = v["graph"]["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["type"] == "trial.thermal")
+        .unwrap()["id"]
+        .clone();
+    let id = v["graph"]["next_id"].as_u64().unwrap();
+    v["graph"]["next_id"] = json!(id + 1);
+    v["graph"]["nodes"].as_array_mut().unwrap().push(json!({
+        "bypass": false, "id": id, "label": null, "override_res": null, "pos": [0.0, 0.0],
+        "type": "basic.output",
+        "params": {"format": {"t": "Enum", "v": "obj"}, "name": {"t": "Text", "v": "mesh"}}
+    }));
+    v["graph"]["edges"].as_array_mut().unwrap().push(json!({
+        "from": {"node": thermal, "port": "height"}, "slot": 0,
+        "to": {"node": id, "port": "height"}
+    }));
+    let bytes = |w: u32, h: u32, context: &str| {
+        let mut v = v.clone();
+        v["world"]["rect"]["max"] = json!([1000.0, 1000.0 * f64::from(h) / f64::from(w)]);
+        v["settings"]["image_width"] = json!(w);
+        let project = dir.path().join(format!("{w}x{h}.terrane"));
+        std::fs::write(&project, v.to_string()).unwrap();
+        let o = run(&[
+            "plan",
+            &s(&project),
+            "--json",
+            "--compute",
+            "cpu",
+            "--context-res",
+            context,
+        ]);
+        ok(&o);
+        stdout_json(&o)["bytes"].clone()
+    };
+    let near = |a: &Value, b: &Value, what: &str| {
+        let ratio = a[what].as_f64().unwrap() / b[what].as_f64().unwrap();
+        assert!((0.7..1.4).contains(&ratio), "{what}: {a} {b}");
+    };
+    // the simulation has 64 x 1024 px and 256 x 256 px
+    let long = bytes(128, 2048, "64");
+    let square = bytes(512, 512, "256");
+    assert_eq!(long["output"], square["output"], "the mesh");
+    near(&long, &square, "prepare");
+    near(&long, &square, "live_scratch");
+    // one refine level between 64 and 1024 px across
+    let long = bytes(1024, 4096, "64");
+    let square = bytes(1024, 1024, "64");
+    let ratio = long["refine"].as_f64().unwrap() / square["refine"].as_f64().unwrap();
+    assert!(
+        (3.5..4.5).contains(&ratio),
+        "4 times as many pixels: {ratio}"
+    );
+}

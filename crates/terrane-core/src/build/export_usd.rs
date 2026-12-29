@@ -22,7 +22,7 @@ use crate::build::export::{
     ExportError, ExportSource, OutLayout, OutPort, OutputInputs, OutputSettings, PlannedOutput,
     WrittenFile, settings_error,
 };
-use crate::build::export_mesh::{AdaptiveMesh, MAX_TEXTURE_PX, build_adaptive_mesh};
+use crate::build::export_mesh::{AdaptiveMesh, build_adaptive_mesh, texture_region};
 use crate::data::Data;
 use crate::field::Field;
 use crate::graph::{GraphSnapshot, NodeId, PortRef};
@@ -180,8 +180,7 @@ pub fn export_usd_scene(
 pub fn usd_scene_file_bytes(settings: &OutputSettings, region: &Region, textured: bool) -> u64 {
     let triangles = settings.mesh_max_triangles.min(2 * region.pixel_count());
     let texture = if textured {
-        let side = u64::from(region.w.max(region.h).min(MAX_TEXTURE_PX));
-        side * side * 4
+        texture_region(region).pixel_count() * 4
     } else {
         0
     };
