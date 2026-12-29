@@ -76,7 +76,7 @@
         "The land becomes dark green, as in a cold country.",
         "You can select other plants at any time."
       ],
-      "target": {"label": "Biome", "pane": "inspector"},
+      "target": {"label": "Biome", "role": "menu_button", "pane": "inspector"},
       "look_for": "Biome, in the inspector on the right.",
       "done_when": {"kind": "param_is", "type": "life.plant_cover", "key": "plants", "param": "biome", "value": "boreal"}
     },
