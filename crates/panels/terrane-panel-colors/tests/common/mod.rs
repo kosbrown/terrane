@@ -58,7 +58,7 @@ pub fn core(dir: &Path, reg: Registry) -> AppCore {
         .with_config_dir(Some(dir.join("config")))
         .with_autosave_dir(dir.join("autosave"));
     state.prefs.extra.insert(
-        terrane_panel_sidebar::welcome::PREF_AT_START.into(),
+        terrane_panel_sidebar::about_start::PREF_AT_START.into(),
         serde_json::Value::Bool(false),
     );
     AppCore::new(panels(dir), HostInfo::default()).with_state(state)

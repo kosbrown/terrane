@@ -275,7 +275,7 @@ The **label** is what you see in the app. The **type id** is the fixed internal 
 | Editor views | Graph, Stack | approved |
 | Sidebar tabs | Nodes, Templates, Colors, Outline | approved |
 | Inspector tabs | Node, Build, View | approved |
-| Sheets and overlays | Welcome, Variations, Render, Reference overlay | approved |
+| Sheets and overlays | Welcome (from Help > Welcome; at start the About Terrane window shows, asked for by the owner on 2026-12-29), Variations, Render, Reference overlay | approved |
 | Build profiles | Draft 1K, Preview 4K, Final 8K, Large 16K, Huge 64K, World 256K, Region x4 | approved |
 | Compute settings | Auto, CPU only, GPU preferred, Auto after benchmark | approved |
 | Build profile settings (A9, Build tab) | On GPU failure: Default, Recompute, Stop; Area: Whole terrain, Region | approved |

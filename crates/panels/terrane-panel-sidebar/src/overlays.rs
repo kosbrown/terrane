@@ -1,5 +1,6 @@
 //! Window overlays, hosted by the status bar (drawn in every layout, even with both side panels
-//! hidden): the start-up splash (when the app put one in), the Welcome sheet, the template
+//! hidden): the start-up splash (when the app put one in), when the About window of the
+//! start shows ([`AboutStart`]), the Welcome sheet, the template
 //! opener and its "Discard changes?" sheet, the guided tutorial (its card, the Tutorials window
 //! and the first-run offer, [`Tutorial`]), and file drop (an overlay while files hover, then
 //! [`DropHandler`]).
@@ -15,6 +16,7 @@ use terrane_app_core::tutorial::Event;
 use terrane_ui_kit::fonts::TextRole;
 use terrane_ui_kit::theme::tokens;
 
+use crate::about_start::AboutStart;
 use crate::drop::{DropHandler, hover_text};
 use crate::splash::Splash;
 use crate::statusbar::{TUTORIAL_ID, WELCOME_ID};
@@ -28,7 +30,8 @@ pub struct Overlays {
     pub welcome: Welcome,
     pub tutorial: Tutorial,
     pub drops: DropHandler,
-    /// The Welcome sheet was closed by the user: offer the tutorial in the next frame.
+    /// The user closed the About window of the start or the Welcome sheet: offer the tutorial in
+    /// the next frame.
     offer_pending: bool,
 }
 
@@ -40,6 +43,9 @@ impl Overlays {
             if let Ok(f) = a.into_any().downcast::<Forwarded>()
                 && matches!(f.action, Action::Welcome)
             {
+                // the sheet takes the place of the About window at start; the offer of the
+                // tutorial follows when the sheet closes
+                cx.ext.get_or_default::<AboutStart>().close();
                 self.welcome.open(cx.app);
             }
         }
@@ -73,17 +79,27 @@ impl Overlays {
             self.drops.handle(cx.app, &dropped);
         }
         self.drops.poll(cx.app);
-        // The start-up splash (put in by the app), then Welcome, then the tutorial
+        // The start-up splash (put in by the app), then About Terrane or Welcome, then the
+        // tutorial
         let mut splash_on = false;
         if let Some(mut sp) = cx.ext.remove::<Splash>() {
             let was_done = sp.is_done();
             splash_on = sp.ui(ctx, cx);
-            if !splash_on && !was_done && !sp.welcome {
-                self.welcome.skip_start();
+            if !splash_on && !was_done && !sp.about {
+                cx.ext.get_or_default::<AboutStart>().close();
             }
             cx.ext.insert(sp);
         }
+        let mut about_open = false;
         if !splash_on {
+            let about = cx.ext.get_or_default::<AboutStart>();
+            about.start(cx.app);
+            about.follow_document(cx.app);
+            if self.tutorial.is_running() {
+                about.close();
+            }
+            self.offer_pending |= about.take_closed_by_user();
+            about_open = about.is_open();
             if self.offer_pending {
                 self.offer_pending = false;
                 let seen = self.tutorial.offer_seen(cx.app);
@@ -113,6 +129,7 @@ impl Overlays {
             "welcome",
             serde_json::json!({
                 "open": self.welcome.is_open(),
+                "about": about_open,
                 "splash": splash_on,
                 "template": self.welcome.template(),
                 "coach": self.tutorial.offer.step(),

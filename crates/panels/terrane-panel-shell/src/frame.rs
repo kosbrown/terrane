@@ -37,6 +37,8 @@ pub struct DialogWindow<'a> {
     pub max_height: f32,
     /// Escape closes it. Not for a window that stays open while the user works beside it.
     pub close_on_escape: bool,
+    /// In the middle of the main window (the start of the app), not near its top left corner.
+    pub centred: bool,
 }
 
 /// What the window did this frame.
@@ -73,12 +75,34 @@ impl DialogWindow<'_> {
         let footer_height: f32 = ctx.data(|d| d.get_temp(footer_id)).unwrap_or(0.0);
         let room = ctx.content_rect().height() - FIRST_POSITION.y - CHROME_HEIGHT;
         let max_height = self.max_height.min(room - footer_height).max(CHROME_HEIGHT);
-        let shown = egui::Window::new(self.title)
-            .id(Id::unique(("terrane-shell-window", self.pane)))
+        let mut window = egui::Window::new(self.title);
+        window = if self.centred {
+            // a place of its own: the window opened from the menu later keeps its usual place
+            let id = Id::unique(("terrane-shell-window-centred", self.pane));
+            let area = ctx.content_rect();
+            let before = ctx.data_mut(|d| {
+                let before = d.get_temp::<egui::Rect>(id);
+                d.insert_temp(id, area);
+                before
+            });
+            window = window
+                .id(id)
+                .pivot(egui::Align2::CENTER_CENTER)
+                .default_pos(area.center());
+            // the main window got its size or changed it: back to the middle
+            match before {
+                Some(b) if b != area => window.current_pos(area.center()),
+                _ => window,
+            }
+        } else {
+            window
+                .id(Id::unique(("terrane-shell-window", self.pane)))
+                .default_pos(FIRST_POSITION)
+        };
+        let shown = window
             .title_bar(false)
             .collapsible(false)
             .auto_sized()
-            .default_pos(FIRST_POSITION)
             .frame(frame)
             .show(ctx, |ui| {
                 ui.set_width(self.width);
@@ -102,7 +126,10 @@ impl DialogWindow<'_> {
                 HitEntry::new(self.pane, HitRole::Pane, rect).with_pane(self.pane),
             );
         }
-        if self.close_on_escape && terrane_ui_kit::escape::closes(ctx) {
+        // a sheet or a menu over the window takes the key
+        let covered =
+            ctx.memory(|m| m.top_modal_layer()).is_some() || egui::Popup::is_any_open(ctx);
+        if self.close_on_escape && !covered && terrane_ui_kit::escape::closes(ctx) {
             out.closed = true;
         }
         out

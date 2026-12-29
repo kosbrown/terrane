@@ -6,7 +6,7 @@
 {"caption": "Open a terrain", "seconds": 2}
 {"action": "file.open_path", "args": {"path": "${fixtures}/trial-landscape.terrane"}}
 {"wait": {"until": {"state": "/doc/nodes", "eq": 10}}, "timeout": 30}
-{"wait": {"until": {"state": "/panels/welcome/open", "eq": false}}, "timeout": 10}
+{"wait": {"until": {"state": "/panels/help/about", "eq": false}}, "timeout": 10}
 {"wait": {"idle": true}, "timeout": 60}
 {"caption": "The compute chip opens Settings > Performance", "seconds": 2}
 {"click": {"label": "Compute", "role": "button"}}

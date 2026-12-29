@@ -2,10 +2,11 @@
 //! marks of M1 ("Find a node", "Your graph", "Build"), whose ideas are now steps of the lesson
 //! "First terrain".
 //!
-//! When the user closes the Welcome sheet for the first time, one small card in the bottom-right
-//! corner of the 3D view offers the tutorial: "Start tutorial" starts the first lesson that is
-//! not done, "Not now" closes it. Any answer is remembered (`offer_seen` in the tutorial
-//! progress; the old `coach_marks_done` counts as seen), and Help > Tutorials stays available.
+//! When the user closes the About window of the start (or the Welcome sheet) for the first time,
+//! one small card in the bottom-right corner of the 3D view offers the tutorial: "Start tutorial"
+//! starts the first lesson that is not done, "Not now" closes it. Any answer is remembered
+//! (`offer_seen` in the tutorial progress; the old `coach_marks_done` counts as seen), and
+//! Help > Tutorials stays available.
 //! The card never blocks input. Scripts see it as `/panels/welcome/coach` (0 while it shows,
 //! null after), the probe of the coach marks.
 //!

@@ -140,7 +140,8 @@ git push origin v1.1.0
 ## Quick start
 
 1. Start the app: `terrane-app` (or Terrane in the application menu after `./install.sh`).
-2. The **Welcome** sheet shows the templates. Double-click one, for example **Dune Field**.
+2. Close **About Terrane**. The **Templates** tab at the left shows the templates (**Help > Welcome**
+   shows them too). Double-click one, for example **Dune Field**.
    Four map templates have a lesson of their own: **Help > Tutorials...**, group **Maps**.
 3. The graph is in the middle, the 3D view on the right. Click a node to see its parameters in the
    inspector; drag a slider and the view updates.
@@ -420,7 +421,7 @@ video: [`docs/dev/layout`](docs/dev/layout/README.md).
 | "refused by the disk preflight" (exit code 3) | Not enough free disk for the build's output and scratch. Free disk, choose another `--out`, or use `--force`. |
 | `terrane gpu info` says "No usable GPU" | No Vulkan driver for a card was found; everything runs on the CPU. A line `(software: ...)` is lavapipe/llvmpipe, which is not used for compute. |
 | GPU results differ a little from CPU results | Expected within the tolerances above. For bit-exact files use Compute **CPU only** (`--compute cpu`). |
-| The templates are missing in the Welcome sheet | The app reads them from `assets/templates` next to its `bin/` folder. Keep the package folder together, or set `TERRANE_ASSETS` to the `assets` folder. |
+| The templates are missing in the Templates tab | The app reads them from `assets/templates` next to its `bin/` folder. Keep the package folder together, or set `TERRANE_ASSETS` to the `assets` folder. |
 | A build was stopped | Run the same command again with `--resume`; finished tiles are kept. |
 | Where are the logs, caches and settings? | Logs go to stderr (`--log-json` for JSON); with debug mode on also to `~/.local/state/terrane/logs/terrane.log`. A crash writes `crash.log` there, but not when the system stops the program at once (for example, when the memory is full). Settings: `~/.config/terrane`. GPU calibration: `~/.cache/terrane/gpu`. Build scratch: `terrane cache info`, `terrane cache clear`. |
 

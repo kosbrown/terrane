@@ -60,9 +60,10 @@ fn near(a: Color32, b: Color32) -> bool {
 fn main_and_welcome_screens_use_the_dark_tokens() {
     let t = Tokens::dark();
     let d = tempfile::tempdir().expect("temp dir");
-    // Welcome: a fresh start without a document
+    // Help > Welcome without a document
     let ctx = Context::default();
     let mut c = core(d.path(), registry());
+    c.app_mut().queue(terrane_app_core::action::Action::Welcome);
     let mut r = soft_render::SoftRenderer::new();
     let img = shoot(&ctx, &mut c, &mut r, 1600.0, 1000.0, "welcome.png");
     let reg = HitRegistry::frame(&ctx);

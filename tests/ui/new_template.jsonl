@@ -8,6 +8,7 @@
 # The Mesa version the goldens were recorded with is in tests/ui/golden/MESA.txt.
 # Run: tools/ui-golden.sh tests/ui/new_template.jsonl (tiers A and B; --bless writes the goldens).
 {"caption": "Welcome: the templates", "seconds": 2}
+{"action": "help.welcome"}
 {"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 10}
 {"wait": {"frames": 10}, "comment": "the sheet settles (it animates in) before a click"}
 {"wait": {"idle": true}, "timeout": 30}

@@ -11,7 +11,8 @@
 //! their buttons. The network and the disk are used on a worker thread only. The check at start
 //! runs only when the host put [`AtStart`] in (a normal start in a window: no script, no
 //! screenshot, not `--offscreen`, not in CI). Its errors are silent; those of the Help menu show.
-//! Its offer waits until the Welcome sheet and the tutorial have closed.
+//! Its offer waits until the About window of the start, the Welcome sheet and the tutorial have
+//! closed.
 //!
 //! Restart uses the app's normal Quit with its question about unsaved changes. The host starts
 //! the new program after the window has closed ([`take_restart`]).
@@ -535,13 +536,15 @@ fn update_failed(cx: &mut AppCtx<'_>, e: &Failure) {
     cx.toasts.push(Status::Error, text);
 }
 
-/// Whether the start of the app is over: no splash, no Welcome sheet, no tutorial or its offer
-/// (their cards sit where the toasts are). Read from the probes these windows publish.
+/// Whether the start of the app is over: no splash, no About window or Welcome sheet, no
+/// tutorial or its offer (their cards sit where the toasts are). Read from the probes these
+/// windows publish.
 fn is_quiet(probes: &ScriptProbes) -> bool {
     let welcome = probes.get("welcome").unwrap_or(&Value::Null);
     let on = |v: &Value, key: &str| v.get(key).and_then(Value::as_bool).unwrap_or(false);
     let tutorial = probes.get("tutorial").unwrap_or(&Value::Null);
     !on(welcome, "open")
+        && !on(welcome, "about")
         && !on(welcome, "splash")
         && welcome.get("coach").is_none_or(Value::is_null)
         && !on(tutorial, "open")
@@ -984,7 +987,7 @@ mod tests {
     }
 
     #[test]
-    fn the_offer_waits_for_the_welcome_sheet_and_the_tutorial() {
+    fn the_offer_waits_for_the_about_window_the_welcome_sheet_and_the_tutorial() {
         let quiet = |name: &str, v: Value| {
             let mut p = ScriptProbes::new();
             p.set(name, v);
@@ -996,6 +999,7 @@ mod tests {
             json!({"open": false, "splash": false, "coach": null})
         ));
         assert!(!quiet("welcome", json!({"open": true})));
+        assert!(!quiet("welcome", json!({"about": true})));
         assert!(!quiet("welcome", json!({"splash": true})));
         assert!(!quiet("welcome", json!({"coach": 0})));
         assert!(!quiet("tutorial", json!({"open": true})));

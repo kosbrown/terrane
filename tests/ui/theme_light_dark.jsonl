@@ -3,10 +3,10 @@
 # Node guide, About and the Issues popover are shown in both themes. The Settings window is
 # checked against goldens per tier in tests/ui/golden/theme_light_dark/<a|b>/ (dark and light).
 # Run: tests/ui/_harness/run.sh tests/ui/theme_light_dark.jsonl (tiers A and B).
-{"caption": "Open a terrain; the Welcome sheet closes", "seconds": 2}
+{"caption": "Open a terrain; the About window closes", "seconds": 2}
 {"action": "file.open_path", "args": {"path": "${fixtures}/trial-landscape.terrane"}}
 {"wait": {"until": {"state": "/doc/nodes", "eq": 10}}, "timeout": 30}
-{"wait": {"until": {"state": "/panels/welcome/open", "eq": false}}, "timeout": 10}
+{"wait": {"until": {"state": "/panels/help/about", "eq": false}}, "timeout": 10}
 {"wait": {"idle": true}, "timeout": 60}
 {"caption": "Ctrl+, opens Settings on Appearance", "seconds": 2}
 {"key": "Ctrl+,"}

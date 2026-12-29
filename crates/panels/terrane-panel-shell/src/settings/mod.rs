@@ -169,6 +169,7 @@ impl SettingsPanel {
             width: WINDOW_WIDTH,
             max_height: WINDOW_MAX_HEIGHT,
             close_on_escape: true,
+            centred: false,
         };
         let r = window.show(ctx, |ui| self.body(ui, &mut prefs, cx));
         if prefs != cx.app.prefs {

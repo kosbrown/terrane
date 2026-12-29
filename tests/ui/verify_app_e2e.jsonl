@@ -4,6 +4,7 @@
 # view, library search. Regressions it covers: Escape in the search keeps the selection and
 # Ctrl+2 leaves the camera alone.
 {"caption": "Welcome: Enter starts a new terrain from Blank", "seconds": 2}
+{"action": "help.welcome"}
 {"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 10}
 {"key": "Enter"}
 {"wait": {"until": {"state": "/panels/welcome/open", "eq": false}}, "timeout": 5}

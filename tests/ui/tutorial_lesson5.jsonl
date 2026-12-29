@@ -5,7 +5,7 @@
 # without a pointer). The port tooltips of the graph hints are tested by graph_hints.jsonl.
 # Runs in tier A and tier B through tests/ui/_harness/run.sh.
 {"caption": "Start the lesson", "seconds": 2}
-{"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 10}
+{"wait": {"until": {"label": "About Terrane", "role": "popover"}}, "timeout": 10}
 {"key": "Escape"}
 {"wait": {"until": {"label": "Not now", "role": "button"}}, "timeout": 10}
 {"click": {"label": "Not now", "role": "button"}}

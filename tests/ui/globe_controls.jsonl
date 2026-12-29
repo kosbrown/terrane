@@ -4,6 +4,7 @@
 # template (a 2:1 planet map) is the terrain. Runs in tier A and tier B through
 # tests/ui/_harness/run.sh.
 {"caption": "Open Planet / Material Tile", "seconds": 2}
+{"action": "help.welcome"}
 {"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 10}
 {"wait": {"frames": 10}, "comment": "the sheet settles (it animates in) before a click"}
 {"click": {"label": "Planet / Material Tile", "role": "thumbnail"}, "count": 2}

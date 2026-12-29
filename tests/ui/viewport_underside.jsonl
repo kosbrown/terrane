@@ -6,6 +6,7 @@
 # under the terrain edge show the sky, not a wall (with skirts they showed a wall). Runs in tier A
 # and tier B through tests/ui/_harness/run.sh.
 {"caption": "Open Canyon", "seconds": 1}
+{"action": "help.welcome"}
 {"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 10}
 {"wait": {"frames": 10}, "comment": "the sheet settles (it animates in) before a click"}
 {"wait": {"idle": true}, "timeout": 60}

@@ -8,7 +8,7 @@
 # (height) and Output 9 (color). The document is saved into the run's own folder before the build.
 # Runs in tier A and tier B through tests/ui/_harness/run.sh (needs TERRANE_CLI for the build).
 {"caption": "Start the lesson from Help > Tutorials", "seconds": 2}
-{"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 10}
+{"wait": {"until": {"label": "About Terrane", "role": "popover"}}, "timeout": 10}
 {"key": "Escape"}
 {"wait": {"until": {"label": "Not now", "role": "button"}}, "timeout": 10}
 {"click": {"label": "Not now", "role": "button"}}

@@ -2,10 +2,10 @@
 # with its ports, settings, chain and tips; a chain link opens the page of the other node; the
 # search finds nodes; F1 on a selected node opens its page. Shown in the dark and light themes.
 # Run: tests/ui/_harness/run.sh tests/ui/node_guide.jsonl (tiers A and B).
-{"caption": "Open a terrain; the Welcome sheet closes", "seconds": 2}
+{"caption": "Open a terrain; the About window closes", "seconds": 2}
 {"action": "file.open_path", "args": {"path": "${fixtures}/trial-landscape.terrane"}}
 {"wait": {"until": {"state": "/doc/nodes", "eq": 10}}, "timeout": 30}
-{"wait": {"until": {"state": "/panels/welcome/open", "eq": false}}, "timeout": 10}
+{"wait": {"until": {"state": "/panels/help/about", "eq": false}}, "timeout": 10}
 {"wait": {"idle": true}, "timeout": 60}
 {"caption": "The Node guide on Hydraulic Erosion", "seconds": 2}
 {"action": "help.node_reference", "args": {"type_id": "erosion.hydraulic_erosion"}}

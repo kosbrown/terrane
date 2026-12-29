@@ -60,7 +60,7 @@ fn press(ctx: &Context, c: &mut terrane_app_core::core::AppCore, key: Key) {
     frame(ctx, c, window());
 }
 
-/// A core after the welcome sheet: an empty document replaces the start, so the sheet closes.
+/// A core after the start: an empty document replaces the one of the start.
 fn ready(ctx: &Context, dir: &std::path::Path) -> terrane_app_core::core::AppCore {
     let mut c = core(dir, registry());
     for _ in 0..2 {

@@ -5,7 +5,7 @@
 # Run: tests/ui/_harness/run.sh tests/ui/tour_of_all_nodes.jsonl (tiers A and B).
 {"caption": "Help > Tutorials: the tour is under the lessons", "seconds": 2}
 {"action": "file.open_path", "args": {"path": "${fixtures}/trial-landscape.terrane"}}
-{"wait": {"until": {"state": "/panels/welcome/open", "eq": false}}, "timeout": 30}
+{"wait": {"until": {"state": "/panels/help/about", "eq": false}}, "timeout": 30}
 {"wait": {"seconds": 1}}
 {"wait": {"idle": true}, "timeout": 900}
 {"action": "help.tutorials"}

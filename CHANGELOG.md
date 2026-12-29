@@ -36,6 +36,14 @@ All notable changes to Terrane are in this file. The format follows
 - **A notice for a stretched image.** When the world has another shape than an imported image, the
   Import node says so, and "Fit inside world" keeps the shape of the image in one undo step.
 
+### Changed
+
+- **Terrane starts with About Terrane** in the middle of the window, in place of the Welcome sheet.
+  It shows the version, Check for updates and the licences. It closes when you open a document. The
+  first time you close it, the tutorial offer comes. The Welcome sheet is in Help > Welcome, with
+  all its functions. New terrain, open, import and generate are in the File menu, and the templates
+  are in the Templates tab.
+
 ### Fixed
 
 - **High mountains no longer get far too much rain** in Climate and Weather State. The air now

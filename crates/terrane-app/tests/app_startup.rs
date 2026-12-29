@@ -1,7 +1,7 @@
 //! M1 gaps r1 b2: the start-up flags of plan 4 "Automation" on the real binary (offscreen host,
 //! lavapipe): `--fixtures` with a FILE from the fixtures folder, `--config-dir` (the prefs are
 //! written there), `--preview-res` (saved with them), `--log-json` (every line of ours is JSON),
-//! `--template` (a template document opens, the Welcome sheet does not), and the errors of a
+//! `--template` (a template document opens, the About window does not), and the errors of a
 //! bad `--template` (exit 2).
 
 use std::path::Path;
@@ -116,7 +116,7 @@ fn fixtures_config_dir_preview_res_and_json_logs() {
 }
 
 #[test]
-fn a_template_opens_without_the_welcome_sheet() {
+fn a_template_opens_without_the_about_window() {
     let d = tempfile::tempdir().unwrap();
     let assets = d.path().join("assets");
     std::fs::create_dir_all(assets.join("templates")).unwrap();
@@ -144,16 +144,16 @@ fn a_template_opens_without_the_welcome_sheet() {
     let title = dump["title"].as_str().unwrap_or_default();
     assert!(title.contains("Canyon"), "{title}");
     assert!(
-        !labels(&dump).iter().any(|l| l == "New terrain"),
-        "no Welcome sheet: {:?}",
+        !labels(&dump).iter().any(|l| l == "Check for updates"),
+        "no About window: {:?}",
         labels(&dump)
     );
-    // without a template the Welcome sheet opens on the empty document
+    // without a template the About window shows over the empty document
     let out = app(&common, d.path(), Some(&assets));
     let dump: Value = serde_json::from_slice(&out.stdout).expect("UI dump");
     assert!(
-        labels(&dump).iter().any(|l| l == "New terrain"),
-        "Welcome sheet: {:?}",
+        labels(&dump).iter().any(|l| l == "Check for updates"),
+        "About window: {:?}",
         labels(&dump)
     );
     // a missing or not installed template is an error before any window opens

@@ -26,6 +26,7 @@ fn real_core(dir: &Path) -> AppCore {
 }
 
 const SCRIPT: &str = r#"
+{"action": "help.welcome"}
 {"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 10}
 {"wait": {"until": {"all": [{"label": "Take the tutorial", "role": "label"}, {"target": {"label": "Start", "role": "button"}, "enabled": true}]}}, "timeout": 10}
 {"wait": {"frames": 30}}
@@ -115,6 +116,7 @@ fn the_offer_starts_the_first_lesson_and_the_card_keeps_clear_of_its_target() {
 /// from the last pane focuses the card, Enter on Skip step keeps the focus on the card's main
 /// button of the next step, and Escape with the focus on the card closes it.
 const KEYBOARD: &str = r#"
+{"action": "help.welcome"}
 {"wait": {"until": {"label": "Welcome to Terrane", "role": "sheet"}}, "timeout": 10}
 {"key": "Escape"}
 {"wait": {"until": {"state": "/panels/welcome/coach", "eq": 0}}, "timeout": 10}

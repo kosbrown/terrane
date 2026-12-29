@@ -13,7 +13,7 @@ use terrane_app_core::dispatch::Forwarded;
 use terrane_app_core::panel::{Panel, PanelId, PlaceholderPanel, Slot};
 use terrane_core::eval::threads::ThreadSetting;
 use terrane_core::gpu::types::ComputePolicy;
-use terrane_ui_kit::hit::{HitEntry, HitRegistry};
+use terrane_ui_kit::hit::{HitEntry, HitRegistry, HitRole};
 
 /// The app's shell panels with the sidebar's (status bar, Welcome) and this crate's.
 fn panels() -> Vec<Box<dyn Panel>> {
@@ -33,15 +33,38 @@ impl Harness {
     }
 
     fn with(panels: Vec<Box<dyn Panel>>) -> Self {
-        let mut core = AppCore::new(panels, HostInfo::default());
-        core.app_mut().prefs.extra.insert(
-            terrane_panel_sidebar::welcome::PREF_AT_START.into(),
+        let mut h = Self::first_start(panels);
+        h.core.app_mut().prefs.extra.insert(
+            terrane_panel_sidebar::about_start::PREF_AT_START.into(),
             serde_json::Value::Bool(false),
         );
+        h
+    }
+
+    /// A first start without a document: nothing in the preferences.
+    fn first_start(panels: Vec<Box<dyn Panel>>) -> Self {
         Self {
-            core,
+            core: AppCore::new(panels, HostInfo::default()),
             ctx: Context::default(),
         }
+    }
+
+    fn escape(&mut self) {
+        for pressed in [true, false] {
+            self.frame(vec![Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers: Default::default(),
+            }]);
+        }
+        self.frames(3);
+    }
+
+    /// Whether the tutorial offer shows.
+    fn offer(&self) -> bool {
+        self.registry().by_label("New to Terrane?").is_some()
     }
 
     fn frame(&mut self, events: Vec<Event>) {
@@ -243,6 +266,81 @@ fn check_for_updates_in_the_about_window_asks_the_update_panel() {
     let asked = asked.downcast::<Forwarded>().expect("a forwarded action");
     assert!(matches!(asked.action, Action::CheckUpdates));
     assert!(h.registry().pane("about").is_some(), "About stays open");
+}
+
+/// Escape and the Close button close the About window of the start; the tutorial offer follows,
+/// and Help > About Terrane opens the window at its usual place.
+#[test]
+fn about_shows_in_the_middle_at_start_and_the_offer_follows() {
+    let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(1600.0, 1000.0));
+    for by_key in [true, false] {
+        let mut h = Harness::first_start(panels());
+        h.frames(6);
+        let about = h.registry().pane("about").expect("About at start").rect;
+        assert!(
+            (about.center() - screen.center()).length() < 2.0,
+            "{about:?}"
+        );
+        assert!(h.registry().by_label("Welcome to Terrane").is_none());
+        assert!(!h.offer(), "the offer waits");
+        if by_key {
+            h.escape();
+        } else {
+            h.click("Close", "button", Some("about"));
+        }
+        assert!(h.registry().pane("about").is_none(), "closed");
+        assert!(h.offer(), "the offer follows");
+        h.act(Action::About);
+        h.frames(3);
+        let menu = h.registry().pane("about").expect("About").rect;
+        assert_eq!(menu.min, pos2(260.0, 90.0), "from the menu as before");
+        h.escape();
+        assert!(h.registry().pane("about").is_none());
+    }
+}
+
+#[test]
+fn about_at_start_gives_way_to_a_document_and_to_welcome() {
+    use terrane_app_core::state::document::Document;
+    let mut h = Harness::first_start(panels());
+    h.frames(4);
+    assert!(h.registry().pane("about").is_some());
+    h.core.app_mut().replace_document(Document::new("Untitled"));
+    h.frames(3);
+    assert!(h.registry().pane("about").is_none(), "a document opened");
+    assert!(!h.offer(), "the user closed nothing");
+    // opened from the menu, About stays when a document opens
+    h.act(Action::About);
+    h.core.app_mut().replace_document(Document::new("Untitled"));
+    h.frames(3);
+    assert!(h.registry().pane("about").is_some());
+
+    let mut h = Harness::first_start(panels());
+    h.frames(4);
+    h.act(Action::Welcome);
+    h.frames(3);
+    assert!(h.registry().pane("about").is_none());
+    assert!(h.registry().by_label("Welcome to Terrane").is_some());
+    assert!(!h.offer());
+    h.escape();
+    assert!(h.registry().by_label("Welcome to Terrane").is_none());
+    assert!(h.offer(), "the offer follows the Welcome sheet too");
+}
+
+/// Escape belongs to the sheet over the window: one press closes one thing.
+#[test]
+fn escape_on_a_sheet_leaves_the_about_window() {
+    let mut h = Harness::first_start(panels());
+    h.frames(4);
+    h.act(Action::Generate);
+    h.frames(20);
+    assert!(h.registry().by_role(HitRole::Sheet).len() == 1);
+    h.escape();
+    h.frames(20);
+    assert!(h.registry().by_role(HitRole::Sheet).is_empty());
+    assert!(h.registry().pane("about").is_some(), "About stays");
+    h.escape();
+    assert!(h.registry().pane("about").is_none());
 }
 
 #[test]

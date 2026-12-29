@@ -516,7 +516,7 @@ def templates(_cli, _ui):
 
 # Screens of tests/ui/review_ui.jsonl: screenshot stem (without the theme) and caption.
 UI_SCREENS = [
-    ("01_welcome", "Welcome sheet with the templates"),
+    ("01_welcome", "Welcome sheet (Help > Welcome) with the templates"),
     ("02_editor", "Mountain Range: graph, 3D preview, inspector"),
     ("03_colors", "Colour library"),
     ("04_build", "Build tab"),
