@@ -163,6 +163,8 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-29
 
+- **07:05** `5678d70` Repairs after the review of the second wire, missing nodes and tile names (15 files)
+  - - Without its Base, a layer that the user set stays a layer with its settings. A mode that the app does not write for this input counts as a setting of the user too. - A mask on Layer Masks goes to the highest layer without a mask, by a drop as by a button, and that layer covers its area fully when the user did not set it. - The message for a new node without a place for its line has all buttons o
 - **06:16** `7659fc3` Combine: a second wire on an input keeps both sources (72 files)
   - A drop on an input that has a wire adds the node that combines the two: Layer Stack for ground, Color Layers for colors, Combine Masks (new node) for masks, Field Math for depths. Each input says its rule in the new field InputSpec::combine. A third wire is one more layer; the same ground once more, or a later step of the same chain, replaces as before. - Text at the pointer, the bar "Combine | Re
 - **02:50** `64d01b9` Missing nodes: the line under the card, Ask, Always and Never (46 files)
