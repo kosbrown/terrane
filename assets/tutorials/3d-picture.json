@@ -1,0 +1,188 @@
+{
+  "id": "3d-picture",
+  "version": 1,
+  "title": "Make a 3D picture",
+  "minutes": 15,
+  "summary": [
+    "Set the camera, the sun, the air and the water, and make a picture."
+  ],
+  "steps": [
+    {
+      "id": "open",
+      "title": "Open the picture",
+      "body": [
+        "Click Templates in the sidebar.",
+        "Double-click 3D Picture.",
+        "Wait until the 3D view shows mountains with snow."
+      ],
+      "target": {"label": "Templates", "role": "tab"},
+      "look_for": "Templates, at the top of the sidebar.",
+      "done_when": {"kind": "document_opened", "template": "3D Picture"},
+      "checkpoint": true
+    },
+    {
+      "id": "turn",
+      "title": "Look at the terrain",
+      "body": [
+        "Drag on the 3D view to turn the terrain.",
+        "Look at the mountains, the snow and the low green ground.",
+        "The water comes later: it needs its own layer."
+      ],
+      "target": {"pane": "viewport"},
+      "look_for": "The 3D view, in the middle of the window.",
+      "done_when": {"kind": "camera_moved", "how": "orbit"}
+    },
+    {
+      "id": "camera",
+      "title": "Find the camera",
+      "body": [
+        "Click the Camera View node one time.",
+        "The camera has its own angle.",
+        "When you turn the 3D view, this angle does not change."
+      ],
+      "target": {"node_type": "render.camera_view", "key": "camera"},
+      "look_for": "The Camera View node, near the right end of the graph.",
+      "done_when": {"kind": "node_selected", "type": "render.camera_view", "key": "camera"}
+    },
+    {
+      "id": "render",
+      "title": "Make the first picture",
+      "body": [
+        "Open the Terrain menu and click Render.",
+        "If the window shows no folder, click Choose folder.",
+        "Click Render in the Render window."
+      ],
+      "target": {"label": "Render", "role": "button", "pane": "render"},
+      "look_for": "Render, at the bottom of the Render window.",
+      "done_when": {"kind": "action_ran", "id": "graph.run_action", "ok": true}
+    },
+    {
+      "id": "look",
+      "title": "Look at the picture",
+      "body": [
+        "Wait until the render is complete.",
+        "This can take some minutes.",
+        "A message then shows the name of the picture file.",
+        "Open this file to see the picture."
+      ],
+      "done_when": {"kind": "manual"}
+    },
+    {
+      "id": "sun",
+      "title": "Put the sun low",
+      "body": [
+        "Click the Camera View node.",
+        "In the group Sun, set Elevation to 10 degrees.",
+        "This changes only the picture, not the 3D view."
+      ],
+      "target": {"label": "Elevation", "pane": "inspector"},
+      "look_for": "Elevation, in the group Sun of the inspector.",
+      "done_when": {"kind": "param_is", "type": "render.camera_view", "key": "camera", "param": "elevation", "value": 10.0}
+    },
+    {
+      "id": "haze",
+      "title": "Add more haze",
+      "body": [
+        "In the group Air, set Haze to 3.",
+        "Far mountains become paler, so the terrain looks larger."
+      ],
+      "target": {"label": "Haze", "pane": "inspector"},
+      "look_for": "Haze, in the group Air of the inspector.",
+      "done_when": {"kind": "param_is", "type": "render.camera_view", "key": "camera", "param": "haze", "value": 3.0}
+    },
+    {
+      "id": "again",
+      "title": "Make the second picture",
+      "body": [
+        "In the Render window, click Choose folder and select another folder.",
+        "The first picture then stays.",
+        "Click Render again."
+      ],
+      "target": {"label": "Render", "role": "button", "pane": "render"},
+      "look_for": "Render, at the bottom of the Render window.",
+      "done_when": {"kind": "action_ran", "id": "graph.run_action", "ok": true}
+    },
+    {
+      "id": "compare",
+      "title": "Compare the two pictures",
+      "body": [
+        "Wait until the second render is complete.",
+        "Open the two picture files.",
+        "In the second picture, the light is warm and the shadows are long.",
+        "The dark sides of the mountains are paler, because of the haze."
+      ],
+      "done_when": {"kind": "manual"}
+    },
+    {
+      "id": "water",
+      "title": "See the water",
+      "body": [
+        "Double-click the Water Bodies node.",
+        "Click Layers above the 3D view, and turn Water on.",
+        "Camera View gets the same water from Water depth.",
+        "Without this wire, the picture shows green ground in the place of the lake."
+      ],
+      "target": {"node_type": "water.water_bodies", "key": "lakes"},
+      "look_for": "The Water Bodies node, in the frame Snow and water.",
+      "done_when": {
+        "kind": "all",
+        "of": [
+          {"kind": "node_viewed", "type": "water.water_bodies", "key": "lakes"},
+          {"kind": "layer_is", "layer": "water", "on": true}
+        ]
+      }
+    },
+    {
+      "id": "colors",
+      "title": "See the colors",
+      "body": [
+        "Double-click the Color Layers node.",
+        "It puts the snow color on the ground colors.",
+        "Snow Cover tells it where the snow lies."
+      ],
+      "target": {"node_type": "color.color_layers", "key": "layers"},
+      "look_for": "The Color Layers node, in the frame Color.",
+      "done_when": {"kind": "node_viewed", "type": "color.color_layers", "key": "layers"}
+    },
+    {
+      "id": "no-snow",
+      "title": "Try it without the snow",
+      "body": [
+        "Click the Snow Cover node and press Ctrl+E.",
+        "The tops now show rock and green ground.",
+        "Press Ctrl+E again to show the snow.",
+        "Snow is optional: summer pictures do not need it."
+      ],
+      "target": {"node_type": "aeolian.snow_cover", "key": "snow"},
+      "look_for": "The Snow Cover node, in the frame Snow and water.",
+      "done_when": {
+        "kind": "sequence",
+        "of": [
+          {"kind": "bypass_is", "key": "snow", "on": true},
+          {"kind": "bypass_is", "key": "snow", "on": false}
+        ]
+      }
+    },
+    {
+      "id": "left-out",
+      "title": "Do not light it twice",
+      "body": [
+        "Open Not in this graph on this card.",
+        "Camera View adds the sun and the shadows.",
+        "Light Bake before the camera adds them a second time, and the picture is too dark."
+      ],
+      "done_when": {"kind": "manual"}
+    },
+    {
+      "id": "finish",
+      "title": "Make your own picture",
+      "body": [
+        "Click the Camera View node.",
+        "Change View From to put the camera at another side.",
+        "Then click Render in the Render window again.",
+        "Click Finish to end the lesson."
+      ],
+      "done_when": {"kind": "manual"}
+    }
+  ]
+}

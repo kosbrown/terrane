@@ -1,0 +1,539 @@
+{
+  "version": 1,
+  "graph_types": [
+    {
+      "id": "topographic",
+      "label": "Topographic map",
+      "template": "Topographic Map",
+      "lesson": "topographic-map",
+      "frames": [
+        {
+          "title": "Ground",
+          "nodes": [
+            "hills",
+            "range",
+            "water"
+          ]
+        },
+        {
+          "title": "Water",
+          "nodes": [
+            "lakes"
+          ]
+        },
+        {
+          "title": "Map",
+          "nodes": [
+            "smooth",
+            "sheet"
+          ]
+        },
+        {
+          "title": "Files",
+          "nodes": [
+            "map_out",
+            "height_out"
+          ]
+        }
+      ],
+      "nodes": [
+        {
+          "key": "hills",
+          "type": "basic.noise",
+          "role": "needed",
+          "why": "It is the ground of the full map. Without it, the land beside the mountains is empty.",
+          "choices": [
+            {"use": "node", "type": "import.import", "text": "Import reads your own height picture. Then you do not need Noise.", "checked": "run"}
+          ],
+          "checked": "run"
+        },
+        {
+          "key": "range",
+          "type": "landform.landform",
+          "role": "optional",
+          "why": "It adds one clear mountain range. Without it, you get a map of low hills and large lakes.",
+          "without": {"do": "bypass"},
+          "checked": "run"
+        },
+        {
+          "key": "water",
+          "type": "erosion.hydraulic_erosion",
+          "role": "optional",
+          "why": "Recommended. It cuts valleys, so the contour lines bend at the streams. Without it, many small lakes stay in the hollows.",
+          "without": {"do": "bypass"},
+          "checked": "run"
+        },
+        {
+          "key": "lakes",
+          "type": "water.water_bodies",
+          "role": "optional",
+          "why": "It finds the lakes and streams. Without it, the map has contour lines but no blue parts.",
+          "without": {
+            "do": "reconnect",
+            "remove": [
+              [
+                "lakes.water_surface",
+                "smooth.height"
+              ],
+              [
+                "lakes.water",
+                "sheet.water"
+              ]
+            ],
+            "add": [
+              [
+                "water.height",
+                "smooth.height"
+              ]
+            ]
+          },
+          "checked": "run"
+        },
+        {
+          "key": "smooth",
+          "type": "basic.blur",
+          "role": "optional",
+          "why": "It removes small bumps, so the contour lines are calm. Without it, the lines have many small bends.",
+          "without": {"do": "bypass"},
+          "checked": "run"
+        },
+        {"key": "sheet", "type": "carto.map_sheet", "role": "needed", "why": "It draws the map: colors, shading, contour lines, numbers, scale bar and north arrow.", "checked": "run"},
+        {"key": "map_out", "type": "basic.output", "role": "needed", "why": "It writes the map picture when you build.", "checked": "run"},
+        {"key": "height_out", "type": "basic.output", "role": "optional", "why": "It writes the height as its own file. The map picture does not need it.", "checked": "run"}
+      ],
+      "left_out": [
+        {"type": "render.relief_shade", "kind": "overlap", "why": "Map Sheet does this. With the two together, the slopes are too dark.", "checked": "run"},
+        {"type": "carto.value_lines", "kind": "overlap", "why": "Map Sheet does this, and it also writes the numbers. Use Value Lines on your own color map.", "checked": "run"},
+        {"type": "color.palette_map", "kind": "overlap", "why": "Map Sheet has its own colors. Dark colors from Palette Map make the contour lines hard to see.", "checked": "run"},
+        {"type": "color.water_tint", "kind": "overlap", "why": "Map Sheet draws its own water on top, so you see no change.", "checked": "run"},
+        {"type": "erosion.thermal_erosion", "kind": "not_needed", "why": "It changes the ground by less than half a metre on average. The lines are 40 m apart.", "checked": "run"},
+        {"type": "aeolian.snow_cover", "kind": "not_needed", "why": "A map like this shows no snow. The snow only lifts the high ground a little.", "checked": "run"},
+        {"type": "surface.surface_style", "kind": "not_needed", "why": "It adds steps and cracks to the rock. Then the lakes and lines change, but the map does not become clearer.", "checked": "run"},
+        {"type": "surface.fine_detail", "kind": "not_needed", "why": "Its bumps are too small for this map. In the test, the picture did not change.", "checked": "run"}
+      ]
+    },
+    {
+      "id": "render3d",
+      "label": "3D picture",
+      "template": "3D Picture",
+      "lesson": "3d-picture",
+      "frames": [
+        {
+          "title": "Ground",
+          "nodes": [
+            "hills",
+            "range",
+            "water",
+            "crags"
+          ]
+        },
+        {
+          "title": "Snow and water",
+          "nodes": [
+            "snow",
+            "lakes"
+          ]
+        },
+        {
+          "title": "Color",
+          "nodes": [
+            "ground",
+            "snow_color",
+            "layers"
+          ]
+        },
+        {
+          "title": "Camera",
+          "nodes": [
+            "camera"
+          ]
+        },
+        {
+          "title": "Files",
+          "nodes": [
+            "color_out",
+            "height_out"
+          ]
+        }
+      ],
+      "nodes": [
+        {
+          "key": "hills",
+          "type": "basic.noise",
+          "role": "needed",
+          "why": "It makes the low ground and the hollows for the lake, in front of the mountains.",
+          "choices": [
+            {"use": "node", "type": "import.import", "text": "Import reads your own height picture. Then turn the camera to its best side.", "checked": "code"}
+          ],
+          "checked": "code"
+        },
+        {"key": "range", "type": "landform.landform", "role": "needed", "why": "It makes the mountains. Without it, the picture shows only water and low hills.", "checked": "run"},
+        {
+          "key": "water",
+          "type": "erosion.hydraulic_erosion",
+          "role": "optional",
+          "why": "It cuts valleys, and light and shadow show them. Without it, the mountain sides have less form.",
+          "without": {"do": "bypass"},
+          "checked": "run"
+        },
+        {
+          "key": "crags",
+          "type": "surface.fine_detail",
+          "role": "optional",
+          "why": "It adds small rocks and ledges. Without it, the mountain sides look smooth.",
+          "without": {"do": "bypass"},
+          "checked": "run"
+        },
+        {
+          "key": "snow",
+          "type": "aeolian.snow_cover",
+          "role": "optional",
+          "why": "It puts snow on the high ground. Without it, you get a summer picture.",
+          "without": {"do": "bypass"},
+          "choices": [
+            {"use": "setting", "key": "ground", "param": "snow_line", "text": "A lower Snow Line of Palette Map also makes white tops, but with less snow and only as a color.", "checked": "run"}
+          ],
+          "checked": "run"
+        },
+        {
+          "key": "lakes",
+          "type": "water.water_bodies",
+          "role": "optional",
+          "why": "It makes the lake. Without it, the picture shows green ground in the place of the water.",
+          "without": {
+            "do": "reconnect",
+            "remove": [
+              [
+                "lakes.water_depth",
+                "camera.water"
+              ]
+            ],
+            "add": []
+          },
+          "checked": "run"
+        },
+        {"key": "ground", "type": "color.palette_map", "role": "needed", "why": "It gives the ground its natural colors: green, soil and rock.", "checked": "code"},
+        {
+          "key": "snow_color",
+          "type": "color.palette_map",
+          "role": "optional",
+          "why": "You need it only with Snow Cover. It gives one white color for the snow.",
+          "without": {"do": "disconnect"},
+          "checked": "run"
+        },
+        {
+          "key": "layers",
+          "type": "color.color_layers",
+          "role": "optional",
+          "why": "You need it only with Snow Cover. It puts the snow color where the snow lies.",
+          "without": {"do": "bypass"},
+          "checked": "run"
+        },
+        {"key": "camera", "type": "render.camera_view", "role": "needed", "why": "It is the camera, the sun and the air. Its button Render writes the picture.", "checked": "code"},
+        {"key": "color_out", "type": "basic.output", "role": "optional", "why": "It writes the colors as a flat file. The picture of the camera does not need it.", "checked": "run"},
+        {"key": "height_out", "type": "basic.output", "role": "optional", "why": "It writes the height as its own file. The picture of the camera does not need it.", "checked": "run"}
+      ],
+      "left_out": [
+        {"type": "render.light_bake", "kind": "harmful", "why": "Camera View has its own sun. With the two together, the light is there twice and the picture is too dark.", "checked": "run"},
+        {"type": "datamaps.sun_shadow", "kind": "harmful", "why": "Camera View makes the shadows. With a second set, the dark sides become almost black.", "checked": "run"},
+        {"type": "render.relief_shade", "kind": "overlap", "why": "Camera View already shades the slopes. A second shading makes the mountains darker.", "checked": "run"},
+        {"type": "datamaps.occlusion", "kind": "overlap", "why": "Camera View already makes deep valleys darker. Occlusion does this a second time.", "checked": "run"},
+        {"type": "color.water_tint", "kind": "overlap", "why": "Camera View colors the water itself. With Water Tint, you see almost no change.", "checked": "run"},
+        {"type": "carto.map_sheet", "kind": "harmful", "why": "Its lines and numbers are part of the picture, so they lie on the mountains.", "checked": "run"},
+        {"type": "erosion.thermal_erosion", "kind": "not_needed", "why": "It makes slopes of loose rock. You see only a small change from this distance.", "checked": "run"}
+      ]
+    },
+    {
+      "id": "weather",
+      "label": "Weather map",
+      "template": "Weather Map",
+      "lesson": "weather-map",
+      "frames": [
+        {
+          "title": "Land",
+          "nodes": [
+            "ground",
+            "range"
+          ]
+        },
+        {
+          "title": "Rain map",
+          "nodes": [
+            "climate",
+            "sheet"
+          ]
+        },
+        {
+          "title": "Clouds",
+          "nodes": [
+            "moment",
+            "heights",
+            "cover",
+            "puffs",
+            "shapes",
+            "white",
+            "land",
+            "shaded",
+            "clouds"
+          ]
+        },
+        {
+          "title": "Files",
+          "nodes": [
+            "climate_out",
+            "clouds_out"
+          ]
+        }
+      ],
+      "nodes": [
+        {
+          "key": "ground",
+          "type": "basic.noise",
+          "role": "needed",
+          "why": "It makes the low land, the islands and the sea. The weather needs land and water.",
+          "choices": [
+            {"use": "node", "type": "import.import", "text": "Import reads your own height picture. Use a world of 200 km or more, and set Low below the sea level.", "checked": "run"}
+          ],
+          "checked": "code"
+        },
+        {
+          "key": "range",
+          "type": "landform.landform",
+          "role": "optional",
+          "why": "It puts a long mountain range in the way of the wind. Without it, the land has little rain.",
+          "without": {"do": "bypass"},
+          "checked": "run"
+        },
+        {"key": "climate", "type": "climate.climate", "role": "needed", "why": "Needed for the rain map. It gives the rain of a year. Weather State cannot do this.", "checked": "code"},
+        {
+          "key": "sheet",
+          "type": "carto.map_sheet",
+          "role": "optional",
+          "why": "It draws the sea, the coast, the contour lines and the scale bar. Without it, you see only colors.",
+          "without": {"do": "bypass"},
+          "checked": "run"
+        },
+        {"key": "moment", "type": "climate.weather_state", "role": "needed", "why": "Needed for the clouds of one moment. Climate gives only the mean clouds of a season or a year.", "checked": "run"},
+        {"key": "land", "type": "color.palette_map", "role": "needed", "why": "It colors the land and the sea below the clouds.", "checked": "code"},
+        {
+          "key": "shaded",
+          "type": "carto.map_sheet",
+          "role": "optional",
+          "why": "It adds only the shading of the mountains. Without it, the land looks flat.",
+          "without": {"do": "bypass"},
+          "choices": [
+            {"use": "node", "type": "render.relief_shade", "text": "Relief Shade gives almost the same picture. Set its Exaggeration to 12.", "checked": "run"}
+          ],
+          "checked": "run"
+        },
+        {"key": "heights", "type": "basic.convert", "role": "needed", "why": "Blur and Field Math need numbers, but the cloud cover is a mask. Without it, the wire does not fit.", "checked": "run"},
+        {
+          "key": "cover",
+          "type": "basic.blur",
+          "role": "optional",
+          "why": "It makes the clouds soft. Without it, they have hard edges at the coast and on the mountains.",
+          "without": {"do": "bypass"},
+          "checked": "run"
+        },
+        {"key": "puffs", "type": "basic.noise", "role": "needed", "why": "It makes the small shapes of the clouds. Without it, you see only large soft spots.", "checked": "run"},
+        {"key": "shapes", "type": "basic.field_math", "role": "needed", "why": "It adds the cloud cover and the small shapes.", "checked": "code"},
+        {"key": "white", "type": "color.palette_map", "role": "needed", "why": "It makes white where there are clouds, and transparent where the sky is clear.", "checked": "code"},
+        {"key": "clouds", "type": "color.color_layers", "role": "needed", "why": "It puts the clouds on the land and the sea.", "checked": "code"},
+        {"key": "climate_out", "type": "basic.output", "role": "needed", "why": "It writes the rain map. Delete it when you want only the clouds.", "checked": "run"},
+        {"key": "clouds_out", "type": "basic.output", "role": "needed", "why": "It writes the cloud picture. Delete it when you want only the rain map.", "checked": "run"}
+      ],
+      "left_out": [
+        {"type": "water.water_bodies", "kind": "harmful", "why": "It makes many small lakes in this large world. Map Sheet already draws the sea.", "checked": "run"},
+        {"type": "color.water_tint", "kind": "overlap", "why": "The sea has its color from Palette Map or Map Sheet. Water Tint only makes it darker.", "checked": "run"},
+        {"type": "erosion.hydraulic_erosion", "kind": "not_needed", "why": "The rain map stays almost the same. The weather reads only the large shape of the ground.", "checked": "run"},
+        {"type": "aeolian.snow_cover", "kind": "not_needed", "why": "It puts snow on the ground, but you do not see it on this map. Climate can show the snowfall.", "checked": "run"}
+      ]
+    },
+    {
+      "id": "civilization",
+      "label": "Life and civilization map",
+      "template": "Life and Civilization",
+      "lesson": "life-and-civilization",
+      "frames": [
+        {
+          "title": "Land",
+          "nodes": [
+            "hills",
+            "mountains",
+            "water",
+            "lakes"
+          ]
+        },
+        {
+          "title": "Towns and roads",
+          "nodes": [
+            "lowland",
+            "towns",
+            "roads",
+            "grade",
+            "around",
+            "road_line",
+            "road_color"
+          ]
+        },
+        {
+          "title": "Life",
+          "nodes": [
+            "plants",
+            "ground"
+          ]
+        },
+        {
+          "title": "Fields",
+          "nodes": [
+            "flat",
+            "land_use"
+          ]
+        },
+        {
+          "title": "Border",
+          "nodes": [
+            "border",
+            "rough",
+            "country",
+            "border_line",
+            "country_color"
+          ]
+        },
+        {
+          "title": "Map",
+          "nodes": [
+            "layers",
+            "sheet",
+            "map_out",
+            "height_out"
+          ]
+        }
+      ],
+      "nodes": [
+        {"key": "hills", "type": "basic.noise", "role": "needed", "why": "It makes the low hills, the bays and the sea.", "checked": "code"},
+        {
+          "key": "mountains",
+          "type": "landform.landform",
+          "role": "optional",
+          "why": "It puts mountains in the north. Without it, towns and fields also lie there.",
+          "without": {"do": "bypass"},
+          "checked": "run"
+        },
+        {
+          "key": "water",
+          "type": "erosion.hydraulic_erosion",
+          "role": "optional",
+          "why": "It cuts valleys and fills hollows. Without it, small lakes stay between the towns.",
+          "without": {"do": "bypass"},
+          "checked": "run"
+        },
+        {"key": "lakes", "type": "water.water_bodies", "role": "needed", "why": "It finds the sea, the lakes and the streams. The plants, the towns and the map use its outputs.", "checked": "code"},
+        {
+          "key": "lowland",
+          "type": "basic.band_select",
+          "role": "optional",
+          "why": "It keeps towns in the heights from 15 m to 90 m. Without it, towns and roads also go into the mountains.",
+          "without": {"do": "disconnect"},
+          "checked": "run"
+        },
+        {
+          "key": "towns",
+          "type": "life.fragment_scatter",
+          "role": "needed",
+          "why": "A stand-in, because Terrane has no town node yet. Each of its points is a town.",
+          "choices": [
+            {"use": "setting", "key": "roads", "param": "drawn_towns", "text": "Drawn towns puts towns at places that you choose. They get roads, but no fields and no houses.", "checked": "run"}
+          ],
+          "checked": "code"
+        },
+        {"key": "roads", "type": "route.road_network", "role": "needed", "why": "It joins the towns with roads and goes around steep ground.", "checked": "run"},
+        {
+          "key": "grade",
+          "type": "route.route_grade",
+          "role": "optional",
+          "why": "It cuts the roads into the ground of the height file. The map picture stays the same without it.",
+          "without": {"do": "bypass"},
+          "checked": "run"
+        },
+        {"key": "around", "type": "compose.point_stamp", "role": "needed", "why": "Needed for the fields. It makes a cone at each town: high at the town and low around it.", "checked": "run"},
+        {
+          "key": "flat",
+          "type": "basic.band_select",
+          "role": "optional",
+          "why": "It keeps fields and houses on flat ground. Without it, some fields also lie on slopes.",
+          "without": {"do": "disconnect"},
+          "checked": "run"
+        },
+        {
+          "key": "plants",
+          "type": "life.plant_cover",
+          "role": "needed",
+          "why": "It is the life of the map: forest, bushes and grass.",
+          "choices": [
+            {"use": "node", "type": "life.habitat_layers", "text": "Habitat Layers uses your own plants. It gives masks but no color, so you must color them yourself.", "checked": "code"}
+          ],
+          "checked": "run"
+        },
+        {"key": "ground", "type": "color.palette_map", "role": "needed", "why": "It colors the ground where no plants grow.", "checked": "code"},
+        {"key": "land_use", "type": "color.palette_map", "role": "needed", "why": "It makes the fields yellow and the houses red. Far from a town it is transparent.", "checked": "run"},
+        {
+          "key": "road_line",
+          "type": "path.distance_field",
+          "role": "needed",
+          "why": "It makes the thin lines of the roads wide enough to see.",
+          "choices": [
+            {"use": "output", "key": "grade", "port": "surface", "text": "Surface of Route Grade shows the real road. It is narrower, so it is harder to see.", "checked": "run"}
+          ],
+          "checked": "code"
+        },
+        {"key": "road_color", "type": "color.palette_map", "role": "needed", "why": "It gives one color for the roads. Terrane has no node for a single color.", "checked": "code"},
+        {"key": "border", "type": "path.path", "role": "needed", "why": "Needed for a border. You draw the line yourself.", "checked": "code"},
+        {
+          "key": "rough",
+          "type": "path.path_roughen",
+          "role": "optional",
+          "why": "It gives the drawn line small bends. Without it, the border is straight between its points.",
+          "without": {"do": "bypass"},
+          "checked": "run"
+        },
+        {
+          "key": "country",
+          "type": "path.region_mask",
+          "role": "optional",
+          "why": "It selects the area inside the border. Without it, the country has no color of its own.",
+          "without": {"do": "hide_layer", "layer": 3},
+          "checked": "run"
+        },
+        {
+          "key": "border_line",
+          "type": "path.distance_field",
+          "role": "optional",
+          "why": "It makes the border line. Without it, only the color of the country shows where the border is.",
+          "without": {"do": "hide_layer", "layer": 4},
+          "checked": "run"
+        },
+        {"key": "country_color", "type": "color.palette_map", "role": "needed", "why": "It gives one color for the country and the border line.", "checked": "code"},
+        {"key": "layers", "type": "color.color_layers", "role": "needed", "why": "It puts plants, fields, country, border and roads on the ground, one after the other.", "checked": "code"},
+        {
+          "key": "sheet",
+          "type": "carto.map_sheet",
+          "role": "optional",
+          "why": "It draws the water, the shading, the scale bar and the north arrow. Without it, the sea is brown.",
+          "without": {"do": "bypass"},
+          "checked": "run"
+        },
+        {"key": "map_out", "type": "basic.output", "role": "needed", "why": "It writes the map picture when you build.", "checked": "run"},
+        {"key": "height_out", "type": "basic.output", "role": "optional", "why": "It writes the ground with the roads in it. The map picture does not need it.", "checked": "run"}
+      ],
+      "left_out": [
+        {"type": "life.rock_scatter", "kind": "harmful", "why": "It also gives points, but thousands of them. Road Network then makes too many roads on the mountains.", "checked": "run"},
+        {"type": "life.habitat_layers", "kind": "harmful", "why": "Its points are plants on all of the land. As towns, they make roads everywhere.", "checked": "run"},
+        {"type": "path.flatten_area", "kind": "not_needed", "why": "It makes flat ground for one town. You must draw a line around each town for it.", "checked": "code"},
+        {"type": "life.mask_collector", "kind": "not_needed", "why": "Color Layers takes each mask on its own wire.", "checked": "code"},
+        {"type": "life.mask_split", "kind": "not_needed", "why": "The nodes here give each mask on its own output.", "checked": "code"},
+        {"type": "color.water_tint", "kind": "overlap", "why": "Map Sheet already draws the water of this map.", "checked": "code"}
+      ]
+    }
+  ]
+}
