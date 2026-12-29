@@ -10,8 +10,9 @@
 //! float EXR ([`crate::output`]). With a point set connected, the extra pass `points` shows
 //! where the points stand ([`crate::points`]).
 //!
-//! The action reads its inputs at [`RENDER_INPUT_RES`] pixels across the world (the app and
-//! `terrane eval --action`); `terrane render` chooses the resolution with `--res`.
+//! The action reads its inputs at [`render_input_res`] pixels across the world (the app and
+//! `terrane eval --action`): fewer for a small picture, which cannot show more. `terrane render`
+//! chooses the resolution with `--res`.
 //! **Use viewport sun** copies the 3D view's sun into the sun params.
 
 use std::path::PathBuf;
@@ -45,9 +46,14 @@ use crate::points::points_pass;
 pub const RENDER: &str = "render";
 /// Id of the action "Use viewport sun".
 pub const USE_VIEWPORT_SUN: &str = "use_viewport_sun";
-/// Pixels across the world at which the Render action reads its inputs (the terrain the camera
-/// sees; 2048 gives 8 m pixels on the default 16 km world).
+/// Pixels across the world at which the Render action reads its inputs for a large picture (2048
+/// gives 8 m pixels on the default 16 km world).
 pub const RENDER_INPUT_RES: u32 = 2048;
+/// The same for a picture of at most [`SMALL_IMAGE_PX`]: a quarter of the terrain pixels, so a
+/// quarter of the memory.
+pub const SMALL_INPUT_RES: u32 = 1024;
+/// Longest side of a small picture, in pixels (1280 x 720 is small, 1920 x 1080 is not).
+pub const SMALL_IMAGE_PX: u32 = 1280;
 /// File name stem of the rendered images (`render_beauty.png`, ...).
 pub const FILE_STEM: &str = "render";
 /// Single-scattering albedo of the fog (a bright, slightly blue-free grey: water droplets scatter
@@ -258,6 +264,15 @@ impl Node for CameraView {
         }
     }
 
+    fn action_inputs_res(&self, id: &str, p: &Params) -> Option<u32> {
+        if id != RENDER {
+            return SPEC.action(id)?.needs.inputs_res;
+        }
+        // a size that is not valid fails in the action, with its message
+        let side = |k| image_side(p, k).unwrap_or(MAX_IMAGE_PX);
+        Some(render_input_res(side("width"), side("height")))
+    }
+
     fn conformance(&self) -> ConformanceCfg {
         ConformanceCfg::for_locality(Locality::Pointwise)
     }
@@ -369,6 +384,15 @@ impl RenderJob {
             fog,
             water: WaterLook::default(),
         }
+    }
+}
+
+/// Pixels across the world at which a picture of `width` x `height` pixels reads its inputs.
+pub fn render_input_res(width: u32, height: u32) -> u32 {
+    if width.max(height) <= SMALL_IMAGE_PX {
+        SMALL_INPUT_RES
+    } else {
+        RENDER_INPUT_RES
     }
 }
 
@@ -581,6 +605,19 @@ mod tests {
         p.with("width", ParamValue::Int(48))
             .with("height", ParamValue::Int(32))
             .with("samples", ParamValue::Enum("one".into()))
+    }
+
+    #[test]
+    fn a_small_picture_reads_fewer_terrain_pixels() {
+        assert_eq!(render_input_res(1280, 720), 1024);
+        assert_eq!(render_input_res(720, 1281), 2048);
+        let mut p = Params::default();
+        let at = |p: &Params| CameraView.action_inputs_res(RENDER, p);
+        assert_eq!(at(&p), Some(2048), "the default is 1920 x 1080");
+        p.set("width", ParamValue::Int(1280));
+        p.set("height", ParamValue::Int(720));
+        assert_eq!(at(&p), Some(1024));
+        assert_eq!(CameraView.action_inputs_res(USE_VIEWPORT_SUN, &p), None);
     }
 
     #[test]

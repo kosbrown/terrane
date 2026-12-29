@@ -131,6 +131,7 @@ pub trait Node: Send + Sync + 'static {
   fn prepare(&self, ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError>  // Global only
   fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError>;               // writes outputs exactly on ctx.region()
   fn run_action(&self, id: &str, ctx: &mut ActionCtx) -> Result<ActionResult, NodeError>
+  fn action_inputs_res(&self, id: &str, p: &Params) -> Option<u32>   // default: needs.inputs_res
   fn conformance(&self) -> ConformanceCfg { ConformanceCfg::for_locality(self.spec().locality) }
 }
 ```

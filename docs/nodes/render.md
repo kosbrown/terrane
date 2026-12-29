@@ -130,7 +130,9 @@ Tips:
 A camera. Its evaluation passes `height` and `color` through (Pointwise; without a colour input
 the colour output is the default grey). The action **Render** bakes the light of the whole
 terrain, ray-marches the picture and writes it. The action reads its inputs at 2048 px across
-the world (8 m pixels on a 16 km world); `terrane render --res` chooses another resolution.
+the world (8 m pixels on a 16 km world), and at 1024 px when no side of the picture is longer
+than 1280 px: this takes about a quarter of the memory. `terrane render --res` chooses another
+resolution.
 
 | Port | Kind | Meaning |
 |---|---|---|

@@ -28,6 +28,9 @@ All notable changes to Terrane are in this file. The format follows
 
 ### Changed
 
+- **Camera View** reads its inputs at 1,024 px for a picture of 1,280 px or less, so Render needs
+  much less memory and time (an example of 1,280 x 720 px: 1.4 GB and 25 s, before 6.3 GB and
+  118 s). A larger picture reads 2,048 px as before.
 - **Eight groups in the node list.** Groups such as "Make ground" and "Erosion and rock" take the
   place of the 20 headings. They are closed at the start. The Node guide has the same groups, and
   all node searches now give the same order.

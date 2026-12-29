@@ -1,7 +1,7 @@
 //! Node actions and the application of `ActionResult` (plan 2.3, 2.8). Owner: A1.
 //!
 //! [`start`] runs a node action (`NodeSpec.actions`) on a worker thread: it evaluates the inputs
-//! the action asks for (`ActionNeeds::inputs_res`) with the bridge's engine, then calls
+//! the action asks for (`Node::action_inputs_res`) with the bridge's engine, then calls
 //! `run_action` inside the evaluation pool, guarded against panics. The UI thread polls the
 //! [`NodeActionJob`] each frame and hands the result to [`apply_result`], which applies it as one
 //! transaction (one undo step) or reports the written file or image:
@@ -117,7 +117,7 @@ pub fn start(
     let world: WorldInfo = doc.project.world.clone();
     let snap = doc.snapshot();
     let label = aspec.label.to_string();
-    let needs = aspec.needs;
+    let inputs_res = node.action_inputs_res(&req.action, &params);
     let (tx, rx) = bounded(1);
     let cancel = Arc::new(AtomicBool::new(false));
     let token = CancelToken::new();
@@ -132,7 +132,7 @@ pub fn start(
     let engine = engine.clone();
     let id = req.node;
     let work = move || {
-        let res = needs.inputs_res.unwrap_or(DEFAULT_ACTION_RES);
+        let res = inputs_res.unwrap_or(DEFAULT_ACTION_RES);
         let region = world.grid_region(res);
         let run = || -> Result<ActionResult, String> {
             let mut b = MemBackend::new(spec, region)
@@ -149,7 +149,7 @@ pub fn start(
                     b = b.resource(*rid, (*r).clone());
                 }
             }
-            if needs.inputs_res.is_some() {
+            if inputs_res.is_some() {
                 for inp in spec.inputs {
                     for src in snapshot_inputs(&snap, id, inp.id) {
                         let d = engine

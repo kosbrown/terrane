@@ -55,6 +55,12 @@ pub trait Node: Send + Sync + 'static {
         Err(NodeError::Contract("no action".into()))
     }
 
+    /// The resolution at which the action reads its inputs (pixels across the world), for these
+    /// params: `inputs_res` of its spec, unless the node needs less for a small result.
+    fn action_inputs_res(&self, id: &str, _p: &Params) -> Option<u32> {
+        self.spec().action(id)?.needs.inputs_res
+    }
+
     /// Test sizes, iteration cuts and tolerances for the conformance harness.
     fn conformance(&self) -> ConformanceCfg {
         ConformanceCfg::for_locality(self.spec().locality)
