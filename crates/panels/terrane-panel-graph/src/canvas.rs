@@ -28,6 +28,7 @@
 //! The panel never edits the document itself: every change is an `Action` queued on the app
 //! state (one undo step each; a drag is one coalesced step).
 
+mod missing;
 mod suggest;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -50,7 +51,7 @@ use terrane_app_core::menus::menu_pane;
 use terrane_app_core::new_node_previews;
 use terrane_app_core::panel::{AppCtx, Panel, PanelId, Slot, StatusNotices};
 use terrane_app_core::state::AppState;
-use terrane_app_core::wiring::{Group, GroupKind, Suggestion};
+use terrane_app_core::wiring::{AddRules, Group, GroupKind, Suggestion, Wiring};
 use terrane_core::data::PortKind;
 use terrane_core::graph::{Edge, NodeId, PortRef, links};
 use terrane_core::params::Params;
@@ -79,6 +80,7 @@ use crate::perf::FrameTimer;
 use crate::quick_add::{self, QuickAdd};
 use crate::replace::{self, ParamClipboard};
 use crate::route::{Route, Routes};
+use crate::suggest_area;
 use crate::tidy;
 use crate::view::{self, Framed, View};
 
@@ -98,6 +100,8 @@ const WIRE_HIT: f32 = 6.0;
 const MIN_CHROME_ZOOM: f32 = 0.5;
 /// Card menu items of HL13 (Replace with is an approved name, docs/names.md).
 const REPLACE_ITEM: &str = "Replace with...";
+/// The card menu item of `graph.add_missing`.
+const MISSING_ITEM: &str = "Add missing nodes";
 const COPY_PARAMS_ITEM: &str = "Copy parameters";
 /// Dash and gap length (screen points) of the line drawn for a hidden Send-Receive link.
 const HIDDEN_LINK_DASH: f32 = 6.0;
@@ -243,6 +247,14 @@ pub struct GraphPanel {
     routes: Routes,
     /// The suggestions of the selected node and of the port under the pointer.
     suggest: suggest::Suggest,
+    /// A new node whose "Missing:" line has no place: it gets a message with the button.
+    no_place: Option<NodeId>,
+    /// That message and its node.
+    message_of: Option<(u64, NodeId)>,
+    /// "Choose file..." was pressed for this setting of a node, and the file browser is open for
+    /// it.
+    missing_file: Option<(NodeId, String)>,
+    waiting_file: Option<(NodeId, String)>,
 }
 
 /// What the graph hints showed in a frame.
@@ -259,6 +271,8 @@ struct HintsShown {
     connect_chips: Vec<String>,
     /// The wires that are drawn as ghosts.
     ghosts: Vec<String>,
+    /// The line about what the selected node still needs.
+    missing: Option<suggest_area::Line>,
     tooltip: Option<String>,
 }
 
@@ -296,6 +310,10 @@ impl GraphPanel {
             map_shown: false,
             routes: Routes::default(),
             suggest: suggest::Suggest::default(),
+            no_place: None,
+            message_of: None,
+            missing_file: None,
+            waiting_file: None,
         }
     }
 
@@ -397,11 +415,12 @@ impl GraphPanel {
             && app.doc.project.graph.nodes.contains_key(&id)
         {
             app.ui.graph_reveal = None;
+            let with = std::mem::take(&mut app.ui.graph_reveal_with);
             if app.selection.contains(id) {
                 // a node was added, maybe from another pane: the menu keys are for its card
                 app.ui.used_canvas = Some("editor");
             }
-            self.reveal_new(ui, rect, app, &reg, id);
+            self.reveal_new(ui, rect, app, &reg, id, &with);
         }
         self.refresh_issues(app, &reg);
         self.input(ui, rect, &resp, app, &reg);
@@ -1382,12 +1401,16 @@ impl GraphPanel {
     ) -> bool {
         match plan {
             Ok(mut plan) => {
+                let rules = AddRules::of(app);
+                let start = rules.start(&app.doc.project.graph, start);
                 if let Some(start) = start.filter(|_| !app.ui.lesson_running) {
                     let g = &app.doc.project.graph;
-                    if let Some(text) = ops::connect_inputs(g, reg, &mut plan, &start) {
+                    let (added, text) = ops::connect_inputs(g, reg, &mut plan, &start, &rules);
+                    app.ui.graph_reveal_with = added;
+                    if let Some(text) = &text {
                         app.toast(Status::Info, text.clone());
-                        self.message = Some(text);
                     }
+                    self.message = text;
                 }
                 let sel = plan.select.clone();
                 app.history.seal();
@@ -1483,7 +1506,9 @@ impl GraphPanel {
                 .is_some_and(|d| d.note.is_some()),
             can_paste_params: self.params_clip.is_some(),
             preview_mode: node.and_then(|n| self.previews.modes().get(n)),
-            suggested: node.map(|n| self.node_suggestions(app, reg, n)),
+            suggested: node.map(|n| self.area_suggestions(app, reg, n)),
+            needs_nodes: node
+                .is_some_and(|n| !Wiring::new(&app.doc.project.graph, reg).needs(n).is_empty()),
         }
     }
 
@@ -1503,6 +1528,10 @@ impl GraphPanel {
             (_, Hit::FrameTitle(id)) => self.run_frame_item(label, *id, app, reg),
             ("View", Hit::Node(n) | Hit::Fold(n) | Hit::Port { node: n, .. }) => {
                 app.queue(Action::ViewNode(*n))
+            }
+            (MISSING_ITEM, Hit::Node(n) | Hit::Fold(n) | Hit::Port { node: n, .. }) => {
+                app.queue(Action::Select(vec![*n]));
+                app.queue(Action::AddMissing);
             }
             ("Pin", _) => app.queue(Action::PinPreview),
             ("Bypass", _) => app.queue(Action::ToggleBypass),
@@ -1742,9 +1771,17 @@ impl GraphPanel {
         painter.rect_filled(rect, 0.0, t.canvas);
         self.paint_grid(&painter, rect, &t);
         let g = &app.doc.project.graph;
-        let suggested = self.ghost_source(app, reg);
+        // on the button for the missing nodes only their cards and wires show
+        let missing = self.missing_preview(app, reg);
+        let suggested = match missing {
+            Some(_) => None,
+            None => self.ghost_source(app, reg),
+        };
         let geo = self.geo(app);
-        let ghosts = suggested.as_ref().map_or(&[][..], |s| s.ghosts(&geo, reg));
+        let ghosts = match &missing {
+            Some(m) => m.ghosts(),
+            None => suggested.as_ref().map_or(&[][..], |s| s.ghosts(&geo, reg)),
+        };
         let cards = self.cards(rect, &geo, reg);
         let mut stats = DrawStats {
             text: self.view.show_text(),
@@ -1814,7 +1851,10 @@ impl GraphPanel {
             );
             stats.nodes += 1;
         }
-        self.paint_ghost_marks(&painter, rect, &t, &geo, ghosts);
+        match &missing {
+            Some(m) => self.paint_missing(&painter, rect, &t, reg, m),
+            None => self.paint_ghost_marks(&painter, rect, &t, &geo, ghosts),
+        }
         // the gesture on top
         match &self.gesture {
             Gesture::Box { start, .. } => {
@@ -2565,6 +2605,10 @@ impl GraphPanel {
                 "connect": self.hints.connect,
                 "connect_chips": self.hints.connect_chips,
                 "ghosts": self.hints.ghosts,
+                "missing": self.hints.missing.as_ref().map(|l| &l.text),
+                "missing_buttons": self.hints.missing.as_ref().map(|l| {
+                    l.buttons.iter().map(|b| b.label.clone()).collect::<Vec<_>>()
+                }),
                 "tooltip": self.hints.tooltip,
             },
             "ui_ms": self.timer.last(),
@@ -2610,6 +2654,8 @@ impl Panel for GraphPanel {
 
     fn ui(&mut self, ui: &mut Ui, cx: &mut AppCtx<'_>) {
         self.canvas_ui(ui, cx.app);
+        self.missing_file_ui(cx);
+        self.missing_toast(ui, cx);
         self.publish(cx);
         // the status bar says when new nodes started without a preview (more than 40 nodes),
         // else (HA2) when frame all could not fit the graph at the title zoom
@@ -2655,6 +2701,8 @@ struct MenuState {
     preview_mode: Option<PreviewMode>,
     /// The suggestions of the graph hints for the menu's node.
     suggested: Option<Rc<suggest::Shown>>,
+    /// The node has an open input that "Add missing nodes" can fill.
+    needs_nodes: bool,
 }
 
 /// The items of the context menu of `target`; a suggestion that is clicked is put in
@@ -2753,6 +2801,12 @@ fn node_menu(
         suggestion_menus(m, &s.groups, suggested);
         m.separator();
     }
+    if state.needs_nodes {
+        m.item(MISSING_ITEM, None);
+    } else {
+        m.disabled(MISSING_ITEM, None);
+    }
+    m.separator();
     m.item("View", Some("Double-click"));
     m.item("Pin", Some("Ctrl+P"));
     m.item("Bypass", Some("Ctrl+E"));

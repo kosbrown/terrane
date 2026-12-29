@@ -21,9 +21,23 @@ All notable changes to Terrane are in this file. The format follows
   undo step. The same entries are in the menu of the card.
 - Every node type now has a next step. Before, some node types had none, for example Plane. An
   Output with a wire offers "Open Build tab".
+- **Add missing nodes.** A selected node that needs other nodes says so under its card, for
+  example "Missing: Color, Water Depth.", with a button that adds these nodes, connects them and
+  gives them good start values, in one undo step. Hold the pointer over the button to see the new
+  cards and wires first. A node that is in the graph is used before a new one is added. When two
+  nodes are equally good for an input, you choose with "Connect from:". A node that needs a file,
+  a path, strokes or towns has a button for that. The command is also in the Graph menu, in the
+  menu of the card and in the command palette.
+- **Settings > Appearance > Graph > Add missing nodes.** *Ask* shows the button (default).
+  *Always* adds the missing nodes together with each new node, in one undo step. *Never* shows
+  nothing; the command stays in the menus. `graph.insert` has a new option `add_missing` for
+  scripts.
+- Coastline Shaper, Coastal Fetch, Pack Ice and Water Bodies give a notice when no ground is below
+  the sea level, because then they change nothing.
 
 ### Changed
 
+- "Add next:" offers an Output as its last button while the graph has no Output.
 - **A new node comes into view with its suggestions.** The graph moves, if necessary, so that you
   see the new card and the buttons under it.
 - An Output that you add after a color, a mask or points writes that input. Before, it wrote

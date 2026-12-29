@@ -1,10 +1,11 @@
 //! Settings > Appearance (plan 4 "Theme"): Theme (Dark, Light, Match system), Accent (the six
 //! presets of the kit), UI scale (80-200 %), Reduce motion and Increase contrast. The values
 //! live in `Prefs.ui`; the app core turns them into the kit's `ThemeSettings` every frame. Below
-//! them, Check for updates at start (`Prefs.update`).
+//! them, Add missing nodes (Ask, Always, Never) in the section Graph, and Check for updates at
+//! start (`Prefs.update`).
 
 use egui::Ui;
-use terrane_app_core::state::prefs::{UI_SCALE_RANGE, UiPrefs, UpdatePrefs};
+use terrane_app_core::state::prefs::{MissingNodes, UI_SCALE_RANGE, UiPrefs, UpdatePrefs};
 use terrane_ui_kit::fonts::TextRole;
 use terrane_ui_kit::theme::controls::{checkbox, section_header};
 use terrane_ui_kit::theme::{ThemeMode, tokens};
@@ -30,6 +31,25 @@ pub fn ui(ui: &mut Ui, prefs: &mut UiPrefs) {
     note(ui, "Turns animations off; the progress bar stands still.");
     checkbox(ui, &mut prefs.increase_contrast, "Increase contrast");
     note(ui, "Stronger borders and secondary text in both themes.");
+    ui.add_space(4.0);
+    section_header(ui, "Graph");
+    missing_row(ui, prefs);
+}
+
+/// What happens when a new node needs other nodes.
+fn missing_row(ui: &mut Ui, prefs: &mut UiPrefs) {
+    let modes = MissingNodes::ALL;
+    let current = modes.iter().position(|m| *m == prefs.add_missing);
+    let mut index = current.unwrap_or(0);
+    let labels: Vec<&str> = modes.iter().map(|m| m.label()).collect();
+    row(ui, "Add missing nodes", |ui| {
+        ui.add(Segmented::new("Add missing nodes", &mut index, &labels));
+    });
+    note(
+        ui,
+        "A new node can need other nodes. Ask shows a button under its card.",
+    );
+    prefs.add_missing = modes.get(index).copied().unwrap_or_default();
 }
 
 /// The switch of the update check at start, with what it sends.

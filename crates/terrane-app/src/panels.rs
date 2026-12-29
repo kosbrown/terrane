@@ -161,6 +161,7 @@ mod tests {
                 p,
                 None,
                 None,
+                None,
             )
             .unwrap_or_else(|e| panic!("{}: {e}", p.label));
             plan.tx.apply(&mut doc).expect("applies");

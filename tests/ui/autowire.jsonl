@@ -60,8 +60,9 @@
 {"wait": {"frames": 2}}
 {"key": "Enter"}
 {"wait": {"until": {"state": "/doc/nodes", "eq": 7}}, "timeout": 5}
-{"assert": {"all": [{"state": "/doc/edges", "eq": 9}, {"state": "/history/undo_label", "eq": "Add Mask Blend"}, {"state": "/panels/graph/message", "eq": "Connected: A. Not connected: B, Mask."}, {"state": "/toasts", "contains": "Connected: A. Not connected: B, Mask."}]}}
+{"assert": {"all": [{"state": "/doc/edges", "eq": 9}, {"state": "/history/undo_label", "eq": "Add Mask Blend"}, {"state": "/panels/graph/message", "eq": null}]}}
 {"wait": {"frames": 5}}
+{"assert": {"state": "/panels/graph/hints/missing", "eq": "Missing: B, Mask."}}
 {"screenshot": "autowire_blend_dark.png"}
 {"caption": "One undo removes the node and its wires", "seconds": 2}
 {"key": "Ctrl+Z"}

@@ -369,7 +369,8 @@ pub(crate) fn button_at(
     );
 }
 
-fn paint_button(
+/// Paint a button of `kind` on the target `resp` and register it; the rest as [`button_at`].
+pub(crate) fn paint_button(
     ui: &Ui,
     resp: &egui::Response,
     galley: Arc<Galley>,

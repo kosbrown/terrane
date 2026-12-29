@@ -169,7 +169,7 @@ Inputs:
 Settings:
 
 - **Sea**: World sea level, Custom level, or No sea. Ground below the level and joined to the
-  map edge is sea.
+  map edge is sea. With a sea level, the node gives a notice when it finds no water at all.
 - **Sea level**: the sea level when Sea is set to Custom level.
 - **Flood**: which ground holds standing water besides the sea and the lake shapes.
   - *Fill basins* (default): every hollow fills up to its lowest pass (the behaviour before
@@ -366,7 +366,9 @@ Inputs:
 
 - **Height**: the terrain.
 - **Water** (optional mask): values of 0.5 and more are water. Without it, water is the ground
-  below the world sea level. The profile is always measured from the world sea level.
+  below the world sea level. The profile is always measured from the world sea level. The node
+  gives a notice when Water has no wire and no ground is below the sea level: then it changes
+  nothing.
 - **Exposure** (optional mask, for example the exposure of Coastal Fetch): widens the
   shoreface and the berm on open coast.
 

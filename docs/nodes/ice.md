@@ -258,8 +258,8 @@ try widen: 600
 Covers open water with ice floes. Plates are small and dense near the shore and large out
 on deep water. Procedural and pointwise: it costs about the same at every resolution.
 
-- **Use sea level** (Water): on, floes float at the world's sea level. Off, at the water
-  level below.
+- **Use sea level** (Water): on, floes float at the world's sea level, and the node gives a
+  notice when no ground is below it. Off, at the water level below.
 - **Water level** (Water): height of the water surface the floes float on (shown when Use
   sea level is off).
 - **Coverage** (Floes): share of the plates that are there. 1 closes the pack.
