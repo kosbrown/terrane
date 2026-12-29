@@ -663,7 +663,10 @@ impl<'a> Planner<'a> {
         if let Some(res) = override_res
             && !f.skip_override
         {
-            let res = res.clamp(OVERRIDE_RES_RANGE.0, OVERRIDE_RES_RANGE.1);
+            let mut res = res.clamp(OVERRIDE_RES_RANGE.0, OVERRIDE_RES_RANGE.1);
+            if self.opts.is_preview() {
+                res = self.world().preview_res(res);
+            }
             let w = self.world().grid_region(res);
             if w != r {
                 let src = self.node_inner(

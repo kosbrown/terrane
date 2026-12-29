@@ -1,0 +1,30 @@
+# Hydraulic Erosion in a world of 16 x 262144 px (1 km wide, 16,384 km deep): the preview keeps a
+# small simulation grid, so it needs little memory and ends. Before, one layer needed about 19 GB.
+# Run: tests/ui/_harness/run.sh --tier a tests/ui/image_size_simulation.jsonl
+{"caption": "Hydraulic Erosion in the longest world", "seconds": 1}
+{"action": "file.open_path", "args": {"path": "${fixtures}/../../assets/templates/mountain-range.terrane"}}
+{"wait": {"until": {"state": "/panels/inspector/mode", "eq": "document"}}, "timeout": 60}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"frames": 10}}
+{"click": {"label": "World width", "role": "number_field"}}
+{"wait": {"frames": 2}}
+{"key": "Ctrl+A"}
+{"type": "1000"}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/inspector/world/2", "eq": 1000.0}}, "timeout": 5}
+{"click": {"label": "Width, px", "role": "number_field"}}
+{"wait": {"frames": 2}}
+{"key": "Ctrl+A"}
+{"type": "16"}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/inspector/image_size/0", "eq": 16}}, "timeout": 5}
+{"click": {"label": "Height, px", "role": "number_field"}}
+{"wait": {"frames": 2}}
+{"key": "Ctrl+A"}
+{"type": "262144"}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/inspector/image_size", "eq": [16, 262144]}}, "timeout": 5}
+{"wait": {"idle": true}, "timeout": 900}
+{"action": "view.frame"}
+{"wait": {"seconds": 2.5}}
+{"screenshot": "simulation_longest.png"}
