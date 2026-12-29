@@ -908,13 +908,14 @@ mod tests {
         let ctx = egui::Context::default();
         let mut edits = Vec::new();
         for _ in 0..3 {
-            let _ = ctx.run_ui(Default::default(), |ui| {
+            let mut out = ctx.run_ui(Default::default(), |ui| {
                 for v in [0.5, 1.7, 100.0, 250.0, -2.0] {
                     ui.push_id(v.to_string(), |ui| {
                         edits.extend(num_field(ui, "Strength", v, 0.0..=100.0));
                     });
                 }
             });
+            out.textures_delta.clear();
         }
         assert_eq!(edits, Vec::<f64>::new());
     }

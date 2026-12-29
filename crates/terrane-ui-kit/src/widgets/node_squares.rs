@@ -68,8 +68,9 @@ const PLATE_TEXT_GAP: f32 = 6.0;
 /// From the plate to the left and right edges of the view, and to other parts on it.
 const PLATE_EDGE: f32 = 12.0;
 const PLATE_GAP: f32 = 8.0;
-/// A 3D view that is lower than this has no place for the plate.
-const VIEW_MIN_H: f32 = 200.0;
+/// A 3D view that is lower than this has no place for the plate. The lowest pane of the window
+/// (240 pt) has a picture of 192 pt under its toolbar.
+const VIEW_MIN_H: f32 = 192.0;
 
 /// What a square shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -267,7 +268,8 @@ fn in_row(
 }
 
 /// The place over the 3D view `view`: a plate at the bottom centre that ends at `bottom` (above
-/// the captions and the bar of the tool), never higher than a quarter of the view. The words are
+/// the captions and the bar of the tool), never higher than a quarter of the view (one row of
+/// squares always has space, also when it is a little higher). The words are
 /// under the squares. In a small view the plate gets narrower and moves aside for `others`, the
 /// parts of the view that must stay visible.
 pub fn over_view(
@@ -286,7 +288,7 @@ pub fn over_view(
         return Some(first);
     }
     // the free part beside everything that the highest plate can reach
-    let band = Rangef::new(bottom - view.height() / 4.0, bottom);
+    let band = Rangef::new(bottom - plate_max_h(view, words, ppp), bottom);
     let mut free = all;
     for o in others.iter().filter(|o| o.y_range().intersects(band)) {
         if o.center().x < view.center().x {
@@ -296,6 +298,18 @@ pub fn over_view(
         }
     }
     place(free).filter(|l| !hit(l))
+}
+
+/// The space of the plate beside its rows of squares.
+fn plate_head(words: Vec2) -> f32 {
+    2.0 * PLATE_PAD.y + PLATE_TEXT_GAP + words.y
+}
+
+/// The highest plate: a quarter of the view, or one row of squares in the lowest views. One pixel
+/// more than the row: the plate is put on whole pixels.
+fn plate_max_h(view: Rect, words: Vec2, ppp: f32) -> f32 {
+    let (side, _) = cell(VIEW_SIDE, ppp);
+    (view.height() / 4.0).max(plate_head(words) + side + 1.0 / ppp)
 }
 
 /// The plate of [`over_view`] in the `free` columns, as near to the centre as it can be.
@@ -310,9 +324,11 @@ fn plate(
     let (side, gap) = cell(VIEW_SIDE, ppp);
     let room = free.max - free.min - 2.0 * PLATE_PAD.x;
     let most_cols = fits(room, side, gap).min(VIEW_COLS);
-    let head = 2.0 * PLATE_PAD.y + PLATE_TEXT_GAP + words.y;
+    let head = plate_head(words);
     // one pixel less: the plate is put on whole pixels
-    let most_rows = fits(view.height() / 4.0 - head - 1.0 / ppp, side, gap);
+    let rows_h = plate_max_h(view, words, ppp) - head - 1.0 / ppp;
+    // the row itself must not get lost in the rounding
+    let most_rows = fits(rows_h + 0.01, side, gap);
     let few = most_cols < nodes.min(MIN_COUNT) || words.x > room;
     if nodes == 0 || few || most_rows == 0 || view.height() < VIEW_MIN_H {
         return None;
@@ -521,6 +537,19 @@ mod tests {
                     assert!(p.contains_rect(l.rect()));
                     assert!(l.cols <= VIEW_COLS && (l.side - VIEW_SIDE).abs() < 1.0);
                 }
+            }
+        }
+        // the picture of the lowest pane under its toolbar: one row, not nothing
+        for ppp in SCALES {
+            for nodes in [1, 11, 131, 400] {
+                let view = Rect::from_min_size(pos2(230.0, 120.0), vec2(480.0, 192.0));
+                let gizmo = Rect::from_min_size(pos2(598.0, 132.0), vec2(96.0, 96.0));
+                let l = over_view(view, view.bottom() - 82.0, &[gizmo], nodes, WORDS, ppp);
+                let l = l.unwrap();
+                check(&l, nodes, ppp);
+                assert_eq!(l.rows, 1);
+                assert!(view.contains_rect(l.rect()) && !gizmo.intersects(l.rect()));
+                assert!(l.rect().height() <= 52.0, "{l:?}");
             }
         }
         let low = Rect::from_min_size(pos2(0.0, 0.0), vec2(900.0, 120.0));
