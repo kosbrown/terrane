@@ -9,15 +9,19 @@ use std::path::Path;
 use common::*;
 use egui::Context;
 use serde_json::{Value, json};
-use terrane_app_core::action::Action;
+use terrane_app_core::action::{Action, Tool};
 use terrane_app_core::automation::state_json;
 use terrane_app_core::core::AppCore;
+use terrane_app_core::panel::PanelId;
 use terrane_app_core::state::document::Document;
 use terrane_app_core::state::prefs::MissingNodes;
-use terrane_core::graph::{NodeDoc, NodeId};
+use terrane_app_core::wiring::AddRules;
+use terrane_core::graph::{Edge, GraphPatch, NodeDoc, NodeId, PortRef};
+use terrane_core::params::ParamValue;
 use terrane_core::project::format::Project;
 use terrane_core::registry::Registry;
-use terrane_ui_kit::hit::HitRegistry;
+use terrane_panel_graph::ops::{self, Pending};
+use terrane_ui_kit::hit::{HitRegistry, HitRole};
 
 const TINT: &str = "color.water_tint";
 
@@ -256,6 +260,54 @@ fn what_only_the_user_has_gets_its_own_button() {
     assert!(reg.by_label("Choose file").is_some(), "the file browser");
 }
 
+/// "Choose file...", a file and Open: the node has the file, in one undo step.
+#[test]
+fn a_chosen_file_goes_into_the_node() {
+    let d = tempfile::tempdir().unwrap();
+    let ctx = Context::default();
+    let mut c = at(d.path(), &ctx, &[("import.import", [0.0, 0.0])], Some(0));
+    // the browser starts in the folder of the document
+    let file = d.path().join("hills.png");
+    std::fs::write(&file, b"only the name is read here").unwrap();
+    c.app_mut().doc.path = Some(d.path().join("isle.terrane"));
+    run(
+        &ctx,
+        &mut c,
+        d.path(),
+        r#"{"click": {"label": "Choose file...", "role": "button", "pane": "editor"}}
+{"wait": {"frames": 3}}
+{"click": {"label": "hills.png", "role": "row"}}
+{"wait": {"frames": 2}}
+{"click": {"label": "Open", "role": "button"}}
+{"wait": {"frames": 4}}
+{"assert": {"all": [{"state": "/history/len", "eq": 1}, {"state": "/panels/graph/hints/missing", "eq": null}]}}
+"#,
+    );
+    let node = &c.app().doc.project.graph.nodes[&NodeId(0)];
+    let files = |v: &ParamValue| matches!(v, ParamValue::FilePath(p) if Path::new(p) == file);
+    assert!(
+        node.params.iter().any(|(_, v)| files(v)),
+        "{:?}",
+        node.params
+    );
+}
+
+/// The keyboard focus on the button shows the new wires as the pointer does.
+#[test]
+fn the_focus_on_the_button_shows_the_new_wires() {
+    let d = tempfile::tempdir().unwrap();
+    let ctx = Context::default();
+    let mut c = at(d.path(), &ctx, &[(TINT, [0.0, 0.0])], Some(0));
+    let shown = |c: &mut AppCore| hints(c)["ghosts"].to_string().contains("missing:color");
+    assert!(!shown(&mut c));
+    let reg = HitRegistry::frame(&ctx);
+    let button = reg.by_label("Add 3 missing nodes").expect("the button");
+    let id = button.id;
+    ctx.memory_mut(|m| m.request_focus(id));
+    frames(&ctx, &mut c, 3);
+    assert!(shown(&mut c), "{}", hints(&mut c)["ghosts"]);
+}
+
 #[test]
 fn without_a_place_for_the_line_the_message_has_the_button() {
     let d = tempfile::tempdir().unwrap();
@@ -292,6 +344,101 @@ fn without_a_place_for_the_line_the_message_has_the_button() {
 {"assert": {"state": "/history/undo_label", "eq": "Add missing nodes"}}
 "#;
     run(&ctx, &mut c, d.path(), button);
+}
+
+/// Without a place for the line, the message has each button of it: also those for what only the
+/// user can give.
+#[test]
+fn the_message_has_the_button_for_a_file_and_for_a_tool() {
+    let d = tempfile::tempdir().unwrap();
+    for (type_id, text, label) in [
+        ("import.import", "Missing: File.", "Choose file..."),
+        ("path.path", "Missing: Path.", "Edit in viewport"),
+    ] {
+        let ctx = Context::default();
+        let mut c = at(d.path(), &ctx, &[("landform.landform", [0.0, 0.0])], None);
+        // names are hidden at this zoom, and so is the area under the card
+        let out = r#"{"scroll": {"at": {"pane": "editor"}, "delta": [0, -3000], "modifiers": ["ctrl"]}}
+{"wait": {"frames": 10}}
+{"assert": {"state": "/panels/graph/zoom", "lt": 50}}
+"#;
+        run(&ctx, &mut c, d.path(), out);
+        c.app_mut().queue(Action::InsertNode {
+            type_id: type_id.into(),
+            pos: Some([400.0, 0.0]),
+        });
+        frames(&ctx, &mut c, 4);
+        assert_eq!(hints(&mut c)["missing"], Value::Null, "{type_id}: no place");
+        let toasts = state_json(&mut c, false)["toasts"].to_string();
+        assert!(toasts.contains(text), "{toasts}");
+        // another selection: the button works on the node of the message
+        c.app_mut().queue(Action::Select(vec![NodeId(0)]));
+        frames(&ctx, &mut c, 2);
+        let reg = HitRegistry::frame(&ctx);
+        let mut all = reg.entries().iter();
+        let button = all.find(|e| e.label == label && e.role == HitRole::Button);
+        let at = button.expect(label).center();
+        let click = format!(
+            "{{\"click\": {{\"pos\": [{}, {}]}}}}\n{{\"wait\": {{\"frames\": 4}}}}\n",
+            at.x, at.y
+        );
+        run(&ctx, &mut c, d.path(), &click);
+        assert_eq!(c.app().selection.primary(), Some(NodeId(1)), "{type_id}");
+        if label == "Choose file..." {
+            let reg = HitRegistry::frame(&ctx);
+            assert!(reg.by_label("Choose file").is_some(), "the file browser");
+        } else {
+            // the viewport panel, which this test does not have, takes the action
+            let inbox = c.app_mut().take_panel_actions(PanelId("viewport"));
+            let labels: Vec<String> = inbox.iter().map(|a| a.label()).collect();
+            assert_eq!(labels, [Action::Tool(Tool::Path).label()]);
+        }
+    }
+}
+
+/// With Always, a node that goes into a wire, and one from a dropped wire or a chip, comes with
+/// the nodes that it needs, in one step.
+#[test]
+fn always_works_for_each_way_to_add_a_node() {
+    let mut reg = Registry::new();
+    terrane_nodes::register_all(&mut reg);
+    let mut p = Project::new("Always");
+    let land = p.graph.add_node(NodeDoc::new("landform.landform"));
+    let map = p.graph.add_node(NodeDoc::new("color.palette_map"));
+    let out = p.graph.add_node(NodeDoc::new("basic.output"));
+    for (from, to) in [
+        ((land, "height"), (map, "value")),
+        ((map, "color"), (out, "color")),
+    ] {
+        let (from, to) = (PortRef::new(from.0, from.1), PortRef::new(to.0, to.1));
+        p.graph.connect(Edge { from, to, slot: 0 }).unwrap();
+    }
+    let color = p.graph.incoming(out)[0].clone();
+    let rules = AddRules {
+        mode: MissingNodes::Always,
+        line: true,
+        world: p.world.rect,
+    };
+    let g = &p.graph;
+    for pending in [
+        Pending::Wire(color.clone()),
+        Pending::FromOutput(color.from.clone()),
+        Pending::FromInput(color.to.clone()),
+        Pending::Node(map),
+    ] {
+        let mut plan = ops::plan_add(g, &reg, TINT, [600.0, 0.0], &pending).unwrap();
+        let start = ops::start_nodes(g, &pending).unwrap();
+        let (added, _) = ops::connect_inputs(g, &reg, &mut plan, &start, &rules);
+        assert!(!added.is_empty(), "{pending:?}: the water is missing");
+        assert!(plan.label.ends_with("and missing nodes"), "{}", plan.label);
+        let mut after = g.clone();
+        let patch = GraphPatch { ops: plan.ops };
+        let undo = patch.apply(&mut after).unwrap();
+        let open = after.check(&reg);
+        assert!(open.is_empty(), "{pending:?}: {open:?}");
+        undo.apply(&mut after).unwrap();
+        assert_eq!(after.nodes, g.nodes, "{pending:?}: one undo takes all away");
+    }
 }
 
 #[test]

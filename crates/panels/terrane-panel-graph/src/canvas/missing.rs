@@ -331,8 +331,8 @@ impl GraphPanel {
         }
     }
 
-    /// The message with the button for a new node whose line has no place in the view, and the
-    /// click on that button.
+    /// The message with the buttons for a new node whose line has no place in the view, and the
+    /// click on one of them.
     pub(super) fn missing_toast(&mut self, ui: &Ui, cx: &mut AppCtx<'_>) {
         if let Some(n) = self.no_place.take() {
             let reg = cx.app.registry().clone();
@@ -342,25 +342,29 @@ impl GraphPanel {
                     true => m.line.text.replacen("Missing:", "Not connected:", 1),
                     false => m.line.text.clone(),
                 };
-                let add = m.line.buttons.iter().find(|b| b.act == LineAct::AddMissing);
-                let actions = add.map(|b| b.label.clone()).into_iter().collect();
+                let buttons = m.line.buttons.iter();
+                let (actions, acts) = buttons.map(|b| (b.label.clone(), b.act.clone())).unzip();
                 let seconds = Some(DEFAULT_SECONDS);
                 let id = cx.toasts.push_actions(Status::Info, text, actions, seconds);
-                self.message_of = Some((id, n));
+                self.message_of = Some((id, n, acts));
                 ui.ctx().request_repaint();
             }
         }
-        let Some((id, n)) = self.message_of else {
+        let Some((id, n, acts)) = self.message_of.clone() else {
             return;
         };
         let events = cx.ext.get::<ToastEvents>();
         for e in events.map(|e| e.0.clone()).unwrap_or_default() {
             match e {
-                ToastEvent::Action(i, _) if i == id => {
+                ToastEvent::Action(i, index) if i == id => {
                     self.message_of = None;
-                    if cx.app.doc.project.graph.nodes.contains_key(&n) {
+                    if let Some(act) = acts.get(index)
+                        && cx.app.doc.project.graph.nodes.contains_key(&n)
+                    {
+                        // the buttons work on the selected node
                         cx.app.queue(Action::Select(vec![n]));
-                        cx.app.queue(Action::AddMissing);
+                        self.take_line(cx.app, n, act.clone());
+                        ui.ctx().request_repaint();
                     }
                 }
                 ToastEvent::Closed(i) | ToastEvent::Expired(i) if i == id => {

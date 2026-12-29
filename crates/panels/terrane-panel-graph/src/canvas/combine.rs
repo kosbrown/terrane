@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use terrane_app_core::action::Action;
 use terrane_app_core::state::{AppState, Combined};
 use terrane_app_core::wiring::{self, Choice, CombinePlan, Outcome};
-use terrane_core::graph::{Edge, GraphDoc, PortRef};
+use terrane_core::graph::{Edge, PortRef};
 use terrane_core::registry::Registry;
 use terrane_ui_kit::hit::{HitEntry, HitRegistry, HitRole};
 use terrane_ui_kit::widgets::context_menu::{MenuUi, submenu};
@@ -18,7 +18,7 @@ use terrane_ui_kit::widgets::popup_menu::MenuItem;
 pub(super) use terrane_app_core::wiring::CombineInput;
 
 use super::GraphPanel;
-use crate::ops::{self, Plan};
+use crate::ops;
 
 /// The submenu of the card menu.
 const MENU: &str = "Combine input";
@@ -69,23 +69,6 @@ fn choice(ui: &Ui) -> Choice {
         drop.unwrap_or(i.modifiers.shift)
     });
     if shift { Choice::Replace } else { Choice::Auto }
-}
-
-/// The plan for a wire that the user picked from the suggestions. A mask goes to a layer that has
-/// none, and that layer covers its area fully then.
-pub(super) fn suggested_wire(
-    g: &GraphDoc,
-    reg: &Registry,
-    from: &PortRef,
-    to: &PortRef,
-) -> Result<Plan, String> {
-    let mut plan = ops::plan_connect(g, reg, from, to)?;
-    if plan.converted.is_none()
-        && let Some(slot) = wiring::open_mask_slot(g, to)
-    {
-        plan.ops = wiring::connect_layer_mask(g, reg, from, to.node, slot);
-    }
-    Ok(plan)
 }
 
 impl GraphPanel {
