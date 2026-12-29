@@ -33,6 +33,8 @@ pub const SETTING: &str = "guide.graph";
 /// The list parameter with the layers of a Color Layers node, and its switch.
 const LAYERS: &str = "layers";
 const VISIBLE: &str = "visible";
+/// Its input with the masks of the layers, one slot for each layer.
+const LAYER_MASKS: &str = "layer_masks";
 
 /// Whether the map works without the node.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -65,7 +67,8 @@ pub enum Without {
         remove: Vec<(String, String)>,
         add: Vec<(String, String)>,
     },
-    /// Hide a layer of the Color Layers node of the map (the first layer is 1).
+    /// Hide the layer of the Color Layers node of the map that has the mask of the node. It is
+    /// this layer in the template (the first one is 1); the user can move it.
     HideLayer { layer: usize },
 }
 
@@ -248,6 +251,28 @@ pub fn keys(settings: &Map<String, Value>) -> BTreeMap<String, NodeId> {
         .collect()
 }
 
+/// The key of each node that the graph has. When the user deleted the node of a key and made a new
+/// one of the same type, this new node has the key: a lesson can go on with it.
+pub fn live_keys(graph: &GraphDoc, settings: &Map<String, Value>) -> BTreeMap<String, NodeId> {
+    let all = keys(settings);
+    let id = settings.get(SETTING).and_then(|s| s.get("map")?.as_str());
+    let map = id.and_then(|id| Maps::builtin().get(id));
+    let (mut live, lost): (BTreeMap<_, _>, BTreeMap<_, _>) = all
+        .into_iter()
+        .partition(|(_, id)| graph.nodes.contains_key(id));
+    for (key, _) in lost {
+        let node = map.and_then(|m| m.nodes.iter().find(|n| n.key == key));
+        let free = node.and_then(|n| {
+            let mut of_type = graph.nodes.iter().filter(|(_, g)| g.type_id == n.type_id);
+            of_type.find(|(id, _)| !live.values().any(|used| used == *id))
+        });
+        if let Some((id, _)) = free {
+            live.insert(key, *id);
+        }
+    }
+    live
+}
+
 /// The wires of the template that the document came from.
 fn template_wires(settings: &Map<String, Value>, keys: &BTreeMap<String, NodeId>) -> Vec<Edge> {
     let wires = settings.get(SETTING).and_then(|s| s.get("wires"));
@@ -294,8 +319,7 @@ impl<'a> MapGraph<'a> {
 
     /// The open graph as a graph of `map`.
     pub fn new(map: &'a MapType, graph: &'a GraphDoc, settings: &Map<String, Value>) -> Self {
-        let mut keys = keys(settings);
-        keys.retain(|_, id| graph.nodes.contains_key(id));
+        let keys = live_keys(graph, settings);
         let wires = template_wires(settings, &keys);
         Self {
             map,
@@ -318,13 +342,11 @@ impl<'a> MapGraph<'a> {
         match &n.without {
             None => false,
             Some(Without::Bypass) => self.graph.nodes[&id].bypass,
-            Some(Without::Disconnect) => !self.graph.edges.iter().any(|e| e.from.node == id),
+            Some(Without::Disconnect) => self.template_wires_of(id).all(|w| self.find(w).is_none()),
             Some(Without::Reconnect { remove, .. }) => {
                 self.pairs(remove).iter().all(|w| self.find(w).is_none())
             }
-            Some(Without::HideLayer { layer }) => {
-                self.layer(*layer).is_some_and(|(_, _, visible)| !visible)
-            }
+            Some(Without::HideLayer { .. }) => self.layer(id).is_some_and(|l| !l.visible),
         }
     }
 
@@ -339,13 +361,13 @@ impl<'a> MapGraph<'a> {
                 bypass: !out,
             }],
             Without::Disconnect if out => {
-                let mut back = self.wires.clone();
-                back.retain(|e| e.from.node == id);
-                self.connect(back, &[])
+                let back = self.template_wires_of(id).cloned().collect();
+                self.connect(back, &[])?
             }
             Without::Disconnect => {
-                let leave = self.graph.edges.iter().filter(|e| e.from.node == id);
-                leave.cloned().map(GraphOp::Disconnect).collect()
+                // a wire that the user made to a node of their own stays
+                let leave = self.template_wires_of(id).filter_map(|w| self.find(w));
+                leave.map(GraphOp::Disconnect).collect()
             }
             Without::Reconnect { remove, add } => {
                 let (take, give) = if out { (add, remove) } else { (remove, add) };
@@ -354,18 +376,19 @@ impl<'a> MapGraph<'a> {
                     .iter()
                     .filter_map(|w| self.find(w))
                     .collect();
-                let new = self.connect(self.pairs(give), &gone);
+                let new = self.connect(self.pairs(give), &gone)?;
                 let old = gone.into_iter().map(GraphOp::Disconnect);
                 old.chain(new).collect()
             }
-            Without::HideLayer { layer } => {
-                let (node, mut list, visible) = self.layer(*layer)?;
-                list.get_mut(*layer - 1)?
-                    .set(VISIBLE, ParamValue::Bool(!visible));
+            Without::HideLayer { .. } => {
+                let mut l = self.layer(id)?;
+                l.list
+                    .get_mut(l.index)?
+                    .set(VISIBLE, ParamValue::Bool(!l.visible));
                 vec![GraphOp::SetParam {
-                    node,
+                    node: l.node,
                     param: LAYERS.into(),
-                    value: Some(ParamValue::List(list)),
+                    value: Some(ParamValue::List(l.list)),
                 }]
             }
         };
@@ -390,30 +413,61 @@ impl<'a> MapGraph<'a> {
     }
 
     /// Connect these wires after the wires `gone` are gone; an input that another wire has taken
-    /// since stays as it is.
-    fn connect(&self, wires: Vec<Edge>, gone: &[Edge]) -> Vec<GraphOp> {
+    /// since stays as it is. `None` when a wire would go to a node that the user replaced with
+    /// another type: its ports are not known.
+    fn connect(&self, wires: Vec<Edge>, gone: &[Edge]) -> Option<Vec<GraphOp>> {
+        let known = |w: &Edge| self.is_own_type(w.from.node) && self.is_own_type(w.to.node);
+        if !wires.iter().all(known) {
+            return None;
+        }
         let taken = |w: &Edge| {
             let mut edges = self.graph.edges.iter().filter(|e| !gone.contains(e));
             edges.any(|e| e.to == w.to && e.slot == w.slot && e.from != w.from)
         };
         let new = |w: &Edge| self.find(w).is_none() && !taken(w);
-        wires
-            .into_iter()
-            .filter(new)
-            .map(GraphOp::Connect)
-            .collect()
+        let new = wires.into_iter().filter(new);
+        Some(new.map(GraphOp::Connect).collect())
     }
 
-    /// The Color Layers node of the map, its layer list and whether layer `layer` is visible.
-    fn layer(&self, layer: usize) -> Option<(NodeId, Vec<Params>, bool)> {
-        let id = self.node(LAYERS)?;
-        let ParamValue::List(list) = self.graph.nodes[&id].params.get(LAYERS)? else {
+    /// The node has the type that the map gives to its key.
+    fn is_own_type(&self, id: NodeId) -> bool {
+        let key = self.keys.iter().find(|(_, k)| **k == id).map(|(k, _)| k);
+        let node = key.and_then(|k| self.map.nodes.iter().find(|n| &n.key == k));
+        node.is_some_and(|n| n.type_id == self.graph.nodes[&id].type_id)
+    }
+
+    /// The wires of the template that leave the node.
+    fn template_wires_of(&self, id: NodeId) -> impl Iterator<Item = &Edge> {
+        self.wires.iter().filter(move |e| e.from.node == id)
+    }
+
+    /// The layer that has the mask of the node `mask`. The inspector moves the wires together
+    /// with the layers, so the wire says which layer it is now.
+    fn layer(&self, mask: NodeId) -> Option<Layer> {
+        let node = self.node(LAYERS)?;
+        let mut masks = self
+            .template_wires_of(mask)
+            .filter(|w| w.to.node == node && w.to.port == LAYER_MASKS);
+        let index = usize::try_from(self.find(masks.next()?)?.slot).ok()?;
+        let ParamValue::List(list) = self.graph.nodes[&node].params.get(LAYERS)? else {
             return None;
         };
-        let item = list.get(layer.checked_sub(1)?)?;
-        let visible = !matches!(item.get(VISIBLE), Some(ParamValue::Bool(false)));
-        Some((id, list.clone(), visible))
+        let visible = !matches!(list.get(index)?.get(VISIBLE), Some(ParamValue::Bool(false)));
+        Some(Layer {
+            node,
+            list: list.clone(),
+            index,
+            visible,
+        })
     }
+}
+
+/// A layer of the Color Layers node of a map.
+struct Layer {
+    node: NodeId,
+    list: Vec<Params>,
+    index: usize,
+    visible: bool,
 }
 
 #[cfg(test)]

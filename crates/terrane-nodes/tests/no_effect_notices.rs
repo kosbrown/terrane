@@ -97,7 +97,8 @@ fn droplet_nodes_say_nothing_when_only_another_node_reads_them_on_large_pixels()
     let parallel = ParallelExecutor::new(engine.clone());
     let sim = [("sim_res", ParamValue::Int(64))];
     let conform = [("conform", ParamValue::Float(0.5))];
-    let readers: [(&str, &[(&str, ParamValue)], &str); 2] = [
+    type Reader<'a> = (&'a str, &'a [(&'a str, ParamValue)], &'a str);
+    let readers: [Reader; 2] = [
         ("erosion.thermal_erosion", &sim, "height"),
         ("landform.landform", &conform, "base"),
     ];

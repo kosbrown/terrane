@@ -118,6 +118,7 @@ impl FactsBuilder {
                     seq: r.seq,
                     id: r.id.to_string(),
                     ok: r.ok,
+                    finished: r.finished.clone(),
                 })
                 .collect(),
             builds_started: build
@@ -145,7 +146,7 @@ impl FactsBuilder {
             .iter()
             .map(|(id, n)| (id.0, n.type_id.clone()))
             .collect();
-        self.keys = maps::keys(&app.doc.project.settings)
+        self.keys = maps::live_keys(graph, &app.doc.project.settings)
             .into_iter()
             .map(|(k, id)| (k, id.0))
             .collect();
@@ -220,10 +221,12 @@ pub fn target_node(app: &AppState, target: &LessonTarget) -> Option<NodeId> {
         return None;
     };
     let nodes = &app.doc.project.graph.nodes;
-    let keys = key.as_ref().map(|_| maps::keys(&app.doc.project.settings));
-    let keyed = keys.and_then(|k| k.get(key.as_ref()?).copied());
-    if let Some(id) = keyed.filter(|id| nodes.contains_key(id)) {
-        return Some(id);
+    let project = &app.doc.project;
+    let keyed = key
+        .as_ref()
+        .and_then(|k| maps::live_keys(&project.graph, &project.settings).remove(k));
+    if keyed.is_some() {
+        return keyed;
     }
     nodes
         .iter()

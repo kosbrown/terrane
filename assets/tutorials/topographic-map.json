@@ -154,7 +154,7 @@
       ],
       "target": {"label": "Export SVG", "pane": "inspector", "role": "button"},
       "look_for": "Export SVG, under Actions in the inspector.",
-      "done_when": {"kind": "action_ran", "id": "graph.run_action", "ok": true}
+      "done_when": {"kind": "action_ran", "id": "graph.run_action", "ok": true, "finished": "export_svg"}
     },
     {
       "id": "build",

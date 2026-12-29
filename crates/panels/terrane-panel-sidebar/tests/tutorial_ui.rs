@@ -170,6 +170,29 @@ const KEYBOARD: &str = r#"
 {"key": "Up"}
 {"wait": {"frames": 3}}
 {"assert": {"target": {"label": "Start", "role": "button", "index": 0}, "focused": true}}
+{"key": "Down"}
+{"wait": {"frames": 3}}
+{"key": "Down"}
+{"wait": {"frames": 3}}
+{"key": "Down"}
+{"wait": {"frames": 3}}
+{"key": "Down"}
+{"wait": {"frames": 3}}
+{"key": "Down"}
+{"wait": {"frames": 3}}
+{"key": "Down"}
+{"wait": {"frames": 3}}
+{"key": "Down"}
+{"wait": {"frames": 3}}
+{"key": "Down"}
+{"wait": {"frames": 3}}
+{"key": "Up", "comment": "from the button of the tour to the last lesson, and back"}
+{"wait": {"frames": 3}}
+{"key": "Down"}
+{"wait": {"frames": 3}}
+{"key": "Down"}
+{"wait": {"frames": 3}}
+{"wait": {"until": {"target": {"label": "Find a node", "index": 0}, "focused": true}}, "timeout": 5}
 "#;
 
 #[test]

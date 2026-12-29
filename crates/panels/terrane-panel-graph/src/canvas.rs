@@ -2314,6 +2314,9 @@ impl GraphPanel {
                 b.set_role(egui::accesskit::Role::Button);
                 b.set_label(format!("{title} node"));
                 b.set_value(status_word.clone());
+                if let Some(word) = app.ui.node_captions.get(&c.id) {
+                    b.set_description(*word);
+                }
                 b.set_selected(selected);
                 b.set_bounds(egui::accesskit::Rect {
                     x0: f64::from(vr.min.x),

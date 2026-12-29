@@ -113,7 +113,7 @@
       ],
       "target": {"label": "Render", "role": "button", "pane": "render"},
       "look_for": "Render, at the bottom of the Render window.",
-      "done_when": {"kind": "action_ran", "id": "graph.run_action", "ok": true}
+      "done_when": {"kind": "action_ran", "id": "graph.run_action", "ok": true, "finished": "render"}
     },
     {
       "id": "finish",

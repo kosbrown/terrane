@@ -44,14 +44,20 @@ use selection::Selection;
 /// How many dispatched actions [`ActionLog`] keeps.
 pub const ACTION_LOG_LEN: usize = 64;
 
+/// The id of the action that runs an action of a node.
+pub const RUN_ACTION: &str = "graph.run_action";
+
 /// One dispatched action in the [`ActionLog`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ActionRecord {
     /// Grows by one per action, from 1.
     pub seq: u64,
     pub id: &'static str,
     /// The outcome was Done or Started (not refused, failed or not available).
     pub ok: bool,
+    /// The action of a node that finished without an error ("render"). Such an action has two
+    /// records: one when it starts, without this, and one when its result is there.
+    pub finished: Option<String>,
 }
 
 /// The last [`ACTION_LOG_LEN`] dispatched actions, oldest first (the guided tutorial's "an
@@ -72,6 +78,19 @@ impl ActionLog {
 
     /// Record one action that ran (the script runner dispatches its actions itself).
     pub fn record_one(&mut self, id: &'static str, outcome: &Outcome) {
+        self.push(
+            id,
+            matches!(outcome, Outcome::Done | Outcome::Started),
+            None,
+        );
+    }
+
+    /// Record that the action `action` of a node finished without an error.
+    pub fn record_finished(&mut self, action: String) {
+        self.push(RUN_ACTION, true, Some(action));
+    }
+
+    fn push(&mut self, id: &'static str, ok: bool, finished: Option<String>) {
         self.last_seq += 1;
         if self.records.len() == ACTION_LOG_LEN {
             self.records.pop_front();
@@ -79,7 +98,8 @@ impl ActionLog {
         self.records.push_back(ActionRecord {
             seq: self.last_seq,
             id,
-            ok: matches!(outcome, Outcome::Done | Outcome::Started),
+            ok,
+            finished,
         });
     }
 
@@ -558,6 +578,11 @@ impl AppState {
         self.preview_pending.is_some() || !self.bridge.is_idle() || !self.jobs.is_empty()
     }
 
+    /// An action of a node runs (a render, an export).
+    pub fn runs_node_action(&self) -> bool {
+        !self.jobs.is_empty()
+    }
+
     /// The output the preview shows: pinned, else viewed, else the default sink.
     pub fn preview_target(&self) -> Option<PortRef> {
         let g = &self.doc.project.graph;
@@ -696,19 +721,21 @@ mod tests {
         s.queue(Action::Undo);
         s.queue(Action::NodeHelp);
         s.end_frame();
-        let log: Vec<_> = s.action_log.records().copied().collect();
+        let log: Vec<_> = s.action_log.records().cloned().collect();
         assert_eq!(
             log,
             [
                 ActionRecord {
                     seq: 1,
                     id: "edit.undo",
-                    ok: true
+                    ok: true,
+                    finished: None,
                 },
                 ActionRecord {
                     seq: 2,
                     id: "graph.help",
-                    ok: false
+                    ok: false,
+                    finished: None,
                 },
             ],
             "no help panel: not available"

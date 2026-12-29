@@ -159,7 +159,7 @@ struct Rows<'a> {
     ask: Option<Ask>,
 }
 
-impl Rows<'_> {
+impl<'a> Rows<'a> {
     fn part(&mut self, ui: &mut Ui, title: &str, body: impl FnOnce(&mut Self, &mut Ui)) {
         let map = &self.g.map.id;
         let r = Disclosure::new(title)
@@ -190,7 +190,7 @@ impl Rows<'_> {
         let id = self.g.node(&n.key);
         row(ui, |ui| {
             let name = ui.horizontal(|ui| {
-                let name = self.name(ui, id, &n.type_id);
+                let name = self.name(ui, id, &n.type_id, self.place(n));
                 let right = egui::Layout::right_to_left(egui::Align::Center);
                 ui.with_layout(right, |ui| caption(ui, n.role.word()));
                 name
@@ -213,7 +213,7 @@ impl Rows<'_> {
             } else {
                 TRY_WITHOUT
             };
-            if self.button(ui, word, &n.type_id).clicked() {
+            if self.button(ui, word, &n.type_id, self.place(n)).clicked() {
                 let tx = Transaction::new(word).with(Edit::Graph(GraphPatch { ops }));
                 self.ask = Some(Ask::Apply(tx));
             }
@@ -237,7 +237,7 @@ impl Rows<'_> {
         ui.horizontal(|ui| {
             caption(ui, "Other choice:");
             if node.is_some() {
-                self.name(ui, node, &type_id);
+                self.name(ui, node, &type_id, None);
             } else {
                 caption(ui, &self.label(&type_id));
             }
@@ -249,7 +249,7 @@ impl Rows<'_> {
             return false;
         };
         let word = format!("Replace with {}", plan.to);
-        let clicked = self.button(ui, &word, &type_id).clicked();
+        let clicked = self.button(ui, &word, &type_id, None).clicked();
         if clicked {
             self.ask = Some(Ask::Apply(plan.plan.into_tx()));
         }
@@ -267,6 +267,25 @@ impl Rows<'_> {
         }
     }
 
+    /// The title of the frame of a node, when another frame has a node of the same type: a screen
+    /// reader says it, because the two rows have the same name.
+    fn place(&self, n: &MapNode) -> Option<&'a str> {
+        let map: &'a MapType = self.g.map;
+        let mut frames = map.frames.iter().filter(|f| {
+            let same = |k: &String| {
+                map.nodes
+                    .iter()
+                    .any(|o| &o.key == k && o.type_id == n.type_id)
+            };
+            f.nodes.iter().any(same)
+        });
+        let two = frames.clone().count() > 1;
+        frames
+            .find(|f| f.nodes.contains(&n.key))
+            .filter(|_| two)
+            .map(|f| f.title.as_str())
+    }
+
     fn label(&self, type_id: &str) -> String {
         let spec = self.app.registry().spec(type_id);
         spec.map_or(type_id, |s| s.label).to_string()
@@ -274,7 +293,13 @@ impl Rows<'_> {
 
     /// The name of a node: a button that selects it, or plain text when the graph has it no
     /// more. Returns the id of the button.
-    fn name(&mut self, ui: &mut Ui, id: Option<NodeId>, type_id: &str) -> Option<egui::Id> {
+    fn name(
+        &mut self,
+        ui: &mut Ui,
+        id: Option<NodeId>,
+        type_id: &str,
+        place: Option<&str>,
+    ) -> Option<egui::Id> {
         let Some(id) = id else {
             caption(ui, &self.label(type_id));
             return None;
@@ -283,6 +308,10 @@ impl Rows<'_> {
         let node = self.app.doc.project.graph.nodes.get(&id);
         let label = self.label(node.map_or(type_id, |n| &n.type_id));
         let r = ui.add(Button::new(&label).kind(ButtonKind::Plain).dense(true));
+        if let Some(place) = place {
+            let name = format!("{label}, {place}");
+            ui.ctx().accesskit_node_builder(r.id, |b| b.set_label(name));
+        }
         self.note_focus(&r);
         if r.clicked() {
             self.ask = Some(Ask::Select(id));
@@ -291,11 +320,13 @@ impl Rows<'_> {
     }
 
     /// A button of a row. A screen reader says the node too: many rows have the same button.
-    fn button(&mut self, ui: &mut Ui, word: &str, type_id: &str) -> Response {
+    fn button(&mut self, ui: &mut Ui, word: &str, type_id: &str, place: Option<&str>) -> Response {
         let r = ui.add(Button::new(word).dense(true));
-        let name = format!("{}: {word}", self.label(type_id));
+        let label = self.label(type_id);
+        let name = format!("{label}: {word}");
+        let spoken = place.map_or(name.clone(), |p| format!("{label}, {p}: {word}"));
         ui.ctx()
-            .accesskit_node_builder(r.id, |b| b.set_label(name.clone()));
+            .accesskit_node_builder(r.id, |b| b.set_label(spoken));
         if r.interact_rect.is_positive() {
             let entry = HitEntry {
                 rect: r.interact_rect,

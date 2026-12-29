@@ -48,6 +48,8 @@ pub struct TourListResponse {
     /// The button of the tour (the arrow keys of the window go to it).
     pub button: Id,
     pub button_focus: bool,
+    /// The search field, under the button.
+    pub field: Id,
 }
 
 impl TourList<'_> {
@@ -87,6 +89,7 @@ impl TourList<'_> {
             start,
             button: button.id,
             button_focus: button.has_focus(),
+            field: field.id,
         }
     }
 
@@ -142,7 +145,7 @@ impl TourList<'_> {
 }
 
 /// A start button. A screen reader also says what it starts: the window has many of them.
-fn start_button(ui: &mut Ui, label: &str, what: &str) -> egui::Response {
+pub(crate) fn start_button(ui: &mut Ui, label: &str, what: &str) -> egui::Response {
     let r = ui.add(Button::new(label).dense(true));
     let name = format!("{what}: {label}");
     ui.ctx().accesskit_node_builder(r.id, |b| b.set_label(name));

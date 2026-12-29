@@ -57,6 +57,8 @@ All notable changes to Terrane are in this file. The format follows
   see the new card and the buttons under it.
 - **The Tutorials window works better with the keyboard.** The first lesson has the focus when the
   window opens, and one press of Up or Down moves one lesson. Before, it moved two.
+- A lesson step with a render or an export ends when the file is written, not when the work starts.
+  It does not end when the render fails.
 - An Output that you add after a color, a mask or points writes that input. Before, it wrote
   Height, which had no wire, and you had to set Write.
 - Water Tint no longer takes a height as its Water Depth when you add it after a height node. A

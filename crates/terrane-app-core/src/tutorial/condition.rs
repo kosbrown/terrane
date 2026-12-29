@@ -120,10 +120,13 @@ pub enum Condition {
     /// A pane shows this tab.
     TabIs { pane: String, tab: String },
     /// An action ran after the baseline (and did not fail, with `ok`).
+    /// With `finished`, the action of a node with this id ended without an error.
     ActionRan {
         id: String,
         #[serde(default)]
         ok: bool,
+        #[serde(default)]
+        finished: Option<String>,
     },
     /// A build started after the baseline finished without an error.
     BuildFinished,
@@ -146,7 +149,12 @@ pub struct LoggedAction {
     pub id: String,
     /// Done or Started (not refused, failed or not available).
     pub ok: bool,
+    /// The action of a node that finished without an error.
+    pub finished: Option<String>,
 }
+
+/// The action that shows a node in the 3D view.
+const VIEW_NODE: &str = "graph.view_node";
 
 /// One wire of the graph in [`Facts::edges`], by node types and port ids.
 #[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -239,6 +247,12 @@ impl Facts {
 
     /// Whether node `id` is the one that `key` names. A key that this graph does not know names
     /// each node: the user can have opened another graph.
+    /// An action like this ran after the baseline.
+    fn ran_after(&self, base: Option<&Facts>, like: impl Fn(&LoggedAction) -> bool) -> bool {
+        let after = base.map_or(0, Facts::last_action);
+        self.actions.iter().any(|a| a.seq > after && like(a))
+    }
+
     fn is_key(&self, id: Option<u64>, key: Option<&String>) -> bool {
         let want = key.and_then(|k| self.keys.get(k));
         want.is_none_or(|w| id == Some(*w))
@@ -331,7 +345,10 @@ impl Condition {
             WorldChanged => base.is_some_and(|b| b.world != now.world),
             DocumentSaved => now.saved,
             NodeViewed { type_id, key } => {
-                let changed = base.is_none_or(|b| b.viewed != now.viewed);
+                // a node that is viewed already can be viewed again: the user did the step
+                let again = |a: &LoggedAction| a.id == VIEW_NODE && a.ok;
+                let changed =
+                    base.is_none_or(|b| b.viewed != now.viewed) || now.ran_after(base, again);
                 let of_type = type_id
                     .as_ref()
                     .is_none_or(|t| now.viewed.as_ref().is_some_and(|(_, v)| v == t));
@@ -348,12 +365,10 @@ impl Condition {
             }),
             DisplayModeIs { mode } => now.display_mode.as_deref() == Some(mode.as_str()),
             TabIs { pane, tab } => now.tabs.get(pane) == Some(tab),
-            ActionRan { id, ok } => {
-                let after = base.map_or(0, Facts::last_action);
-                now.actions
-                    .iter()
-                    .any(|a| a.seq > after && a.id == *id && (a.ok || !ok))
-            }
+            ActionRan { id, ok, finished } => now.ran_after(base, |a| {
+                let ended = finished.is_none() || a.finished == *finished;
+                a.id == *id && (a.ok || !ok) && ended
+            }),
             BuildFinished => {
                 base.is_none_or(|b| now.builds_started > b.builds_started) && now.build_ok
             }
@@ -611,7 +626,15 @@ mod tests {
         assert!(!viewed.holds(&now, Some(&base)), "another type");
         now.viewed = Some((1, "landform.landform".into()));
         assert!(viewed.holds(&now, Some(&base)));
-        assert!(!viewed.holds(&now, Some(&now.clone())), "no change");
+        let before = now.clone();
+        assert!(!viewed.holds(&now, Some(&before)), "no change");
+        now.actions.push(LoggedAction {
+            seq: before.last_action() + 1,
+            id: VIEW_NODE.into(),
+            ok: true,
+            finished: None,
+        });
+        assert!(viewed.holds(&now, Some(&before)), "viewed again");
         assert!(!Condition::WorldChanged.holds(&now, Some(&base)));
         now.world[2] = 8192.0;
         assert!(Condition::WorldChanged.holds(&now, Some(&base)));
@@ -677,12 +700,14 @@ mod tests {
         let ran = Condition::ActionRan {
             id: "edit.undo".into(),
             ok: true,
+            finished: None,
         };
         let mut base2 = base.clone();
         base2.actions.push(LoggedAction {
             seq: 4,
             id: "edit.undo".into(),
             ok: true,
+            finished: None,
         });
         now.actions = base2.actions.clone();
         assert!(!ran.holds(&now, Some(&base2)), "it ran before the step");
@@ -690,14 +715,31 @@ mod tests {
             seq: 5,
             id: "edit.undo".into(),
             ok: false,
+            finished: None,
         });
         assert!(!ran.holds(&now, Some(&base2)), "it failed");
         now.actions.push(LoggedAction {
             seq: 6,
             id: "edit.undo".into(),
             ok: true,
+            finished: None,
         });
         assert!(ran.holds(&now, Some(&base2)));
+        let render = Condition::ActionRan {
+            id: "graph.run_action".into(),
+            ok: true,
+            finished: Some("render".into()),
+        };
+        for (seq, finished) in [(7, None), (8, Some("viewport_sun")), (9, Some("render"))] {
+            now.actions.push(LoggedAction {
+                seq,
+                id: "graph.run_action".into(),
+                ok: true,
+                finished: finished.map(String::from),
+            });
+            let end = finished == Some("render");
+            assert_eq!(render.holds(&now, Some(&base2)), end, "{finished:?}");
+        }
         now.build_ok = true;
         assert!(
             !Condition::BuildFinished.holds(&now, Some(&base)),

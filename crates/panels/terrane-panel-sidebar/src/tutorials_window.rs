@@ -15,12 +15,11 @@ use terrane_core::registry::Registry;
 use terrane_ui_kit::fonts::TextRole;
 use terrane_ui_kit::hit::{HitEntry, HitExt, HitRegistry, HitRole};
 use terrane_ui_kit::icons::{self, Icon};
-use terrane_ui_kit::theme::controls::{Button, IconButton, section_header};
+use terrane_ui_kit::theme::controls::{IconButton, section_header};
 use terrane_ui_kit::theme::tokens;
 use terrane_ui_kit::tokens::metrics;
 
-use crate::guide_page::follow_focus;
-use crate::tour_list::TourList;
+use crate::tour_list::{TourList, start_button};
 
 /// Window title (its HitRegistry label).
 pub const TITLE: &str = "Tutorials";
@@ -178,6 +177,7 @@ impl TutorialsWindow {
         let t = tokens(ui.ctx());
         let mut choice = None;
         let mut ids = Vec::with_capacity(lessons.len());
+        let mut below = None;
         for (i, lesson) in lessons.iter().enumerate() {
             if i > 0 {
                 ui.separator();
@@ -213,16 +213,10 @@ impl TutorialsWindow {
             ui.allocate_ui_with_layout(row, rtl, |ui| {
                 {
                     let label = button_label(&status);
-                    let r = ui.add(Button::new(label).dense(true));
-                    follow_focus(&r);
+                    let r = start_button(ui, label, &lesson.title);
                     if r.has_focus() {
                         self.focus_row = Some(i);
-                        // Up and Down are for `arrow_keys`: egui must not move the focus too
-                        let arrows = egui::EventFilter {
-                            vertical_arrows: true,
-                            ..Default::default()
-                        };
-                        ui.memory_mut(|m| m.set_focus_lock_filter(r.id, arrows));
+                        keep_arrows(ui, r.id);
                     }
                     ids.push(r.id);
                     if r.clicked() {
@@ -260,18 +254,21 @@ impl TutorialsWindow {
             let r = list.show(ui, &mut self.query);
             if r.button_focus {
                 self.focus_row = Some(ids.len());
+                keep_arrows(ui, r.button);
             }
+            below = Some(r.field);
             ids.push(r.button);
             if let Some(type_id) = r.start {
                 choice = Some(Choice::Tour(type_id));
             }
         }
-        self.arrow_keys(ui, &ids);
+        self.arrow_keys(ui, &ids, below);
         choice
     }
 
-    /// Up and Down move the focus between the lesson buttons.
-    fn arrow_keys(&mut self, ui: &Ui, ids: &[Id]) {
+    /// Up and Down move the focus between the start buttons, and Down from the last one goes to
+    /// the control `below`.
+    fn arrow_keys(&mut self, ui: &Ui, ids: &[Id], below: Option<Id>) {
         // only from a lesson button: in the list under it, the keys have no other place to go
         let on_button = ui.memory(|m| m.focused().is_some_and(|id| ids.contains(&id)));
         let Some(row) = self.focus_row.filter(|_| on_button) else {
@@ -280,6 +277,9 @@ impl TutorialsWindow {
         let (up, down) = ui.input(|i| (i.key_pressed(Key::ArrowUp), i.key_pressed(Key::ArrowDown)));
         let next = if down && row + 1 < ids.len() {
             row + 1
+        } else if down && let Some(below) = below {
+            ui.memory_mut(|m| m.request_focus(below));
+            return;
         } else if up && row > 0 {
             row - 1
         } else {
@@ -288,6 +288,16 @@ impl TutorialsWindow {
         self.focus_row = Some(next);
         ui.memory_mut(|m| m.request_focus(ids[next]));
     }
+}
+
+/// Up and Down are for `arrow_keys` while this button has the focus: egui must not move the focus
+/// too.
+fn keep_arrows(ui: &Ui, id: Id) {
+    let arrows = egui::EventFilter {
+        vertical_arrows: true,
+        ..Default::default()
+    };
+    ui.memory_mut(|m| m.set_focus_lock_filter(id, arrows));
 }
 
 /// The title and the Close button; true when the button was pressed.

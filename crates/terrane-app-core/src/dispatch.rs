@@ -759,7 +759,10 @@ pub fn poll_jobs(state: &mut AppState) {
         };
         let job = state.jobs.remove(i);
         match r {
-            Ok(result) => apply_action_result(state, job.node, &job.label, result),
+            Ok(result) => {
+                apply_action_result(state, job.node, &job.label, result);
+                state.action_log.record_finished(job.action);
+            }
             Err(e) => state.toast(Status::Error, format!("{}: {e}", job.label)),
         }
     }

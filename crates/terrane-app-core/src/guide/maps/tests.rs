@@ -5,7 +5,7 @@ use terrane_core::eval::budget::Budget;
 use terrane_core::eval::engine::Engine;
 use terrane_core::eval::request::{CancelToken, EvalOpts};
 use terrane_core::field::Field;
-use terrane_core::graph::{GraphPatch, GraphSnapshot};
+use terrane_core::graph::{GraphPatch, GraphSnapshot, NodeDoc};
 use terrane_core::project::format::Project;
 use terrane_core::registry::Registry;
 
@@ -222,6 +222,106 @@ fn a_deleted_node_and_another_document_have_no_edits() {
     doc.graph.nodes.remove(&id);
     let g = MapGraph::new(m, &doc.graph, &doc.settings);
     assert_eq!((g.node("smooth"), g.toggle(blur)), (None, None));
+}
+
+/// The civilization map, whose layers have masks from several nodes.
+fn civilization() -> (&'static MapType, Project) {
+    let m = &maps()[3];
+    (m, template(m))
+}
+
+fn part<'a>(m: &'a MapType, key: &str) -> &'a MapNode {
+    m.nodes.iter().find(|n| n.key == key).expect(key)
+}
+
+/// The inspector takes a layer out together with its wires: the other layers move down.
+fn without_layer(graph: &mut GraphDoc, layers: NodeId, slot: u32) {
+    let node = graph.nodes.get_mut(&layers).expect("layers");
+    let Some(ParamValue::List(mut list)) = node.params.get(LAYERS).cloned() else {
+        panic!("a list");
+    };
+    list.remove(slot as usize);
+    node.params.set(LAYERS, ParamValue::List(list));
+    let in_list = |e: &Edge| e.to.node == layers && [LAYERS, LAYER_MASKS].contains(&&*e.to.port);
+    graph.edges.retain(|e| !(in_list(e) && e.slot == slot));
+    for e in graph.edges.iter_mut().filter(|e| in_list(e)) {
+        e.slot -= u32::from(e.slot > slot);
+    }
+}
+
+#[test]
+fn a_layer_is_found_after_the_user_moved_it() {
+    let (m, mut doc) = civilization();
+    let layers = keys(&doc.settings)[LAYERS];
+    without_layer(&mut doc.graph, layers, 1);
+    for (key, now) in [("country", 1), ("border_line", 2)] {
+        let g = MapGraph::new(m, &doc.graph, &doc.settings);
+        let ops = g.toggle(part(m, key)).expect("edits");
+        let off = patched(&doc.graph, ops);
+        let Some(ParamValue::List(list)) = off.nodes[&layers].params.get(LAYERS) else {
+            panic!("a list");
+        };
+        let hidden: Vec<usize> = (0..list.len())
+            .filter(|i| list[*i].get(VISIBLE) == Some(&ParamValue::Bool(false)))
+            .collect();
+        assert_eq!(hidden, [now], "{key}");
+    }
+    // the layer itself is gone: there is nothing to hide
+    without_layer(&mut doc.graph, layers, 1);
+    let g = MapGraph::new(m, &doc.graph, &doc.settings);
+    assert_eq!(g.toggle(part(m, "country")), None);
+}
+
+#[test]
+fn a_wire_to_a_node_of_the_user_stays() {
+    let (m, mut doc) = civilization();
+    let flat = keys(&doc.settings)["flat"];
+    let own = doc.graph.add_node(NodeDoc::new("basic.output"));
+    let mine = Edge {
+        from: PortRef::new(flat, "mask"),
+        to: PortRef::new(own, "mask"),
+        slot: 0,
+    };
+    doc.graph.edges.push(mine.clone());
+    let toggle = |g: &GraphDoc| {
+        let ops = MapGraph::new(m, g, &doc.settings).toggle(part(m, "flat"));
+        patched(g, ops.expect("edits"))
+    };
+    let without = toggle(&doc.graph);
+    assert!(without.edges.contains(&mine));
+    assert!(MapGraph::new(m, &without, &doc.settings).is_out(part(m, "flat")));
+    assert_eq!(toggle(&without).edges.len(), doc.graph.edges.len());
+}
+
+#[test]
+fn a_new_node_of_the_type_takes_the_key_of_a_deleted_one() {
+    let m = &maps()[0];
+    let mut doc = template(m);
+    let old = keys(&doc.settings)["smooth"];
+    doc.graph.nodes.remove(&old);
+    doc.graph
+        .edges
+        .retain(|e| e.from.node != old && e.to.node != old);
+    assert!(!live_keys(&doc.graph, &doc.settings).contains_key("smooth"));
+    let new = doc.graph.add_node(NodeDoc::new("basic.blur"));
+    assert_eq!(live_keys(&doc.graph, &doc.settings)["smooth"], new);
+    // a node that has a key does not get a second one
+    let output = keys(&doc.settings)["map_out"];
+    doc.graph.nodes.remove(&output);
+    assert!(!live_keys(&doc.graph, &doc.settings).contains_key("map_out"));
+}
+
+#[test]
+fn no_wire_comes_back_to_a_node_of_another_type() {
+    let m = &maps()[0];
+    let doc = template(m);
+    let lakes = part(m, "lakes");
+    let g = MapGraph::new(m, &doc.graph, &doc.settings);
+    let mut without = patched(&doc.graph, g.toggle(lakes).expect("edits"));
+    let id = g.node("lakes").expect("lakes");
+    without.nodes.get_mut(&id).expect("node").type_id = "basic.blur".into();
+    let g = MapGraph::new(m, &without, &doc.settings);
+    assert_eq!(g.toggle(lakes), None, "a Blur has no water");
 }
 
 #[test]

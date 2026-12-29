@@ -675,6 +675,7 @@ impl Tutorial {
                 .then(|| self.tour.header(engine.index())),
             last_chapter,
             card_focus: self.card_focus,
+            busy: app.runs_node_action(),
         };
         let (pivot, anchor) = anchor_of(pane, rect);
         let reserve = CARD_MARGIN + BOTTOM_RESERVE;
@@ -872,6 +873,8 @@ struct CardView<'a> {
     last_chapter: bool,
     /// The card had the keyboard focus in the last frame.
     card_focus: bool,
+    /// A node action runs (a render): the step does not wait for the user.
+    busy: bool,
 }
 
 impl CardView<'_> {
@@ -1014,6 +1017,10 @@ impl CardView<'_> {
             ui.horizontal(|ui| {
                 let (r, _) =
                     ui.allocate_exact_size(Vec2::splat(metrics::ICON), egui::Sense::hover());
+                if self.busy && !e.met() {
+                    // the row keeps its place, so that the buttons do not move
+                    return;
+                }
                 icons::paint(ui, r, icon, metrics::ICON, color);
                 let label = ui.label(TextRole::Caption.rich(text).color(t.text));
                 HitRegistry::register(
