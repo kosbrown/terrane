@@ -74,8 +74,8 @@ cd terrane-1.1.2-linux-x86_64
 ./install.sh --uninstall          # removes the links, the menu entry and the icon again
 ```
 
-The package holds `bin/terrane` (command line), `bin/terrane-app` (the app), `assets/templates`
-and `assets/examples` (share data the app reads next to `bin/`), the menu entry and icon under
+The package holds `bin/terrane` (command line), `bin/terrane-app` (the app), `assets/templates`,
+`assets/examples` and `assets/tour` (share data the app reads next to `bin/`), the menu entry and icon under
 `share/`, the Blender add-on `share/terrane/blender/terrane_live_link-1.1.2.zip` (install it in
 Blender with Install from Disk; see [`tools/blender-addon`](tools/blender-addon/README.md)),
 `install.sh`, this README, `LICENSE`, `THIRD-PARTY.md` and the licence texts of every bundled
