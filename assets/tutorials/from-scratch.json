@@ -81,7 +81,7 @@
       "body": [
         "Click the Noise node.",
         "Set Amplitude to about 300 m.",
-        "Amplitude is the height from the lowest to the highest point of the noise."
+        "Amplitude is the largest possible height of the noise. The real height difference is usually smaller."
       ],
       "target": {"label": "Amplitude", "role": "slider", "pane": "inspector"},
       "look_for": "Amplitude, in the inspector.",
