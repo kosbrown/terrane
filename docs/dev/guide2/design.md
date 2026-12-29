@@ -220,9 +220,9 @@ the graph shows. Each body sentence has at most 20 words.
     T `{"node_type": "water.water_bodies", "port": "out:height"}`; L "Height, on the right side of the Water Bodies node."
     D `edge_added water.water_bodies:height -> basic.output:height`; B "Do it for me" (`add_to`).
 20. `color-output`, "Mark the color for the build".
-    Body: "Drag from Color of Water Tint to an empty place." / "Type Output and press Enter." / "In the inspector, set Write to Color."
+    Body: "Drag from Color of Water Tint to an empty place." / "Type Output and press Enter." / "In the inspector, set Write to Color." / "Set Name to color."
     T `{"node_type": "color.water_tint", "port": "out:color"}`; L "Color, on the right side of the Water Tint node."
-    D `all [edge_added color.water_tint:color -> basic.output:color, param_is basic.output port "color"]`.
+    D `all [edge_added color.water_tint:color -> basic.output:color, param_is basic.output port "color", param_is basic.output name "color"]`.
 21. `view-output`, "View the result".
     Body: "Double-click the Output node with the height." / "The view shows the height with the color of the other Output."
     T `{"node_type": "basic.output"}`; L "An Output node, at the right end of the graph."; D `node_viewed basic.output`.

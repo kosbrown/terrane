@@ -211,7 +211,7 @@
 {"type": "Output"}
 {"key": "Enter"}
 {"wait": {"until": {"state": "/panels/tutorial/step", "eq": 20}}, "timeout": 60}
-{"caption": "20. Output for the color, Write: Color", "seconds": 2}
+{"caption": "20. Output for the color, Write: Color, Name: color", "seconds": 2}
 {"wait": {"frames": 3}}
 {"action": "graph.tidy"}
 {"wait": {"frames": 5}}
@@ -228,6 +228,11 @@
 {"dump_ui": "step20.json"}
 {"wait": {"until": {"label": "Color", "role": "segment", "pane": "inspector"}}, "timeout": 10}
 {"click": {"label": "Color", "role": "segment", "pane": "inspector"}}
+{"wait": {"frames": 5}}
+{"assert": {"state": "/panels/tutorial/step", "eq": 20}, "comment": "two Outputs with one Name would write the same file, so the step waits for the Name"}
+{"click": {"label": "Name", "role": "text_field", "pane": "inspector"}}
+{"type": "color"}
+{"key": "Enter"}
 {"wait": {"until": {"state": "/panels/tutorial/step", "eq": 21}}, "timeout": 60}
 {"caption": "21. View the height Output", "seconds": 2}
 {"action": "graph.tidy"}
