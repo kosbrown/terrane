@@ -76,6 +76,8 @@ pub const BOTTOM_RESERVE: f32 = 74.0;
 /// While a lesson waits for the user, the facts are read again at least this often (seconds),
 /// for changes that come without input (a build that finishes, a file that was read).
 const POLL_S: f32 = 0.5;
+/// The same while the project of the tour is being opened.
+const OPEN_POLL_S: f32 = 0.05;
 /// Space between a target and its outline.
 const OUTLINE_GAP: f32 = 3.0;
 /// Width of the outline and the arrow.
@@ -185,6 +187,9 @@ pub struct Tutorial {
     pub offer: Offer,
     /// The tour of all nodes: it runs in `engine` as one lesson with a step for each node.
     pub tour: TourHost,
+    /// The tour that starts when its project is open. A lesson that runs goes on until then: the
+    /// user can say Cancel to "Discard changes?".
+    starting: Option<Starting>,
     keymap: Option<Keymap>,
     /// App time when the shown step started (for the pulse).
     entered_at: f64,
@@ -204,6 +209,13 @@ pub struct Tutorial {
     card_stop: bool,
     /// The focused pane ([`PANES`] index) of the last frame.
     last_pane: usize,
+}
+
+/// See [`Tutorial::starting`].
+struct Starting {
+    engine: Engine,
+    /// The start came from the keyboard or from another window: the card gets the focus.
+    focus: bool,
 }
 
 /// What the card's controls did this frame.
@@ -277,36 +289,56 @@ impl Tutorial {
         self.save(app);
     }
 
-    /// A lesson or the tour is running.
+    /// A lesson or the tour is running, or the tour is about to start.
     pub fn is_running(&self) -> bool {
-        self.engine.is_some()
+        self.engine.is_some() || self.starting.is_some()
     }
 
     /// A lesson is running (not the tour, which does not ask the user to build something).
     pub fn is_lesson(&self) -> bool {
-        self.is_running() && !self.tour.is_running()
+        self.engine.is_some() && !self.tour.is_shown()
     }
 
-    /// Start the tour of all nodes at the node of type `type_id`, or where it stopped.
-    pub fn start_tour(&mut self, app: &mut AppState, opener: &mut Opener, type_id: Option<&str>) {
+    /// Start the tour of all nodes at the node of type `type_id`, or where it stopped. `focus`:
+    /// the control that started it goes away, so the card gets the keyboard focus.
+    pub fn start_tour(
+        &mut self,
+        app: &mut AppState,
+        opener: &mut Opener,
+        type_id: Option<&str>,
+        focus: bool,
+    ) {
         self.ensure(app);
         let Some(tour) = self.tour.tour() else {
             return;
         };
         let lesson = Arc::new(tour.lesson(app.registry()));
         let index = self.tour.start_index(type_id);
-        // the keyboard goes to the card when the tour starts from another window
-        let from_keyboard = self.card_focus;
+        let focus = focus || self.card_focus;
+        if self.tour.is_shown() {
+            self.engine = None;
+        }
         self.tour.stop(app);
-        self.engine = None;
+        self.starting = None;
         if lesson.steps.is_empty() || !self.tour.start(app, opener) {
             return;
         }
         self.offer.hide();
         self.window.close();
-        self.refocus = from_keyboard;
-        self.engine = Some(Engine::new(lesson, index));
-        self.shown_step = None;
+        let engine = Engine::new(lesson, index);
+        self.starting = Some(Starting { engine, focus });
+        if self.tour.is_shown() {
+            self.show_tour();
+        }
+    }
+
+    /// The project of the tour is open: its card takes the place of a lesson that ran.
+    fn show_tour(&mut self) {
+        if let Some(s) = self.starting.take() {
+            self.engine = Some(s.engine);
+            self.refocus = s.focus;
+            self.shown_step = None;
+        }
     }
 
     /// Start the lesson `id`: from step 1, or where it stopped (resume, design C.3).
@@ -341,6 +373,7 @@ impl Tutorial {
         self.offer.hide();
         self.window.close();
         self.tour.stop(app);
+        self.starting = None;
         self.engine = Some(Engine::new(lesson, index));
         self.shown_step = None;
         self.save(app);
@@ -358,7 +391,7 @@ impl Tutorial {
     /// Apply a command of the Tutorial actions (`tutorial.next` and the others).
     pub fn command(&mut self, app: &mut AppState, event: Event<'_>) {
         let now = app.clock();
-        if self.tour.is_running() && matches!(event, Event::Skip) {
+        if self.tour.is_shown() && matches!(event, Event::Skip) {
             self.skip_chapter();
             return;
         }
@@ -381,25 +414,28 @@ impl Tutorial {
         }
     }
 
-    /// Follow the project of the tour, and show the node of its step. True when there is no card
-    /// to draw: the project is not open yet.
-    fn follow_tour(&mut self, ctx: &egui::Context, app: &mut AppState, opener: &Opener) -> bool {
+    /// Follow the project of the tour, and show the node of its step.
+    fn follow_tour(&mut self, ctx: &egui::Context, app: &mut AppState, opener: &Opener) {
         if !self.tour.is_running() {
-            return false;
+            return;
         }
+        let shown = self.tour.is_shown();
         match self.tour.follow(app, opener) {
-            TourState::Opening => return true,
+            TourState::Opening => {}
             TourState::Shown => {
+                self.show_tour();
                 if let Some(e) = &self.engine {
                     self.tour.show_step(ctx, app, e.index());
                 }
             }
             TourState::Ended => {
                 self.tour.stop(app);
-                self.engine = None;
+                self.starting = None;
+                if shown {
+                    self.engine = None;
+                }
             }
         }
-        false
     }
 
     /// One frame: the facts, the engine, the card, the Tutorials window and the offer.
@@ -408,15 +444,13 @@ impl Tutorial {
         self.opened_template = opened_template;
         let reg = HitRegistry::frame(ctx);
         let opener = cx.ext.get_or_default::<Opener>();
-        let hidden = self.follow_tour(ctx, cx.app, opener);
+        self.follow_tour(ctx, cx.app, opener);
         if self.is_lesson() {
             let probes = cx.ext.get_or_default::<ScriptProbes>();
             self.feed_facts(cx.app, probes, &reg);
         }
-        if !hidden {
-            self.pane_cycle(ctx, cx.app);
-            self.card(ctx, cx.app, &reg);
-        }
+        self.pane_cycle(ctx, cx.app);
+        self.card(ctx, cx.app, &reg);
         let view = LessonsView {
             lessons: self.lessons().to_vec(),
             progress: self.progress(),
@@ -432,9 +466,7 @@ impl Tutorial {
             }
             Some(Choice::Tour(type_id)) => {
                 let opener = cx.ext.get_or_default::<Opener>();
-                self.start_tour(cx.app, opener, type_id.as_deref());
-                // the button that had the focus is gone with the window
-                self.refocus = true;
+                self.start_tour(cx.app, opener, type_id.as_deref(), true);
             }
             None => {}
         }
@@ -458,6 +490,10 @@ impl Tutorial {
     /// outline, the automatic advance of a met step, and a slow poll of the facts while the
     /// lesson waits. Input repaints by itself.
     fn schedule_repaint(&self, ctx: &Context, app: &AppState) {
+        if self.starting.is_some() {
+            // the project of the tour is read in the background
+            ctx.request_repaint_after_secs(OPEN_POLL_S);
+        }
         let Some(engine) = &self.engine else {
             return;
         };
@@ -530,7 +566,7 @@ impl Tutorial {
                 Effect::SaveProgress => self.save(app),
                 Effect::Announce(text) => self.announcement = Some(text),
                 Effect::Finish => {
-                    self.tour.stop(app);
+                    self.stop_shown_tour(app);
                     if let Some(e) = self.engine.take() {
                         app.toast(
                             Status::Ok,
@@ -539,16 +575,24 @@ impl Tutorial {
                     }
                 }
                 Effect::Close => {
-                    self.tour.stop(app);
+                    self.stop_shown_tour(app);
                     self.engine = None;
                 }
             }
         }
     }
 
+    /// The card closes: the tour stops, but not a tour that waits for its project while the card
+    /// shows a lesson.
+    fn stop_shown_tour(&mut self, app: &mut AppState) {
+        if self.tour.is_shown() {
+            self.tour.stop(app);
+        }
+    }
+
     /// Record the running lesson's place and write the progress into the prefs.
     fn save(&mut self, app: &mut AppState) {
-        if self.tour.is_running() {
+        if self.tour.is_shown() {
             // the tour keeps its own place
             return;
         }
@@ -616,7 +660,7 @@ impl Tutorial {
             refocus: std::mem::take(&mut self.refocus),
             header: self
                 .tour
-                .is_running()
+                .is_shown()
                 .then(|| self.tour.header(engine.index())),
             last_chapter,
             card_focus: self.card_focus,

@@ -136,7 +136,8 @@ impl Overlays {
                 Action::Tutorials => self.tutorial.window.open(),
                 Action::Tour(type_id) => {
                     let opener = cx.ext.get_or_default::<Opener>();
-                    self.tutorial.start_tour(cx.app, opener, type_id.as_deref());
+                    self.tutorial
+                        .start_tour(cx.app, opener, type_id.as_deref(), false);
                 }
                 Action::StartLesson { lesson, from_start } => {
                     let probes = cx.ext.get_or_default::<ScriptProbes>().clone();

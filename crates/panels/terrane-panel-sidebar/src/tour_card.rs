@@ -11,7 +11,9 @@
 //! The page scrolls in the card, so Back, Skip chapter and Next stay on the screen in a small
 //! window. Page Up and Page Down scroll it while the card has the focus.
 
-use egui::{Key, Rect, Ui, Vec2};
+use std::path::{Path, PathBuf};
+
+use egui::{Key, Ui, Vec2};
 use serde_json::{Value, json};
 use terrane_app_core::action::Action;
 use terrane_app_core::guide::chains::Chains;
@@ -30,7 +32,7 @@ use terrane_ui_kit::tokens::Status;
 use terrane_ui_kit::widgets::segmented::Segmented;
 
 use crate::guide_page::{NodePage, PageAsk, body, follow_focus};
-use crate::templates::TemplateEntry;
+use crate::templates::{TemplateEntry, resolve_files};
 use crate::templates_ui::Opener;
 
 /// The first page says why the pictures of the tour are not sharp.
@@ -63,6 +65,9 @@ pub fn page_height(pane: f32, reserve: f32, window: f32) -> f32 {
     free.clamp(PAGE_MIN, PAGE_MAX).min(most)
 }
 
+/// No segment of Before and After is on: the view shows another output.
+const NONE: usize = usize::MAX;
+
 /// Frames that the view gets to draw the ground before the lines come on it.
 const GROUND_FRAMES: u32 = 3;
 
@@ -73,6 +78,9 @@ struct Run {
     opening: bool,
     /// Frames since the opening was asked for: an action runs at the end of a frame.
     waited: u32,
+    /// The document of the tour ([`AppState::document_generation`]). It stays the same document
+    /// when the user saves a copy under a new name.
+    document: Option<u64>,
     /// The document and the step that the view and the graph show.
     shown: Option<(u64, usize)>,
     /// The view shows what comes into the node.
@@ -101,7 +109,7 @@ pub struct TourHost {
 /// What the state of the document means for the running tour.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TourState {
-    /// The project is not open yet: no card.
+    /// The project is not open yet: no card of the tour.
     Opening,
     /// The card shows the step.
     Shown,
@@ -128,11 +136,12 @@ impl TourHost {
         self.place.clone().unwrap_or_default()
     }
 
+    /// The tour was started. Its project is perhaps not open yet ([`TourHost::is_shown`]).
     pub fn is_running(&self) -> bool {
         self.run.is_some()
     }
 
-    /// The card of the running tour is on the screen.
+    /// The project of the tour is open, so the card shows its steps.
     pub fn is_shown(&self) -> bool {
         self.run.as_ref().is_some_and(|r| !r.opening)
     }
@@ -149,8 +158,29 @@ impl TourHost {
     /// The project of the tour is the open document.
     fn is_open(&self, app: &AppState, opener: &Opener) -> bool {
         let saved = self.place.as_ref().and_then(|p| p.file.as_ref());
-        opener.current(app).as_deref() == Some(tour::TITLE)
+        let document = self.run.as_ref().and_then(|r| r.document);
+        document == Some(app.document_generation())
+            || opener.current(app).as_deref() == Some(tour::TITLE)
             || (saved.is_some() && app.doc.path.as_ref() == saved)
+    }
+
+    /// Whether a graph has a node of the tour: without one, no step can show anything.
+    fn has_nodes(&self, graph: &GraphDoc) -> bool {
+        let mut nodes = self.tour.iter().flat_map(Tour::nodes);
+        nodes.any(|t| tour::node_of(graph, t).is_some())
+    }
+
+    /// The saved copy, when it can be the tour: it loads and has nodes of the tour. The file
+    /// itself is never changed here.
+    fn saved_copy(&self, app: &mut AppState) -> Option<PathBuf> {
+        let file = self.place().file.filter(|f| f.is_file())?;
+        match Project::load(&file) {
+            Ok(l) => self.has_nodes(&l.project.graph).then_some(file),
+            Err(e) => {
+                app.toast(Status::Error, format!("Cannot open: {e}"));
+                None
+            }
+        }
     }
 
     /// Start the tour: open its project if it is not open. False when the project is missing.
@@ -165,17 +195,18 @@ impl TourHost {
             return false;
         };
         if self.base.is_none() {
-            self.base = Project::load(&path).ok().map(|l| l.project.graph);
+            self.base = base_graph(&path);
         }
         let mut run = Run::default();
-        if !self.is_open(app, opener) {
+        if !self.is_open(app, opener) || !self.has_nodes(&app.doc.project.graph) {
             run.opening = true;
-            match self.place().file.filter(|f| f.is_file()) {
+            match self.saved_copy(app) {
                 Some(file) => app.queue(Action::Open(file)),
                 None => {
-                    if let Some(p) = self.place.as_mut() {
-                        // the saved copy is gone
-                        p.file = None;
+                    // the saved copy is gone, or it cannot be the tour any more
+                    let old = self.place.as_mut().and_then(|p| p.file.take());
+                    if old.is_some() {
+                        self.save(app);
                     }
                     let entry = TemplateEntry {
                         name: tour::TITLE.into(),
@@ -193,11 +224,14 @@ impl TourHost {
     /// Follow the document of the running tour.
     pub fn follow(&mut self, app: &mut AppState, opener: &Opener) -> TourState {
         let open = self.is_open(app, opener);
+        // a document without a node of the tour stays open until the project of the tour comes
+        let usable = open && self.has_nodes(&app.doc.project.graph);
         let Some(run) = self.run.as_mut() else {
             return TourState::Ended;
         };
-        if open {
+        if open && (usable || !run.opening) {
             run.opening = false;
+            run.document = Some(app.document_generation());
             let saved = self.place.as_ref().and_then(|p| p.file.as_ref());
             if app.doc.path.is_some() && app.doc.path.as_ref() != saved {
                 if let Some(p) = self.place.as_mut() {
@@ -242,6 +276,7 @@ impl TourHost {
         leave_ground(app, run);
         self.visits += 1;
         *run = Run {
+            document: run.document,
             shown: Some(now),
             ..Run::default()
         };
@@ -310,7 +345,7 @@ impl TourHost {
         title(ui, spec);
         let node = tour::node_of(&app.doc.project.graph, spec.type_id).map(|(id, _)| id);
         if let Some(id) = node {
-            self.view_controls(ui, app, id, spec.type_id, focus);
+            self.view_controls(ui, app, id, spec.type_id);
         }
         let page = pages::page(spec, app.registry(), Chains::builtin(), NodeDocs::builtin());
         let base = self
@@ -319,7 +354,7 @@ impl TourHost {
             .and_then(|g| tour::node_of(g, spec.type_id));
         let scroll = page_keys(ui, card_focus, page_height);
         let mut open = None;
-        let r = egui::ScrollArea::vertical()
+        egui::ScrollArea::vertical()
             .id_salt(("terrane-tour-page", self.visits))
             .max_height(page_height)
             .min_scrolled_height(page_height)
@@ -351,7 +386,7 @@ impl TourHost {
                     None => {}
                 }
             });
-        *focus |= focus_in(ui, r.inner_rect, r.id);
+        *focus |= focus_in(ui);
         if let Some(a) = open {
             let changes = matches!(a, Action::Apply(_));
             if changes
@@ -368,14 +403,7 @@ impl TourHost {
     }
 
     /// Before and After, and Go closer.
-    fn view_controls(
-        &mut self,
-        ui: &mut Ui,
-        app: &mut AppState,
-        id: NodeId,
-        type_id: &str,
-        focus: &mut bool,
-    ) {
+    fn view_controls(&mut self, ui: &mut Ui, app: &mut AppState, id: NodeId, type_id: &str) {
         let reg = app.registry().clone();
         let output = tour_output(self.tour.as_ref(), app, id);
         let before = tour::before(&app.doc.project.graph, &reg, id).filter(|_| output.is_some());
@@ -383,9 +411,21 @@ impl TourHost {
         let (Some(run), true) = (self.run.as_mut(), before.is_some() || closer.is_some()) else {
             return;
         };
-        let row = ui.horizontal(|ui| {
-            if before.is_some() {
-                let mut at = usize::from(!run.before);
+        ui.horizontal(|ui| {
+            if let Some(input) = &before {
+                // the user can view another output in the graph: then neither of the two is on,
+                // and a click on each of them shows its view again
+                let viewed = app.viewed.as_ref().filter(|_| app.pinned.is_none());
+                let waits = run.lines.is_some() && viewed == run.ground.as_ref();
+                let mut at = if waits {
+                    usize::from(!run.before)
+                } else if viewed.is_some() && viewed == output.as_ref() {
+                    1
+                } else if viewed == Some(input) {
+                    0
+                } else {
+                    NONE
+                };
                 let r = ui.add(Segmented::new(BEFORE_AFTER, &mut at, &[BEFORE, AFTER]));
                 if r.changed() {
                     run.before = at == 0;
@@ -399,7 +439,6 @@ impl TourHost {
                 app.ui.view_close = Some(*c);
             }
         });
-        *focus |= focus_in(ui, row.response.rect, row.response.id);
     }
 }
 
@@ -500,17 +539,29 @@ fn page_keys(ui: &Ui, card_focus: bool, height: f32) -> f32 {
     f32::from(i8::from(up) - i8::from(down)) * page
 }
 
-/// The focused control is in `area`: the page has many controls, and it does not give their
-/// responses back.
-fn focus_in(ui: &Ui, area: Rect, _id: egui::Id) -> bool {
+/// The focused control is in the card. The page has many controls and does not give their
+/// responses back, but the card has a layer of its own. The place on the screen does not count:
+/// Page Down can scroll the focused control out of the page.
+fn focus_in(ui: &Ui) -> bool {
     let focused = ui.memory(|m| m.focused());
-    let rect = focused.and_then(|id| ui.ctx().read_response(id));
-    rect.is_some_and(|r| r.layer_id == ui.layer_id() && area.intersects(r.rect))
+    let control = focused.and_then(|id| ui.ctx().read_response(id));
+    control.is_some_and(|r| r.layer_id == ui.layer_id())
+}
+
+/// The graph of the tour project at `path`, with the files as the open document has them.
+fn base_graph(path: &Path) -> Option<GraphDoc> {
+    let mut project = Project::load(path).ok()?.project;
+    if let Some(dir) = path.parent() {
+        resolve_files(&mut project, dir);
+    }
+    Some(project.graph)
 }
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used)]
     use super::*;
+    use crate::templates::into_document;
 
     #[test]
     fn the_page_fits_a_small_view_and_a_small_window() {
@@ -520,6 +571,18 @@ mod tests {
         assert_eq!(page_height(200.0, 86.0, 700.0), PAGE_MIN);
         let h = page_height(200.0, 86.0, 480.0);
         assert!(h + CARD_REST < 480.0, "{h}");
+    }
+
+    /// "Use default" compares with the graph that comes with the program: the open document of an
+    /// unchanged tour must have the same values, also the file of Import.
+    #[test]
+    fn the_unchanged_tour_has_the_default_values() {
+        let path = tour::find_dir().unwrap().join(&Tour::builtin().project);
+        let open = into_document(tour::TITLE, path.parent(), Project::load(&path).unwrap());
+        let base = base_graph(&path).unwrap();
+        for (id, n) in &open.project.graph.nodes {
+            assert_eq!(n.params, base.nodes[id].params, "{}", n.type_id);
+        }
     }
 
     #[test]
