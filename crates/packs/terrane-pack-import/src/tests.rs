@@ -796,3 +796,63 @@ fn cut_image_continues_into_the_margin_outside_the_world() {
         assert_eq!(outer.mask.get(i, j, 0).unwrap(), 0.0);
     }
 }
+
+/// Bicubic goes past both sides of a hard edge (up to version 1.1.3, a block of 0 and 1,000 m gave
+/// -79 to 1,154 m). The file has no such heights, so the result stays in the range of the image.
+#[test]
+fn bicubic_stays_in_the_range_of_the_image() {
+    let d = tmp();
+    let png = d.path().join("block.png");
+    let n = 32u32;
+    let block = |i: u32| u16::from((10..22).contains(&(i % n)) && (10..22).contains(&(i / n)));
+    let data: Vec<u16> = (0..n * n).map(|i| block(i) * u16::MAX).collect();
+    write_png_gray16(std::fs::File::create(&png).unwrap(), n, n, &data).unwrap();
+    let w = world(2048.0);
+    let r = Region::on_grid(4.0, 0, 0, 512, 512);
+    let range = |set: &[(&str, ParamValue)]| {
+        let o = run(&params(&png, set), &w, r).unwrap();
+        o.height.min_max(0).unwrap()
+    };
+    let (low, high) = (("low", f(0.0)), ("high", f(1000.0)));
+    for levels in ["map", "stretch"] {
+        let set = [low.clone(), high.clone(), ("levels", e(levels))];
+        assert_eq!(range(&set), (0.0, 1000.0), "{levels}");
+    }
+    // Low above High turns the ground over
+    assert_eq!(
+        range(&[("low", f(1000.0)), ("high", f(0.0))]),
+        (0.0, 1000.0)
+    );
+    // the slope between the two is the one of Bicubic, not of Bilinear
+    let at = |filter: &str| {
+        let set = [low.clone(), high.clone(), ("filter", e(filter))];
+        let o = run(&params(&png, &set), &w, r).unwrap();
+        o.height.get(155, 256, 0).unwrap()
+    };
+    assert_ne!(at("bicubic"), at("bilinear"));
+}
+
+/// The range is the one of the file: metres below 0, a mark for "no data" and a pixel that is not
+/// a number count too, so nothing inside the range is cut.
+#[test]
+fn the_range_of_a_file_with_metres_keeps_its_marks() {
+    let d = tmp();
+    let n = 16u32;
+    let w = world(1024.0);
+    let r = Region::on_grid(8.0, 0, 0, 128, 128);
+    for (mark, lowest) in [(-9999.0f32, -9999.0f32), (f32::NAN, 0.0), (-20.0, -20.0)] {
+        let file = d.path().join("h.r32");
+        let bytes: Vec<u8> = (0..n * n)
+            .map(|i| if i < 40 { mark } else { 500.0 + (i % 7) as f32 })
+            .flat_map(f32::to_le_bytes)
+            .collect();
+        std::fs::write(&file, bytes).unwrap();
+        let set = [("levels", e("metres")), ("low", f(0.0)), ("high", f(1.0))];
+        let o = run(&params(&file, &set), &w, r).unwrap();
+        assert_eq!(o.height.min_max(0).unwrap(), (lowest, 506.0), "{mark}");
+        assert_eq!(
+            o.warnings.iter().any(|m| m.contains("not numbers")),
+            mark.is_nan()
+        );
+    }
+}

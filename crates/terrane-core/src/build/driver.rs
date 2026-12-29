@@ -1119,6 +1119,31 @@ mod tests {
         }
     }
 
+    static FILE: NodeSpec = NodeSpec {
+        params: &[ParamSpec::new(
+            "filter",
+            "Filter",
+            ParamKind::Enum {
+                options: &[("bilinear", "Bilinear"), ("bicubic", "Bicubic")],
+                default: "bicubic",
+            },
+        )],
+        outputs: &[OutputSpec::new("height", "Height", PortKind::Height)],
+        ..NodeSpec::new("import.import", "Import", "t")
+    };
+    /// Stands for the Import node, by its type id and its Filter only.
+    struct FromFile;
+    impl Node for FromFile {
+        fn spec(&self) -> &'static NodeSpec {
+            &FILE
+        }
+        fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError> {
+            let r = ctx.region();
+            ctx.set("height", Field::new(FieldKind::Height, r));
+            Ok(())
+        }
+    }
+
     static P_R: &[ParamSpec] = &[ParamSpec::float("r", "Radius", 0.0, 1e6, 8.0)];
     static BLUR: NodeSpec = NodeSpec {
         params: P_R,
@@ -1392,6 +1417,7 @@ mod tests {
         reg.add(Out);
         reg.add(Sim);
         reg.add(Weather);
+        reg.add(FromFile);
         assert!(reg.problems().is_empty(), "{:?}", reg.problems());
         ParallelExecutor::new(Arc::new(Engine::new(Arc::new(reg), Budget::new(GB))))
     }
@@ -1864,6 +1890,52 @@ mod tests {
             };
             assert_ne!(key(false), key(true));
             assert_eq!(plan.key, key(used), "used: {used}");
+        }
+    }
+
+    /// Version 1.1.3 let Bicubic go outside the heights of the image. The other filters stay in
+    /// that range, so their builds keep their key.
+    #[test]
+    fn only_an_import_with_bicubic_gets_a_new_key() {
+        let ex = executor();
+        for (filter, marked) in [
+            (None, true),
+            (Some("bicubic"), true),
+            (Some("bilinear"), false),
+        ] {
+            let mut g = GraphDoc::new();
+            let mut n = NodeDoc::new("import.import");
+            if let Some(f) = filter {
+                n.params.set("filter", ParamValue::Enum(f.into()));
+            }
+            let i = g.add_node(n);
+            let o = output(&mut g, "land", &[]);
+            wire(&mut g, i, "height", o, "height");
+            let g = GraphSnapshot::new(g, 1);
+            let profile = profile(64, 32);
+            let input = BuildInput {
+                engine: ex.engine(),
+                graph: &g,
+                world: WorldInfo::default(),
+                resources: Arc::new(ResourceTable::new()),
+                profile: &profile,
+                threads: 1,
+                compute: None,
+                budget: GB,
+                variant: 0,
+            };
+            let plan = BuildPlan::new(&input).unwrap();
+            let mut world = WorldInfo::default();
+            world.seed = profile.effective_seed(world.seed, 0);
+            let key = |bicubic_import| {
+                let marks = KeyMarks {
+                    bicubic_import,
+                    ..KeyMarks::default()
+                };
+                build_key(&input, &world, &plan.region, marks)
+            };
+            assert_ne!(key(false), key(true));
+            assert_eq!(plan.key, key(marked), "{filter:?}");
         }
     }
 
