@@ -423,8 +423,8 @@ Made by a pure function `guide::pages::page(spec, chains, docs) -> GuidePage` in
    GUIDE writes tips for the 15 nodes of lessons 4 and 5 and of the chains table head; the other
    nodes get tips later.
 
-The list on the left has the headings of the Nodes tab ("Wind and snow", in its order), with
-the search of today (label, category, type id, tags). (Review: grouped by pack it showed pack ids
+The list on the left has the headings of the Nodes tab (since version 1.1.3 the function groups,
+for example "Make ground", in its order), with its search, search words and Filter button. (Review: grouped by pack it showed pack ids
 such as "aeolian", which the sidebar does not use.)
 
 ### D.3 Ways to open it

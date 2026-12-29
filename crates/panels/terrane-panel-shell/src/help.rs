@@ -291,10 +291,10 @@ impl Panel for HelpPanel {
 
     fn tick(&mut self, ctx: &Context, cx: &mut AppCtx<'_>) {
         self.take_actions(cx);
-        if self.reference_open {
-            if let Some(a) = self.reference_window(ctx, cx.app) {
-                cx.app.queue(a);
-            }
+        if self.reference_open
+            && let Some(a) = self.reference_window(ctx, cx.app)
+        {
+            cx.app.queue(a);
         }
         if self.about_open && self.about_window(ctx) {
             cx.app.queue(Action::CheckUpdates);

@@ -282,7 +282,7 @@ mod tests {
             let mut outs = s.outputs.iter();
             outs.any(|o| o.kind == terrane_core::data::PortKind::Mask)
         };
-        assert!(mask.iter().all(|s| has(&s)));
+        assert!(mask.iter().all(has));
         // a wrong word finds nothing, so Enter adds nothing
         assert!(candidates(&r, &g, "out:zzz", &Pending::None).is_empty());
     }

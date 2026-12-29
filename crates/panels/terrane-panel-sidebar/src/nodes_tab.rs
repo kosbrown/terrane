@@ -11,8 +11,9 @@
 //! after it becomes a chip, and Backspace in the empty field takes the last chip away.
 //!
 //! Workspace layout (spec section 5): the Filter button beside the search field
-//! ([`crate::library_filter`]); the pills All, Favourites and Recent under it; 28 pt rows with the pack name at the right, or the tag "In graph" when the
-//! document uses that node type; the help card ends with the link "Open in Node Guide" (F1).
+//! ([`crate::library_filter`]); the pills All, Favourites and Recent under it; 28 pt rows with
+//! the pack name at the right, or the tag "In graph" when the document uses that node type; the
+//! help card ends with the link "Open in Node Guide" (F1).
 
 use egui::{Color32, CornerRadius, Frame, Key, Margin, Modifiers, Stroke, Ui};
 use terrane_app_core::action::Action;
