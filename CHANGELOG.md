@@ -107,6 +107,13 @@ All notable changes to Terrane are in this file. The format follows
   ground is higher than about 500 m: less rain, less snow and drier rain and snowfall masks. Low
   ground stays about the same. A build of such a project that an older version started must start
   again.
+- The Canopy height of Plant Cover stays at 0 or above when the node has a resolution of its own.
+  Before, it went a little below 0 beside the trees. A build of such a project that an older
+  version started must start again.
+- Mask Split gives a notice for a Key that is not a mask name, for example while you type it, and
+  leaves Selected empty. Before, it stopped with an error.
+- The new Path node of "Assist route" is connected to Route, so the road follows it at once. The
+  wire of the old path goes; the old Path node stays. All of it is one undo step.
 - A large graph in which many wires leave the same nodes no longer waits for seconds before each
   preview.
 - **An empty layer slot no longer moves the layers after it.** When you removed the mask of layer
