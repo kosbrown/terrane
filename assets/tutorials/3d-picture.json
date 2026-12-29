@@ -50,7 +50,8 @@
       "body": [
         "Open the Terrain menu and click Render.",
         "If the window shows no folder, click Choose folder.",
-        "Click Render in the Render window."
+        "Click Render in the Render window.",
+        "This can take some minutes."
       ],
       "target": {"label": "Render", "role": "button", "pane": "render"},
       "look_for": "Render, at the bottom of the Render window.",
@@ -60,9 +61,8 @@
       "id": "look",
       "title": "Look at the picture",
       "body": [
-        "Wait until the render is complete.",
-        "This can take some minutes.",
-        "A message then shows the name of the picture file.",
+        "The render is complete.",
+        "A message shows the name of the picture file.",
         "Open this file to see the picture."
       ],
       "done_when": {"kind": "manual"}
@@ -94,9 +94,10 @@
       "id": "again",
       "title": "Make the second picture",
       "body": [
-        "In the Render window, click Choose folder and select another folder.",
+        "Open the Terrain menu and click Render.",
+        "Click Choose folder and select another folder.",
         "The first picture then stays.",
-        "Click Render again."
+        "Click Render in the Render window."
       ],
       "target": {"label": "Render", "role": "button", "pane": "render"},
       "look_for": "Render, at the bottom of the Render window.",
@@ -106,7 +107,6 @@
       "id": "compare",
       "title": "Compare the two pictures",
       "body": [
-        "Wait until the second render is complete.",
         "Open the two picture files.",
         "In the second picture, the light is warm and the shadows are long.",
         "The dark sides of the mountains are paler, because of the haze."
@@ -179,7 +179,7 @@
       "body": [
         "Click the Camera View node.",
         "Change View From to put the camera at another side.",
-        "Then click Render in the Render window again.",
+        "Then open the Terrain menu, click Render, and click Render in the window.",
         "Click Finish to end the lesson."
       ],
       "done_when": {"kind": "manual"}

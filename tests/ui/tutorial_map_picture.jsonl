@@ -139,7 +139,23 @@
 {"click": {"label": "Next", "role": "button"}}
 {"wait": {"until": {"state": "/panels/tutorial/step", "eq": 14}}, "timeout": 900}
 {"wait": {"frames": 10}}
-{"caption": "14. Finish", "seconds": 2}
+{"caption": "14. Another side: View From, then Terrain > Render... and Render", "seconds": 2}
+{"click": {"node": 9, "uv": [0.5, 0.08]}}
+{"wait": {"until": {"state": "/panels/inspector/type", "eq": "render.camera_view"}}, "timeout": 10}
+{"click": {"label": "View From value", "role": "number_field", "pane": "inspector"}}
+{"key": "Ctrl+A"}
+{"type": "150"}
+{"key": "Enter"}
+{"wait": {"idle": true}, "timeout": 900}
+{"click": {"label": "Terrain", "role": "menu_button"}}
+{"wait": {"until": {"label": "Render...", "role": "menu_item"}}, "timeout": 5}
+{"click": {"label": "Render...", "role": "menu_item"}}
+{"wait": {"until": {"state": "/panels/render/open", "eq": true}}, "timeout": 5}
+{"click": {"label": "Render", "role": "button", "pane": "render"}}
+{"wait": {"until": {"state": "/panels/render/open", "eq": false}}, "timeout": 5}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"seconds": 2.5}, "comment": "the caption fades out"}
+{"screenshot": "step14.png"}
 {"wait": {"frames": 3}}
 {"click": {"label": "Finish", "role": "button"}}
 {"wait": {"until": {"state": "/panels/tutorial/open", "eq": false}}, "timeout": 5}
