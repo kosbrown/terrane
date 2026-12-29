@@ -45,6 +45,7 @@ use crate::native_dialog::{self, DialogStage, NativeAnswer};
 use crate::panel::{
     AppCtx, Extensions, FileDialogs, Panel, PanelId, PlaceholderPanel, Slot, ToastEvents,
 };
+use crate::squares::{self, FrameSquares};
 use crate::state::prefs::UiPrefs;
 use crate::state::{AppState, FileRequest};
 
@@ -477,6 +478,17 @@ impl AppCore {
             self.app.ui.layout.library_sheet = false;
         }
         self.app.ui.layout.fit = plan;
+        // a script and a dump see the state as it is
+        let linger = !self.host.no_animations && !self.host.accesskit;
+        let squares = self
+            .app
+            .bridge
+            .node_squares(std::time::Instant::now(), linger);
+        if squares.is_some() {
+            // the squares move, and they can stay a moment after the preview
+            ctx.request_repaint_after(std::time::Duration::from_millis(33));
+        }
+        self.ext.insert(FrameSquares(squares));
         let mut edges = Vec::new();
         match plan.library {
             LibraryShown::Open(w) => {
@@ -798,6 +810,19 @@ impl AppCore {
                                         app: &mut self.app,
                                     };
                                     self.panels[i].header_ui(ui, &mut cx);
+                                    // the space that is left between the tabs and the items
+                                    let free = ui.available_rect_before_wrap();
+                                    let moving =
+                                        !self.host.no_animations && ui.style().animation_time > 0.0;
+                                    let now = moving.then(|| self.app.clock());
+                                    if editor {
+                                        squares::draw_in_bar(
+                                            ui,
+                                            self.ext.get_or_default::<FrameSquares>(),
+                                            free,
+                                            now,
+                                        );
+                                    }
                                 },
                             );
                         }

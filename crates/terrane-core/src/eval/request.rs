@@ -7,6 +7,7 @@ use crate::ctx::Quality;
 use crate::data::{Resource, ResourceId};
 use crate::error::NodeError;
 use crate::eval::backend::{GpuNotice, JobSize};
+use crate::eval::progress::ProgressHook;
 use crate::eval::sched::CancelFlag;
 use crate::gpu::types::{GpuError, GpuSetup};
 use crate::graph::NodeId;
@@ -89,6 +90,9 @@ pub struct EvalOpts {
     /// The largest job of the session's top rung or of the build, for the backend choice
     /// (plan 2.10: never the size of the single request). `None` = the request region.
     pub largest_job: Option<JobSize>,
+    /// Who gets the progress of this one request (the preview's squares); `None` = nobody. Never
+    /// part of a cache key.
+    pub progress: Option<ProgressHook>,
 }
 
 impl Default for EvalOpts {
@@ -105,6 +109,7 @@ impl Default for EvalOpts {
             resources: Arc::new(ResourceTable::new()),
             bypass_cache: false,
             largest_job: None,
+            progress: None,
         }
     }
 }
@@ -123,6 +128,7 @@ impl std::fmt::Debug for EvalOpts {
             .field("resources", &self.resources.len())
             .field("bypass_cache", &self.bypass_cache)
             .field("largest_job", &self.largest_job)
+            .field("progress", &self.progress.is_some())
             .finish()
     }
 }

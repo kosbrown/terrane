@@ -25,6 +25,7 @@ pub mod node_actions;
 pub mod panel;
 pub mod presets;
 pub mod refine;
+pub mod squares;
 pub mod state;
 pub mod tutorial;
 pub mod view_pair;

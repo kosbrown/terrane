@@ -35,6 +35,7 @@ use terrane_app_core::engine_bridge::NodeState;
 use terrane_app_core::keymap::Keymap;
 use terrane_app_core::menus::menu_pane;
 use terrane_app_core::panel::{AppCtx, Panel, PanelId, Slot};
+use terrane_app_core::squares::{self, FrameSquares};
 use terrane_app_core::state::{AppState, PANES};
 use terrane_app_core::view_pair;
 use terrane_core::graph::{NodeId, PortRef};
@@ -705,7 +706,7 @@ impl Panel for ViewportPanel {
         };
         overlay::caption(ui, rect, &camera_caption, false);
         overlay::caption(ui, rect, &self.terrain_caption(cx.app), true);
-        progress_ui(ui, cx.app, &f);
+        progress_ui(ui, cx, &f);
         self.options_bar_ui(ui, &response, cx.app, rect, keys);
         self.tools.reference.file_question(cx, &mut self.view);
         self.context_menu_ui(ui, &response, cx.app, &f);
@@ -1274,25 +1275,23 @@ impl ViewportPanel {
     }
 }
 
-/// The build progress line at the bottom edge of the viewport while a build or a preview runs:
-/// the done part of the build when it is known, else a moving part (a still line when
-/// animations are off).
-fn progress_ui(ui: &Ui, app: &AppState, f: &FrameInfo) {
-    let building = app.bridge.build_running();
-    if !building && app.bridge.is_idle() {
+/// The progress line at the bottom edge of the viewport while a build runs: the done part when
+/// it is known, else a moving part (a still line when animations are off). While a preview runs:
+/// its squares, when the bar with the Graph and Stack tabs has no place for them (the graph area
+/// is closed or narrow). They are above the captions and above the place of the tool's bar.
+fn progress_ui(ui: &Ui, cx: &mut AppCtx<'_>, f: &FrameInfo) {
+    if !cx.app.bridge.build_running() {
+        let bottom = options_bar::bar_rect(f.rect, 0.0).top() - 8.0;
+        let frame = cx.ext.get_or_default::<FrameSquares>();
+        let now = (f.dur > 0.0).then_some(f.now);
+        squares::draw_over_view(ui, frame, f.rect, bottom, now);
         return;
     }
-    let fraction = if building {
-        app.bridge.build_fraction()
-    } else {
-        None
-    };
+    let fraction = cx.app.bridge.build_fraction();
     let phase = (fraction.is_none() && f.dur > 0.0).then(|| (f.now * 0.5).fract() as f32);
     overlay::progress_line(ui, f.rect, fraction, phase);
-    if building {
-        ui.ctx()
-            .request_repaint_after(std::time::Duration::from_millis(100));
-    }
+    ui.ctx()
+        .request_repaint_after(std::time::Duration::from_millis(100));
 }
 
 fn empty(ui: &mut Ui, rect: Rect, icon: Icon, title: &str, text: &str) {

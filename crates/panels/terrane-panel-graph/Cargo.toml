@@ -18,6 +18,7 @@ egui.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+terrane-panel-viewport.workspace = true
 terrane-pack-trial.workspace = true
 # HL28: the quick-add sweep runs over every installed pack.
 terrane-nodes.workspace = true

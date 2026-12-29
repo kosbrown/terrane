@@ -4423,6 +4423,7 @@ dependencies = [
  "terrane-core",
  "terrane-nodes",
  "terrane-pack-trial",
+ "terrane-panel-viewport",
  "terrane-ui-kit",
 ]
 

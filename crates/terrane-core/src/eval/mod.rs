@@ -13,6 +13,7 @@ pub mod heap;
 pub mod levels;
 pub mod mask_blend;
 pub mod preview;
+pub mod progress;
 pub mod request;
 pub mod resample_adapter;
 pub mod sched;

@@ -770,9 +770,8 @@ pub fn camera_caption(cam: &CameraState) -> String {
     )
 }
 
-/// Opacity of the plate behind a caption line: the 3D image under it can be any colour (a dark
-/// sky in the light theme, bright snow in the dark theme), the plate keeps the caption readable.
-pub const CAPTION_PLATE_ALPHA: f32 = 0.96;
+/// Opacity of the plate behind a caption line.
+pub const CAPTION_PLATE_ALPHA: f32 = terrane_app_core::squares::PLATE_ALPHA;
 
 /// The colour of a caption plate of `panel` over `under`, as seen on screen.
 pub fn caption_plate_over(panel: Color32, under: Color32) -> Color32 {

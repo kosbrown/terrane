@@ -35,6 +35,7 @@ use crate::eval::engine::{
     target_error,
 };
 use crate::eval::lock_unpoisoned;
+use crate::eval::progress::NodeProgress;
 use crate::eval::request::{CancelToken, EvalError, EvalOpts, EvalReport, NodeStatus, StepTiming};
 use crate::eval::sched::{
     ByteBudget, CancelFlag, GpuLane, JobBytes, JobCtx, JobError, JobGraph, JobSpec, Lane, Reserve,
@@ -473,6 +474,7 @@ struct Shared {
     cancel: CancelToken,
     snap: BackendSnapshot,
     use_cache: bool,
+    progress: Option<Arc<NodeProgress>>,
     t0: Instant,
     rec: Mutex<Records>,
 }
@@ -559,7 +561,14 @@ impl Shared {
             StepOut::Failed(n) => Some(*n),
             _ => None,
         });
+        let run = RunCtx {
+            opts: &self.opts,
+            cancel: &self.cancel,
+            snap: &self.snap,
+            progress: self.progress.as_deref(),
+        };
         if let Some(origin) = blocked {
+            run.blocked(st);
             self.record(u, UnitRecord::blocked(origin), lane);
             return Ok(StepOut::Failed(origin));
         }
@@ -574,11 +583,6 @@ impl Shared {
             }
         }
         let mut local = EvalReport::default();
-        let run = RunCtx {
-            opts: &self.opts,
-            cancel: &self.cancel,
-            snap: &self.snap,
-        };
         let r = self
             .engine
             .run_step(plan, unit.local, &slots, run, &mut local);
@@ -1024,6 +1028,10 @@ impl ParallelExecutor {
         } else {
             None
         };
+        let progress = opts.progress.as_ref().map(|hook| {
+            let runs = (0..unit_count).filter(|u| needed[*u] && pre_pins[*u].is_none());
+            hook.begin(runs.map(step_of))
+        });
         let threads = Self::threads_for(opts);
         exec.threads = threads;
         let pool = self.engine.pool(threads)?;
@@ -1035,6 +1043,7 @@ impl ParallelExecutor {
             cancel: cancel.clone(),
             snap: snap.clone(),
             use_cache,
+            progress,
             t0: Instant::now(),
             rec: Mutex::new(Records {
                 units: (0..unit_count).map(|_| None).collect(),

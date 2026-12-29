@@ -46,9 +46,10 @@ use crate::error::NodeError;
 use crate::eval::backend::{BackendSnapshot, BackendTag, JobSize};
 use crate::eval::budget::Budget;
 use crate::eval::cache::{CacheKey, CacheValue, Outputs};
-use crate::eval::engine::{Engine, MAX_REPLANS, Plan, StepId, StepKind};
+use crate::eval::engine::{Engine, MAX_REPLANS, Plan, Step, StepId, StepKind};
 use crate::eval::exec::{ExecOutcome, ParallelExecutor, context_closure};
 use crate::eval::global::res_of;
+use crate::eval::progress::{NodeProgress, is_node_work};
 use crate::eval::request::{CancelToken, DIRECT_MAX_PX, EvalError, EvalOpts, EvalReport};
 use crate::eval::resample_adapter::adapt_data;
 use crate::field::{Field, FieldKind, Unit};
@@ -966,11 +967,16 @@ impl Request<'_> {
         self.link_substitutions(&mut units, &materialised, &world, &mat_units)?;
         let refs = reference_counts(&units);
         record_backends(&units, stats);
-        // 5. World fields.
-        let fields = self.evaluate_world_fields(&world, &units, report, stats)?;
-        // 6. Order: depth first from the target tiles in row-major order.
+        // 5. Order: depth first from the target tiles in row-major order.
         let seq = unit_order(&units, grid.len());
         stats.units = seq.len();
+        let progress = TiledProgress::begin(self.opts, &units, &seq, self.engine().cache());
+        let opts = progress.as_ref().map_or(self.opts, |p| &p.opts);
+        // 6. World fields.
+        let fields = self.evaluate_world_fields(&world, &units, opts, report, stats)?;
+        if let Some(p) = &progress {
+            p.world_done();
+        }
         // 7. Windows.
         let mut out = WindowOutputs {
             cache: TileCache::default(),
@@ -987,7 +993,8 @@ impl Request<'_> {
             let win = next_window(&seq, &mut pos, &units, self.window);
             stats.windows += 1;
             stats.max_window = stats.max_window.max(win.len());
-            let Some(outs) = self.run_window(&units, &win, &out.cache, &fields, report, stats)?
+            let Some(outs) =
+                self.run_window(&units, &win, &out.cache, &fields, opts, report, stats)?
             else {
                 // A GPU failure in this window: drop what earlier windows of this attempt
                 // stored for the failed kernels (GP1c fix; E1d drops only the failing
@@ -1000,6 +1007,9 @@ impl Request<'_> {
                 );
                 return Ok(Attempt::Replan);
             };
+            if let Some(p) = &progress {
+                p.window_done(&win);
+            }
             self.store_window_outputs(&units, &win, outs, &refs, &mut out, attempt)?;
             for u in &win {
                 for d in &units[*u].deps {
@@ -1155,13 +1165,14 @@ impl Request<'_> {
         Ok(())
     }
 
-    /// Step 5: evaluate each world-field node's ports on the world grid, grown to every region
+    /// Step 6: evaluate each world-field node's ports on the world grid, grown to every region
     /// its substituted steps read (a footprint at the world edge reaches past the world, and
     /// the direct request evaluates the node there too). Returns the fields by (node, port).
     fn evaluate_world_fields(
         &self,
         world: &BTreeMap<NodeId, BTreeSet<String>>,
         units: &[UnitPlan],
+        opts: &EvalOpts,
         report: &mut EvalReport,
         stats: &mut TiledStats,
     ) -> Result<BTreeMap<(NodeId, String), Data>, EvalError> {
@@ -1197,7 +1208,7 @@ impl Request<'_> {
                     self.g,
                     &PortRef::new(*n, port),
                     reach,
-                    self.opts,
+                    opts,
                     &sub_opts,
                     self.cancel,
                 );
@@ -1349,12 +1360,14 @@ impl Request<'_> {
 
     /// Run one window: the outputs of each unit, one per port. `None` = a GPU attempt failed
     /// (plan again).
+    #[allow(clippy::too_many_arguments)]
     fn run_window(
         &self,
         units: &[UnitPlan],
         win: &[usize],
         cache: &TileCache,
         fields: &BTreeMap<(NodeId, String), Data>,
+        opts: &EvalOpts,
         report: &mut EvalReport,
         stats: &mut TiledStats,
     ) -> Result<Option<WindowData>, EvalError> {
@@ -1399,7 +1412,7 @@ impl Request<'_> {
             .iter()
             .flat_map(|u| units[*u].plans.iter().cloned())
             .collect();
-        let out = self.exec.execute_batch(&plans, self.opts, self.cancel);
+        let out = self.exec.execute_batch(&plans, opts, self.cancel);
         unpin_all(&injected);
         let replan = out.report.replans > 0;
         merge_report(report, out.report);
@@ -1468,6 +1481,112 @@ impl Request<'_> {
         }
         Ok(out)
     }
+}
+
+/// The progress of one attempt of a tiled request: a node is finished with its last tile.
+struct TiledProgress {
+    /// The request's options with the hook for its windows.
+    opts: EvalOpts,
+    progress: Arc<NodeProgress>,
+    /// The nodes that run for the world fields.
+    world: Vec<NodeId>,
+    /// The nodes that each unit runs.
+    units: HashMap<usize, Vec<NodeId>>,
+}
+
+impl TiledProgress {
+    /// `None` when nobody listens.
+    fn begin(
+        opts: &EvalOpts,
+        units: &[UnitPlan],
+        seq: &[usize],
+        cache: &crate::eval::cache::Cache,
+    ) -> Option<Self> {
+        let hook = opts.progress.as_ref()?;
+        let mut world = Vec::new();
+        let mut by_unit = HashMap::new();
+        let (hook, progress) = hook.begin_tiled(|| {
+            // a stored step runs in the first unit that needs it; the others read the cache
+            let mut stored: HashSet<CacheKey> = HashSet::new();
+            for u in seq {
+                let nodes = unit_work(&units[*u], &mut world, |st| {
+                    st.store
+                        && !opts.bypass_cache
+                        && (cache.contains(&st.key) || !stored.insert(st.key))
+                });
+                by_unit.insert(*u, nodes);
+            }
+            let tiles = seq.iter().filter_map(|u| by_unit.get(u)).flatten();
+            world.iter().chain(tiles).copied().collect()
+        })?;
+        Some(Self {
+            opts: EvalOpts {
+                progress: Some(hook),
+                ..opts.clone()
+            },
+            progress,
+            world,
+            units: by_unit,
+        })
+    }
+
+    fn world_done(&self) {
+        self.world.iter().for_each(|n| self.progress.part_done(*n));
+    }
+
+    fn window_done(&self, win: &[usize]) {
+        for n in win.iter().filter_map(|u| self.units.get(u)).flatten() {
+            self.progress.part_done(*n);
+        }
+    }
+}
+
+/// The nodes that `unit` runs, in the order of its steps: not the steps that `cached` says have
+/// a result, nor what only they need. The nodes that make a world field for the unit go into
+/// `world`.
+fn unit_work(
+    unit: &UnitPlan,
+    world: &mut Vec<NodeId>,
+    mut cached: impl FnMut(&Step) -> bool,
+) -> Vec<NodeId> {
+    let subs: HashMap<CacheKey, bool> = unit.subs.iter().map(|s| (s.key, s.world)).collect();
+    let mut nodes = Vec::new();
+    let add = |st: &Step, to: &mut Vec<NodeId>| {
+        if is_node_work(st) && !to.contains(&st.node) {
+            to.push(st.node);
+        }
+    };
+    for p in &unit.plans {
+        let n = p.steps.len();
+        let (mut runs, mut for_world) = (vec![false; n], vec![false; n]);
+        if let Some(r) = runs.get_mut(p.target) {
+            *r = true;
+        }
+        for (i, st) in p.steps.iter().enumerate().rev() {
+            if runs[i] {
+                match subs.get(&st.key) {
+                    Some(is_world) => {
+                        runs[i] = false;
+                        for_world[i] |= *is_world;
+                    }
+                    None if cached(st) => runs[i] = false,
+                    None => st.deps().iter().for_each(|d| runs[*d] = true),
+                }
+            }
+            if for_world[i] {
+                st.deps().iter().for_each(|d| for_world[*d] = true);
+            }
+        }
+        for (i, st) in p.steps.iter().enumerate() {
+            if runs[i] {
+                add(st, &mut nodes);
+            }
+            if for_world[i] {
+                add(st, world);
+            }
+        }
+    }
+    nodes
 }
 
 /// The result of [`Request::classify`].
@@ -1623,6 +1742,7 @@ mod tests {
     use crate::ctx::{EvalCtx, PrepareCtx};
     use crate::eval::backend::MockExecutor;
     use crate::eval::global::SIM_RES_PARAM;
+    use crate::eval::progress::ProgressHook;
     use crate::eval::request::NodeStatus;
     use crate::gpu::cost::StaticCost;
     use crate::gpu::registry::GpuRegistry;
@@ -2804,8 +2924,12 @@ mod tests {
             Arc::new(StaticCost),
         )
         .with_strict(false);
+        let plans = Arc::new(Mutex::new(Vec::new()));
+        let p2 = plans.clone();
+        let hook = ProgressHook::new(move |p| p2.lock().unwrap().push(p));
         let o = EvalOpts {
             compute: Some(setup),
+            progress: Some(hook),
             ..opts(2)
         };
         let ex = exec(GB);
@@ -2835,5 +2959,11 @@ mod tests {
         let c = calls.lock().unwrap().clone();
         assert_eq!(c.iter().filter(|a| **a == 1).count(), 16);
         assert!(c.iter().filter(|a| **a == 0).count() < 16);
+        // The progress starts again with the nodes in the same places, and ends full.
+        let p = plans.lock().unwrap();
+        assert_eq!(p.len(), 2);
+        let nodes = |i: usize| p[i].states().map(|(n, _)| n).collect::<Vec<_>>();
+        assert_eq!(nodes(0), nodes(1));
+        assert_eq!((p[0].done(), p[1].done()), (0, p[1].len()));
     }
 }

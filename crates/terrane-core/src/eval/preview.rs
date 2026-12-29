@@ -19,6 +19,7 @@ use crate::eval::backend::JobSize;
 use crate::eval::engine::Engine;
 use crate::eval::exec::ParallelExecutor;
 use crate::eval::lock_unpoisoned;
+use crate::eval::progress::{NodeProgress, ProgressHook};
 use crate::eval::request::{CancelToken, DIRECT_MAX_PX, EvalError, EvalOpts, EvalReport};
 use crate::eval::tiled::{self, TileReady, TiledOpts};
 use crate::graph::{GraphSnapshot, PortRef};
@@ -112,6 +113,14 @@ pub enum PreviewEvent {
         total: usize,
         attempt: u32,
     },
+    /// The rung of `res` px begins to run nodes, or it runs again after a GPU fault. The nodes
+    /// themselves send no events: `progress` is read when a frame is drawn. A rung that takes
+    /// everything from the cache does not send this.
+    Progress {
+        generation: u64,
+        res: u32,
+        progress: Arc<NodeProgress>,
+    },
     /// A message for the status bar.
     Notice { generation: u64, text: String },
     /// Every rung of the ladder finished.
@@ -123,6 +132,7 @@ impl PreviewEvent {
         match self {
             PreviewEvent::Rung { generation, .. }
             | PreviewEvent::Tile { generation, .. }
+            | PreviewEvent::Progress { generation, .. }
             | PreviewEvent::Failed { generation, .. }
             | PreviewEvent::Notice { generation, .. }
             | PreviewEvent::Finished { generation } => *generation,
@@ -448,6 +458,17 @@ impl RungJob<'_> {
     /// ready), else direct with the `also` outputs and the companions.
     fn evaluate(&self, res: u32) -> RungOut {
         let region = self.opts.world.preview_region(res);
+        let (ptx, generation) = (self.tx.clone(), self.generation);
+        let opts = EvalOpts {
+            progress: Some(ProgressHook::new(move |progress| {
+                let _ = ptx.send(PreviewEvent::Progress {
+                    generation,
+                    res,
+                    progress,
+                });
+            })),
+            ..self.opts.clone()
+        };
         if res <= DIRECT_MAX_PX {
             let (o, also, companions) = self.engine.evaluate_with_companions(
                 &self.req.graph,
@@ -455,7 +476,7 @@ impl RungJob<'_> {
                 self.also,
                 self.companions,
                 region,
-                &self.opts,
+                &opts,
                 self.token,
             );
             return RungOut {
@@ -469,7 +490,7 @@ impl RungJob<'_> {
             };
         }
         let exec = ParallelExecutor::new(self.engine.clone());
-        let (ttx, tt, generation) = (self.tx.clone(), self.target.clone(), self.generation);
+        let (ttx, tt) = (self.tx.clone(), self.target.clone());
         let topts = TiledOpts {
             on_tile: Some(Arc::new(move |t: &TileReady| {
                 let _ = ttx.send(PreviewEvent::Tile {
@@ -490,7 +511,7 @@ impl RungJob<'_> {
             &self.req.graph,
             self.target,
             region,
-            &self.opts,
+            &opts,
             &topts,
             self.token,
         );

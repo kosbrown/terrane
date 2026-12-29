@@ -8,6 +8,10 @@ All notable changes to Terrane are in this file. The format follows
 
 ### Added
 
+- **One square for each node while a preview calculates**, in the bar beside the Graph and Stack
+  tabs, with "52 of 131 nodes". Grey waits, blue calculates now, and a finished node has the color
+  of its category. When the graph is closed or the bar is too narrow, the squares are at the
+  bottom of the 3D view. The line at the edge of the 3D view is now only for a build of files.
 - **See where a wire fits.** While you drag a wire, each port that takes it has a ring. An input
   that has a wire has a ring too when both sources can come together. Ports and cards that do not
   take the wire are weak. A ring on a folded row says that a folded port takes it. A port without
