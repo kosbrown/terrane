@@ -27,6 +27,8 @@ All notable changes to Terrane are in this file. The format follows
 - **A crash leaves a record.** When Terrane stops because of a mistake in the program, it writes
   `crash.log` in `~/.local/state/terrane/logs/`. The file stays on your computer. Names
   are removed from it in the same way.
+- **Rill depth** in Rill Lines: By pixel cuts deeper on large pixels, as before. In metres keeps the
+  depth much more alike in the preview and in the build. Old projects stay on By pixel.
 
 ### Fixed
 
@@ -40,6 +42,10 @@ All notable changes to Terrane are in this file. The format follows
 - The Canopy height of Plant Cover stays at 0 or above when the node has a resolution of its own.
   Before, it went a little below 0 beside the trees. A build of such a project that an older
   version started must start again.
+- Import with the Bicubic filter stays between the lowest and the highest value of the image. Before,
+  it went past both sides of a hard edge: a block of 0 and 1,000 m gave -79 to 1,154 m. Old projects
+  change only at these places. A build of such a project that an older version started must start
+  again.
 - Mask Split gives a notice for a Key that is not a mask name, for example while you type it, and
   leaves Selected empty. Before, it stopped with an error. A build with such a Key does not start.
 - The new Path node of "Assist route" is connected to Route, so the road follows it at once. The

@@ -215,7 +215,7 @@ static PARAMS: &[ParamSpec] = &[
     .group("Placement")
     .help(
         "How values between pixels are read. Bicubic is smooth. Bilinear is softer. Nearest \
-         keeps hard pixel steps. Bicubic can go a little below Low and above High.",
+         keeps hard pixel steps.",
     ),
     ParamSpec::new(
         "deband",
@@ -302,7 +302,8 @@ pub static SPEC: NodeSpec = NodeSpec {
     ],
     locality: Locality::Pointwise,
     // 2: Cut continues the image into the margin outside the world (`margin_point`).
-    impl_version: 2,
+    // 3: Bicubic stays between the lowest and the highest value of the image.
+    impl_version: 3,
     cost: NodeCost {
         ns_per_px: 180.0, // Q1b: measured, docs/perf/final/node-costs.json
         mem_layers: 6,
@@ -632,12 +633,13 @@ fn prepare_height_channel(
 }
 
 /// How an image value becomes a height (the Levels setting), with the value range of the
-/// channel for Stretch.
+/// channel.
 struct HeightMap {
     levels: Levels,
     low: f64,
     high: f64,
     vmin: f32,
+    vmax: f32,
     stretch_span: f64,
     /// `high - low`, never 0 (for the mask).
     span: f64,
@@ -651,13 +653,16 @@ impl HeightMap {
             low: s.low,
             high: s.high,
             vmin,
+            vmax,
             stretch_span: f64::from(vmax) - f64::from(vmin),
             span: span(s.low, s.high),
         }
     }
 
-    /// The height of image value `v`, metres.
+    /// The height of image value `v`, metres. Bicubic goes past both sides of a hard edge, so a
+    /// value outside the range of the image is cut to it: the file has no such height.
     fn height(&self, v: f32) -> f64 {
+        let v = v.clamp(self.vmin, self.vmax);
         let (low, high) = (self.low, self.high);
         match self.levels {
             Levels::Map => low + f64::from(v) * (high - low),

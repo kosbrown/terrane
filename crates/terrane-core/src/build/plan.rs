@@ -276,6 +276,8 @@ impl BuildPlan {
         let device = device_info(input.compute.as_ref());
         let estimate = estimate_build(input, &region, &tiles, tile_px, &outputs, &nodes);
         marks.climate = (nodes.values()).any(|n| CLIMATE_NODES.contains(&n.type_id.as_str()));
+        marks.bicubic_import = (nodes.iter())
+            .any(|(id, n)| n.type_id == IMPORT && reads_with_bicubic(input.graph, *id));
         let key = build_key(input, &world, &region, marks);
         Ok(Self {
             profile: p.clone(),
@@ -1065,6 +1067,16 @@ fn has_empty_slot(input: &BuildInput<'_>) -> bool {
 /// The nodes that run the climate model.
 const CLIMATE_NODES: [&str; 2] = ["climate.climate", "climate.weather_state"];
 
+/// The node that reads an image or a mesh, and its Filter ([`reads_with_bicubic`]).
+const IMPORT: &str = "import.import";
+
+/// True when the Filter of an Import node is Bicubic. A node without a value has the default,
+/// which is Bicubic.
+fn reads_with_bicubic(graph: &GraphSnapshot, id: NodeId) -> bool {
+    let filter = graph.node(id).and_then(|n| n.params.get("filter"));
+    !matches!(filter, Some(ParamValue::Enum(f)) if f != "bicubic")
+}
+
 /// What a build uses that gave another result in an earlier version. Only such a build gets
 /// another key; every other build goes on after an update.
 #[derive(Clone, Copy, Debug, Default)]
@@ -1076,6 +1088,8 @@ pub(crate) struct KeyMarks {
     pub enlarges_from_zero: bool,
     /// The build has a climate node.
     pub climate: bool,
+    /// The build reads a file with Bicubic.
+    pub bicubic_import: bool,
 }
 
 /// blake3 over everything that changes the results of a build.
@@ -1116,6 +1130,10 @@ pub(crate) fn build_key(
     // Up to version 1.1.3 high mountains got far too much rain. Same reason.
     if marks.climate {
         put(b"air goes around high mountains");
+    }
+    // Up to version 1.1.3 Bicubic went outside the heights of the image. Same reason.
+    if marks.bicubic_import {
+        put(b"an import stays in the range of its image");
     }
     h.finalize().to_hex().to_string()
 }
