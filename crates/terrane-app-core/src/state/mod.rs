@@ -651,10 +651,12 @@ impl AppState {
         failure::explain(&self.doc.project.graph, &self.registry, from, id)
     }
 
-    /// The text of "Copy details" for [`Self::failure_of`].
+    /// The text of "Copy details" for [`Self::failure_of`], without private names: it goes into a
+    /// problem report. The screen shows the names.
     pub fn failure_details(&self, id: NodeId) -> Option<String> {
         let from = self.failure_source(id)?;
-        failure::details(&self.doc.project.graph, &self.registry, from, id)
+        let clean = |text: &str| private::clean_with(&self.private, text);
+        failure::details(&self.doc.project.graph, &self.registry, from, id, clean)
     }
 
     /// Do what the fix button of a failure of node `id` says.

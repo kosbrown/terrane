@@ -10,7 +10,7 @@ use std::time::Duration;
 use egui::Ui;
 use serde_json::{Value, json};
 use terrane_app_core::engine_bridge::Issue;
-use terrane_app_core::failure::{self, COPIED, COPY, Explanation, TITLE};
+use terrane_app_core::failure::{COPIED, COPY, Explanation, TITLE};
 use terrane_app_core::panel::AppCtx;
 use terrane_core::graph::NodeId;
 use terrane_core::registry::Registry;
@@ -57,20 +57,13 @@ pub(crate) fn banner_ui(
         cx.app.run_fix(id, fix);
     }
     if let Some(e) = &b.failure {
-        section_ui(ui, cx, &reg, id, e, probe);
+        section_ui(ui, cx, id, e, probe);
     }
     true
 }
 
 /// The section "Why it failed" (closed at first).
-fn section_ui(
-    ui: &mut Ui,
-    cx: &mut AppCtx<'_>,
-    reg: &Registry,
-    id: NodeId,
-    e: &Explanation,
-    probe: &mut Value,
-) {
+fn section_ui(ui: &mut Ui, cx: &mut AppCtx<'_>, id: NodeId, e: &Explanation, probe: &mut Value) {
     let rows = e.rows();
     let shown = Disclosure::new(TITLE).default_open(false).show(ui, |ui| {
         for (label, text) in &rows {
@@ -92,10 +85,7 @@ fn section_ui(
         // "12 s ago" goes on.
         ui.ctx().request_repaint_after(Duration::from_secs(1));
     }
-    if copied
-        && let Some(text) =
-            failure::details(&cx.app.doc.project.graph, reg, cx.app.bridge.statuses(), id)
-    {
+    if copied && let Some(text) = cx.app.failure_details(id) {
         ui.ctx().copy_text(text);
         cx.app.toast(Status::Ok, COPIED);
     }

@@ -384,7 +384,7 @@ fn copied_details_have_every_row_the_time_and_the_message() {
     if let Some(f) = r.statuses.get_mut(&first).and_then(|s| s.failure.as_mut()) {
         f.tile = Some([2048, 1024]);
     }
-    let text = details(&r.g, &r.reg, &r.statuses, first).expect("details");
+    let text = details(&r.g, &r.reg, &r.statuses, first, str::to_string).expect("details");
     let version = env!("CARGO_PKG_VERSION");
     assert_eq!(
         text,
@@ -399,10 +399,13 @@ fn copied_details_have_every_row_the_time_and_the_message() {
         )
     );
     // a blocked node reports the first node that failed
-    let text = details(&r.g, &r.reg, &r.statuses, second).expect("details");
+    let text = details(&r.g, &r.reg, &r.statuses, second, str::to_string).expect("details");
     assert!(text.contains("Where: Shape, before this node\n"), "{text}");
     assert!(text.contains(&format!("node {}, CPU", first.0)), "{text}");
-    assert_eq!(details(&r.g, &r.reg, &r.statuses, r.ids[3]), None);
+    assert_eq!(
+        details(&r.g, &r.reg, &r.statuses, r.ids[3], str::to_string),
+        None
+    );
 }
 
 #[test]

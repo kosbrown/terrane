@@ -260,3 +260,33 @@ fn the_clock_is_the_local_one() {
         assert!(text.contains(&format!("clock={want}")), "{zone}: {text}");
     }
 }
+
+/// Copy details goes into a problem report too; the pop-up on the screen keeps the names.
+#[test]
+fn copy_details_has_no_personal_data_and_the_screen_has_the_names() {
+    let d = tempfile::tempdir().expect("a folder");
+    let s = failed(d.path());
+    let id = *s.doc.project.graph.nodes.keys().next().expect("a node");
+    let failure = s.failure_of(id).expect("a failure");
+    let rows = failure.rows();
+    let screen: Vec<_> = rows.iter().map(|(l, t)| format!("{l}: {t}")).collect();
+    let screen = screen.join("\n");
+    assert!(
+        screen.contains("Omas Garten") && screen.contains("burg.png"),
+        "{screen}"
+    );
+    let text = s.failure_details(id).expect("details");
+    assert_clean(&text);
+    for part in [
+        "What: ",
+        "Why: ",
+        "How to fix: ",
+        "UTC)",
+        "<path>.png",
+        "node 0",
+    ] {
+        assert!(text.contains(part), "{part} in {text}");
+    }
+    assert!(text.contains(&import_type(&s)), "{text}");
+    assert!(text.contains(env!("CARGO_PKG_VERSION")), "{text}");
+}

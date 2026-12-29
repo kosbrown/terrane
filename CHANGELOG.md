@@ -15,7 +15,8 @@ All notable changes to Terrane are in this file. The format follows
 - **A failed node says why on its card.** The last line of the card and the picture give the
   reason in simple words, for example "No Height input", in place of "1 failed" and a text for
   programmers. The tooltip tells what, where, when and why. Click the reason to open "Why it
-  failed" beside the card: it adds how to fix it, a button that does it, and Copy details. It is
+  failed" beside the card: it adds how to fix it, a button that does it, and Copy details, which
+  removes names, folders and file names from the text. It is
   also in the menu of the card, in the Graph menu and in the command palette. The reason goes at
   once when you repair the node.
 - **Debug mode** (Help > Debug mode, or `--debug` for one run). A window shows the frame time, the
