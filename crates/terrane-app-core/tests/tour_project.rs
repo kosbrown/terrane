@@ -22,6 +22,7 @@ use std::time::Instant;
 use terrane_app_core::guide::chains::Chains;
 use terrane_app_core::guide::pages::{self, NodeDocs};
 use terrane_app_core::guide::tour::{self, Tour};
+use terrane_app_core::wiring::Wiring;
 use terrane_core::data::{Data, PortKind};
 use terrane_core::eval::budget::Budget;
 use terrane_core::eval::engine::Engine;
@@ -57,6 +58,19 @@ const SIZES: [&str; 9] = [
     "plate_size",
     "streak_spacing",
 ];
+
+/// Nodes that give out what comes in: a point on a wire, a name for a wire, one of more inputs,
+/// and a file.
+const PASSES: [&str; 4] = [
+    "basic.wire_point",
+    "basic.send",
+    "basic.switch",
+    "basic.output",
+];
+
+/// Try values that change only outputs that the view of the step does not show.
+/// The step of Mask Split shows Snow, as its page says; Key changes only Selected.
+const HIDDEN_TRIES: [(&str, &str); 1] = [("life.mask_split", "key")];
 
 fn dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/tour")
@@ -170,7 +184,13 @@ impl Runner {
         if let (Some(from), Some(o)) = (tour::before(g, &self.reg, id), shown.as_ref()) {
             let at = spec.outputs.iter().position(|x| x.id == *o).unwrap();
             match self.port(g, &from, self.res_of(type_id)) {
-                Ok(b) => line += &format!("; before: {}", change(&b, &now[at]).1),
+                Ok(b) => {
+                    let (changed, text) = change(&b, &now[at]);
+                    line += &format!("; before: {text}");
+                    if !changed && !PASSES.contains(&type_id) {
+                        errors.push(format!("{type_id}: Before and After are the same"));
+                    }
+                }
                 Err(e) => errors.push(format!("{type_id}: before: {e}")),
             }
         }
@@ -212,6 +232,10 @@ impl Runner {
                     let of_shown =
                         (shown.as_ref()).and_then(|o| spec.outputs.iter().position(|x| x.id == *o));
                     let text = of_shown.map_or("", |i| all[i].1.as_str());
+                    let seen = of_shown.is_none_or(|i| all[i].0);
+                    if !writes && !seen && !HIDDEN_TRIES.contains(&(type_id, *first)) {
+                        errors.push(format!("{type_id}: {name}: the view does not change"));
+                    }
                     line += &format!("; {name}: {text} ({s:.1} s)");
                 }
                 Err(e) => errors.push(format!("{type_id}: {name}: {e}")),
@@ -288,6 +312,14 @@ fn the_project_fits_the_program_and_has_every_node_of_the_tour() {
         };
         if n.note.as_deref().is_none_or(|n| n.trim().is_empty()) {
             errors.push(format!("{t}: node {} has no note", id.0));
+        }
+    }
+    // no card of the tour has the line "Missing: ..." under it
+    let wiring = Wiring::new(&doc.graph, &reg);
+    for (id, n) in &doc.graph.nodes {
+        let needs: Vec<&str> = wiring.needs(*id).iter().map(|i| i.label).collect();
+        if !needs.is_empty() || wiring.missing_content(*id).is_some() {
+            errors.push(format!("{}: node {} misses {needs:?}", n.type_id, id.0));
         }
     }
     for t in tour
