@@ -85,7 +85,8 @@ fn width_edit(width: u32) -> Edit {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::state::{Document, History};
+    use crate::state::document::Document;
+    use crate::state::history::History;
     use glam::DVec2;
 
     fn document() -> Document {
