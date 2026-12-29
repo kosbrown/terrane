@@ -32,6 +32,7 @@
 //!   `missing.rs`).
 //! - [`combine_plan`]: what a second wire on an input that takes one wire does, and [`clean_up`]
 //!   when one of the two goes again (see `combine.rs`).
+//! - [`port_fits`]: what a held wire would do on every port of the graph (see `combine/fit.rs`).
 //!
 //! # What gets no wire by itself
 //!
@@ -67,8 +68,8 @@ mod slots;
 mod suggest;
 
 pub use combine::{
-    Choice, CombineInput, CombinePlan, Outcome, clean_up, combine_inputs, combine_plan,
-    combine_text, connect_layer_mask, is_step_before, move_plan, open_mask_slot,
+    Choice, CombineInput, CombinePlan, Fit, Fits, Outcome, clean_up, combine_inputs, combine_plan,
+    combine_text, connect_layer_mask, is_step_before, move_plan, open_mask_slot, port_fits,
 };
 pub use convert::{CONVERT_TAG, ConvertPick, Link, find_convert, kind_word, link};
 pub use missing::{MissingPlan, card_height, missing_message, place_missing, placed_nodes};
