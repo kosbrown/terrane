@@ -169,6 +169,7 @@ mod tests {
         });
         assert!(out.done);
         crate::test_frame(&ctx, RawInput::default(), |ui| {
+            HitRegistry::begin_pass(ui.ctx());
             out = options_bar(ui, rect, None);
         });
         assert!(HitRegistry::frame(&ctx).is_empty());

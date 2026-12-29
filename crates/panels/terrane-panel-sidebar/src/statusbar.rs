@@ -472,6 +472,7 @@ mod tests {
         let mut shown = Vec::new();
         for width in [1200.0, 340.0] {
             let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                HitRegistry::begin_pass(ui.ctx());
                 ui.set_width(width);
                 ui.horizontal(|ui| mouse_help(ui, HELP, 300.0));
             });
