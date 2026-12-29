@@ -55,6 +55,9 @@ Settings:
 - **Valley blend**: distance over which the floodplain blends back into the terrain.
 - **Graded profile**: 0 follows the lowest terrain along the river. 1 cuts a smooth concave
   profile from source to mouth.
+- **Deepest cut**: the river follows the ground and does not cut deeper than this, except where a
+  guide crosses a high rim. 0 is the river of older projects. Above 0, Graded profile has no
+  effect, hollows on the way become lakes, and loops that are cut off leave no oxbow lakes.
 - **Mask depth**: cut or fill depth that gives a full wear or deposit mask.
 - **Seed**, **Simulation resolution**.
 
