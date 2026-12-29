@@ -135,7 +135,11 @@ mod tests {
                 "import-and-refine",
                 "color-and-render",
                 "from-scratch",
-                "how-nodes-work"
+                "how-nodes-work",
+                "topographic-map",
+                "3d-picture",
+                "weather-map",
+                "life-and-civilization"
             ]
         );
     }
