@@ -328,6 +328,8 @@ struct Planner<'a> {
     target_nodes: Vec<(NodeId, Region, StepId)>,
     /// True while the companions are planned ([`Planner::mirrored_target_step`]).
     planning_companions: bool,
+    /// The region of the request.
+    view: Region,
     /// The steps that [`Planner::node_at`] has planned already.
     planned: HashMap<WalkKey, StepId>,
     /// How often `node_at` walked into a node.
@@ -558,15 +560,34 @@ impl<'a> Planner<'a> {
     /// consumer of the companion, such as Palette Map, asks for its margin). Only the
     /// companion's border, within its halo of the edge, then reads mirrored values. `None`: no
     /// such step on the same grid, plan the node as usual.
+    ///
+    /// Of steps on regions of the same size, the one that covers more of the request's region is
+    /// taken, then the one with the lower origin, then the older one: the choice must not depend
+    /// on the order or the number of the walks through the graph.
     fn mirrored_target_step(&mut self, id: NodeId, r: Region) -> Option<StepId> {
+        let view = self.view.rect();
+        let seen = |r: &Region| {
+            let size = r.rect().intersect(&view).map(|both| both.size());
+            size.map_or(0.0, |s| s.x * s.y)
+        };
+        let tie = |a: &Region, s: StepId, b: &Region, t: StepId| {
+            (seen(b).total_cmp(&seen(a)))
+                .then(a.origin.y.total_cmp(&b.origin.y))
+                .then(a.origin.x.total_cmp(&b.origin.x))
+                .then(s.cmp(&t))
+        };
         let of_node = || self.target_nodes.iter().filter(|(node, ..)| *node == id);
         let holding = of_node()
             .filter(|(_, region, _)| region.contains_region(&r))
-            .min_by_key(|(_, region, _)| region.pixel_count());
+            .min_by(|(_, a, s), (_, b, t)| {
+                (a.pixel_count().cmp(&b.pixel_count())).then_with(|| tie(a, *s, b, *t))
+            });
         let inside = || {
             of_node()
                 .filter(|(_, region, _)| r.contains_region(region))
-                .max_by_key(|(_, region, _)| region.pixel_count())
+                .min_by(|(_, a, s), (_, b, t)| {
+                    (b.pixel_count().cmp(&a.pixel_count())).then_with(|| tie(a, *s, b, *t))
+                })
         };
         let (region, source) = holding
             .or_else(inside)
@@ -1814,6 +1835,7 @@ impl Engine {
             budget_limit: self.budget().limit(),
             target_nodes: Vec::new(),
             planning_companions: false,
+            view: Region::on_grid(1.0, 0, 0, 0, 0),
             planned: HashMap::new(),
             #[cfg(test)]
             walks: 0,
@@ -1836,6 +1858,7 @@ impl Engine {
         self.check_output(g, target)?;
         let t = p.node_at(target.node, region, Flags::NORMAL)?;
         p.planning_companions = true;
+        p.view = region;
         let mut roots = Vec::new();
         let mut slots = Vec::with_capacity(companions.len());
         for c in companions {
@@ -4037,6 +4060,52 @@ mod tests {
                 assert_eq!(new.is_ok(), n != graphs.len() - 1, "only the ring fails");
                 assert!(walks < old_walks || new.is_err(), "{walks} {old_walks}");
             }
+        }
+    }
+
+    /// Two ways of the target read the same node on two regions of the same size, 3 and 6 pixels
+    /// to the east. The blur of the companion asks for a region that holds both: it must take the
+    /// same one whatever the order and the number of the walks, and the one that shows more.
+    #[test]
+    fn a_companion_takes_the_same_of_two_equal_regions() {
+        let r = rig(GB);
+        let region = reg(1.0, 0, 0, 32, 32);
+        // the shifts of the ways in the order in which the target reads them
+        for ways in [[1, 2, 1], [2, 1, 2], [2, 1, 1], [1, 2, 2]] {
+            let mut g = GraphDoc::new();
+            let source = g.add_node(node("t.konst", &[("v", ParamValue::Float(5.0))]));
+            let mut last = None;
+            for pulls in ways {
+                let mut from = source;
+                for _ in 0..pulls {
+                    let p = g.add_node(node("t.pull", &[]));
+                    wire(&mut g, from, "height", p, "a");
+                    from = p;
+                }
+                last = Some(match last {
+                    None => from,
+                    Some(before) => {
+                        let a = g.add_node(node("t.add", &[]));
+                        wire(&mut g, before, "height", a, "a");
+                        wire(&mut g, from, "height", a, MASK_PORT);
+                        a
+                    }
+                });
+            }
+            let blur = g.add_node(node("t.blur", &[("r", ParamValue::Float(8.0))]));
+            wire(&mut g, source, "height", blur, "a");
+            let roots = [last.unwrap(), blur].map(|n| PortRef::new(n, "height"));
+            let (new, _) = plan_counted(&r, &g, &roots, region, false);
+            let (old, _) = plan_counted(&r, &g, &roots, region, true);
+            assert_eq!(new, old, "{ways:?}");
+            let plan = new.unwrap().0;
+            let mirrored = plan.steps.iter().find_map(|s| match s.kind {
+                StepKind::Resample { source, .. } if s.node == plan.steps[source].node => {
+                    Some(plan.steps[source].region)
+                }
+                _ => None,
+            });
+            assert_eq!(mirrored, Some(reg(1.0, 3, 0, 32, 32)), "{ways:?}");
         }
     }
 
