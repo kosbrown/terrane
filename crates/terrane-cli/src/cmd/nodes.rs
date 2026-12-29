@@ -7,8 +7,9 @@
 use crate::CliError;
 use clap::Args;
 use serde_json::{Value, json};
-use terrane_core::params::{ParamKind, ParamSpec};
+use terrane_core::params::{Cond, CondValue, ParamKind, ParamSpec};
 use terrane_core::registry::Registry;
+use terrane_core::spec::framework::FX_MASK;
 use terrane_core::spec::{Locality, NodeSpec, Upsample};
 
 /// Arguments of `terrane nodes`.
@@ -75,13 +76,7 @@ pub fn spec_json(s: &NodeSpec) -> Value {
         "primary": s.primary.map(|(i, o)| json!({"input": i, "output": o})),
         "context_inputs": s.context_inputs,
         "cost": {"ns_per_px": s.cost.ns_per_px, "mem_layers": s.cost.mem_layers},
-        "inputs": s.inputs.iter().map(|i| json!({
-            "id": i.id,
-            "label": i.label,
-            "kind": format!("{:?}", i.kind),
-            "required": i.required,
-            "variadic": i.variadic,
-        })).collect::<Vec<_>>(),
+        "inputs": inputs_json(s),
         "outputs": s.outputs.iter().map(|o| json!({
             "id": o.id,
             "label": o.label,
@@ -98,6 +93,50 @@ pub fn spec_json(s: &NodeSpec) -> Value {
             "out_dir": x.needs.out_dir,
         })).collect::<Vec<_>>(),
     })
+}
+
+/// The inputs in the order of the card. A node that can take a mask has the input `fx.mask` of
+/// the framework too, marked with `framework`.
+fn inputs_json(s: &NodeSpec) -> Vec<Value> {
+    let own = s.inputs.iter().map(|i| {
+        json!({
+            "id": i.id,
+            "label": i.label,
+            "kind": format!("{:?}", i.kind),
+            "required": i.required,
+            "variadic": i.variadic,
+        })
+    });
+    let mask = s.maskable.then(|| {
+        json!({
+            "id": FX_MASK,
+            "label": "Mask",
+            "kind": "Mask",
+            "required": false,
+            "variadic": false,
+            "framework": true,
+        })
+    });
+    own.chain(mask).collect()
+}
+
+/// When a setting shows: `{"is": [setting, value]}`, `is_not`, `greater`, `less`, or `all` and
+/// `any` with a list of these.
+fn cond_json(c: &Cond) -> Value {
+    let value = |v: &CondValue| match v {
+        CondValue::Bool(b) => json!(b),
+        CondValue::Int(i) => json!(i),
+        CondValue::Enum(e) => json!(e),
+    };
+    let list = |l: &[Cond]| l.iter().map(cond_json).collect::<Vec<_>>();
+    match c {
+        Cond::Is { param, value: v } => json!({"is": [param, value(v)]}),
+        Cond::IsNot { param, value: v } => json!({"is_not": [param, value(v)]}),
+        Cond::Greater { param, value } => json!({"greater": [param, value]}),
+        Cond::Less { param, value } => json!({"less": [param, value]}),
+        Cond::All(l) => json!({"all": list(l)}),
+        Cond::Any(l) => json!({"any": list(l)}),
+    }
 }
 
 /// The locality class as JSON (`{"class": "Global", "base_res": .., ..}` for Global).
@@ -130,7 +169,7 @@ pub fn kind_name(k: &ParamKind) -> String {
 }
 
 /// One parameter as JSON: id, label, group, kind name, default value (the project file form),
-/// and the range of numbers and the options of enums.
+/// the range of numbers, the options of enums, and when a setting shows that is not always there.
 pub fn param_json(p: &ParamSpec) -> Value {
     let mut v = json!({
         "id": p.id,
@@ -158,6 +197,9 @@ pub fn param_json(p: &ParamSpec) -> Value {
             v["options"] = options.iter().map(|(id, _)| json!(id)).collect();
         }
         _ => {}
+    }
+    if let Some(c) = &p.visible_when {
+        v["visible_when"] = cond_json(c);
     }
     v
 }
@@ -282,6 +324,35 @@ mod tests {
         }
         // the fixture nodes cover every ParamKind (21)
         assert!(kinds.len() >= 21, "{kinds:?}");
+    }
+
+    #[test]
+    fn a_maskable_node_has_the_mask_input_and_a_hidden_setting_says_when_it_shows() {
+        let reg = trial();
+        for spec in reg.iter().map(|n| n.spec()) {
+            let v = spec_json(spec);
+            let inputs = v["inputs"].as_array().unwrap();
+            let masks = inputs.iter().filter(|i| i["id"] == "fx.mask").count();
+            assert_eq!(masks, usize::from(spec.maskable), "{}", spec.type_id);
+            for (p, json) in spec.params.iter().zip(v["params"].as_array().unwrap()) {
+                let has = json.get("visible_when").is_some();
+                assert_eq!(has, p.visible_when.is_some(), "{}.{}", spec.type_id, p.id);
+            }
+        }
+        const PARTS: &[Cond] = &[
+            Cond::Is {
+                param: "mode",
+                value: CondValue::Enum("tiles"),
+            },
+            Cond::Greater {
+                param: "count",
+                value: 2.0,
+            },
+        ];
+        assert_eq!(
+            cond_json(&Cond::All(PARTS)),
+            json!({"all": [{"is": ["mode", "tiles"]}, {"greater": ["count", 2.0]}]})
+        );
     }
 
     #[test]
