@@ -8,6 +8,11 @@ All notable changes to Terrane are in this file. The format follows
 
 ### Added
 
+- **Tour of all nodes** (Help > Tutorials...). One graph has an example of each node type, in 13
+  chapters. A card tells what the node does and what to look for, and shows the ground before and
+  after it. "Try" changes a setting. The tour keeps your place.
+- **Longer pages in the Node guide.** Each page tells how the node works, what each setting
+  changes, and when to use another node.
 - **Suggestions under the selected node.** Buttons under the card show the next steps: "Connect
   from:" and "Connect to:" make a wire to a card that is already in the graph, and "Add next:" adds
   a node with its wire. When the graph has no source for a required input, "Connect from:" offers
@@ -37,6 +42,8 @@ All notable changes to Terrane are in this file. The format follows
 
 ### Fixed
 
+- A large graph in which many wires leave the same nodes no longer waits for seconds before each
+  preview.
 - **An empty layer slot no longer moves the layers after it.** When you removed the mask of layer
   2 in Color Layers, the mask of each layer above it moved one layer down, and the last layer
   covered all of the map. The same is correct now in Layer Stack, in Switch and in the splat maps
