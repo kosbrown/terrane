@@ -8,7 +8,7 @@
 
 use std::time::Duration;
 
-use egui::{CornerRadius, FontId, Key, Order, Rect, Stroke, Ui, Vec2, pos2, vec2};
+use egui::{CornerRadius, FontId, Order, Rect, Stroke, Ui, Vec2, pos2, vec2};
 use serde_json::{Value, json};
 use terrane_app_core::failure::{self, Explanation, FixAction};
 use terrane_app_core::state::AppState;
@@ -180,7 +180,8 @@ impl GraphPanel {
             let at = i.pointer.interact_pos();
             i.pointer.any_click() && at.is_some_and(|p| !shown.rect.contains(p))
         });
-        let escape = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape));
+        // it is not a pop-up of egui, so it says that it used the key: the node stays selected
+        let escape = terrane_ui_kit::escape::closes(&ctx);
         if escape || (outside && !fresh) {
             self.why = None;
         }

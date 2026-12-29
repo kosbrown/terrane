@@ -158,7 +158,7 @@ the graph shows. Each body sentence has at most 20 words.
    T `{"pane": "editor"}`; L "The graph, below the 3D view."; D `node_added basic.noise`;
    S `node_exists basic.noise`; B "Do it for me" -> `graph.insert {"type_id": "basic.noise"}`.
 6. `noise-amplitude`, "Make the hills lower".
-   Body: "Click the Noise node." / "Set Amplitude to about 300 m." / "Amplitude is the height from the lowest to the highest point of the noise."
+   Body: "Click the Noise node." / "Set Amplitude to about 300 m." / "Amplitude is the largest possible height of the noise. The real height difference is usually smaller."
    T `{"label": "Amplitude", "role": "slider", "pane": "inspector"}`; L "Amplitude, in the inspector."; D `param_changed basic.noise amplitude`.
 7. `add-layer-stack`, "Add a Layer Stack node".
    Body: "Press Tab on an empty part of the graph." / "Type Layer Stack and press Enter." / "Layer Stack puts many shapes together, one layer on top of the other."

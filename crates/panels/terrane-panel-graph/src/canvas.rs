@@ -87,7 +87,7 @@ use crate::perf::FrameTimer;
 use crate::quick_add::{self, QuickAdd};
 use crate::replace::{self, ParamClipboard};
 use crate::route::{Route, Routes};
-use crate::suggest_area;
+use crate::suggest_area::{self, LineAct};
 use crate::tidy;
 use crate::view::{self, Framed, View};
 
@@ -254,7 +254,7 @@ pub struct GraphPanel {
     routes: Routes,
     /// The suggestions of the selected node and of the port under the pointer.
     suggest: suggest::Suggest,
-    /// A new node whose "Missing:" line has no place: it gets a message with the button.
+    /// A new node whose "Missing:" line has no place: it gets a message with the buttons.
     no_place: Option<NodeId>,
     /// A wire on an input that has one already.
     combine: combine::CombineUi,
@@ -264,8 +264,8 @@ pub struct GraphPanel {
     why: Option<why::Why>,
     /// Where the drawn cards open it.
     why_targets: RefCell<why::Targets>,
-    /// That message and its node.
-    message_of: Option<(u64, NodeId)>,
+    /// That message, its node and what its buttons do.
+    message_of: Option<(u64, NodeId, Vec<LineAct>)>,
     /// "Choose file..." was pressed for this setting of a node, and the file browser is open for
     /// it.
     missing_file: Option<(NodeId, String)>,

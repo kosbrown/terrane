@@ -166,7 +166,7 @@ impl TutorialsWindow {
                 HitEntry::new(PANE, HitRole::Pane, rect).with_pane(PANE),
             );
         }
-        if close || ctx.input(|i| i.key_pressed(Key::Escape)) || choice.is_some() {
+        if terrane_ui_kit::escape::closes(ctx) || close || choice.is_some() {
             self.open = false;
         }
         choice

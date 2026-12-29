@@ -1,10 +1,25 @@
 # Changelog
 
 All notable changes to Terrane are in this file. The format follows
-[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version numbers follow
-[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The version numbers follow the rule in
+[docs/dev/versions.md](docs/dev/versions.md).
 
 ## Unreleased
+
+### Added
+
+- **See where a wire fits.** While you drag a wire, each port that takes it has a ring. An input
+  that has a wire has a ring too when both sources can come together. Ports and cards that do not
+  take the wire are weak. A ring on a folded row says that a folded port takes it. A port without
+  a ring that is not weak takes the wire in place of the old one, or through a Convert node.
+- **A failed node says why on its card.** The last line of the card and the picture give the
+  reason in simple words, for example "No Height input", in place of "1 failed" and a text for
+  programmers. The tooltip tells what, where, when and why. Click the reason to open "Why it
+  failed" beside the card: it adds how to fix it, a button that does it, and Copy details. It is
+  also in the menu of the card, in the Graph menu and in the command palette. The reason goes at
+  once when you repair the node.
+
+## 1.1.3 - 2026-12-29
 
 ### Added
 
@@ -46,26 +61,16 @@ All notable changes to Terrane are in this file. The format follows
   nothing; the command stays in the menus. `graph.insert` has a new option `add_missing` for
   scripts.
 - **A second wire on an input keeps both sources.** Drop a wire on an input that has one, and
-  Terrane adds the node that combines them: Layer Stack for two shapes, Color Layers for colors,
-  Combine Masks for masks, Field Math for depths. A third wire becomes one more layer of the same
+  Terrane adds the node that combines them: Layer Stack for shapes and depths, Color Layers for
+  colors, Combine Masks for masks. A third wire becomes one more layer of the same
   node. While you hold the wire, a text at the pointer says what the drop does. Under the card you
   can take Replace instead of Combine, and Shift while you drop always replaces. All of this is one
   undo step. From the keyboard: the menu of the card, then "Combine input". A wire that would be
   the same ground once more, or a later step of the same chain, replaces the old wire as before.
-- **See where a wire fits.** While you drag a wire, each port that takes it has a ring. An input
-  that has a wire has a ring too when both sources can come together. Ports and cards that do not
-  take the wire are weak. A ring on a folded row says that a folded port takes it. A port without
-  a ring that is not weak takes the wire in place of the old one, or through a Convert node.
-- **A failed node says why on its card.** The last line of the card and the picture give the
-  reason in simple words, for example "No Height input", in place of "1 failed" and a text for
-  programmers. The tooltip tells what, where, when and why. Click the reason to open "Why it failed" beside the
-  card: it adds how to fix it, a button that does it, and Copy details. It is also in the menu of
-  the card, in the Graph menu and in the command palette. The reason goes at once when you repair
-  the node.
 - **Combine Masks**, a new node: joins two or more masks into one with Union, Overlap, Subtract or
   Average.
-- Coastline Shaper, Coastal Fetch, Pack Ice and Water Bodies give a notice when no ground is below
-  the sea level, because then they change nothing.
+- Coastline Shaper, Coastal Fetch and Pack Ice give a notice when no ground is below the sea level,
+  because then they change nothing. Water Bodies gives it only when it also finds no water.
 - **Four map templates and four lessons:** Topographic Map, 3D Picture, Weather Map, and Life and
   Civilization. The lesson card shows which nodes the map needs, which are optional and which it
   does not need. "Try without it" takes an optional node out of the map, and "Use it again" brings
@@ -83,7 +88,7 @@ All notable changes to Terrane are in this file. The format follows
 - The preview of a world that is more than 4 times as deep as it is wide has fewer pixels.
 - When you delete a source or a wire of a Layer Stack, a Color Layers or a Combine Masks node, no
   empty layer stays, and a node of this kind with only one source left goes away when you did not
-  change it.
+  change it. A layer that you changed stays a layer, also when the Base is empty then.
 - "Paint…" shows in the properties also for a mask that has a wire: what you paint is added to it.
 - "Add next:" offers an Output as its last button while the graph has no Output.
 - **A new node comes into view with its suggestions.** The graph moves, if necessary, so that you
@@ -110,6 +115,8 @@ All notable changes to Terrane are in this file. The format follows
 
 ### Fixed
 
+- **One press of Esc does one thing.** Esc closed a window or a menu and also cleared the selection
+  of the node. Now it only closes, and the node stays selected.
 - A large graph in which many wires leave the same nodes no longer waits for seconds before each
   preview.
 - **An empty layer slot no longer moves the layers after it.** When you removed the mask of layer
@@ -117,12 +124,17 @@ All notable changes to Terrane are in this file. The format follows
   covered all of the map. The same is correct now in Layer Stack, in Switch and in the splat maps
   of Output: the slot is the number of the layer, of the wire or of the material. A graph without
   an empty slot gives the same result as before.
+- A mask that you drop on Layer Masks goes to the highest layer without a mask, as with "Connect
+  from:". Before, it could go to a slot without a layer, where it did nothing.
 - A build that writes only points no longer stops with "manifest: no layers".
 - A world stops at 100,000 km from the origin. Before, the app saved a larger world, and the
   project did not open again.
 - **The estimate of a build counts the real pixels.** Before, it counted a square of the longer side
   for a simulation, a mesh or a texture. A long world then showed too much time, memory and disk,
   and the build used fewer cores than possible.
+- **A large build uses less memory, and stays close to its budget.** Before, it could use much more
+  than the budget, because freed memory did not go back to the system. The estimated peak now also
+  counts the results that a build keeps.
 - **A color TIFF is always a color file.** With 16-bit or 32-bit float, Output wrote only the red
   channel. A color TIFF now has 8 bits for each channel, like a color PNG.
 - The build refuses a color as RAW, and a color or a mask as a mesh. Before, it wrote only one

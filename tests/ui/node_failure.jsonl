@@ -49,7 +49,10 @@
 {"wait": {"until": {"state": "/toasts/0", "contains": "Details copied."}}, "timeout": 5}
 {"key": "Escape"}
 {"wait": {"until": {"state": "/panels/graph/failure", "eq": null}}, "timeout": 5}
-{"assert": {"state": "/selection/primary", "eq": 3}}
+{"wait": {"frames": 3}}
+{"assert": {"state": "/selection/nodes", "eq": [3]}, "comment": "one Escape does one thing"}
+{"key": "Escape"}
+{"wait": {"until": {"state": "/selection/nodes", "eq": []}}, "timeout": 5}
 {"caption": "The node after it waits: the pop-up selects the node that failed first", "seconds": 2}
 {"action": "graph.select", "args": {"nodes": [4]}}
 {"action": "graph.failure"}

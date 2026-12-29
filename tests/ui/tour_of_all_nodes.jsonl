@@ -18,6 +18,8 @@
 {"screenshot": "tour_window_light.png"}
 {"action": "view.theme"}
 {"wait": {"frames": 4}}
+{"scroll": {"at": {"label": "First terrain"}, "delta": [0, -3000]}, "comment": "the tour is the last row of the window"}
+{"wait": {"seconds": 0.5}}
 {"click": {"label": "Sea, lakes and rivers", "role": "disclosure"}}
 {"wait": {"frames": 4}}
 {"assert": {"label": "River Channel", "role": "row"}}

@@ -24,7 +24,8 @@
 //! there, unless that would change something else ([`Site`]).
 //!
 //! [`clean_up`] is the way back: when one of two sources goes, the node that the app put between
-//! them goes too, if the user did not change it.
+//! them goes too, if the user did not change it. Settings that the user made are never thrown away:
+//! a layer that has some stays a layer, also when the Base is empty then.
 //!
 //! All of it is a pure function of the graph: [`combine_plan`] gives one list of graph operations,
 //! which the caller commits as one undo step.
@@ -182,12 +183,16 @@ pub fn combine_plan(
     d.old = step.old().map(|e| e.from.node);
     match step {
         Step::Free => {
-            let slot = if input.variadic {
-                next_slot(g, to.node, &[&to.port])
-            } else {
-                0
+            let open = open_mask_slot(g, to);
+            let slot = match open {
+                Some(layer) => layer,
+                None if input.variadic => next_slot(g, to.node, &[&to.port]),
+                None => 0,
             };
             d.wire(from, out.kind, to, input.kind, slot)?;
+            if let Some(op) = open.and_then(|layer| full_layer(g, reg, to.node, layer)) {
+                d.push(op);
+            }
             Ok(d.plan(Outcome::Free, to.node, Vec::new(), false))
         }
         Step::TakePlace { site, of, .. } => {
@@ -1045,31 +1050,27 @@ impl<'a> Draft<'a> {
     }
 }
 
-/// Wire the mask `from` to layer `slot` of `node`: a mask says where the layer is, so a layer
-/// that the app made half transparent, because it had no mask, covers its area fully now.
-pub fn connect_layer_mask(
-    g: &GraphDoc,
-    reg: &Registry,
-    from: &PortRef,
-    node: NodeId,
-    slot: u32,
-) -> Vec<GraphOp> {
-    let mut d = Draft::new(g, reg);
-    d.connect(from, PortRef::new(node, LAYER_MASKS), slot);
-    let list = g.nodes.get(&node).map(items).unwrap_or_default();
-    if let Some(item) = list.get(slot as usize)
-        && written(item)
-        && item.get("opacity") != Some(&ParamValue::Float(1.0))
-    {
-        let mut list = list.to_vec();
-        list[slot as usize].set("opacity", ParamValue::Float(1.0));
-        d.set(node, LAYERS, ParamValue::List(list));
+/// What layer `slot` of `node` needs when it gets a mask: a mask says where the layer is, so a
+/// layer that the app made half transparent, because it had no mask, covers its area fully now.
+/// `None` when it is full already, or when the user set it.
+pub fn full_layer(g: &GraphDoc, reg: &Registry, node: NodeId, slot: u32) -> Option<GraphOp> {
+    let mut list = items(g.nodes.get(&node)?).to_vec();
+    let item = list.get_mut(slot as usize)?;
+    let full = ParamValue::Float(1.0);
+    if !written(item, &app_modes(g, reg, node)) || item.get("opacity") == Some(&full) {
+        return None;
     }
-    d.ops
+    item.set("opacity", full);
+    Some(GraphOp::SetParam {
+        node,
+        param: LAYERS.into(),
+        value: Some(ParamValue::List(list)),
+    })
 }
 
 /// The highest layer without a mask, for a wire to the masks of a node with layers (`to`); `None`
-/// for another input, and when each layer has its mask.
+/// for another input, and when each layer has its mask. A mask in a slot without a layer would do
+/// nothing.
 pub fn open_mask_slot(g: &GraphDoc, to: &PortRef) -> Option<u32> {
     let type_id = &g.nodes.get(&to.node)?.type_id;
     if to.port != LAYER_MASKS || !matches!(type_id.as_str(), COLOR_LAYERS | LAYER_STACK) {
@@ -1130,8 +1131,30 @@ pub fn combine_inputs(g: &GraphDoc, reg: &Registry, id: NodeId) -> Vec<CombineIn
     all_inputs(spec).filter_map(of).collect()
 }
 
-/// True for the settings of a layer as [`combine_plan`] writes them: the user changed nothing.
-fn written(item: &Params) -> bool {
+/// The modes that [`combine_plan`] gives to the layers of node `id`: they follow from the inputs
+/// that the node feeds. Another mode is a choice of the user.
+fn app_modes(g: &GraphDoc, reg: &Registry, id: NodeId) -> Vec<&'static str> {
+    let ground = ["add", "replace", "smooth_max"];
+    let of = |e: &Edge| {
+        let node = g.nodes.get(&e.to.node)?;
+        let (_, rule) = rule_of(reg.spec(&node.type_id)?, &e.to.port)?;
+        Some(match rule {
+            Combine::Add => vec!["add"],
+            Combine::Max => vec!["max"],
+            Combine::Same => vec![match_operation(node)],
+            _ => ground.to_vec(),
+        })
+    };
+    let fed = g.outgoing(id);
+    if fed.is_empty() {
+        return ground.to_vec();
+    }
+    fed.into_iter().filter_map(of).flatten().collect()
+}
+
+/// True for the settings of a layer as [`combine_plan`] writes them, with one of `modes`: the user
+/// changed nothing.
+fn written(item: &Params, modes: &[&str]) -> bool {
     let Some(ParamValue::Float(opacity)) = item.get("opacity") else {
         return false;
     };
@@ -1143,7 +1166,8 @@ fn written(item: &Params) -> bool {
     let known = match (mode("blend"), mode("mode")) {
         (Some("normal"), None) => item.iter().count() == 2,
         (None, Some(m)) => {
-            (m == "replace" || *opacity == 1.0)
+            modes.contains(&m)
+                && (m == "replace") == (*opacity < 1.0)
                 && item.get("k") == Some(&ParamValue::Float(SEAM_M))
                 && item.iter().count() == 3
         }
@@ -1156,7 +1180,8 @@ fn written(item: &Params) -> bool {
 /// sources (a deleted node, a removed wire):
 ///
 /// - the layers after it move down with their settings, so there is no gap;
-/// - without its Base, the lowest layer becomes the Base;
+/// - without its Base, the lowest layer becomes the Base, if the user did not change this layer:
+///   the Base has no settings, so those of the user would be lost;
 /// - when one source is left, and the user did not change the node, the node goes and the source
 ///   feeds its targets.
 pub fn clean_up(g: &GraphDoc, reg: &Registry, ops: &mut Vec<GraphOp>) {
@@ -1191,8 +1216,8 @@ pub fn clean_up(g: &GraphDoc, reg: &Registry, ops: &mut Vec<GraphOp>) {
         old: None,
     };
     for (id, ports) in lost {
-        let made = made_by_combine(g, id);
-        d.close_gaps(id, ports);
+        let made = made_by_combine(g, reg, id);
+        d.close_gaps(id, ports, &app_modes(g, reg, id));
         if made {
             d.remove_single(id);
         }
@@ -1201,7 +1226,7 @@ pub fn clean_up(g: &GraphDoc, reg: &Registry, ops: &mut Vec<GraphOp>) {
 }
 
 /// True when node `id` is as [`combine_plan`] made it: no name, note, setting or mask of the user.
-fn made_by_combine(g: &GraphDoc, id: NodeId) -> bool {
+fn made_by_combine(g: &GraphDoc, reg: &Registry, id: NodeId) -> bool {
     let Some(n) = g.nodes.get(&id) else {
         return false;
     };
@@ -1216,10 +1241,10 @@ fn made_by_combine(g: &GraphDoc, id: NodeId) -> bool {
         }
         _ => {
             let wired = g.edges.iter().filter(|e| e.to == PortRef::new(id, LAYERS));
-            let list = items(n);
+            let (list, modes) = (items(n), app_modes(g, reg, id));
             wired
                 .map(|e| list.get(e.slot as usize))
-                .all(|i| i.is_some_and(written))
+                .all(|i| i.is_some_and(|i| written(i, &modes)))
                 && n.params.iter().count() == 1
         }
     };
@@ -1227,8 +1252,8 @@ fn made_by_combine(g: &GraphDoc, id: NodeId) -> bool {
 }
 
 impl Draft<'_> {
-    /// Close the gaps that the sources in `ports` leave.
-    fn close_gaps(&mut self, id: NodeId, mut ports: Vec<(String, u32)>) {
+    /// Close the gaps that the sources in `ports` leave. `modes`: see [`app_modes`].
+    fn close_gaps(&mut self, id: NodeId, mut ports: Vec<(String, u32)>, modes: &[&str]) {
         ports.sort_by_key(|(_, slot)| std::cmp::Reverse(*slot));
         for (port, slot) in &ports {
             let op = ListOp::Remove(*slot as usize);
@@ -1243,7 +1268,7 @@ impl Draft<'_> {
             }
         }
         if ports.iter().any(|(p, _)| p == BASE) {
-            self.lower_first_layer(id);
+            self.lower_first_layer(id, modes);
         }
     }
 
@@ -1251,9 +1276,9 @@ impl Draft<'_> {
         self.g.nodes.get(&id).is_some_and(|n| n.type_id == type_id)
     }
 
-    /// Move the lowest layer to Base. A layer with a mask, a place or a height of its own stays:
-    /// the Base has none of them.
-    fn lower_first_layer(&mut self, id: NodeId) {
+    /// Move the lowest layer to Base. A layer with a mask or with settings of the user stays: the
+    /// Base has neither, so the work of the user would be lost.
+    fn lower_first_layer(&mut self, id: NodeId, modes: &[&str]) {
         let layers = PortRef::new(id, LAYERS);
         let wires = self.g.edges.iter().filter(|e| e.to == layers);
         let Some(first) = wires.min_by_key(|e| e.slot).cloned() else {
@@ -1263,12 +1288,7 @@ impl Draft<'_> {
         let masked = |e: &Edge| e.to == masks && e.slot == first.slot;
         let list = self.g.nodes.get(&id).map(items).unwrap_or_default();
         let item = list.get(first.slot as usize);
-        let own = ["transform", "z_scale", "z_offset", "edge", "name"];
-        let set = item.is_some_and(|i| {
-            own.iter().any(|k| i.get(k).is_some())
-                || i.get("visible") == Some(&ParamValue::Bool(false))
-                || i.get("solo") == Some(&ParamValue::Bool(true))
-        });
+        let set = item.is_some_and(|i| !i.is_empty() && !written(i, modes));
         if set || self.g.edges.iter().any(masked) {
             return;
         }

@@ -68,8 +68,8 @@ Contents: [Install](#install) · [Quick start](#quick-start) · [Command-line ex
 ### From the tar.gz (the guaranteed package)
 
 ```bash
-tar -xzf terrane-1.1.2-linux-x86_64.tar.gz
-cd terrane-1.1.2-linux-x86_64
+tar -xzf terrane-1.1.3-linux-x86_64.tar.gz
+cd terrane-1.1.3-linux-x86_64
 ./bin/terrane-app                 # run in place, or:
 ./install.sh                      # links terrane and terrane-app into ~/.local/bin, adds the menu entry
 ./install.sh --uninstall          # removes the links, the menu entry and the icon again
@@ -77,18 +77,18 @@ cd terrane-1.1.2-linux-x86_64
 
 The package holds `bin/terrane` (command line), `bin/terrane-app` (the app), `assets/templates`,
 `assets/examples` and `assets/tour` (share data the app reads next to `bin/`), the menu entry and icon under
-`share/`, the Blender add-on `share/terrane/blender/terrane_live_link-1.1.2.zip` (install it in
+`share/`, the Blender add-on `share/terrane/blender/terrane_live_link-1.1.3.zip` (install it in
 Blender with Install from Disk; see [`tools/blender-addon`](tools/blender-addon/README.md)),
 `install.sh`, this README, `LICENSE`, `THIRD-PARTY.md` and the licence texts of every bundled
 component under `licenses/`. `install.sh` copies nothing out of the folder: keep the folder
-where it is. Check the download with `sha256sum -c terrane-1.1.2-linux-x86_64.tar.gz.sha256`.
+where it is. Check the download with `sha256sum -c terrane-1.1.3-linux-x86_64.tar.gz.sha256`.
 
 ### AppImage (best effort)
 
 `packaging/appimage.sh <package .tar.gz> [out dir]` makes an AppDir from the tar.gz and, when
-`appimagetool` is installed, `Terrane-1.1.2-x86_64.AppImage`. The AppImage starts the app; give
+`appimagetool` is installed, `Terrane-1.1.3-x86_64.AppImage`. The AppImage starts the app; give
 `terrane` as the first argument to run the command-line tool
-(`./Terrane-1.1.2-x86_64.AppImage terrane info my.terrane`). The tar.gz is the tested package; the
+(`./Terrane-1.1.3-x86_64.AppImage terrane info my.terrane`). The tar.gz is the tested package; the
 AppImage is not part of the definition of done.
 
 ### Updates
@@ -402,7 +402,7 @@ video: [`docs/dev/layout`](docs/dev/layout/README.md).
 | New nodes connect their inputs | A node that you add after another node (Tab with a node selected, a wire dropped on an empty place, Add next, the node library, the stack) gets a wire for every input with one clear source. Inputs that change the terrain (Hardness, Rain, Area and similar) stay open. A message names the inputs. Click an empty place first to add a node without wires. | Built |
 | Suggestions under the selected node | Buttons under the card connect it to another card, add the next node or a missing source with its wire, or open the Build tab for an Output. Dotted lines show the suggested wires. The card menu has the same entries. Help > Graph hints turns them off. | Built |
 | Add missing nodes | A selected node that needs other nodes says what is missing under its card, with a button that adds and connects them with good start values, in one undo step. It uses the nodes of the graph first, and asks you to choose when two are equally good. Settings > Appearance > Graph: Ask, Always (together with each new node) or Never. Also in the Graph menu, the card menu and the command palette. | Built |
-| Second wire on an input | A wire that you drop on an input with a wire keeps both sources: Terrane adds the node that combines them (Layer Stack for ground, Color Layers for colors, Combine Masks for masks), and a third wire becomes one more layer. The pointer says what the drop does. Under the card you can take Replace instead; Shift while you drop does the same. From the keyboard: card menu > Combine input. | Built |
+| Second wire on an input | A wire that you drop on an input with a wire keeps both sources: Terrane adds the node that combines them (Layer Stack for ground and depths, Color Layers for colors, Combine Masks for masks), and a third wire becomes one more layer. The pointer says what the drop does. Under the card you can take Replace instead; Shift while you drop does the same. From the keyboard: card menu > Combine input. | Built |
 | Where a wire fits | While you drag a wire, a ring marks each port that takes it, also an input whose two sources come together. A ring on a folded row stands for the folded ports. Ports and cards that do not take the wire are weak. | Built |
 | Node cards, library and properties | Cards with the preview at the top and folded ports; graph header with Tidy layout, Frame All, Mini map, Maximize graph; library filter pills and "In graph" tags; properties header with tags, help and "Open in Node Guide". | Built |
 | Groups and filters of the node list | Eight function groups. The Filter button filters by graph type, function, use, inputs, outputs and needs, by what fits after or before the selected node, and by what is ready in the graph. Search words (`map:3d`, `out:mask`) work in the library, quick-add and the Node guide. | Built |

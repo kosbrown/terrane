@@ -791,12 +791,12 @@ impl StackPanel {
         list.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.label.cmp(b.1.label)));
         let list: Vec<_> = list.into_iter().map(|(_, sp)| sp).collect();
         let t = tokens(ui.ctx());
-        let (down, up, enter, esc) = ui.input(|i| {
+        let esc = terrane_ui_kit::escape::closes(ui.ctx());
+        let (down, up, enter) = ui.input(|i| {
             (
                 i.key_pressed(Key::ArrowDown),
                 i.key_pressed(Key::ArrowUp),
                 i.key_pressed(Key::Enter),
-                i.key_pressed(Key::Escape),
             )
         });
         if down && !list.is_empty() {

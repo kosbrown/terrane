@@ -5,7 +5,7 @@
 //! `HitRegistry` as a popover surface and as a pane, so scripts can address its controls with
 //! `{"pane": "<name>"}` and take a golden of it.
 
-use egui::{Context, CornerRadius, Frame, Id, Key, Margin, Stroke};
+use egui::{Context, CornerRadius, Frame, Id, Margin, Stroke};
 use terrane_ui_kit::fonts::TextRole;
 use terrane_ui_kit::hit::{HitEntry, HitRegistry, HitRole};
 use terrane_ui_kit::icons::Icon;
@@ -83,7 +83,7 @@ impl DialogWindow<'_> {
                 HitEntry::new(self.pane, HitRole::Pane, rect).with_pane(self.pane),
             );
         }
-        if ctx.input(|i| i.key_pressed(Key::Escape)) {
+        if terrane_ui_kit::escape::closes(ctx) {
             out.closed = true;
         }
         out

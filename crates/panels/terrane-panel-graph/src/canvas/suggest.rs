@@ -602,7 +602,7 @@ impl GraphPanel {
     ) {
         let g = &app.doc.project.graph;
         match &s.step {
-            Step::Connect { from, to } => match combine::suggested_wire(g, reg, from, to) {
+            Step::Connect { from, to } => match ops::plan_connect(g, reg, from, to) {
                 Ok(plan) => {
                     // the plan selects nothing, so the node stays selected
                     app.history.seal();
