@@ -1,0 +1,343 @@
+{
+  "format": "terrane.project",
+  "generator": "terrane-core 0.1.0",
+  "graph": {
+    "edges": [
+      {
+        "from": {
+          "node": 0,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 1,
+          "port": "base"
+        }
+      },
+      {
+        "from": {
+          "node": 1,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 2,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 2,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 3,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 3,
+          "port": "water_surface"
+        },
+        "slot": 0,
+        "to": {
+          "node": 4,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 4,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 5,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 3,
+          "port": "water"
+        },
+        "slot": 0,
+        "to": {
+          "node": 5,
+          "port": "water"
+        }
+      },
+      {
+        "from": {
+          "node": 5,
+          "port": "color"
+        },
+        "slot": 0,
+        "to": {
+          "node": 6,
+          "port": "color"
+        }
+      },
+      {
+        "from": {
+          "node": 3,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 7,
+          "port": "height"
+        }
+      }
+    ],
+    "next_id": 8,
+    "nodes": [
+      {
+        "bypass": false,
+        "id": 0,
+        "label": null,
+        "note": "Rolling ground. It gives the map its valleys and low land.",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 500.0
+          },
+          "base": {
+            "t": "Float",
+            "v": 200.0
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 7
+          },
+          "period": {
+            "t": "Float",
+            "v": 6000.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 14
+          }
+        },
+        "pos": [
+          0.0,
+          0.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 1,
+        "label": null,
+        "note": "One clear mountain range. A map needs a main shape to be easy to read.",
+        "override_res": null,
+        "params": {
+          "height": {
+            "t": "Float",
+            "v": 1100.0
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "range"
+          },
+          "placement": {
+            "t": "Transform2D",
+            "v": {
+              "rotate_deg": 35.0,
+              "scale": [
+                1.0,
+                1.0
+              ],
+              "translate": [
+                0.0,
+                0.0
+              ]
+            }
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 3
+          },
+          "size": {
+            "t": "Float",
+            "v": 11000.0
+          }
+        },
+        "pos": [
+          260.0,
+          0.0
+        ],
+        "type": "landform.landform"
+      },
+      {
+        "bypass": false,
+        "id": 2,
+        "label": null,
+        "note": "Rivers cut valleys. The contour lines then bend at each stream.",
+        "override_res": null,
+        "params": {
+          "iterations": {
+            "t": "Int",
+            "v": 30
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 4
+          }
+        },
+        "pos": [
+          520.0,
+          0.0
+        ],
+        "type": "erosion.hydraulic_erosion"
+      },
+      {
+        "bypass": false,
+        "id": 3,
+        "label": null,
+        "note": "Finds the lakes and the streams. Its Water output becomes the blue parts of the map.",
+        "override_res": null,
+        "params": {
+          "min_depth": {
+            "t": "Float",
+            "v": 4.0
+          },
+          "sea": {
+            "t": "Enum",
+            "v": "none"
+          },
+          "stream_area": {
+            "t": "Float",
+            "v": 1.5
+          },
+          "stream_width": {
+            "t": "Float",
+            "v": 14.0
+          }
+        },
+        "pos": [
+          780.0,
+          0.0
+        ],
+        "type": "water.water_bodies"
+      },
+      {
+        "bypass": false,
+        "id": 4,
+        "label": null,
+        "note": "Optional. Removes small bumps, so that the contour lines are calm. It gets Water surface, so no line crosses a lake. The height file does not change.",
+        "override_res": null,
+        "params": {
+          "radius": {
+            "t": "Float",
+            "v": 40.0
+          }
+        },
+        "pos": [
+          1040.0,
+          -80.0
+        ],
+        "type": "basic.blur"
+      },
+      {
+        "bypass": false,
+        "id": 5,
+        "label": null,
+        "note": "Draws the map: colors, relief shade, contour lines, heights, grid, scale bar and north arrow.",
+        "override_res": null,
+        "params": {
+          "grid": {
+            "t": "Bool",
+            "v": true
+          },
+          "interval": {
+            "t": "Float",
+            "v": 40.0
+          },
+          "style": {
+            "t": "Enum",
+            "v": "topographic"
+          }
+        },
+        "pos": [
+          1300.0,
+          0.0
+        ],
+        "type": "carto.map_sheet"
+      },
+      {
+        "bypass": false,
+        "id": 6,
+        "label": null,
+        "note": "Writes the map picture when you build.",
+        "override_res": null,
+        "params": {
+          "depth": {
+            "t": "Enum",
+            "v": "u8"
+          },
+          "name": {
+            "t": "Text",
+            "v": "map"
+          },
+          "port": {
+            "t": "Enum",
+            "v": "color"
+          }
+        },
+        "pos": [
+          1560.0,
+          0.0
+        ],
+        "type": "basic.output"
+      },
+      {
+        "bypass": false,
+        "id": 7,
+        "label": null,
+        "note": "Optional. Writes the height map.",
+        "override_res": null,
+        "params": {
+          "name": {
+            "t": "Text",
+            "v": "height"
+          },
+          "port": {
+            "t": "Enum",
+            "v": "height"
+          }
+        },
+        "pos": [
+          1040.0,
+          80.0
+        ],
+        "type": "basic.output"
+      }
+    ]
+  },
+  "name": "Lesson: topographic map",
+  "resources": [],
+  "settings": {},
+  "version": 1,
+  "world": {
+    "height_range": [
+      0.0,
+      2048.0
+    ],
+    "rect": {
+      "max": [
+        16384.0,
+        16384.0
+      ],
+      "min": [
+        0.0,
+        0.0
+      ]
+    },
+    "sea_level": 0.0,
+    "seed": 0
+  }
+}

@@ -1,0 +1,64 @@
+terrane-spec 1
+name "Lesson: topographic map"
+world rect 0 0 16384 16384
+world height 0 2048
+world sea 0
+world seed 0
+
+hills: basic.noise
+  seed = 14
+  period = 6000.0
+  octaves = 7
+  amplitude = 500.0
+  base = 200.0
+  note "Rolling ground. It gives the map its valleys and low land."
+
+range: landform.landform
+  kind = range
+  size = 11000.0
+  height = 1100.0
+  seed = 3
+  placement = {"rotate_deg":35.0,"scale":[1.0,1.0],"translate":[0.0,0.0]}
+  note "One clear mountain range. A map needs a main shape to be easy to read."
+
+water: erosion.hydraulic_erosion
+  iterations = 30
+  seed = 4
+  note "Rivers cut valleys. The contour lines then bend at each stream."
+
+lakes: water.water_bodies
+  sea = none
+  min_depth = 4.0
+  stream_area = 1.5
+  stream_width = 14.0
+  note "Finds the lakes and the streams. Its Water output becomes the blue parts of the map."
+
+smooth: basic.blur
+  radius = 40.0
+  note "Optional. Removes small bumps, so that the contour lines are calm. It gets Water surface, so no line crosses a lake. The height file does not change."
+
+sheet: carto.map_sheet
+  style = topographic
+  interval = 40.0
+  grid = true
+  note "Draws the map: colors, relief shade, contour lines, heights, grid, scale bar and north arrow."
+
+map_out: basic.output
+  port = color
+  name = map
+  depth = u8
+  note "Writes the map picture when you build."
+
+height_out: basic.output
+  port = height
+  name = height
+  note "Optional. Writes the height map."
+
+hills.height -> range.base
+range.height -> water.height
+water.height -> lakes.height
+lakes.water_surface -> smooth.height
+smooth.height -> sheet.height
+lakes.water -> sheet.water
+sheet.color -> map_out.color
+lakes.height -> height_out.height

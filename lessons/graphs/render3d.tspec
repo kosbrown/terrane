@@ -1,0 +1,118 @@
+terrane-spec 1
+name "Lesson: 3D picture"
+world rect 0 0 12288 12288
+world height 0 3072
+world sea 0
+world seed 0
+
+hills: basic.noise
+  seed = 4
+  period = 5000.0
+  octaves = 8
+  amplitude = 520.0
+  base = 60.0
+  note "Low ground with hollows. It gives the lake its bays and flat shores."
+
+range: landform.landform
+  kind = range
+  size = 9000.0
+  height = 2200.0
+  irregularity = 0.6
+  warp_amount = 900.0
+  roughness = 0.8
+  seed = 7
+  placement = {"rotate_deg":8.0,"scale":[1.0,0.55],"translate":[0.0,3200.0]}
+  ridge_sharpness = 0.8
+  detail_scale = 2000.0
+  note "The mountains. Placement moves them to the back of the picture, behind the lake."
+
+water: erosion.hydraulic_erosion
+  iterations = 30
+  seed = 2
+  note "Optional. Cuts valleys. Light and shadow show them clearly."
+
+crags: surface.fine_detail
+  kind = ridged
+  scale = 420.0
+  amplitude = 60.0
+  roughness = 0.55
+  slope_scale = 0.9
+  altitude_range = [450.0,4000.0]
+  seed = 1
+  note "Optional. Adds small crags to steep rock, so the mountains do not look smooth."
+
+snow: aeolian.snow_cover
+  snow_line = 1150.0
+  transition = 400.0
+  slope_limit = 66.0
+  snowfall = 6.0
+  concavity = 0.25
+  note "Optional. Puts snow on the high ground. Its Snow output says where the snow lies."
+
+lakes: water.water_bodies
+  sea = custom
+  sea_level = 330.0
+  min_depth = 5.0
+  note "Fills the low ground with water. Camera View needs its Water depth."
+
+ground: color.palette_map
+  mode = natural
+  range = world
+  snow_line = 1.0
+  tree_line = 0.42
+  rock_slope = 55.0
+  stream = 1.5
+  palette = "cur.alpine-dawn"
+  note "Natural colors. Snow Line is 1, because the snow has its own layer."
+
+snow_color: color.palette_map
+  colors = {"stops":[{"color":[0.82,0.87,0.95,1.0],"pos":0.0},{"color":[0.82,0.87,0.95,1.0],"pos":1.0}]}
+  note "One color for the snow."
+
+layers: color.color_layers
+  layers = [{"blend":{"t":"Enum","v":"normal"},"opacity":{"t":"Float","v":0.95},"solo":{"t":"Bool","v":false},"visible":{"t":"Bool","v":true}}]
+  note "Puts the snow color where the snow lies."
+
+camera: render.camera_view
+  view_azimuth = 176.0
+  view_elevation = 1.8
+  distance = 0.7
+  fov = 25.0
+  target_y = 0.67
+  azimuth = 262.0
+  elevation = 36.0
+  exposure = 1.2
+  haze = 1.0
+  width = 1280
+  height = 720
+  fog = 0.014
+  fog_thickness = 2500.0
+  note "The camera, the sun and the air. A low camera shows the mountains in the lake. Run Render to write the picture."
+
+color_out: basic.output
+  port = color
+  name = color
+  depth = u8
+  note "Optional. Writes the color map. The picture of the camera does not need it."
+
+height_out: basic.output
+  port = height
+  name = height
+  note "Optional. Writes the height map."
+
+hills.height -> range.base
+range.height -> water.height
+water.height -> crags.height
+crags.height -> snow.height
+crags.height -> lakes.height
+crags.height -> ground.value
+water.flow -> ground.flow
+crags.height -> snow_color.value
+ground.color -> layers.base
+snow_color.color -> layers.layers
+snow.snow -> layers.layer_masks
+lakes.height -> camera.height
+layers.color -> camera.color
+lakes.water_depth -> camera.water
+lakes.height -> height_out.height
+layers.color -> color_out.color

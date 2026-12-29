@@ -1,0 +1,196 @@
+{
+  "id": "weather-map",
+  "version": 1,
+  "title": "Make a weather map",
+  "minutes": 10,
+  "summary": [
+    "Show the rain of one year and the clouds of one moment."
+  ],
+  "steps": [
+    {
+      "id": "open",
+      "title": "Open the map",
+      "body": [
+        "Click Templates in the sidebar.",
+        "Double-click Weather Map.",
+        "The first view shows clouds over land and sea."
+      ],
+      "target": {"label": "Templates", "role": "tab"},
+      "look_for": "Templates, at the top of the sidebar.",
+      "done_when": {"kind": "document_opened", "template": "Weather Map"},
+      "checkpoint": true
+    },
+    {
+      "id": "world",
+      "title": "A large world",
+      "body": [
+        "Click an empty place in the graph.",
+        "The inspector shows a Width of 409600 m, which is about 410 km.",
+        "Weather needs a world of 200 km or more.",
+        "In a small world, the weather does not fit the real size."
+      ],
+      "target": {"pane": "editor"},
+      "look_for": "An empty place in the graph, below the 3D view.",
+      "done_when": {"kind": "manual"}
+    },
+    {
+      "id": "rain",
+      "title": "See the rain",
+      "body": [
+        "In the frame Rain map, double-click the Map Sheet node.",
+        "The colors show the rain of one year.",
+        "On land, brown is little rain and green is more.",
+        "Blue is the most, and it lies on the mountains."
+      ],
+      "target": {"node_type": "carto.map_sheet", "key": "sheet"},
+      "look_for": "The Map Sheet node, in the frame Rain map.",
+      "done_when": {"kind": "node_viewed", "type": "carto.map_sheet", "key": "sheet"}
+    },
+    {
+      "id": "top",
+      "title": "Look from above",
+      "body": [
+        "Press 5 on the 3D view, or click Top at its top right.",
+        "You now see the map as on paper.",
+        "Turn the mouse wheel to move nearer."
+      ],
+      "target": {"label": "Top", "role": "button", "pane": "viewport"},
+      "look_for": "Top, at the top right of the 3D view.",
+      "done_when": {"kind": "camera_moved", "how": "orbit"}
+    },
+    {
+      "id": "climate",
+      "title": "Find the source",
+      "body": [
+        "Click the Climate node one time.",
+        "It makes one year of weather from the ground, the sea and the wind.",
+        "A double-click shows only plain ground, because its first output is the height."
+      ],
+      "target": {"node_type": "climate.climate", "key": "climate"},
+      "look_for": "The Climate node, in the frame Rain map.",
+      "done_when": {"kind": "node_selected", "type": "climate.climate", "key": "climate"}
+    },
+    {
+      "id": "temperature",
+      "title": "Show the temperature",
+      "body": [
+        "Set Map to Temperature.",
+        "High ground is a little lighter, because it is colder.",
+        "Then set Map to Rainfall again."
+      ],
+      "target": {"label": "Map", "pane": "inspector"},
+      "look_for": "Map, in the inspector on the right.",
+      "done_when": {
+        "kind": "sequence",
+        "of": [
+          {"kind": "param_is", "type": "climate.climate", "key": "climate", "param": "map", "value": "temperature"},
+          {"kind": "param_is", "type": "climate.climate", "key": "climate", "param": "map", "value": "rainfall"}
+        ]
+      }
+    },
+    {
+      "id": "wind",
+      "title": "Turn the wind",
+      "body": [
+        "Set Wind from to 90 degrees.",
+        "The wind now comes from the east, and the east side of the mountains gets more rain.",
+        "The change is small: look at the edges of the blue area.",
+        "Then set Wind from to 270 degrees again."
+      ],
+      "target": {"label": "Wind from", "pane": "inspector"},
+      "look_for": "Wind from, in the inspector on the right.",
+      "done_when": {
+        "kind": "sequence",
+        "of": [
+          {"kind": "param_is", "type": "climate.climate", "key": "climate", "param": "wind_from", "value": 90.0},
+          {"kind": "param_is", "type": "climate.climate", "key": "climate", "param": "wind_from", "value": 270.0}
+        ]
+      }
+    },
+    {
+      "id": "clouds",
+      "title": "See the clouds",
+      "body": [
+        "In the frame Clouds, double-click the Color Layers node.",
+        "White clouds lie on the land and the sea.",
+        "Thin clouds let the ground show through."
+      ],
+      "target": {"node_type": "color.color_layers", "key": "clouds"},
+      "look_for": "The Color Layers node, in the frame Clouds.",
+      "done_when": {"kind": "node_viewed", "type": "color.color_layers", "key": "clouds"}
+    },
+    {
+      "id": "seed",
+      "title": "Change the clouds",
+      "body": [
+        "Click the Weather State node.",
+        "Change Seed in the inspector.",
+        "The day and the ground stay the same, but the clouds are different."
+      ],
+      "target": {"node_type": "climate.weather_state", "key": "moment"},
+      "look_for": "The Weather State node, in the frame Clouds.",
+      "done_when": {"kind": "param_changed", "type": "climate.weather_state", "key": "moment", "param": "seed"}
+    },
+    {
+      "id": "soft",
+      "title": "Make hard clouds",
+      "body": [
+        "In the frame Clouds, click the Blur node and press Ctrl+E.",
+        "The clouds now have hard edges at the coast and on the mountains.",
+        "Press Ctrl+E again to make them soft."
+      ],
+      "target": {"node_type": "basic.blur", "key": "cover"},
+      "look_for": "The Blur node, in the frame Clouds.",
+      "done_when": {
+        "kind": "sequence",
+        "of": [
+          {"kind": "bypass_is", "key": "cover", "on": true},
+          {"kind": "bypass_is", "key": "cover", "on": false}
+        ]
+      }
+    },
+    {
+      "id": "which",
+      "title": "Climate or Weather State",
+      "body": [
+        "Climate gives the sum of a year or a season.",
+        "Weather State gives one moment.",
+        "Use Climate for rain and snow, and Weather State for clouds."
+      ],
+      "done_when": {"kind": "manual"}
+    },
+    {
+      "id": "legend",
+      "title": "What the colors mean",
+      "body": [
+        "Terrane has no legend for these colors yet.",
+        "On land, brown means little rain, green means more, and blue means the most.",
+        "Write this next to your map."
+      ],
+      "done_when": {"kind": "manual"}
+    },
+    {
+      "id": "left-out",
+      "title": "Nodes you do not need",
+      "body": [
+        "Open Not in this graph on this card.",
+        "Here, Water Bodies puts many small lakes on the land.",
+        "Map Sheet already draws the sea."
+      ],
+      "done_when": {"kind": "manual"}
+    },
+    {
+      "id": "build",
+      "title": "Build the map",
+      "body": [
+        "The 3D view shows a fast, coarse preview.",
+        "Click Build in the toolbar, and wait until the build is complete.",
+        "It writes the rain as climate-map.png and the clouds as clouds.png.",
+        "Click Finish to end the lesson."
+      ],
+      "target": {"label": "Build", "role": "button", "pane": "toolbar"},
+      "look_for": "Build, at the right end of the toolbar.",
+      "done_when": {"kind": "build_finished"}
+    }
+  ]
+}

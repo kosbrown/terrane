@@ -1,0 +1,1490 @@
+{
+  "format": "terrane.project",
+  "generator": "terrane-core 0.1.0",
+  "graph": {
+    "edges": [
+      {
+        "from": {
+          "node": 0,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 1,
+          "port": "base"
+        }
+      },
+      {
+        "from": {
+          "node": 1,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 2,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 2,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 3,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 3,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 4,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 3,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 5,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 4,
+          "port": "mask"
+        },
+        "slot": 0,
+        "to": {
+          "node": 5,
+          "port": "density"
+        }
+      },
+      {
+        "from": {
+          "node": 5,
+          "port": "points"
+        },
+        "slot": 0,
+        "to": {
+          "node": 6,
+          "port": "towns"
+        }
+      },
+      {
+        "from": {
+          "node": 3,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 6,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 3,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 7,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 6,
+          "port": "roads"
+        },
+        "slot": 0,
+        "to": {
+          "node": 7,
+          "port": "route"
+        }
+      },
+      {
+        "from": {
+          "node": 5,
+          "port": "points"
+        },
+        "slot": 0,
+        "to": {
+          "node": 8,
+          "port": "points"
+        }
+      },
+      {
+        "from": {
+          "node": 3,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 9,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 3,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 10,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 3,
+          "port": "fresh_water"
+        },
+        "slot": 0,
+        "to": {
+          "node": 10,
+          "port": "water"
+        }
+      },
+      {
+        "from": {
+          "node": 7,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 11,
+          "port": "value"
+        }
+      },
+      {
+        "from": {
+          "node": 8,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 12,
+          "port": "value"
+        }
+      },
+      {
+        "from": {
+          "node": 6,
+          "port": "roads"
+        },
+        "slot": 0,
+        "to": {
+          "node": 13,
+          "port": "path"
+        }
+      },
+      {
+        "from": {
+          "node": 3,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 14,
+          "port": "value"
+        }
+      },
+      {
+        "from": {
+          "node": 15,
+          "port": "path"
+        },
+        "slot": 0,
+        "to": {
+          "node": 16,
+          "port": "path"
+        }
+      },
+      {
+        "from": {
+          "node": 16,
+          "port": "path"
+        },
+        "slot": 0,
+        "to": {
+          "node": 17,
+          "port": "path"
+        }
+      },
+      {
+        "from": {
+          "node": 16,
+          "port": "path"
+        },
+        "slot": 0,
+        "to": {
+          "node": 18,
+          "port": "path"
+        }
+      },
+      {
+        "from": {
+          "node": 3,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 19,
+          "port": "value"
+        }
+      },
+      {
+        "from": {
+          "node": 11,
+          "port": "color"
+        },
+        "slot": 0,
+        "to": {
+          "node": 20,
+          "port": "base"
+        }
+      },
+      {
+        "from": {
+          "node": 10,
+          "port": "color"
+        },
+        "slot": 0,
+        "to": {
+          "node": 20,
+          "port": "layers"
+        }
+      },
+      {
+        "from": {
+          "node": 12,
+          "port": "color"
+        },
+        "slot": 1,
+        "to": {
+          "node": 20,
+          "port": "layers"
+        }
+      },
+      {
+        "from": {
+          "node": 19,
+          "port": "color"
+        },
+        "slot": 2,
+        "to": {
+          "node": 20,
+          "port": "layers"
+        }
+      },
+      {
+        "from": {
+          "node": 19,
+          "port": "color"
+        },
+        "slot": 3,
+        "to": {
+          "node": 20,
+          "port": "layers"
+        }
+      },
+      {
+        "from": {
+          "node": 14,
+          "port": "color"
+        },
+        "slot": 4,
+        "to": {
+          "node": 20,
+          "port": "layers"
+        }
+      },
+      {
+        "from": {
+          "node": 10,
+          "port": "density"
+        },
+        "slot": 0,
+        "to": {
+          "node": 20,
+          "port": "layer_masks"
+        }
+      },
+      {
+        "from": {
+          "node": 9,
+          "port": "mask"
+        },
+        "slot": 1,
+        "to": {
+          "node": 20,
+          "port": "layer_masks"
+        }
+      },
+      {
+        "from": {
+          "node": 17,
+          "port": "mask"
+        },
+        "slot": 2,
+        "to": {
+          "node": 20,
+          "port": "layer_masks"
+        }
+      },
+      {
+        "from": {
+          "node": 18,
+          "port": "falloff"
+        },
+        "slot": 3,
+        "to": {
+          "node": 20,
+          "port": "layer_masks"
+        }
+      },
+      {
+        "from": {
+          "node": 13,
+          "port": "falloff"
+        },
+        "slot": 4,
+        "to": {
+          "node": 20,
+          "port": "layer_masks"
+        }
+      },
+      {
+        "from": {
+          "node": 3,
+          "port": "water_surface"
+        },
+        "slot": 0,
+        "to": {
+          "node": 21,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 20,
+          "port": "color"
+        },
+        "slot": 0,
+        "to": {
+          "node": 21,
+          "port": "tint"
+        }
+      },
+      {
+        "from": {
+          "node": 3,
+          "port": "water"
+        },
+        "slot": 0,
+        "to": {
+          "node": 21,
+          "port": "water"
+        }
+      },
+      {
+        "from": {
+          "node": 21,
+          "port": "color"
+        },
+        "slot": 0,
+        "to": {
+          "node": 22,
+          "port": "color"
+        }
+      },
+      {
+        "from": {
+          "node": 7,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 23,
+          "port": "height"
+        }
+      }
+    ],
+    "next_id": 24,
+    "nodes": [
+      {
+        "bypass": false,
+        "id": 0,
+        "label": null,
+        "note": "Low hills and bays. People need flat ground near water.",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 300.0
+          },
+          "base": {
+            "t": "Float",
+            "v": -140.0
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 7
+          },
+          "period": {
+            "t": "Float",
+            "v": 4200.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 21
+          }
+        },
+        "pos": [
+          0.0,
+          -80.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 1,
+        "label": null,
+        "note": "A range in the north. Roads must find a way around it.",
+        "override_res": null,
+        "params": {
+          "height": {
+            "t": "Float",
+            "v": 650.0
+          },
+          "irregularity": {
+            "t": "Float",
+            "v": 0.6
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "range"
+          },
+          "placement": {
+            "t": "Transform2D",
+            "v": {
+              "rotate_deg": 12.0,
+              "scale": [
+                1.0,
+                0.8
+              ],
+              "translate": [
+                900.0,
+                2100.0
+              ]
+            }
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 4
+          },
+          "size": {
+            "t": "Float",
+            "v": 6000.0
+          },
+          "warp_amount": {
+            "t": "Float",
+            "v": 500.0
+          }
+        },
+        "pos": [
+          260.0,
+          -80.0
+        ],
+        "type": "landform.landform"
+      },
+      {
+        "bypass": false,
+        "id": 2,
+        "label": null,
+        "note": "Makes valleys. Roads and towns use the valley floors.",
+        "override_res": null,
+        "params": {
+          "iterations": {
+            "t": "Int",
+            "v": 24
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 2
+          }
+        },
+        "pos": [
+          520.0,
+          -160.0
+        ],
+        "type": "erosion.hydraulic_erosion"
+      },
+      {
+        "bypass": false,
+        "id": 3,
+        "label": null,
+        "note": "Finds the sea, the lakes and the streams.",
+        "override_res": null,
+        "params": {
+          "min_depth": {
+            "t": "Float",
+            "v": 2.0
+          },
+          "stream_area": {
+            "t": "Float",
+            "v": 1.2
+          },
+          "stream_width": {
+            "t": "Float",
+            "v": 10.0
+          }
+        },
+        "pos": [
+          780.0,
+          0.0
+        ],
+        "type": "water.water_bodies"
+      },
+      {
+        "bypass": false,
+        "id": 4,
+        "label": null,
+        "note": "Says where a town is possible: above the sea and below the high ground.",
+        "override_res": null,
+        "params": {
+          "falloff": {
+            "t": "Float",
+            "v": 10.0
+          },
+          "high": {
+            "t": "Float",
+            "v": 90.0
+          },
+          "low": {
+            "t": "Float",
+            "v": 15.0
+          }
+        },
+        "pos": [
+          1040.0,
+          -320.0
+        ],
+        "type": "basic.band_select"
+      },
+      {
+        "bypass": false,
+        "id": 5,
+        "label": null,
+        "note": "A stand-in for a town node. We use only its Points: each point is a town. Its rocks are not used.",
+        "override_res": null,
+        "params": {
+          "amount": {
+            "t": "Float",
+            "v": 0.13
+          },
+          "distribution": {
+            "t": "Enum",
+            "v": "flat"
+          },
+          "roll": {
+            "t": "Float",
+            "v": 0.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 3
+          },
+          "size": {
+            "t": "Float",
+            "v": 80.0
+          },
+          "size_variation": {
+            "t": "Float",
+            "v": 0.6
+          },
+          "spacing": {
+            "t": "Float",
+            "v": 500.0
+          }
+        },
+        "pos": [
+          1300.0,
+          0.0
+        ],
+        "type": "life.fragment_scatter"
+      },
+      {
+        "bypass": false,
+        "id": 6,
+        "label": null,
+        "note": "Links the towns with roads. The roads go around steep ground and water.",
+        "override_res": null,
+        "params": {
+          "detour": {
+            "t": "Float",
+            "v": 40.0
+          },
+          "max_grade": {
+            "t": "Float",
+            "v": 14.0
+          },
+          "neighbours": {
+            "t": "Int",
+            "v": 3
+          },
+          "reuse": {
+            "t": "Float",
+            "v": 0.3
+          }
+        },
+        "pos": [
+          1560.0,
+          -80.0
+        ],
+        "type": "route.road_network"
+      },
+      {
+        "bypass": false,
+        "id": 7,
+        "label": null,
+        "note": "Optional. Cuts the roads into the ground. You see it in the 3D view.",
+        "override_res": null,
+        "params": {
+          "shoulder": {
+            "t": "Float",
+            "v": 4.0
+          },
+          "width": {
+            "t": "Float",
+            "v": 10.0
+          }
+        },
+        "pos": [
+          1820.0,
+          -160.0
+        ],
+        "type": "route.route_grade"
+      },
+      {
+        "bypass": false,
+        "id": 8,
+        "label": null,
+        "note": "Makes one cone at each town. A high value is near a town. It does not change the terrain.",
+        "override_res": null,
+        "params": {
+          "height": {
+            "t": "Float",
+            "v": 1.0
+          },
+          "radius": {
+            "t": "Float",
+            "v": 5.0
+          },
+          "shape": {
+            "t": "Enum",
+            "v": "cone"
+          }
+        },
+        "pos": [
+          1560.0,
+          80.0
+        ],
+        "type": "compose.point_stamp"
+      },
+      {
+        "bypass": false,
+        "id": 9,
+        "label": null,
+        "note": "Fields and houses are only on flat ground.",
+        "override_res": null,
+        "params": {
+          "by": {
+            "t": "Enum",
+            "v": "slope"
+          },
+          "high_slope": {
+            "t": "Float",
+            "v": 9.0
+          },
+          "low_slope": {
+            "t": "Float",
+            "v": 0.0
+          },
+          "slope_falloff": {
+            "t": "Float",
+            "v": 5.0
+          }
+        },
+        "pos": [
+          1040.0,
+          -160.0
+        ],
+        "type": "basic.band_select"
+      },
+      {
+        "bypass": false,
+        "id": 10,
+        "label": null,
+        "note": "Forest, bushes and grass. This is the life of the map.",
+        "override_res": null,
+        "params": {
+          "biome": {
+            "t": "Enum",
+            "v": "temperate"
+          },
+          "spacing": {
+            "t": "Float",
+            "v": 30.0
+          }
+        },
+        "pos": [
+          1040.0,
+          0.0
+        ],
+        "type": "life.plant_cover"
+      },
+      {
+        "bypass": false,
+        "id": 11,
+        "label": null,
+        "note": "The ground below the plants.",
+        "override_res": null,
+        "params": {
+          "beach": {
+            "t": "Float",
+            "v": 0.24
+          },
+          "mode": {
+            "t": "Enum",
+            "v": "natural"
+          },
+          "range": {
+            "t": "Enum",
+            "v": "world"
+          },
+          "tree_line": {
+            "t": "Float",
+            "v": 0.1
+          }
+        },
+        "pos": [
+          2080.0,
+          -80.0
+        ],
+        "type": "color.palette_map"
+      },
+      {
+        "bypass": false,
+        "id": 12,
+        "label": null,
+        "note": "Fields around the towns, houses in the middle. The left end of the ramp is transparent.",
+        "override_res": null,
+        "params": {
+          "colors": {
+            "t": "Gradient",
+            "v": {
+              "stops": [
+                {
+                  "color": [
+                    0.42,
+                    0.34,
+                    0.13,
+                    0.0
+                  ],
+                  "pos": 0.0
+                },
+                {
+                  "color": [
+                    0.42,
+                    0.34,
+                    0.13,
+                    0.0
+                  ],
+                  "pos": 0.1
+                },
+                {
+                  "color": [
+                    0.42,
+                    0.34,
+                    0.13,
+                    0.85
+                  ],
+                  "pos": 0.11
+                },
+                {
+                  "color": [
+                    0.5,
+                    0.42,
+                    0.17,
+                    0.95
+                  ],
+                  "pos": 0.68
+                },
+                {
+                  "color": [
+                    0.36,
+                    0.12,
+                    0.08,
+                    1.0
+                  ],
+                  "pos": 0.7
+                },
+                {
+                  "color": [
+                    0.36,
+                    0.12,
+                    0.08,
+                    1.0
+                  ],
+                  "pos": 1.0
+                }
+              ]
+            }
+          },
+          "high": {
+            "t": "Float",
+            "v": 100.0
+          },
+          "low": {
+            "t": "Float",
+            "v": 0.0
+          },
+          "range": {
+            "t": "Enum",
+            "v": "manual"
+          }
+        },
+        "pos": [
+          1820.0,
+          0.0
+        ],
+        "type": "color.palette_map"
+      },
+      {
+        "bypass": false,
+        "id": 13,
+        "label": null,
+        "note": "Makes the roads wide enough to see on a map.",
+        "override_res": null,
+        "params": {
+          "max_distance": {
+            "t": "Float",
+            "v": 28.0
+          }
+        },
+        "pos": [
+          1820.0,
+          160.0
+        ],
+        "type": "path.distance_field"
+      },
+      {
+        "bypass": false,
+        "id": 14,
+        "label": null,
+        "note": "One color for the roads.",
+        "override_res": null,
+        "params": {
+          "colors": {
+            "t": "Gradient",
+            "v": {
+              "stops": [
+                {
+                  "color": [
+                    0.85,
+                    0.75,
+                    0.5,
+                    1.0
+                  ],
+                  "pos": 0.0
+                },
+                {
+                  "color": [
+                    0.85,
+                    0.75,
+                    0.5,
+                    1.0
+                  ],
+                  "pos": 1.0
+                }
+              ]
+            }
+          }
+        },
+        "pos": [
+          1040.0,
+          160.0
+        ],
+        "type": "color.palette_map"
+      },
+      {
+        "bypass": false,
+        "id": 15,
+        "label": null,
+        "note": "The country border. Draw it with the Path tool.",
+        "override_res": null,
+        "params": {
+          "paths": {
+            "t": "Paths",
+            "v": {
+              "paths": [
+                {
+                  "closed": true,
+                  "kind": "Polyline",
+                  "knots": [
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": false,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        3500.0,
+                        -300.0
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    },
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": false,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        3900.0,
+                        900.0
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    },
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": false,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        3500.0,
+                        2100.0
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    },
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": false,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        4200.0,
+                        3300.0
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    },
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": false,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        3900.0,
+                        4300.0
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    },
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": false,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        4600.0,
+                        5400.0
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    },
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": false,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        4300.0,
+                        6500.0
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    },
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": false,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        4700.0,
+                        8500.0
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    },
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": false,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        8500.0,
+                        8500.0
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    },
+                    {
+                      "attrs": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "corner": false,
+                      "elevation": null,
+                      "handle_in": [
+                        0.0,
+                        0.0
+                      ],
+                      "handle_out": [
+                        0.0,
+                        0.0
+                      ],
+                      "pos": [
+                        8500.0,
+                        -300.0
+                      ],
+                      "strength": 1.0,
+                      "width": 1.0
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "pos": [
+          0.0,
+          80.0
+        ],
+        "type": "path.path"
+      },
+      {
+        "bypass": false,
+        "id": 16,
+        "label": null,
+        "note": "Optional. Gives the drawn border small natural bends.",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          260.0,
+          80.0
+        ],
+        "type": "path.path_roughen"
+      },
+      {
+        "bypass": false,
+        "id": 17,
+        "label": null,
+        "note": "The area inside the border.",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          520.0,
+          0.0
+        ],
+        "type": "path.region_mask"
+      },
+      {
+        "bypass": false,
+        "id": 18,
+        "label": null,
+        "note": "The border as a line.",
+        "override_res": null,
+        "params": {
+          "max_distance": {
+            "t": "Float",
+            "v": 60.0
+          }
+        },
+        "pos": [
+          520.0,
+          160.0
+        ],
+        "type": "path.distance_field"
+      },
+      {
+        "bypass": false,
+        "id": 19,
+        "label": null,
+        "note": "One color for the country.",
+        "override_res": null,
+        "params": {
+          "colors": {
+            "t": "Gradient",
+            "v": {
+              "stops": [
+                {
+                  "color": [
+                    0.45,
+                    0.05,
+                    0.12,
+                    1.0
+                  ],
+                  "pos": 0.0
+                },
+                {
+                  "color": [
+                    0.45,
+                    0.05,
+                    0.12,
+                    1.0
+                  ],
+                  "pos": 1.0
+                }
+              ]
+            }
+          }
+        },
+        "pos": [
+          1040.0,
+          320.0
+        ],
+        "type": "color.palette_map"
+      },
+      {
+        "bypass": false,
+        "id": 20,
+        "label": null,
+        "note": "Puts the parts of the map on the ground: plants, land use, country, border, roads.",
+        "override_res": null,
+        "params": {
+          "layers": {
+            "t": "List",
+            "v": [
+              {
+                "blend": {
+                  "t": "Enum",
+                  "v": "normal"
+                },
+                "opacity": {
+                  "t": "Float",
+                  "v": 1.0
+                },
+                "solo": {
+                  "t": "Bool",
+                  "v": false
+                },
+                "visible": {
+                  "t": "Bool",
+                  "v": true
+                }
+              },
+              {
+                "blend": {
+                  "t": "Enum",
+                  "v": "normal"
+                },
+                "opacity": {
+                  "t": "Float",
+                  "v": 1.0
+                },
+                "solo": {
+                  "t": "Bool",
+                  "v": false
+                },
+                "visible": {
+                  "t": "Bool",
+                  "v": true
+                }
+              },
+              {
+                "blend": {
+                  "t": "Enum",
+                  "v": "normal"
+                },
+                "opacity": {
+                  "t": "Float",
+                  "v": 0.1
+                },
+                "solo": {
+                  "t": "Bool",
+                  "v": false
+                },
+                "visible": {
+                  "t": "Bool",
+                  "v": true
+                }
+              },
+              {
+                "blend": {
+                  "t": "Enum",
+                  "v": "normal"
+                },
+                "opacity": {
+                  "t": "Float",
+                  "v": 0.8
+                },
+                "solo": {
+                  "t": "Bool",
+                  "v": false
+                },
+                "visible": {
+                  "t": "Bool",
+                  "v": true
+                }
+              },
+              {
+                "blend": {
+                  "t": "Enum",
+                  "v": "normal"
+                },
+                "opacity": {
+                  "t": "Float",
+                  "v": 1.0
+                },
+                "solo": {
+                  "t": "Bool",
+                  "v": false
+                },
+                "visible": {
+                  "t": "Bool",
+                  "v": true
+                }
+              }
+            ]
+          }
+        },
+        "pos": [
+          2340.0,
+          0.0
+        ],
+        "type": "color.color_layers"
+      },
+      {
+        "bypass": false,
+        "id": 21,
+        "label": null,
+        "note": "Adds relief shade, water, a scale bar and a north arrow.",
+        "override_res": null,
+        "params": {
+          "contours": {
+            "t": "Bool",
+            "v": false
+          },
+          "hillshade": {
+            "t": "Float",
+            "v": 0.7
+          },
+          "labels": {
+            "t": "Bool",
+            "v": false
+          }
+        },
+        "pos": [
+          2600.0,
+          0.0
+        ],
+        "type": "carto.map_sheet"
+      },
+      {
+        "bypass": false,
+        "id": 22,
+        "label": null,
+        "note": "Writes the map picture.",
+        "override_res": null,
+        "params": {
+          "depth": {
+            "t": "Enum",
+            "v": "u8"
+          },
+          "name": {
+            "t": "Text",
+            "v": "map"
+          },
+          "port": {
+            "t": "Enum",
+            "v": "color"
+          }
+        },
+        "pos": [
+          2860.0,
+          0.0
+        ],
+        "type": "basic.output"
+      },
+      {
+        "bypass": false,
+        "id": 23,
+        "label": null,
+        "note": "Optional. Writes the height with the roads cut in.",
+        "override_res": null,
+        "params": {
+          "name": {
+            "t": "Text",
+            "v": "height"
+          },
+          "port": {
+            "t": "Enum",
+            "v": "height"
+          }
+        },
+        "pos": [
+          2080.0,
+          80.0
+        ],
+        "type": "basic.output"
+      }
+    ]
+  },
+  "name": "Lesson: life and civilization map",
+  "resources": [],
+  "settings": {},
+  "version": 1,
+  "world": {
+    "height_range": [
+      -300.0,
+      1000.0
+    ],
+    "rect": {
+      "max": [
+        8192.0,
+        8192.0
+      ],
+      "min": [
+        0.0,
+        0.0
+      ]
+    },
+    "sea_level": 0.0,
+    "seed": 0
+  }
+}

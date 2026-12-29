@@ -1,0 +1,831 @@
+{
+  "format": "terrane.project",
+  "generator": "terrane-core 0.1.0",
+  "graph": {
+    "edges": [
+      {
+        "from": {
+          "node": 0,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 1,
+          "port": "base"
+        }
+      },
+      {
+        "from": {
+          "node": 1,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 2,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 1,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 3,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 1,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 4,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 2,
+          "port": "map"
+        },
+        "slot": 0,
+        "to": {
+          "node": 4,
+          "port": "tint"
+        }
+      },
+      {
+        "from": {
+          "node": 3,
+          "port": "cloud_cover"
+        },
+        "slot": 0,
+        "to": {
+          "node": 7,
+          "port": "mask"
+        }
+      },
+      {
+        "from": {
+          "node": 7,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 8,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 9,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 10,
+          "port": "a"
+        }
+      },
+      {
+        "from": {
+          "node": 8,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 10,
+          "port": "b"
+        }
+      },
+      {
+        "from": {
+          "node": 10,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 11,
+          "port": "value"
+        }
+      },
+      {
+        "from": {
+          "node": 1,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 5,
+          "port": "value"
+        }
+      },
+      {
+        "from": {
+          "node": 1,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 6,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 5,
+          "port": "color"
+        },
+        "slot": 0,
+        "to": {
+          "node": 6,
+          "port": "tint"
+        }
+      },
+      {
+        "from": {
+          "node": 6,
+          "port": "color"
+        },
+        "slot": 0,
+        "to": {
+          "node": 12,
+          "port": "base"
+        }
+      },
+      {
+        "from": {
+          "node": 11,
+          "port": "color"
+        },
+        "slot": 0,
+        "to": {
+          "node": 12,
+          "port": "layers"
+        }
+      },
+      {
+        "from": {
+          "node": 4,
+          "port": "color"
+        },
+        "slot": 0,
+        "to": {
+          "node": 13,
+          "port": "color"
+        }
+      },
+      {
+        "from": {
+          "node": 12,
+          "port": "color"
+        },
+        "slot": 0,
+        "to": {
+          "node": 14,
+          "port": "color"
+        }
+      }
+    ],
+    "next_id": 15,
+    "nodes": [
+      {
+        "bypass": false,
+        "id": 0,
+        "label": null,
+        "note": "Low land, islands and sea. The world is 410 km wide: weather needs a large world.",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 2000.0
+          },
+          "base": {
+            "t": "Float",
+            "v": -1050.0
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 7
+          },
+          "period": {
+            "t": "Float",
+            "v": 160000.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 11
+          }
+        },
+        "pos": [
+          0.0,
+          -80.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 1,
+        "label": null,
+        "note": "A long mountain range across the west wind. The air rises over it, so more rain falls there.",
+        "override_res": null,
+        "params": {
+          "detail_scale": {
+            "t": "Float",
+            "v": 30000.0
+          },
+          "height": {
+            "t": "Float",
+            "v": 2200.0
+          },
+          "irregularity": {
+            "t": "Float",
+            "v": 0.9
+          },
+          "irregularity_scale": {
+            "t": "Float",
+            "v": 60000.0
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "range"
+          },
+          "placement": {
+            "t": "Transform2D",
+            "v": {
+              "rotate_deg": 70.0,
+              "scale": [
+                1.0,
+                0.7
+              ],
+              "translate": [
+                10000.0,
+                0.0
+              ]
+            }
+          },
+          "roughness": {
+            "t": "Float",
+            "v": 0.6
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 3
+          },
+          "size": {
+            "t": "Float",
+            "v": 175000.0
+          },
+          "skirt": {
+            "t": "Float",
+            "v": 45000.0
+          },
+          "warp_amount": {
+            "t": "Float",
+            "v": 10000.0
+          },
+          "warp_scale": {
+            "t": "Float",
+            "v": 90000.0
+          }
+        },
+        "pos": [
+          260.0,
+          0.0
+        ],
+        "type": "landform.landform"
+      },
+      {
+        "bypass": false,
+        "id": 2,
+        "label": null,
+        "note": "One year of weather. Map selects what the colors show.",
+        "override_res": null,
+        "params": {
+          "full_rain": {
+            "t": "Float",
+            "v": 4000.0
+          },
+          "latitude": {
+            "t": "Float",
+            "v": 45.0
+          },
+          "map": {
+            "t": "Enum",
+            "v": "rainfall"
+          },
+          "wind": {
+            "t": "Enum",
+            "v": "set"
+          },
+          "wind_from": {
+            "t": "Angle",
+            "v": 270.0
+          },
+          "wind_strength": {
+            "t": "Float",
+            "v": 1.8
+          }
+        },
+        "pos": [
+          520.0,
+          -160.0
+        ],
+        "type": "climate.climate"
+      },
+      {
+        "bypass": false,
+        "id": 3,
+        "label": null,
+        "note": "The weather of one moment. It says where the clouds are. Change Seed or Day for other clouds.",
+        "override_res": null,
+        "params": {
+          "day": {
+            "t": "Int",
+            "v": 40
+          },
+          "grid": {
+            "t": "Int",
+            "v": 100
+          },
+          "latitude": {
+            "t": "Float",
+            "v": 45.0
+          },
+          "map": {
+            "t": "Enum",
+            "v": "cloud_cover"
+          },
+          "season": {
+            "t": "Enum",
+            "v": "autumn"
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 0
+          },
+          "wind": {
+            "t": "Enum",
+            "v": "set"
+          },
+          "wind_from": {
+            "t": "Angle",
+            "v": 270.0
+          }
+        },
+        "pos": [
+          520.0,
+          0.0
+        ],
+        "type": "climate.weather_state"
+      },
+      {
+        "bypass": false,
+        "id": 4,
+        "label": null,
+        "note": "Puts the climate colors under contour lines, a scale bar and a north arrow.",
+        "override_res": null,
+        "params": {
+          "exaggeration": {
+            "t": "Float",
+            "v": 12.0
+          },
+          "hillshade": {
+            "t": "Float",
+            "v": 0.5
+          },
+          "interval": {
+            "t": "Float",
+            "v": 500.0
+          },
+          "labels": {
+            "t": "Bool",
+            "v": false
+          }
+        },
+        "pos": [
+          780.0,
+          -160.0
+        ],
+        "type": "carto.map_sheet"
+      },
+      {
+        "bypass": false,
+        "id": 5,
+        "label": null,
+        "note": "Blue sea and green land below the clouds. One ramp colors both, because the sea level is at 0 m.",
+        "override_res": null,
+        "params": {
+          "colors": {
+            "t": "Gradient",
+            "v": {
+              "stops": [
+                {
+                  "color": [
+                    0.01,
+                    0.05,
+                    0.14,
+                    1.0
+                  ],
+                  "pos": 0.0
+                },
+                {
+                  "color": [
+                    0.04,
+                    0.17,
+                    0.3,
+                    1.0
+                  ],
+                  "pos": 0.33
+                },
+                {
+                  "color": [
+                    0.1,
+                    0.2,
+                    0.06,
+                    1.0
+                  ],
+                  "pos": 0.335
+                },
+                {
+                  "color": [
+                    0.2,
+                    0.24,
+                    0.09,
+                    1.0
+                  ],
+                  "pos": 0.5
+                },
+                {
+                  "color": [
+                    0.34,
+                    0.27,
+                    0.16,
+                    1.0
+                  ],
+                  "pos": 0.7
+                },
+                {
+                  "color": [
+                    0.6,
+                    0.58,
+                    0.55,
+                    1.0
+                  ],
+                  "pos": 1.0
+                }
+              ]
+            }
+          },
+          "high": {
+            "t": "Float",
+            "v": 3000.0
+          },
+          "low": {
+            "t": "Float",
+            "v": -1500.0
+          },
+          "range": {
+            "t": "Enum",
+            "v": "manual"
+          }
+        },
+        "pos": [
+          520.0,
+          160.0
+        ],
+        "type": "color.palette_map"
+      },
+      {
+        "bypass": false,
+        "id": 6,
+        "label": null,
+        "note": "Adds relief shade and keeps your colors. This map has no lines, because the clouds go on top of it.",
+        "override_res": null,
+        "params": {
+          "contours": {
+            "t": "Bool",
+            "v": false
+          },
+          "exaggeration": {
+            "t": "Float",
+            "v": 12.0
+          },
+          "hillshade": {
+            "t": "Float",
+            "v": 0.7
+          },
+          "labels": {
+            "t": "Bool",
+            "v": false
+          },
+          "north_arrow": {
+            "t": "Bool",
+            "v": false
+          },
+          "scale_bar": {
+            "t": "Bool",
+            "v": false
+          },
+          "sea": {
+            "t": "Bool",
+            "v": false
+          }
+        },
+        "pos": [
+          780.0,
+          0.0
+        ],
+        "type": "carto.map_sheet"
+      },
+      {
+        "bypass": false,
+        "id": 7,
+        "label": null,
+        "note": "Turns the cloud cover from a mask into numbers from 0 to 1. Blur and Field Math need such numbers.",
+        "override_res": null,
+        "params": {
+          "high": {
+            "t": "Float",
+            "v": 1.0
+          },
+          "low": {
+            "t": "Float",
+            "v": 0.0
+          },
+          "range": {
+            "t": "Enum",
+            "v": "custom"
+          }
+        },
+        "pos": [
+          780.0,
+          160.0
+        ],
+        "type": "basic.convert"
+      },
+      {
+        "bypass": false,
+        "id": 8,
+        "label": null,
+        "note": "Optional. Makes the cloud cover soft. Without it, clouds have hard edges at the coast and on the mountains.",
+        "override_res": null,
+        "params": {
+          "radius": {
+            "t": "Float",
+            "v": 14000.0
+          }
+        },
+        "pos": [
+          1040.0,
+          -80.0
+        ],
+        "type": "basic.blur"
+      },
+      {
+        "bypass": false,
+        "id": 9,
+        "label": null,
+        "note": "The small shapes of the clouds. The weather grid is too coarse for them.",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 1.8
+          },
+          "base": {
+            "t": "Float",
+            "v": -0.9
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 9
+          },
+          "period": {
+            "t": "Float",
+            "v": 70000.0
+          },
+          "roughness": {
+            "t": "Float",
+            "v": 0.58
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 8
+          },
+          "warp": {
+            "t": "Float",
+            "v": 22000.0
+          }
+        },
+        "pos": [
+          0.0,
+          80.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 10,
+        "label": null,
+        "note": "Adds the cloud cover and the small shapes. A cloud stands where the sum is high.",
+        "override_res": null,
+        "params": {
+          "operation": {
+            "t": "Enum",
+            "v": "add"
+          }
+        },
+        "pos": [
+          1300.0,
+          0.0
+        ],
+        "type": "basic.field_math"
+      },
+      {
+        "bypass": false,
+        "id": 11,
+        "label": null,
+        "note": "White clouds with gray thin parts. The left end of the ramp is transparent, so you see the land between the clouds.",
+        "override_res": null,
+        "params": {
+          "colors": {
+            "t": "Gradient",
+            "v": {
+              "stops": [
+                {
+                  "color": [
+                    0.55,
+                    0.62,
+                    0.72,
+                    0.0
+                  ],
+                  "pos": 0.0
+                },
+                {
+                  "color": [
+                    0.6,
+                    0.67,
+                    0.76,
+                    0.5
+                  ],
+                  "pos": 0.25
+                },
+                {
+                  "color": [
+                    0.82,
+                    0.87,
+                    0.93,
+                    0.95
+                  ],
+                  "pos": 0.6
+                },
+                {
+                  "color": [
+                    1.0,
+                    1.0,
+                    1.0,
+                    1.0
+                  ],
+                  "pos": 1.0
+                }
+              ]
+            }
+          },
+          "high": {
+            "t": "Float",
+            "v": 1.2
+          },
+          "low": {
+            "t": "Float",
+            "v": 0.62
+          },
+          "range": {
+            "t": "Enum",
+            "v": "manual"
+          }
+        },
+        "pos": [
+          1560.0,
+          0.0
+        ],
+        "type": "color.palette_map"
+      },
+      {
+        "bypass": false,
+        "id": 12,
+        "label": null,
+        "note": "Puts the clouds over the land and the sea.",
+        "override_res": null,
+        "params": {
+          "layers": {
+            "t": "List",
+            "v": [
+              {
+                "blend": {
+                  "t": "Enum",
+                  "v": "normal"
+                },
+                "opacity": {
+                  "t": "Float",
+                  "v": 0.95
+                },
+                "solo": {
+                  "t": "Bool",
+                  "v": false
+                },
+                "visible": {
+                  "t": "Bool",
+                  "v": true
+                }
+              }
+            ]
+          }
+        },
+        "pos": [
+          1820.0,
+          0.0
+        ],
+        "type": "color.color_layers"
+      },
+      {
+        "bypass": false,
+        "id": 13,
+        "label": null,
+        "note": "Writes the climate map.",
+        "override_res": null,
+        "params": {
+          "depth": {
+            "t": "Enum",
+            "v": "u8"
+          },
+          "name": {
+            "t": "Text",
+            "v": "climate-map"
+          },
+          "port": {
+            "t": "Enum",
+            "v": "color"
+          }
+        },
+        "pos": [
+          1040.0,
+          80.0
+        ],
+        "type": "basic.output"
+      },
+      {
+        "bypass": false,
+        "id": 14,
+        "label": null,
+        "note": "Writes the cloud picture.",
+        "override_res": null,
+        "params": {
+          "depth": {
+            "t": "Enum",
+            "v": "u8"
+          },
+          "name": {
+            "t": "Text",
+            "v": "clouds"
+          },
+          "port": {
+            "t": "Enum",
+            "v": "color"
+          }
+        },
+        "pos": [
+          2080.0,
+          0.0
+        ],
+        "type": "basic.output"
+      }
+    ]
+  },
+  "name": "Lesson: weather map",
+  "resources": [],
+  "settings": {},
+  "version": 1,
+  "world": {
+    "height_range": [
+      -2000.0,
+      3500.0
+    ],
+    "rect": {
+      "max": [
+        409600.0,
+        409600.0
+      ],
+      "min": [
+        0.0,
+        0.0
+      ]
+    },
+    "sea_level": 0.0,
+    "seed": 0
+  }
+}

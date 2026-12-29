@@ -1,0 +1,181 @@
+terrane-spec 1
+name "Lesson: life and civilization map"
+world rect 0 0 8192 8192
+world height -300 1000
+world sea 0
+world seed 0
+
+hills: basic.noise
+  seed = 21
+  period = 4200.0
+  octaves = 7
+  amplitude = 300.0
+  base = -140.0
+  note "Low hills and bays. People need flat ground near water."
+
+mountains: landform.landform
+  kind = range
+  size = 6000.0
+  height = 650.0
+  irregularity = 0.6
+  warp_amount = 500.0
+  seed = 4
+  placement = {"rotate_deg":12.0,"scale":[1.0,0.8],"translate":[900.0,2100.0]}
+  note "A range in the north. Roads must find a way around it."
+
+water: erosion.hydraulic_erosion
+  iterations = 24
+  seed = 2
+  note "Makes valleys. Roads and towns use the valley floors."
+
+lakes: water.water_bodies
+  min_depth = 2.0
+  stream_area = 1.2
+  stream_width = 10.0
+  note "Finds the sea, the lakes and the streams."
+
+lowland: basic.band_select
+  low = 15.0
+  high = 90.0
+  falloff = 10.0
+  note "Says where a town is possible: above the sea and below the high ground."
+
+towns: life.fragment_scatter
+  spacing = 500.0
+  amount = 0.13
+  size = 80.0
+  size_variation = 0.6
+  distribution = flat
+  roll = 0.0
+  seed = 3
+  note "A stand-in for a town node. We use only its Points: each point is a town. Its rocks are not used."
+
+roads: route.road_network
+  neighbours = 3
+  detour = 40.0
+  reuse = 0.3
+  max_grade = 14.0
+  note "Links the towns with roads. The roads go around steep ground and water."
+
+grade: route.route_grade
+  width = 10.0
+  shoulder = 4.0
+  note "Optional. Cuts the roads into the ground. You see it in the 3D view."
+
+around: compose.point_stamp
+  shape = cone
+  radius = 5.0
+  height = 1.0
+  note "Makes one cone at each town. A high value is near a town. It does not change the terrain."
+
+flat: basic.band_select
+  by = slope
+  low_slope = 0.0
+  high_slope = 9.0
+  slope_falloff = 5.0
+  note "Fields and houses are only on flat ground."
+
+plants: life.plant_cover
+  biome = temperate
+  spacing = 30.0
+  note "Forest, bushes and grass. This is the life of the map."
+
+ground: color.palette_map
+  mode = natural
+  range = world
+  beach = 0.24
+  tree_line = 0.1
+  note "The ground below the plants."
+
+land_use: color.palette_map
+  range = manual
+  low = 0.0
+  high = 100.0
+  colors = {"stops":[{"color":[0.42,0.34,0.13,0.0],"pos":0},{"color":[0.42,0.34,0.13,0.0],"pos":0.1},{"color":[0.42,0.34,0.13,0.85],"pos":0.11},{"color":[0.5,0.42,0.17,0.95],"pos":0.68},{"color":[0.36,0.12,0.08,1.0],"pos":0.7},{"color":[0.36,0.12,0.08,1.0],"pos":1}]}
+  note "Fields around the towns, houses in the middle. The left end of the ramp is transparent."
+
+road_line: path.distance_field
+  max_distance = 28.0
+  note "Makes the roads wide enough to see on a map."
+
+road_color: color.palette_map
+  colors = {"stops":[{"color":[0.85,0.75,0.5,1.0],"pos":0.0},{"color":[0.85,0.75,0.5,1.0],"pos":1.0}]}
+  note "One color for the roads."
+
+border: path.path
+  paths = {"paths":[{"closed":true,"kind":"Polyline","knots":[{"attrs":[0.0,0.0,0.0,0.0],"corner":false,"elevation":null,"handle_in":[0.0,0.0],"handle_out":[0.0,0.0],"strength":1.0,"width":1.0,"pos":[3500.0,-300.0]},{"attrs":[0.0,0.0,0.0,0.0],"corner":false,"elevation":null,"handle_in":[0.0,0.0],"handle_out":[0.0,0.0],"strength":1.0,"width":1.0,"pos":[3900.0,900.0]},{"attrs":[0.0,0.0,0.0,0.0],"corner":false,"elevation":null,"handle_in":[0.0,0.0],"handle_out":[0.0,0.0],"strength":1.0,"width":1.0,"pos":[3500.0,2100.0]},{"attrs":[0.0,0.0,0.0,0.0],"corner":false,"elevation":null,"handle_in":[0.0,0.0],"handle_out":[0.0,0.0],"strength":1.0,"width":1.0,"pos":[4200.0,3300.0]},{"attrs":[0.0,0.0,0.0,0.0],"corner":false,"elevation":null,"handle_in":[0.0,0.0],"handle_out":[0.0,0.0],"strength":1.0,"width":1.0,"pos":[3900.0,4300.0]},{"attrs":[0.0,0.0,0.0,0.0],"corner":false,"elevation":null,"handle_in":[0.0,0.0],"handle_out":[0.0,0.0],"strength":1.0,"width":1.0,"pos":[4600.0,5400.0]},{"attrs":[0.0,0.0,0.0,0.0],"corner":false,"elevation":null,"handle_in":[0.0,0.0],"handle_out":[0.0,0.0],"strength":1.0,"width":1.0,"pos":[4300.0,6500.0]},{"attrs":[0.0,0.0,0.0,0.0],"corner":false,"elevation":null,"handle_in":[0.0,0.0],"handle_out":[0.0,0.0],"strength":1.0,"width":1.0,"pos":[4700.0,8500.0]},{"attrs":[0.0,0.0,0.0,0.0],"corner":false,"elevation":null,"handle_in":[0.0,0.0],"handle_out":[0.0,0.0],"strength":1.0,"width":1.0,"pos":[8500.0,8500.0]},{"attrs":[0.0,0.0,0.0,0.0],"corner":false,"elevation":null,"handle_in":[0.0,0.0],"handle_out":[0.0,0.0],"strength":1.0,"width":1.0,"pos":[8500.0,-300.0]}]}]}
+  note "The country border. Draw it with the Path tool."
+
+rough: path.path_roughen
+  note "Optional. Gives the drawn border small natural bends."
+
+country: path.region_mask
+  note "The area inside the border."
+
+border_line: path.distance_field
+  max_distance = 60.0
+  note "The border as a line."
+
+country_color: color.palette_map
+  colors = {"stops":[{"color":[0.45,0.05,0.12,1.0],"pos":0.0},{"color":[0.45,0.05,0.12,1.0],"pos":1.0}]}
+  note "One color for the country."
+
+layers: color.color_layers
+  layers = [{"blend":{"t":"Enum","v":"normal"},"opacity":{"t":"Float","v":1.0},"solo":{"t":"Bool","v":false},"visible":{"t":"Bool","v":true}},{"blend":{"t":"Enum","v":"normal"},"opacity":{"t":"Float","v":1.0},"solo":{"t":"Bool","v":false},"visible":{"t":"Bool","v":true}},{"blend":{"t":"Enum","v":"normal"},"opacity":{"t":"Float","v":0.1},"solo":{"t":"Bool","v":false},"visible":{"t":"Bool","v":true}},{"blend":{"t":"Enum","v":"normal"},"opacity":{"t":"Float","v":0.8},"solo":{"t":"Bool","v":false},"visible":{"t":"Bool","v":true}},{"blend":{"t":"Enum","v":"normal"},"opacity":{"t":"Float","v":1.0},"solo":{"t":"Bool","v":false},"visible":{"t":"Bool","v":true}}]
+  note "Puts the parts of the map on the ground: plants, land use, country, border, roads."
+
+sheet: carto.map_sheet
+  contours = false
+  labels = false
+  hillshade = 0.7
+  note "Adds relief shade, water, a scale bar and a north arrow."
+
+map_out: basic.output
+  port = color
+  name = map
+  depth = u8
+  note "Writes the map picture."
+
+height_out: basic.output
+  port = height
+  name = height
+  note "Optional. Writes the height with the roads cut in."
+
+hills.height -> mountains.base
+mountains.height -> water.height
+water.height -> lakes.height
+lakes.height -> lowland.height
+lakes.height -> towns.height
+lowland.mask -> towns.density
+towns.points -> roads.towns
+lakes.height -> roads.height
+lakes.height -> grade.height
+roads.roads -> grade.route
+towns.points -> around.points
+lakes.height -> flat.height
+lakes.height -> plants.height
+lakes.fresh_water -> plants.water
+grade.height -> ground.value
+around.height -> land_use.value
+roads.roads -> road_line.path
+lakes.height -> road_color.value
+border.path -> rough.path
+rough.path -> country.path
+rough.path -> border_line.path
+lakes.height -> country_color.value
+ground.color -> layers.base
+plants.color -> layers.layers
+land_use.color -> layers.layers slot 1
+country_color.color -> layers.layers slot 2
+country_color.color -> layers.layers slot 3
+road_color.color -> layers.layers slot 4
+plants.density -> layers.layer_masks
+flat.mask -> layers.layer_masks slot 1
+country.mask -> layers.layer_masks slot 2
+border_line.falloff -> layers.layer_masks slot 3
+road_line.falloff -> layers.layer_masks slot 4
+lakes.water_surface -> sheet.height
+layers.color -> sheet.tint
+lakes.water -> sheet.water
+sheet.color -> map_out.color
+grade.height -> height_out.height
