@@ -163,12 +163,16 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-29
 
+- **08:16** `4f6846a` CHANGELOG: the memory of a large build, as measured (1 files)
+- **07:55** `74d1340` Merge claude/v1.1.3 (413b211) into claude/v113-faults (0 files)
+- **07:53** `b97ac44` A build counts the copies of a block, and gives smaller freed blocks back (2 files)
 - **07:49** `b7a374d` Version 1.1.3, and the rule of the version numbers (6 files)
 - **07:49** `cf83f35` Merge the approved words (1 files)
 - **07:49** `86d598f` Merge the last repairs of combine and missing nodes (4 files)
   - # Conflicts: #	CHANGELOG.md #	docs/names.md
 - **07:49** `e297067` Merge claude/v113-faults into the 1.1.3 state (1 files)
 - **07:49** `201a042` One press of Escape closes the window or the menu and keeps the selection (13 files)
+- **07:46** `bc33ca5` Merge claude/v113-pages (cdb367a) into claude/v113-faults (0 files)
 - **07:37** `cdb367a` Texts: the approved words, and three sentences about Amplitude and the Output name (4 files)
 - **07:35** `de39185` UI scripts: scroll to the tour in the longer window, and close the Node guide with its button (2 files)
 - **07:35** `b29e42c` Map lessons: the inspector scrolls to the setting, not to the output with the same name (3 files)
