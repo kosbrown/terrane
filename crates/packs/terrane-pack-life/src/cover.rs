@@ -876,7 +876,8 @@ pub static COVER_SPEC: NodeSpec = NodeSpec {
     help: "Covers the ground with plants of a biome. Temperature falls with height; moisture \
            comes from rain, wet ground and nearby fresh water. Each species grows where the \
            climate suits it. Makes densities, a biome map, canopy height, colour and plant \
-           points.",
+           points. Snow, sand and water in Masks are only passed on. Connect them to their \
+           own inputs to remove plants.",
     params: COVER_PARAMS,
     inputs: INPUTS,
     outputs: &[
@@ -907,7 +908,8 @@ pub static COVER_SPEC: NodeSpec = NodeSpec {
 pub static HABITAT_SPEC: NodeSpec = NodeSpec {
     help: "Plants in up to four layers from your own species table. Snow, sand, water and a \
            dead zone remove plants by their weights. Makes one area mask per layer, the total \
-           density, plant points and species masks.",
+           density, plant points and species masks. Snow, sand and water in Masks are only \
+           passed on. Connect them to their own inputs to remove plants.",
     params: HABITAT_PARAMS,
     inputs: INPUTS,
     outputs: &[

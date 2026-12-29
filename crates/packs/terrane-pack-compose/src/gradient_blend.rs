@@ -80,7 +80,7 @@ static PARAMS: &[ParamSpec] = &[ParamSpec::new(
     },
 )
 .help(
-    "Grid size across the world on which the slopes are joined. 0 uses the project setting. \
+    "Grid size across the world on which the slopes are joined. 0 uses the build setting. \
      Finer detail is blended by the mask at full resolution.",
 )];
 

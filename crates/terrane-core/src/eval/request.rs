@@ -280,6 +280,11 @@ pub struct EvalReport {
     pub notices: Vec<String>,
     pub gpu_notices: Vec<GpuNotice>,
     pub warnings: Vec<(NodeId, String)>,
+    /// The entries of `warnings` that go away when the node also has pixels of this size (metres)
+    /// or less ([`EvalReport::settle_warnings`]).
+    coarse_warnings: Vec<(NodeId, f64, String)>,
+    /// The smallest pixels of each node in the plans of the request, in metres.
+    finest_px: BTreeMap<NodeId, f64>,
     pub stats: Vec<(NodeId, &'static str, f64)>,
     /// Steps computed / taken from the cache.
     pub computed: usize,
@@ -316,6 +321,43 @@ impl EvalReport {
         for (node, f) in from {
             self.failures.entry(node).or_insert(f);
         }
+    }
+
+    /// The request has `node` on pixels of `px` metres.
+    pub(crate) fn note_px(&mut self, node: NodeId, px: f64) {
+        let finest = self.finest_px.entry(node).or_insert(px);
+        *finest = finest.min(px);
+    }
+
+    /// Add a warning that is only true when the request has the node on no pixels of `limit_px`
+    /// or less.
+    pub(crate) fn warn_unless_finer(&mut self, node: NodeId, limit_px: f64, msg: String) {
+        self.warnings.push((node, msg.clone()));
+        self.coarse_warnings.push((node, limit_px, msg));
+        self.settle_warnings();
+    }
+
+    /// Add the warnings of `from`, a report of another part of the same request.
+    pub(crate) fn merge_warnings(&mut self, from: &mut EvalReport) {
+        self.warnings.append(&mut from.warnings);
+        self.coarse_warnings.append(&mut from.coarse_warnings);
+        for (node, px) in std::mem::take(&mut from.finest_px) {
+            self.note_px(node, px);
+        }
+        self.settle_warnings();
+    }
+
+    /// Take out the warnings about large pixels of nodes that have small pixels too.
+    fn settle_warnings(&mut self) {
+        let finest = &self.finest_px;
+        let warnings = &mut self.warnings;
+        self.coarse_warnings.retain(|(node, limit, msg)| {
+            let stays = finest.get(node).is_none_or(|px| px > limit);
+            if !stays {
+                warnings.retain(|(n, m)| n != node || m != msg);
+            }
+            stays
+        });
     }
 
     pub fn status_of(&self, node: NodeId) -> Option<&NodeStatus> {

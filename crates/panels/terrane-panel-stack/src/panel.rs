@@ -21,6 +21,7 @@ use terrane_app_core::engine_bridge::NodeState;
 use terrane_app_core::guide::find::{Finder, Scene};
 use terrane_app_core::panel::{AppCtx, Panel, PanelId, Slot};
 use terrane_app_core::state::AppState;
+use terrane_app_core::wiring::AddRules;
 use terrane_core::error::NodeError;
 use terrane_core::graph::{GraphDoc, NodeId};
 use terrane_core::registry::Registry;
@@ -903,8 +904,12 @@ impl StackPanel {
                 Ok(mut plan) => {
                     // a lesson shows how to connect the other inputs
                     if !app.ui.lesson_running
-                        && let Some(text) =
-                            ops::connect_inputs(&app.doc.project.graph, reg, &mut plan)
+                        && let Some(text) = ops::connect_inputs(
+                            &app.doc.project.graph,
+                            reg,
+                            &mut plan,
+                            &AddRules::of(app),
+                        )
                     {
                         app.toast(Status::Info, text);
                     }

@@ -83,7 +83,7 @@ static PARAMS: &[ParamSpec] = &[
         3000.0,
         Unit::Metres,
     )
-    .help("Widest valley that is measured, in metres. Where no higher ground is found within half of it (peaks, plains) the width is this value."),
+    .help("Widest valley that is measured, in metres. Where no higher ground is found within half of it (the highest tops, wide plains), the width is this value."),
     ParamSpec::new(
         SIM_RES,
         "Simulation resolution",
@@ -93,7 +93,7 @@ static PARAMS: &[ParamSpec] = &[
             default: 0,
         },
     )
-    .help("Grid size across the world on which the flow and the widths are found. 0 uses the project setting. Valleys narrower than one pixel of this grid are not seen."),
+    .help("Grid size across the world on which the flow and the widths are found. 0 uses the build setting. Valleys narrower than one pixel of this grid are not seen."),
     ParamSpec::new(
         "flow_spread",
         "Flow spread",

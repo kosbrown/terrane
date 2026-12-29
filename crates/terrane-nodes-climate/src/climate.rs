@@ -122,8 +122,8 @@ pub static SPEC: NodeSpec = NodeSpec {
            and clouds of a season or of the whole year. Air flows over the terrain, rises and \
            rains on the windward side, and leaves a dry rain shadow behind the mountains. A \
            worldbuilding model on a coarse grid, after the Tempestarium weather model; not a \
-           forecast and not a full climate model. A terrain under 200 km wide has almost one \
-           climate; the model reads it as 200 km wide. Changing any parameter runs the year \
+           forecast and not a full climate model. A terrain under 200 km wide is read as 200 km \
+           wide. Near high mountains, the rain can be much too high. Changing any parameter runs the year \
            again. Contains modified Copernicus Climate Change Service information (ERA5).",
     params: &PARAMS,
     inputs: &[

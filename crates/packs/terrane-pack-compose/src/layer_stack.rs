@@ -130,7 +130,8 @@ pub static ITEM: &[ParamSpec] = &[
     .help(
         "How the layer meets the layers below. Add raises, Subtract cuts, Max keeps the higher, \
          Min the lower, Replace puts the layer on top, Multiply scales the height below. The \
-         smooth modes round the seam.",
+         smooth modes round the seam. Multiply uses the metres of the layer as a factor, so use \
+         a very small Z scale.",
     ),
     ParamSpec::float("opacity", "Opacity", 0.0, 1.0, 1.0)
         .help("How much of the layer is used. 0 hides it.")
@@ -208,7 +209,8 @@ static OUTPUTS: &[OutputSpec] = &[
 pub static SPEC: NodeSpec = NodeSpec {
     help: "Builds a terrain from layers. Connect height layers and, if you like, a mask for each. \
            Every layer can be moved, turned, scaled and blended in its own way. The Coverage \
-           outputs show where each of the first eight layers is used.",
+           outputs give the strength of each of the first eight layers: its opacity, its mask and \
+           its Cut edge.",
     params: PARAMS,
     inputs: &[
         InputSpec::new("base", "Base", PortKind::Height).optional(),

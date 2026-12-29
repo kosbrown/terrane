@@ -21,7 +21,7 @@ same result as the same part of the whole region.
 <!-- example: form3d.volume_displace -->
 ![Volume Displace example](examples/form3d.volume_displace.png)
 
-*Example (`assets/examples/form3d.volume_displace.terrane`): Pushes a scarp's wall sideways so it bulges and overhangs.*
+*Example (`assets/examples/form3d.volume_displace.terrane`): Pushes a scarp's wall sideways so it bulges.*
 <!-- /example -->
 
 Moves the surface in 3D and keeps the top surface as seen from above. Flat ground moves up and
@@ -70,6 +70,33 @@ Tips:
 - Steep slopes move to the side, and flat ground moves up and down.
 - Use the Overhang mask to see where the surface folds.
 <!-- /guide-tips -->
+
+<!-- guide-page -->
+how: The node moves each point of the ground along the direction that the ground faces. Flat ground moves up and down. A steep wall moves to the side. A noise or a pattern decides how far. Then the node keeps only the top surface.
+effect source: 3D noise gives irregular bumps. Pattern gives a regular surface, such as cells or bricks, and stronger relief.
+effect amplitude: A higher value makes larger bumps and hollows. A very high value makes a wild, torn wall. 0 changes nothing.
+effect scale: Only when Source is 3D noise. A low value gives many small bumps. A high value gives a few wide bends, and the wall stays almost smooth.
+effect octaves: Only when Source is 3D noise. 1 gives soft, round bumps. More layers add small detail and make the large bumps a little weaker. Above 3 you see little change.
+effect roughness: Only when Source is 3D noise, with more than one octave. A low value gives smooth, large bumps. A high value gives many small, sharp ones.
+effect pattern: Only when Source is Pattern. Changes the shape on the surface: bricks, planks, rings, cells, six-sided cells, stripes, round studs or a woven surface.
+effect pattern_size: Only when Source is Pattern. A higher value makes all parts of the pattern larger. When the parts are too small for the pixels, you see only noise.
+effect count: Only when Source is Pattern. A higher value puts more and smaller parts in each tile. 1 gives one large part for each tile.
+effect smoothing: You see little change up to 40 m. A very high value removes most of the bumps on a wall.
+effect steep_only: 1 changes only steep slopes, and flat ground stays clean. 0 puts the same bumps on all ground.
+effect seed: Gives other bumps. With a pattern the change is clear for cells and planks, and small for the other patterns.
+port height: The ground with the walls to change.
+port fx.mask: The surface moves only where the mask is white. Black areas keep their shape.
+port height: The ground with bumps on the walls.
+port overhang: White where the moved wall hangs over the ground below it. It is often fully black. White comes with a high Amplitude or with a pattern.
+when: Use it after a Landform with a steep wall, when the wall looks too smooth. Set Steep only to 1.
+not: Do not use it to make caves. The ground keeps only one height at each place. For small bumps on all ground, use Fine Detail.
+similar surface.fine_detail: Adds small bumps that go only up and down.
+similar surface.rock_joints: Breaks the rock into blocks with cracks.
+look: The steep walls have bumps and hollows. The flat ground is the same as before.
+try amplitude: 80
+try source: pattern
+try steep_only: 0
+<!-- /guide-page -->
 
 ## Pattern
 
@@ -123,6 +150,31 @@ Tips:
 - The pattern repeats with no seam.
 <!-- /guide-tips -->
 
+<!-- guide-page -->
+how: The node draws one square tile of blocks and repeats it over the world. Each block is high and the joints between the blocks are low. The tiles join without a seam.
+effect pattern: Changes the kind of blocks. Masonry, Wood planks and Hex tiles cover the ground with flat blocks. Cells and cracks gives stones with cracks. Studs and Wood rings give round shapes. Stripes gives bands, and Weave gives crossed strands.
+effect tile_size: A higher value makes all blocks larger. The height of the blocks stays the same, so the edges look gentler.
+effect count: A higher value gives more and smaller blocks. Masonry and Weave use only even numbers: 3 gives the same result as 4.
+effect depth: A higher value makes the blocks higher above the joints. The edges become steeper.
+effect base: Moves the full pattern up or down. The shapes do not change.
+effect groove: A higher value makes wider joints and smaller blocks. With 0 the blocks touch. It changes nothing for Studs.
+effect bevel: A higher value makes the block edges wider and rounder. With 0 the edges are sharp and the tops are flat. It changes nothing for Studs.
+effect jitter: With 0 all blocks have the same height. With 1 some blocks are very low and others are high.
+effect roughness: A higher value adds small bumps to the blocks and the joints. With 0 the surfaces are smooth.
+effect seed: Gives other block heights. For Cells and cracks, the stones also change their shape. A higher value is not better.
+port height: The pattern as ground, in metres.
+port pattern: The pattern as a mask. The joints are black and the tops are light.
+port joints: White in the joints, black on the tops. A wider joint gives more white.
+when: Use it for walls, floors, paving or a town area. Use Joints as a mask to put color into the joints. Use small blocks only with enough pixels: about 10 for each block.
+not: Do not use it for natural ground. The repeat is easy to see. Do not use it to make cracks in existing rock. Rock Joints does that.
+similar surface.rock_joints: Cuts joints into ground that you have already.
+similar compose.seamless_tile: Makes a tile from a terrain that you have.
+look: Rows of equal blocks with low joints between them. The pattern repeats.
+try pattern: hex
+try tile_size: 4096
+try depth: 40
+<!-- /guide-page -->
+
 ## Sphere Noise
 
 <!-- example: form3d.sphere_noise -->
@@ -149,8 +201,8 @@ Settings:
 - **Octaves**, **Roughness**, **Detail step**: number of noise layers (default 7), strength of
   each finer layer (0.5), and how much finer each layer is (2).
 - **Warp**: bends the noise by a second 3D noise, in metres (default 0, off).
-- **Height**, **Base**: height difference between the lowest and highest points (default
-  1,500 m) and the middle height (default 1,000 m).
+- **Height**, **Base**: the largest possible height difference (default 1,500 m; the real
+  difference is usually smaller) and the middle height (default 1,000 m).
 - **Seed**: another random planet.
 
 Outputs: **height** and **mask** (the noise from 0 to 1).
@@ -165,6 +217,29 @@ Tips:
 - The left and right edges join, so the map can go around a globe.
 - Connect the height to the erosion and color nodes, as with Noise.
 <!-- /guide-tips -->
+
+<!-- guide-page -->
+how: The node makes noise on a ball. Then it unrolls the ball to a flat map that fills the world. In this way, the left and right edges join without a seam. Near the north and south edges, the shapes look wider.
+effect mode: Smooth gives soft hills. Ridged gives sharp ridges and higher ground. Billow gives round hills and lower ground.
+effect period: A higher value makes larger shapes and gentler slopes. A lower value makes many small hills.
+effect octaves: With 1 you see only broad, smooth shapes. More layers add small detail. Above 7 the change is very small.
+effect gain: A low value gives smooth ground. A high value gives many small, steep bumps. With 0 only the largest shapes stay.
+effect lacunarity: A higher value makes each layer much finer, so the ground becomes rougher. A low value gives softer ground.
+effect warp: Bends the shapes. A higher value gives long, twisted folds. With 0 there is no bend.
+effect amplitude: A higher value makes higher hills and steeper slopes. The real hills use only a part of it: 900 m with Smooth gave a height difference of about 250 m.
+effect base: Moves all of the ground up or down. The shapes do not change.
+effect seed: Gives another version of the same kind of shape. A higher value is not better.
+port height: The ground of the planet map, in metres.
+port mask: The same shapes as a mask. Low ground is dark, high ground is light.
+when: Use it for a map of a full planet. Use it when the left and right edges must join. Use a world that is two times as wide as it is tall.
+not: Do not use it for the ground of a small area. Noise has more kinds of shapes. It does not join the top and bottom edges. Seamless Tile makes a tile for all sides.
+similar basic.noise: Makes noise on a flat map. It has more kinds, but its edges do not join.
+similar compose.seamless_tile: Makes all sides of a finished terrain join.
+look: The shapes at the left edge continue at the right edge.
+try mode: ridged
+try period: 1000
+try gain: 0.8
+<!-- /guide-page -->
 
 ## Variant
 
@@ -206,6 +281,29 @@ Tips:
 - Change Seed to get a different variant.
 - Set Layout warp and Detail shift to 0 to get the input again.
 <!-- /guide-tips -->
+
+<!-- guide-page -->
+how: The node divides the ground into large shapes and small detail. It bends the large shapes a little. Then it takes the small detail from other places near by and puts it back.
+effect warp: A higher value moves and bends the large shapes more. 2,000 m makes twisted ridges. With 0 the large shapes stay at their place.
+effect warp_scale: A low value gives many small bends. A high value moves wide areas together. The change is small when Layout warp is low.
+effect layout_scale: A low value keeps more of the ground as it is and moves only the smallest bumps. A high value also moves ridges, so the large shapes break up.
+effect shift: With 0 each place keeps its own detail. A higher value takes the detail from farther away. The strength of the detail stays about the same.
+effect cell: A low value gives small pieces, and the ground looks busy. A high value moves larger pieces of detail together.
+effect blend: With 0 you can see hard lines between the pieces. A higher value hides the lines but makes the detail softer.
+effect detail: With 0 the detail goes away and the ground is smooth. With 2 the bumps are two times as strong.
+effect seed: Gives another variant. A higher value is not better.
+port height: The ground that you want to change.
+port fx.mask: Shows the variant only where the mask is white. In the black areas the ground stays as it is.
+port height: The variant.
+when: Use it to make a second version of an imported or drawn terrain. Use it to hide that you used the same picture two times.
+not: Do not use it on Noise or Landform to get another version. Change their Seed. Do not use it to move mountains far. Terrain Resynthesis does that.
+similar form3d.terrain_resynthesis: Puts the mountains at other places. It is much slower.
+similar compose.placement: Moves, turns or scales the full terrain without other changes.
+look: The large ridges stay near their place, but the small bumps are different.
+try warp: 2000
+try detail: 0
+try shift: 0
+<!-- /guide-page -->
 
 ## Terrain Resynthesis
 
@@ -266,6 +364,32 @@ Tips:
 - Change Seed to get another arrangement of the same landforms.
 - Set Source Size below 100 % to spread one part over the world.
 <!-- /guide-tips -->
+
+<!-- guide-page -->
+how: The node cuts square pieces from the input. It puts them down in rows and selects pieces that fit their neighbors. Then it joins them where they differ least. The result is a new terrain with the same kind of shapes.
+effect patch: A low value mixes the terrain more, and you can see long rows of small pieces. A high value keeps large mountains whole.
+effect overlap: A low value gives steeper steps at the joins. A high value gives softer joins. Each value also gives another arrangement.
+effect feather: A higher value makes the joins softer. You see it mainly when Smooth Joins is off.
+effect variety: Lets the node use pieces that fit less well. Each value gives another arrangement. In the tests, the joins stayed equally good.
+effect height_matching: With 0 the heights stay in the range of the input. With 1 the pieces move up and down much more. The result can then be far lower or higher than the input.
+effect smooth_joins: On bends the pieces so that they meet. Off leaves small, steep steps along the joins, but it is faster.
+effect candidates: More places take more time. With very few places, the joins are a little steeper. Each value also gives another arrangement.
+effect source_size: With 100 the pieces come from all of the input. A lower value takes them from one part only. The same shapes then come back many times.
+effect source_x: Only when Source Size is less than 100. A higher value takes the pieces from a place farther east.
+effect source_y: Only when Source Size is less than 100. A higher value takes the pieces from a place farther north.
+effect seed: Gives another arrangement of the same pieces. A higher value is not better.
+effect sim_res: A higher value takes much more time. It fits the pieces with more detail and gives another arrangement. The fine detail of the ground stays about the same. 0 uses the setting of the build.
+port height: The terrain that gives the pieces, for example from Import.
+port height: The new terrain.
+when: Use it to make more terrain from one good height picture. Use it to get another version of a real place.
+not: Do not use it when you must keep the places of the mountains. Variant keeps them. Do not use it on ground with only one mountain: the pieces repeat and you can see it.
+similar form3d.variant: Keeps the large layout and changes the detail. It is much faster.
+similar basic.noise: Makes new ground without a source picture.
+look: The mountains look like those of the input, but they are at other places.
+try seed: 3
+try patch: 25
+try height_matching: 1
+<!-- /guide-page -->
 
 ## New variations
 

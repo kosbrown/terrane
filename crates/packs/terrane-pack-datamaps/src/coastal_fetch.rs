@@ -43,7 +43,7 @@
 
 use crate::common::{input, number, on_region};
 use std::sync::atomic::{AtomicBool, Ordering};
-use terrane_core::ctx::EvalCtx;
+use terrane_core::ctx::{EvalCtx, NO_SEA_NOTICE};
 use terrane_core::data::PortKind;
 use terrane_core::error::NodeError;
 use terrane_core::field::{Field, FieldKind, Unit};
@@ -253,6 +253,9 @@ impl Node for CoastalFetch {
             sea_level,
             fine_region,
         )?;
+        if !wired_water && ctx.has_no_sea(input(ctx, "height")?.data()) {
+            ctx.warn(NO_SEA_NOTICE.into());
+        }
         let coarse_land = if wired_water {
             ctx.coarse("water")
                 .map(|w| land_map(w, Some(w), sea_level, w.region))

@@ -78,6 +78,35 @@ Tips:
 - Connect Color to Water Tint, then to an Output.
 <!-- /guide-tips -->
 
+<!-- guide-page -->
+how: Gradient mode gives each value one color from a row of colors, from low to high. Natural mode looks at the height and the slope. It paints sand, plants, soil, loose stones, rock and snow where they fit. Below, "the range" goes from the lowest value to the highest value that Range sets.
+effect mode: Gradient shows one row of colors from low to high. A new node goes from black to white. Natural mode paints the ground: sand low, plants above it, then soil and snow, and rock on steep ground.
+effect palette: Gives other colors to all of the terrain. Gradient mode uses the row of colors of the palette. Natural mode uses its rock, plant, sand and snow colors. With None, Gradient mode uses Colors.
+effect colors: Only when Mode is Gradient and Palette is None. The left color goes on the lowest values, the right color on the highest values.
+effect reverse: Only when Mode is Gradient. On turns the row of colors around. Low ground then gets the color of high ground.
+effect range: Auto uses the lowest and highest value of this terrain, so all colors show. World heights uses the height range of the world. A low terrain then shows only the low colors. Manual uses Low and High.
+effect low: Only when Range is Manual. All ground below this value gets the lowest color. A higher value makes more ground sand in Natural mode.
+effect high: Only when Range is Manual. A higher value moves the colors up. The top of a low mountain then loses its snow. A lower value gives more snow.
+effect snow_line: Only when Mode is Natural mode. A lower value brings the snow farther down. A value near 1 leaves almost no snow.
+effect tree_line: Only when Mode is Natural mode. A lower value makes the green belt smaller and shows more brown soil. A higher value takes the green up to the snow.
+effect beach: Only when Mode is Natural mode. A higher value makes the low sand area larger. With 0 there is almost no sand.
+effect rock_slope: Only when Mode is Natural mode. A lower value shows gray rock also on gentle ground, and the plants go away. A high value hides the rock.
+effect stream: Only when Mode is Natural mode and Flow has a wire. A higher value draws more and stronger stream lines. With 0 there are no stream lines.
+effect softness: Only when Mode is Natural mode. With 0 the colors have sharp borders. A high value mixes them softly, and a little snow color reaches lower ground.
+effect ramp: Only when Mode is Natural mode. A higher value makes low ground darker and high ground lighter. The snow does not change.
+port value: The numbers that become colors. This is usually the final height. A mask or a slope also works in Gradient mode.
+port flow: White where water runs. Natural mode paints stream lines there. Connect Flow of Hydraulic Erosion.
+port color: One color for each point. The height does not change.
+when: Use it as the first color node after the height is ready. Use Natural mode for real ground. Use Gradient for a height map or to show any other value.
+not: Do not use it when two values must decide the color. Lookup Map does that. Do not use Natural mode on a mask, because it needs a real height for the slopes.
+similar color.lookup_map: Uses two values, for example the height and the slope.
+similar color.photo_gradient: Also uses one row of colors, but takes it from a picture.
+similar life.plant_cover: Its colors come from a climate and from plants.
+look: Low ground is the color of sand or plants. The steep ground is gray and the tops are white.
+try snow_line: 0.4
+try rock_slope: 30
+<!-- /guide-page -->
+
 ## Lookup Map
 
 <!-- example: color.lookup_map -->
@@ -104,6 +133,30 @@ Tips:
 - X selects the column and Y selects the row of the color table.
 - Use it when the color must change with two values, for example height and slope.
 <!-- /guide-tips -->
+
+<!-- guide-page -->
+how: The node has a square table of colors. The value of X selects the place from left to right. The value of Y selects the place from bottom to top. Each point of the ground gets the color at that place.
+effect source: Two gradients makes the table from Bottom Colors and Top Colors. Image file uses a picture as the table. Without a file, the node shows a notice and uses the two gradients.
+effect bottom: Only when Lookup is Two gradients. The colors where Y is low. The left color is for low X, the right color for high X.
+effect top: Only when Lookup is Two gradients. The colors where Y is high. Between the two rows, the colors mix. Without a wire on Y you do not see them.
+effect file: Only when Lookup is Image file. Selects the picture. Its left side is low X and its bottom is low Y.
+effect x_range: Auto uses the lowest and highest X of this terrain. World heights uses the height range of the world. Manual uses X Low and X High.
+effect x_low: Only when X Range is Manual. All X values below it get the left color. A higher value makes more ground the left color.
+effect x_high: Only when X Range is Manual. A lower value makes the right color start lower. A higher value keeps most ground near the left color.
+effect y_range: Auto uses the lowest and highest Y. Use Manual when Y is a slope or a mask. World heights is for a height. With a slope it shows almost only Bottom Colors.
+effect y_low: Only when Y Range is Manual. All Y values below it get Bottom Colors. A higher value keeps more ground in Bottom Colors.
+effect y_high: Only when Y Range is Manual. A lower value gives Top Colors to more ground. When it is too low, all ground gets Top Colors.
+port x: The first value. Usually this is the height.
+port y: The second value, for example Slope or Wetness. Without a wire, all ground gets Bottom Colors.
+port color: One color for each point.
+when: Use it when the color must change with two values. For example, show high ground and steep ground in different colors.
+not: Do not use it when only the height decides the color. Palette Map is simpler. Do not use it to put a color in a drawn area. Color Layers does that.
+similar color.palette_map: Uses one value. Its Natural mode also reads the slope of the height.
+similar color.color_layers: Mixes full color maps with masks.
+look: Dry ground is light brown and wet ground is green. High ground is grayer than low ground.
+try x_high: 800
+try y_range: world
+<!-- /guide-page -->
 
 ## Color Layers
 
@@ -136,6 +189,22 @@ Tips:
 - Each layer has its own opacity and blend mode.
 <!-- /guide-tips -->
 
+<!-- guide-page -->
+how: The node starts with the color from Base. Then it puts the layers on it, one after the other. A layer shows only where its mask is white. Only the first 16 layers are used.
+effect layers: The list has one entry for each wire. Blend: Normal covers the color below. Multiply and Darken make it darker. Screen, Add and Lighten make it lighter. Overlay and Soft Light change the ground color less than Normal. Subtract with a light layer gives black. Difference gives colors that are not natural. Opacity: a lower value lets the color below show through. Visible off hides the layer. Solo hides all layers without Solo, but the Base stays.
+port base: The color below all layers. Without a wire, the ground without a layer is transparent and can look black.
+port layers: The extra colors. The first wire is the bottom layer. This input takes many wires.
+port layer_masks: One mask for each layer, in the same order. White shows the layer. A layer without a mask covers all of the ground. This input takes many wires.
+port fx.mask: Shows the layers only where the mask is white. In the black areas you see the Base.
+port color: The Base with all layers on it.
+when: Use it to add snow, sand, plants or rock to a color map. Use it to join two or more color nodes.
+not: Do not use it to color water. Water Tint makes deep water darker. Do not use it for heights. Layer Stack does that.
+similar color.water_tint: Puts only water on a color map, and uses the depth.
+similar compose.layer_stack: Does the same for heights.
+similar weather.pigment_transport: Mixes the colors along the water, without a mask.
+look: Plant colors cover the ground where plants grow. The rock keeps its rust-colored lines.
+<!-- /guide-page -->
+
 ## Photo Gradient
 
 <!-- example: color.photo_gradient -->
@@ -165,6 +234,26 @@ Tips:
 - Connect the height to Value.
 - Colors sets how many colors the node takes from the image.
 <!-- /guide-tips -->
+
+<!-- guide-page -->
+how: The node finds the main colors of a picture. It puts them in a row from dark to light. Low ground gets the dark colors and high ground gets the light colors. The place of a color in the picture does not matter.
+effect file: Selects the picture. A wire on Image is used instead of the file. With no picture, the ground goes from black to white and the node shows a notice.
+effect method: Clusters finds the colors that the picture uses most. Lightness steps takes the mean color of each step from dark to light. It mixes different colors with the same brightness. With many colors, the two look almost the same.
+effect count: With 2 the ground has one soft change from dark to light. A higher value shows more bands of different colors.
+effect seed: Only when Method is Clusters. Starts the search again and can find slightly different colors. Some values change almost nothing. A higher value is not better.
+effect range: Auto shows all colors on this terrain. World heights uses the height range of the world, so a low terrain shows mainly the dark colors. Manual uses Low and High.
+effect low: Only when Range is Manual. All ground below this value gets the darkest color. A higher value makes the dark area larger.
+effect high: Only when Range is Manual. A lower value brings the light colors farther down. A higher value makes most of the terrain dark.
+port value: The numbers that become colors. Usually this is the final height.
+port image: A color map as the picture. It is used instead of the file.
+port color: One color for each point.
+when: Use it when you have a photo with the colors that you want. A photo with a few clear colors works best.
+not: Do not use it to put the photo itself on the ground. The Color output of Import does that. Do not use it when each color needs its own height. Palette Map does that.
+similar color.palette_map: Uses colors that you select, and can read the slope.
+similar color.lookup_map: Uses a picture as a table for two values.
+look: The low ground has the dark plant colors. The high ground has the light ones.
+try count: 2
+<!-- /guide-page -->
 
 ## Water Tint
 
@@ -200,3 +289,28 @@ Tips:
 - Connect Water depth and Water type of Water Bodies to Water Depth and Water Type.
 - Use Clarity and Turbidity to make the water clear or muddy.
 <!-- /guide-tips -->
+
+<!-- guide-page -->
+how: The node looks at the depth of the water. In shallow water you still see the ground. Deep water shows only the color of the water. Dry ground does not change.
+effect river: The color of the rivers. Tropical is blue-green, Glacial milk is light gray-blue, Murky is green-brown and Peat brown is dark brown. In a far view, rivers are thin and you see only a small change.
+effect lake: The color of the lakes, with the same nine choices. Alpine is dark blue-green.
+effect sea: The color of the sea. Deep ocean is dark blue, Tropical is blue-green and Bright Lake is strong light blue. Night Sea shows more of the sea floor and then becomes almost black.
+effect water_type: Only when Water Type has no wire. All water then gets the color of this kind.
+effect clarity: A higher value lets you see the ground through deeper water. You see it at the shore and in rivers. Deep water changes little. Below 1 the change is very small.
+effect turbidity: A higher value makes all water brown, as after much rain. With 0 the water has a clean, dark color.
+effect shore: Makes the water light where it is less deep than this value. A higher value gives a wider light band along the shore. With 0 there is no band. The normal value is hard to see on a large map.
+effect foam: A higher value makes the shore band whiter. With 0 there is no band. It needs a Shore Band above 0.
+port color: The color map of the land.
+port water_depth: The depth of the water, in metres. Connect Water depth of Water Bodies. Do not connect Water surface.
+port water_type: Which kind of water is at each point. Connect Water type of Water Bodies. Without a wire, the sea, lakes and rivers all have the same color.
+port fx.mask: Colors only the water in the white areas of the mask. The other water keeps the ground color.
+port color: The color map with the water on it.
+when: Use it as the last color node, so that the water is on top of all ground colors.
+not: Do not use it when there is no water depth. Do not add it before Map Sheet, because the map draws its own water.
+similar color.color_layers: Puts any color on a mask, but does not know the depth.
+similar water.water_bodies: Makes the water and its depth. It gives no color.
+look: The sea is dark blue. Shallow water is lighter than deep water.
+try sea: tropical
+try turbidity: 0.5
+try shore: 20
+<!-- /guide-page -->

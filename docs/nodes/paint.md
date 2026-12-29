@@ -66,6 +66,23 @@ Tips:
 - Strokes stay sharp at each resolution.
 <!-- /guide-tips -->
 
+<!-- guide-page -->
+how: You paint an area on the ground with the Paint tool. The painted area becomes white. The node keeps your strokes, so they stay sharp in a large build.
+effect strokes: The strokes that you paint. More strokes add more white area, and Erase makes it black again. With no strokes the full mask is black.
+effect feather: A higher value makes the edge wider and softer. A narrow stroke then also becomes gray in its middle. 0 keeps the strokes as you painted them.
+effect invert: On makes the painted area black and all other ground white.
+effect bake_res: The size that the button Flatten strokes uses. The mask does not change until you use this button.
+port mask: White where you painted. Connect it to the Mask or Area input of another node.
+when: Use it when you want to select an exact place by hand. Use it to make erosion, color or plants work in one area only.
+not: Do not use it for areas that must follow the ground after a change. Band Select and Slope find these areas again.
+similar basic.band_select: Selects an area by height or slope. You do not paint.
+similar path.region_mask: Makes a mask from a closed line.
+similar paint.sketch_height: You paint heights, not a mask.
+look: Three painted strokes with a soft edge.
+try feather: 2000
+try invert: true
+<!-- /guide-page -->
+
 ## Sketch Height
 
 <!-- example: paint.sketch_height -->
@@ -97,3 +114,25 @@ Tips:
 - Connect a height to Height to draw on it.
 - Increase Naturalize to make the shapes look less drawn.
 <!-- /guide-tips -->
+
+<!-- guide-page -->
+how: You draw strokes with the Paint tool. Each stroke raises, cuts or levels the ground around it. Naturalize then adds ridges to the places that you changed.
+effect strokes: The strokes that you draw. Without strokes the ground does not change. Without a Height wire it is then flat.
+effect base: Only when Height has no wire. Moves the ground around the strokes up or down. The tops of Ridge strokes stay at the height that you drew.
+effect profile: Changes the shape across a stroke. Sharp gives narrow crests. Smooth gives wider, softer ridges. Round gives the broadest tops, and it moves the most ground.
+effect naturalize: A higher value adds stronger ridges and gullies to the strokes. With 0 the shapes stay smooth and look drawn. Ground without strokes does not change.
+effect detail_size: Only when Naturalize is more than 0. A low value gives many small, steep bumps. A high value gives a few large ones.
+effect seed: Only when Naturalize is more than 0. Gives another pattern of ridges on the same strokes. A higher value is not better.
+port height: The ground that you draw on. Without a wire you start from flat ground at Base height.
+port fx.mask: Shows the strokes only where the mask is white. In the black areas you get the Height input. It works only when Height has a wire.
+port height: The ground with your strokes.
+when: Use it when you want a ridge or a valley at one exact place. Use it to add one shape to a finished ground.
+not: Do not use it for the full terrain of a large map. Noise and Landform need less work. Do not use it to select an area. Paint Mask does that.
+similar landform.landform: Makes one large shape from settings, without drawing.
+similar path.profile_sweep: Makes a ridge or a cut along a path. You can move the path later.
+similar paint.paint_mask: You draw a mask, not a height.
+look: The ridges that you drew stand on the ground. Their sides have small ridges.
+try profile: round
+try naturalize: 1
+try detail_size: 150
+<!-- /guide-page -->

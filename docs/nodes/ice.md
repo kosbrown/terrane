@@ -97,6 +97,39 @@ Tips:
 - The Crevasses mask shows where the ice breaks open.
 <!-- /guide-tips -->
 
+<!-- guide-page -->
+how: Snow becomes ice above the Equilibrium line. The ice moves down the valleys and melts below the line. The node lets this go on for some hundred years and then shows the ice.
+effect ela: A lower value makes much more ice, and it fills the valleys. A higher value leaves small glaciers near the tops.
+effect balance_gradient: A higher value makes more ice above the line and melts more below it. A low value makes thin ice.
+effect max_accumulation: A higher value makes thicker ice on the high ground. A low value makes thin ice and leaves more rock free.
+effect years: More years make thicker ice that goes farther down. With 50 years you see only thin ice. More years also take more time.
+effect softness: A higher value makes the ice faster and thinner. A low value makes slow, thick ice that covers more ground.
+effect sliding: A higher value makes the ice faster and a little thinner. The change is small.
+effect crevasse_strain: Only the cracks change. A low value makes more cracks. A high value leaves only a few.
+effect crevasse_spacing: The distance between the cracks. You see cracks only when this value is larger than about 4 pixels. Use a higher value on a large world.
+effect crevasse_depth: A higher value makes deeper cracks in the ice. 0 leaves the ice smooth. The Crevasses mask does not change.
+effect seed: Moves the cracks to other places. The ice stays the same.
+effect mask_depth: Changes only the Ice mask. A higher value shows only the thick ice as white.
+effect sim_res: Changes the result much. A low value makes thick, wide ice. A higher value makes thinner ice in narrow valleys and takes more time. 0 uses the setting of the build.
+port height: Mountains with valleys.
+port accumulation: Where snow becomes ice. Dark areas make less ice.
+port masks: A mask set from an earlier node. The node adds its own masks to it.
+port height: The ground with the ice on it.
+port ice_depth: The thickness of the ice in metres.
+port ice: White where the ice is thick.
+port speed: The speed of the ice in metres for each year. It is highest on steep ground.
+port crevasses: White where the ice has cracks. It is black when the cracks are too small for the pixels.
+port masks: The mask set with the ice mask and the ice depth.
+when: Use it to put glaciers into high valleys. Use it after Ice Carve, because the ice then lies in valleys that fit. Use the Ice mask for the color.
+not: Do not use it for a thin white cover: Snow Cover does that. Do not use it when all ground is below the Equilibrium line, because then no ice grows.
+similar ice.ice_carve: Cuts the valleys, and leaves no ice.
+similar aeolian.snow_cover: Puts thin snow on the high ground.
+similar ice.pack_ice: Puts ice plates on water.
+look: Smooth ice fills the high valleys. The sharp tops stand above it.
+try ela: 500
+try years: 50
+<!-- /guide-page -->
+
 ## Ice Carve
 
 <!-- example: ice.ice_carve -->
@@ -180,6 +213,40 @@ Tips:
 - The result is the land after the ice is gone.
 <!-- /guide-tips -->
 
+<!-- guide-page -->
+how: Ice grows on the high ground and moves down the valleys. Where it moves, it cuts the rock. This happens in some rounds, and then the ice goes away.
+effect epochs: More rounds cut deeper valleys with steeper walls, and take more time. With 1 the ground changes much less.
+effect years: A longer time lets the ice go farther down, so more of the ground is cut. A short time cuts only the high ground.
+effect coverage: A higher value puts ice on more of the map, and more of the ground is cut. A low value cuts only near the highest tops.
+effect flow_depth: A higher value makes thicker ice that covers more ground and cuts wider areas. Thin ice cuts only small lines.
+effect downcutting: A higher value cuts deeper and makes steeper walls. A low value leaves the ground almost as it was.
+effect rock_hardness: A higher value makes hard rock, so the ice cuts less. A low value cuts more.
+effect widen: A higher value makes much wider valleys and cuts more of the ground. The change from 0 to 150 is small.
+effect moraine: 0 takes all cut rock away. A higher value leaves more of it as hills beside the ice and at the ends of the valleys.
+effect polish: Only when the view or the build is finer than Simulation resolution. A higher value makes the cut rock smoother. 0 keeps all small bumps.
+effect mask_depth: Changes only the masks. A low value makes more of Wear and Deposit white. A high value shows only the deepest cuts.
+effect sim_res: Changes the result much. A low value makes softer ground and puts ice on more of the map. A higher value makes thinner ice and takes more time. 0 uses the setting of the build.
+port height: Mountains with valleys.
+port hardness: White is hard rock. The ice cuts less there.
+port accumulation: Where snow becomes ice. Dark areas make less ice.
+port masks: A mask set from an earlier node. The node adds its own masks to it.
+port height: The ground after the ice is gone.
+port wear: White where the ice cut the rock.
+port flow_depth: The thickness of the ice in the last round, in metres.
+port coverage: White where ice was in the last round.
+port deposit: White where the ice left loose rock.
+port masks: The mask set with the ice, wear and deposit masks.
+when: Use it on high mountains, to make old glacier valleys. Put it after Hydraulic Erosion, because the ice needs valleys to follow.
+not: Do not use it for low hills or a desert. Do not use it when you want to see the ice: it leaves only the ground. Use Ice Flow for the ice.
+similar ice.ice_flow: Shows the ice, and does not cut the rock.
+similar erosion.hydraulic_erosion: Cuts narrow valleys with water.
+similar erosion.cut_deepen: Makes present valleys deeper.
+look: The high valleys are deeper and their walls are steeper. Low hills of loose rock lie beside them.
+try epochs: 1
+try downcutting: 120
+try widen: 600
+<!-- /guide-page -->
+
 ## Pack Ice
 
 <!-- example: ice.pack_ice -->
@@ -191,8 +258,8 @@ Tips:
 Covers open water with ice floes. Plates are small and dense near the shore and large out
 on deep water. Procedural and pointwise: it costs about the same at every resolution.
 
-- **Use sea level** (Water): on, floes float at the world's sea level. Off, at the water
-  level below.
+- **Use sea level** (Water): on, floes float at the world's sea level, and the node gives a
+  notice when no ground is below it. Off, at the water level below.
 - **Water level** (Water): height of the water surface the floes float on (shown when Use
   sea level is off).
 - **Coverage** (Floes): share of the plates that are there. 1 closes the pack.
@@ -232,6 +299,37 @@ Tips:
 - Turn on Use sea level to use the sea level of the world.
 - Land does not change.
 <!-- /guide-tips -->
+
+<!-- guide-page -->
+how: The node finds all ground that is below the water level. There it puts flat ice plates on the water. The depth of the water decides the size of each plate.
+effect use_sea_level: On uses the sea level of the world. Off uses the Water level of this node.
+effect water_level: Only when Use sea level is off. A higher value puts the ice higher, and more of the low ground gets ice.
+effect coverage: A higher value makes more plates. With 1 only the lines between the plates stay open. With 0.2 a few single plates float on the water.
+effect plate_size: A higher value makes larger plates in deep water. A low value makes many small plates.
+effect shore_size: The size of the plates in shallow water. You see it best near the shore. It also changes the pattern of all other plates.
+effect shore_depth: A higher value brings the small plates farther out into the sea. A low value leaves small plates only at the shore.
+effect gap: A higher value makes wider open lines between the plates. 0 closes them almost fully.
+effect freeboard: A higher value lifts the ice higher above the water and makes the ice thicker. The pattern stays the same.
+effect roughness: 0 makes all plates equally high and flat. A higher value makes plates of different height, with a small tilt.
+effect seed: Gives another pattern of plates. A higher value is not better.
+port height: Ground with a sea or a lake.
+port area: Where ice can be. Black areas stay open water.
+port masks: A mask set from an earlier node. The node adds its own masks to it.
+port fx.mask: Shows the ice in Height only where the mask is white. The Ice mask does not change. Use Area when the color must fit.
+port height: The same ground with the ice on the water. Between the plates you see the ground below the water.
+port ice: White on the ice plates. Use it for a white or blue color.
+port ice_depth: The thickness of the ice in metres. It is about 10 times the height above the water.
+port plate_id: Another number for each plate, from 0 to 1. Use it to give each plate its own gray or blue.
+port masks: The mask set with the ice mask and the ice depth.
+when: Use it for a cold sea or a frozen lake. Put it near the end, after Coastline Shaper and Snow Cover.
+not: Do not use it for ice on mountains: Ice Flow does that. It does nothing on a map without water. The plates are hard to see when they are smaller than a few pixels.
+similar ice.ice_flow: Makes glaciers on the land.
+similar aeolian.snow_cover: Puts snow on the land, not on the water.
+look: The sea is full of plates with thin dark lines between them. The land does not change.
+try coverage: 1
+try plate_size: 200
+try gap: 30
+<!-- /guide-page -->
 
 ## Speed
 

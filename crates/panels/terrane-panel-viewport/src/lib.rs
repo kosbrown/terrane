@@ -676,6 +676,7 @@ impl Panel for ViewportPanel {
         self.frame_first_terrain(slot.as_ref(), &f);
         self.bounds = slot.as_ref().and_then(|b| b.0.scene_bounds());
         self.handle_forwarded(cx.app, &f);
+        self.take_close_view(cx.app, &f);
         self.handle_preset_keys(ui, &response, cx.app, &f);
         self.navigate(ui, &response, cx, slot.as_ref(), &f);
         self.render_image(ui, cx, slot.as_mut(), &f);
@@ -786,9 +787,10 @@ impl ViewportPanel {
 
     /// Tell the preview whether to bring the paired colour (the Color layer is on and the
     /// display mode uses it) and which one ("Color from"); ask again when that changes what is
-    /// shown. The height comes from the cache.
+    /// shown. The height comes from the cache. A height that the tour shows plain has no color.
     fn want_color(&mut self, app: &mut AppState) {
-        let on = self.view.layer_shown(ViewLayer::Color);
+        let plain = app.viewed.is_some() && app.ui.plain_height == app.viewed;
+        let on = self.view.layer_shown(ViewLayer::Color) && !plain;
         let mut again = app.bridge.set_color_wanted(on, &app.doc);
         again |= app
             .bridge
@@ -819,6 +821,21 @@ impl ViewportPanel {
             self.ctrl.camera = c;
             self.ctrl.framed = true;
             self.ctrl.unsaved = true;
+        }
+    }
+
+    /// Go to the place near the ground that the tour asks for ("Go closer"), with the direction
+    /// of the view as it is. The request waits for the first terrain, which frames the view.
+    fn take_close_view(&mut self, app: &mut AppState, f: &FrameInfo) {
+        if !self.ctrl.framed || self.view.globe_shown() {
+            return;
+        }
+        if let Some(c) = app.ui.view_close.take() {
+            let half = c.height * 0.5;
+            let corner = |s: f64| [c.at[0] + s * half, c.at[1] + s * half, c.at[2]];
+            let mut to = self.ctrl.target();
+            to.frame(Bounds::new(corner(-1.0), corner(1.0)), f.aspect);
+            self.ctrl.go_to(to, f.now, f.dur);
         }
     }
 
@@ -1305,6 +1322,7 @@ mod tests {
     use std::rc::Rc;
     use terrane_app_core::core::AppCore;
     use terrane_app_core::ctx::{GpuHandles, HostInfo};
+    use terrane_app_core::guide::tour::Closer;
     use terrane_core::graph::NodeDoc;
 
     /// A backend with a fixed terrain box that records the frames it was asked for.
@@ -2321,6 +2339,49 @@ mod tests {
             chip.value.as_deref(),
             Some("Shape, Color, Light, Points and curves")
         );
+    }
+
+    /// "Go closer" of the tour: the view goes to the place and keeps its direction.
+    #[test]
+    fn the_view_goes_near_the_ground_when_the_tour_asks() {
+        let ctx = Context::default();
+        let b = Bounds::new([0.0, 0.0, 0.0], [16384.0, 16384.0, 2000.0]);
+        let (mut core, _) = core_with(Some(b));
+        core.set_virtual_clock(Some(0.0));
+        run(&ctx, &mut core, vec![]);
+        run(&ctx, &mut core, vec![]);
+        let far = probe(&mut core)["camera"].clone();
+        core.app_mut().ui.view_close = Some(Closer {
+            at: [4000.0, 9000.0, 700.0],
+            height: 900.0,
+        });
+        run(&ctx, &mut core, vec![]);
+        core.set_virtual_clock(Some(5.0));
+        run(&ctx, &mut core, vec![]);
+        let near = probe(&mut core)["camera"].clone();
+        assert!(core.app().ui.view_close.is_none(), "asked once");
+        for (i, v) in [4000.0, 9000.0, 700.0].into_iter().enumerate() {
+            let at = near["pivot"][i].as_f64().unwrap();
+            assert!((at - v).abs() < 1.0, "{near}");
+        }
+        assert_eq!(near["azimuth"], far["azimuth"], "{near}");
+        assert_eq!(near["elevation"], far["elevation"], "{near}");
+    }
+
+    /// The tour shows a height without the color of another node; another output has its color.
+    #[test]
+    fn a_plain_height_does_not_ask_for_a_color() {
+        let ctx = Context::default();
+        let (mut core, _) = core_with(None);
+        let port = |n: u64| Some(PortRef::new(NodeId(n), "height"));
+        core.app_mut().viewed = port(1);
+        core.app_mut().ui.plain_height = port(1);
+        run(&ctx, &mut core, vec![]);
+        assert!(!core.app().bridge.color_wanted());
+        assert_eq!(layer_probe(&mut core, ViewLayer::Color), true, "stays on");
+        core.app_mut().viewed = port(2);
+        run(&ctx, &mut core, vec![]);
+        assert!(core.app().bridge.color_wanted());
     }
 
     #[test]

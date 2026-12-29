@@ -80,7 +80,7 @@ impl Node for MaskCollector {
 }
 
 static SPLIT_PARAMS: &[ParamSpec] = &[ParamSpec::new("key", "Key", ParamKind::Text)
-    .help("An extra key to take out of the set, for example user.species.oak.")];
+    .help("The key to take out of the set: a standard key, or user. and a name, for example user.species.oak.")];
 
 macro_rules! outs {
     ($($id:literal, $label:literal, $kind:ident;)*) => {

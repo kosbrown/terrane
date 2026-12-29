@@ -66,7 +66,8 @@ Per layer:
 - **Name**: only a label.
 - **Visible**: off skips the layer. **Solo**: when any layer is solo, only solo layers are used.
 - **Blend mode**: **Add** raises, **Subtract** cuts, **Max** keeps the higher, **Min** the lower,
-  **Replace** puts the layer on top, **Multiply** scales the height below by the layer value.
+  **Replace** puts the layer on top, **Multiply** scales the height below by the layer value
+  (it uses the metres of the layer as a factor, so use a very small Z scale).
   **Smooth max** and **Smooth min** round the seam over **Smoothness** metres.
 - **Opacity**: how much of the layer is used.
 - **Transform**, **Edge**: where the layer and its mask go (see above). The mask moves with its
@@ -91,8 +92,32 @@ Tips:
 - Connect one wire to Layers for each layer, from the bottom layer up.
 - Use Layer Stack to combine many inputs, and Field Math for exactly two.
 - Connect a mask for each layer to Layer masks to limit where it is used.
-- Use the Coverage outputs to color each layer.
+- Use the Coverage outputs to color each layer that has a mask.
 <!-- /guide-tips -->
+
+<!-- guide-page -->
+how: The node starts with the ground from Base. Then it puts the layers on it, one after the other. The first layer is the lowest. The Blend mode of each layer tells how it meets the ground below.
+effect layers: The list has one entry for each wire. Blend mode: Add raises the ground and Subtract cuts it. Max keeps the higher surface, Min keeps the lower. Replace shows only this layer. Smooth max and Smooth min give a round seam. A higher Smoothness makes this seam wider. Multiply uses the metres of the layer as a factor, so use a very small Z scale with it. Opacity: a low value makes the layer weak. Z scale: 0.5 makes the layer half as high. Z offset moves the layer up or down. Transform moves, turns and scales the layer. Visible off hides the layer. Solo shows only this layer on the Base. Edge sets what you see where a moved layer ends: Mirror and Wrap repeat it, Cut stops it at a sharp line. Name changes nothing in the ground.
+effect filter: You see it only on layers that you moved, turned or scaled. Nearest gives small steps on steep edges. Bilinear is a little softer than Bicubic.
+port base: The ground below all layers. Without a wire it is 0 m.
+port layers: One wire for each layer. The first wire is the bottom layer. This input takes many wires.
+port layer_masks: One mask for each layer, in the same order. The layer shows only where its mask is white. This input takes many wires.
+port height: All layers together.
+port coverage_0: The strength of layer 1: its Opacity, its mask and its Cut edge. Without a mask it is white everywhere, also where the layer is below the ground.
+port coverage_1: The strength of layer 2, as for Coverage 1. It is black when there is no layer 2.
+port coverage_2: The strength of layer 3. It is black when there is no layer 3.
+port coverage_3: The strength of layer 4. It is black when there is no layer 4.
+port coverage_4: The strength of layer 5. It is black when there is no layer 5.
+port coverage_5: The strength of layer 6. It is black when there is no layer 6.
+port coverage_6: The strength of layer 7. It is black when there is no layer 7.
+port coverage_7: The strength of layer 8. It is black when there is no layer 8.
+when: Use it when you have three or more grounds to put together. Use it when each layer needs its own place, mask or height scale.
+not: Do not use it for only two grounds with one simple step. Field Math does that. Do not use it for colors. Color Layers does that.
+similar basic.field_math: Interchangeable for two inputs with Add, Subtract, Max or Min.
+similar basic.mask_blend: Changes from one ground to another with one mask.
+similar compose.gradient_blend: Joins two grounds and hides the height step between them.
+look: Each layer adds its shape. Where two layers meet, you see the seam of its Blend mode.
+<!-- /guide-page -->
 
 ## Placement
 
@@ -117,6 +142,31 @@ Tips:
 - Connect all the fields that must move together, so that they stay aligned.
 - Z scale and Z offset change only heights.
 <!-- /guide-tips -->
+
+<!-- guide-page -->
+how: The node changes the size of the input, turns it and then moves it. The centre of the world is the centre of the turn. All inputs move together.
+effect transform: Moves the picture, turns it and changes its size. A scale below 1 makes the shape smaller and its sides steeper. The heights stay the same.
+effect z_scale: Multiplies the heights. 2 makes the ground two times as high and steeper. 0 makes it flat. A negative value turns it upside down. It does not change masks.
+effect z_offset: Lifts the ground by this value. A negative value lowers it. The shape stays the same. It does not change masks.
+effect edge: Decides what shows where the moved picture has no data. Extend continues the input. Clamp pulls the edge out into long lines. Mirror and Wrap repeat the world, and Wrap can show a seam. Cut leaves the area at 0.
+effect filter: Decides how smooth the moved picture is. Nearest shows small steps. Bilinear and Bicubic are smooth, and they look almost the same.
+port height: The ground to move.
+port mask: A mask to move with the ground.
+port scalar: A map of numbers to move with the ground.
+port color: A color map to move with the ground.
+port height: The moved ground. Z scale and Z offset change only this output.
+port mask: The moved mask.
+port scalar: The moved numbers.
+port color: The moved color map.
+when: Use it to put a mountain in another place or to turn it. Connect the ground and its mask together, so that they stay in line.
+not: Do not use it for a Landform only. Landform has its own position settings. Do not use Cut when the ground at the edge is high, because you see a wall.
+similar compose.layer_stack: Moves each layer and also combines the layers.
+similar basic.remap: Changes only the heights.
+look: The ground is turned by 30 degrees and moved to the side.
+try z_scale: 2
+try z_offset: 300
+try edge: cut
+<!-- /guide-page -->
 
 ## Detail Transfer
 
@@ -166,6 +216,26 @@ Tips:
 - Detail scale sets the largest size of detail that moves.
 <!-- /guide-tips -->
 
+<!-- guide-page -->
+how: The node takes the small bumps from Source and leaves its large shapes. Then it puts the bumps on Target. The large shapes and the mean height of Target stay.
+effect scale: A low value moves only small bumps. A high value also moves larger ridges.
+effect mode: Add puts the new detail on the detail that Target has. Replace first makes Target smooth, so you see only the new detail. On a smooth Target the difference is small.
+effect gain: A higher value makes the new detail stronger and steeper. With 0 you get Target without change. A negative value turns the detail upside down: ridges become valleys.
+effect match_amplitude: With 1 the new detail is as strong as the detail that Target had. On a smooth Target it then almost goes away. With 0 it keeps its own strength.
+effect slope_adapt: A higher value puts more detail on steep ground and less on flat ground. High values make some slopes very rough. With 0 the detail is the same everywhere.
+port target: The terrain that keeps its large shapes.
+port source: The terrain that gives the small detail. Its large shapes and its height are not important.
+port height: Target with the detail of Source.
+when: Use it to put the rock detail of a real height picture on a landform. Use it when a large shape looks too smooth.
+not: Do not use it to add a full mountain. Layer Stack or Field Math does that. Do not use it when you have no source. Fine Detail makes detail without one.
+similar surface.fine_detail: Makes new small detail. It needs no second terrain.
+similar basic.field_math: Add also brings the large shapes and the height of the second input.
+similar basic.frequency_bands: Makes the detail of the same terrain stronger or weaker.
+look: The large shape stays, and its slopes get the small ridges of the source.
+try gain: 2
+try scale: 1000
+<!-- /guide-page -->
+
 ## Point Stamp
 
 <!-- example: compose.point_stamp -->
@@ -202,7 +272,8 @@ Parameters:
   stamps meet in a crease. **Add** sums the stamps, so overlapping hills grow together smoothly;
   they are added in a fixed order (by a hash of the stamp centre), so the order of the points
   does not matter here either.
-- **Radius**: radius of a stamp of scale 1, in metres.
+- **Radius**: radius of a stamp of scale 1, in metres. The size of each point multiplies Radius and
+  Height. Points from Plant Cover have sizes in metres, so use very small values with them.
 - **Height**: top of a hill, or the depth from the rim crest to the floor of a crater, for scale
   1 (not shown for Input). Negative values turn the shape upside down (a crater becomes a
   ring-walled mound, a cone a pit).
@@ -234,6 +305,33 @@ Tips:
 - With no points and no curve, the node puts the stamps evenly.
 - Connect a height to Shape to stamp your own shape.
 <!-- /guide-tips -->
+
+<!-- guide-page -->
+how: The node puts the same shape on the ground at many points. The points come from Points or from Path. Without these wires the node makes its own points.
+effect shape: Crater makes a round hole with a high rim. Cone, Dome and Island make hills. Island has the flattest foot. Input uses the shape from the Shape input. Without that wire, Input makes no stamps.
+effect blend: Decides the height where stamps overlap. Max keeps the highest and deepest parts, so you see a sharp line between two stamps. Add puts the stamps on top of each other. Stamps that do not touch look the same.
+effect radius: A higher value makes each stamp wider and its sides gentler. Large stamps overlap when Radius is near Spacing.
+effect height: Only when Shape is not Input. A higher value makes higher hills or deeper craters. A negative value makes hollows from hills and hills from craters.
+effect spacing: A higher value gives fewer stamps with more space between them. It works for the node's own points and for Path. It changes nothing when only Points has a wire.
+effect size_variation: A higher value makes many stamps smaller. 0 gives all stamps the full size. It changes nothing when only Points has a wire.
+effect seed: Another value puts the stamps in other places and gives them other sizes. With Path only the sizes change. It changes nothing when only Points has a wire.
+effect source: Only when Shape is Input. Selects the part of the Shape input that the node copies. When this part is empty, the stamps are also empty.
+port height: The ground below the stamps. Without a wire the ground is at 0 m.
+port points: Puts one stamp on each point. The size of the point multiplies Radius and Height. For points with a size in metres, use a very small Radius and Height.
+port path: Puts a stamp along the line at each Spacing.
+port shape: The height to copy. The node uses it only when Shape is Input. The copy is round, so the height must be 0 at the edge of the circle.
+port fx.mask: The stamps show only where the mask is white.
+port height: The ground with the stamps.
+when: Use it for a field of craters, small hills or islands. Use it with Path for a chain of hills.
+not: Do not use it for one large mountain. Landform is better. Do not use it for rocks and stones.
+similar life.rock_scatter: Puts rocks on the ground.
+similar compose.placement: Moves one shape to one place.
+similar rock.rock_masses: Puts large rocks with flat sides on the ground.
+look: Round craters with a high rim, at least 4 km apart.
+try shape: dome
+try spacing: 2000
+try radius: 2000
+<!-- /guide-page -->
 
 ## Seamless Tile
 
@@ -267,7 +365,7 @@ edge continues exactly into the result at the left edge, and the middle is uncha
   Wider bands hide the join better but change more of the field.
 - **Feather (%)** (Best cut only): half the width of the soft join across the cut, in per cent
   of the border width.
-- **Simulation resolution**: grid on which the cut is found (0: the project setting).
+- **Simulation resolution**: grid on which the cut is found (0: the build setting).
 
 The outer 5 % of every band uses the moved field alone, so the pixels at an edge carry nothing
 of the unmoved field, whose values jump across the edge. The output depends only on the world
@@ -287,6 +385,29 @@ Tips:
 - Use Best cut when the cross-fade looks soft.
 <!-- /guide-tips -->
 
+<!-- guide-page -->
+how: The node replaces the ground near each edge with a moved copy of the same ground. After that, the left edge fits the right edge and the top edge fits the bottom edge. The middle stays the same.
+effect mode: Cross-fade mixes the two grounds, so the border looks softer. Best cut joins them along a line where they are almost the same. It keeps the sharp ridges near the border.
+effect border: A higher value changes more of the ground and hides the join better. A low value keeps more ground, but the slopes in the border become steep.
+effect feather: Only when Mode is Best cut. A higher value makes the join soft. A low value shows the line as a thin steep step.
+effect sim_res: The size of the grid that finds the line of Best cut. Another value can move the line. With Cross-fade you see almost no change. 0 uses the setting of the build.
+port height: The ground that must repeat.
+port mask: A mask that must repeat. It gets the same join as the ground.
+port scalar: A map of numbers that must repeat.
+port color: A color map that must repeat. It gets the same join as the ground.
+port height: The ground that repeats without a seam.
+port mask: The mask that repeats without a seam.
+port scalar: The numbers that repeat without a seam.
+port color: The color map that repeats without a seam.
+when: Use it for a game tile or for a texture that repeats. Put it at the end, after the erosion.
+not: Do not use it for one island or one mountain, because it copies the middle to the edges. Do not put it before nodes that change the edges.
+similar form3d.pattern: Makes a pattern, such as bricks, that already repeats.
+look: Parts of the ground from the middle now show near the edges.
+try mode: cross_fade
+try border: 40
+try feather: 2
+<!-- /guide-page -->
+
 ## Gradient Blend
 
 <!-- example: compose.gradient_blend -->
@@ -302,7 +423,7 @@ and with the same slope. A plain Mask Blend of two terrains of different height 
 the mask edge; Gradient Blend leaves none. Use it to set a mountain from one terrain into the
 valleys of another, or to join two scans.
 
-- **Simulation resolution**: grid on which the slopes are joined (0: the project setting).
+- **Simulation resolution**: grid on which the slopes are joined (0: the build setting).
 
 How it works. Poisson image editing (Perez, Gangnet and Blake 2003, "Poisson Image Editing",
 SIGGRAPH): the result is the surface whose slopes come closest to the slopes of A where the mask
@@ -326,6 +447,21 @@ Tips:
 - Use a soft mask, for example the Mask output of Landform.
 - Use it in place of Mask Blend when you see a step at the edge of the mask.
 <!-- /guide-tips -->
+
+<!-- guide-page -->
+how: The node keeps A where the mask is black. It uses the slopes of B where the mask is white. Then it moves B up or down until B meets A at the edge.
+effect sim_res: The size of the grid that joins the slopes. A low value is less exact near the mask edge. The change is small. 0 uses the setting of the build.
+port a: The ground to keep.
+port b: The ground to put in. Its shape stays, but its height can change by hundreds of metres.
+port mask: B goes where the mask is white.
+port height: The joined ground, without a wall at the edge of the mask.
+when: Use it to put a mountain into other ground. Use it in place of Mask Blend when you see a wall at the edge.
+not: Do not use it when B must keep its exact heights. Do not use it for two heights that already meet. Mask Blend is faster.
+similar basic.mask_blend: Keeps the exact heights of B, but a hard mask edge can make a wall.
+similar compose.layer_stack: Puts many heights together and can move each one.
+look: Compare it with Mask Blend. The join has no step, and the parts from B have another height.
+try sim_res: 16
+<!-- /guide-page -->
 
 ## Cliff Boost
 
@@ -364,4 +500,22 @@ Tips:
 - Slope threshold sets which slopes become steeper.
 - Gentle ground keeps its shape.
 <!-- /guide-tips -->
+
+<!-- guide-page -->
+how: The node finds the slopes that are steeper than the threshold. It makes them steeper by the gain. Then it makes new ground from all slopes and keeps the mean height.
+effect threshold: A lower value makes more slopes steeper, so the height differences grow. A value above the steepest slope changes nothing.
+effect gain: A higher value makes the cliffs steeper, the tops higher and the low ground lower. 1 changes nothing. A value below 1 makes the steep slopes gentler.
+effect softness: A higher value also makes the slopes a little below the threshold steeper. The change then starts more softly. 0 changes only the slopes above the threshold.
+effect sim_res: The size of the grid that finds the slopes. A higher value also finds narrow cliffs. A very low value misses them, so almost nothing changes. 0 uses the setting of the build.
+port height: The ground with slopes that must become cliffs.
+port fx.mask: You see the change only where the mask is white.
+port height: The ground with steeper cliffs.
+when: Use it before the erosion to make strong cliffs from normal slopes. Use a gain below 1 to make steep ground gentler.
+not: Do not use it on flat ground, because no slope is steep enough. Do not use a high gain when the tops must keep their height.
+similar surface.rock_layers: Cuts cliffs in layers at many heights and keeps the average height.
+similar compose.placement: Z scale makes all slopes steeper, not only the steep ones.
+look: The steep sides become steeper and the tops become higher. The gentle ground keeps its shape.
+try gain: 4
+try threshold: 10
+<!-- /guide-page -->
 

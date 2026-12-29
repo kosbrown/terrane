@@ -220,9 +220,9 @@ the graph shows. Each body sentence has at most 20 words.
     T `{"node_type": "water.water_bodies", "port": "out:height"}`; L "Height, on the right side of the Water Bodies node."
     D `edge_added water.water_bodies:height -> basic.output:height`; B "Do it for me" (`add_to`).
 20. `color-output`, "Mark the color for the build".
-    Body: "Drag from Color of Water Tint to an empty place." / "Type Output and press Enter." / "In the inspector, set Write to Color."
+    Body: "Drag from Color of Water Tint to an empty place." / "Type Output and press Enter." / "In the inspector, set Write to Color." / "Set Name to color."
     T `{"node_type": "color.water_tint", "port": "out:color"}`; L "Color, on the right side of the Water Tint node."
-    D `all [edge_added color.water_tint:color -> basic.output:color, param_is basic.output port "color"]`.
+    D `all [edge_added color.water_tint:color -> basic.output:color, param_is basic.output port "color", param_is basic.output name "color"]`.
 21. `view-output`, "View the result".
     Body: "Double-click the Output node with the height." / "The view shows the height with the color of the other Output."
     T `{"node_type": "basic.output"}`; L "An Output node, at the right end of the graph."; D `node_viewed basic.output`.
@@ -358,6 +358,11 @@ The first line stays when hints are off (it is what the tooltip says today, in f
 > or fewer groups and chips. Each node type has a next step (the defaults of the chains table).
 > Dotted wires show the "Connect" suggestions. While a lesson runs, only "Add next:" shows, as
 > written below.
+>
+> The first line of the area can be "Missing: <inputs>." with a button that adds the missing
+> nodes (`canvas/missing.rs`). It belongs to Settings > Appearance > Add missing nodes, not to
+> the hints, and it is the last thing that the area leaves out. While the graph has no Output,
+> the last "Add next" chip is Output.
 
 When hints are on, one node is selected, its first output has no wire, and the chains table has
 entries for that output, a row of chips is drawn under its card: "Add next:" then up to 3 chips

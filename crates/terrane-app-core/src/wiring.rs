@@ -22,7 +22,8 @@
 //! - [`Wiring::sources_for`]: every output that can feed an input, best first. This is the list
 //!   for a suggestion ("connect from ...").
 //! - [`Wiring::extra_wires`]: the wires for the other inputs of a new node. Only inputs with one
-//!   clear source get a wire. [`complete`] does the same from a graph and a planned patch.
+//!   clear source get a wire. [`complete`] does the same from a graph and a planned patch, and
+//!   adds the missing nodes when the user's setting says so ([`AddRules`]).
 //! - [`start_values`]: what an added Output writes, from its first wire.
 //! - [`missing_inputs`] and [`message`]: what is still open, and the text for the user.
 //! - [`Wiring::suggestions`]: what the user can do next with a selected node, and
@@ -47,17 +48,20 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use terrane_core::data::{Connect, PortKind};
 use terrane_core::graph::{Edge, GraphDoc, GraphOp, GraphPatch, NodeDoc, NodeId, PortRef, links};
 use terrane_core::params::ParamValue;
+use terrane_core::region::DRect;
 use terrane_core::registry::Registry;
 use terrane_core::spec::framework::FX_MASK;
 use terrane_core::spec::{InputSpec, NodeSpec, OutputSpec};
 
 use crate::guide::chains::Chains;
 use crate::import::OUTPUT_TYPE;
+use crate::state::AppState;
+use crate::state::prefs::MissingNodes;
 
 mod missing;
 mod suggest;
 
-pub use missing::{MissingPlan, card_height, missing_message, place_missing};
+pub use missing::{MissingPlan, card_height, missing_message, place_missing, placed_nodes};
 pub use suggest::{Group, GroupKind, MAX_SUGGESTIONS, Step, Suggestion};
 
 /// How well an output fits an input, best first (see the module text).
@@ -580,24 +584,116 @@ impl<'a> Wiring<'a> {
     }
 }
 
-/// [`Wiring::extra_wires`] for a node that `patch` adds to `graph`, with the message for the
-/// user: `None` for the message when there is nothing to say. Call it with the patch that adds
-/// the node and its first wire, and put the new wires into the same undo step.
+/// What an add does about the other inputs of the new node ([`complete`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AddRules {
+    /// Settings > Appearance > Add missing nodes.
+    pub mode: MissingNodes,
+    /// The line under the card of the new node will say which inputs are open, so the message
+    /// does not say it again.
+    pub line: bool,
+    /// The world, for the first path of an added node.
+    pub world: DRect,
+}
+
+impl AddRules {
+    /// Only the wires with one clear source, and a message with each open input.
+    pub fn wires_only(world: DRect) -> Self {
+        Self {
+            mode: MissingNodes::Never,
+            line: false,
+            world,
+        }
+    }
+
+    /// The rules of the user's settings, for a node that is added in `state`.
+    pub fn of(state: &AppState) -> Self {
+        let mode = state.prefs.ui.add_missing;
+        Self {
+            mode,
+            line: mode != MissingNodes::Never && state.ui.canvas_drawn("editor"),
+            world: state.doc.project.world.rect,
+        }
+    }
+
+    /// Where the inputs of a new node start to look from: `start`, or nothing for a loose node
+    /// (`None`), which stays as it is. With Always the first node of an empty graph gets its
+    /// missing nodes too: there is nothing else that it could be meant for.
+    pub fn start(&self, graph: &GraphDoc, start: Option<Vec<NodeId>>) -> Option<Vec<NodeId>> {
+        let first = self.mode == MissingNodes::Always && graph.nodes.is_empty();
+        start.or_else(|| first.then(Vec::new))
+    }
+}
+
+/// What [`complete`] adds to the step that adds a node.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Completion {
+    /// The missing nodes at their places (only with [`MissingNodes::Always`]).
+    pub nodes: Vec<(NodeId, NodeDoc)>,
+    /// The wires, in the order to make them, after the nodes are there.
+    pub wires: Vec<Edge>,
+    /// What to tell the user; `None` when there is nothing to say.
+    pub message: Option<String>,
+}
+
+impl Completion {
+    /// The operations for the undo step of the add.
+    pub fn ops(&self) -> impl Iterator<Item = GraphOp> + '_ {
+        let nodes = self.nodes.iter().map(|(id, node)| GraphOp::AddNode {
+            id: *id,
+            node: node.clone(),
+        });
+        nodes.chain(self.wires.iter().cloned().map(GraphOp::Connect))
+    }
+
+    /// The ids of [`Completion::nodes`].
+    pub fn added(&self) -> Vec<NodeId> {
+        self.nodes.iter().map(|(id, _)| *id).collect()
+    }
+}
+
+/// The name of the undo step that adds a node of this label together with `more` missing nodes.
+pub fn add_label(label: &str, more: &[NodeId]) -> String {
+    if more.is_empty() {
+        format!("Add {label}")
+    } else {
+        format!("Add {label} and missing nodes")
+    }
+}
+
+/// The other wires for a node that `patch` adds to `graph`, and with [`MissingNodes::Always`]
+/// the nodes that it needs. Call it with the patch that adds the node and its first wire, and
+/// put the result into the same undo step.
 pub fn complete(
     graph: &GraphDoc,
     registry: &Registry,
     patch: &GraphPatch,
     node: NodeId,
     start: &[NodeId],
-) -> (Vec<Edge>, Option<String>) {
+    rules: &AddRules,
+) -> Completion {
     let mut after = graph.clone();
     if patch.apply(&mut after).is_err() {
-        return (Vec::new(), None);
+        return Completion::default();
     }
-    let wires = Wiring::new(&after, registry).extra_wires(node, start);
-    after.edges.extend(wires.iter().cloned());
-    let text = message(&after, registry, node);
-    (wires, text)
+    let wiring = Wiring::new(&after, registry);
+    let plan = match rules.mode {
+        MissingNodes::Always => wiring.missing_plan(node, start, rules.world),
+        MissingNodes::Ask | MissingNodes::Never => None,
+    };
+    // the plan has the wires with one clear source too
+    let plan = plan.unwrap_or_else(|| MissingPlan {
+        wires: wiring.extra_wires(node, start),
+        ..MissingPlan::default()
+    });
+    let nodes = placed_nodes(&after, registry, node, &plan);
+    after.nodes.extend(nodes.iter().cloned());
+    after.edges.extend(plan.wires.iter().cloned());
+    Completion {
+        message: missing_message(&after, registry, node, &plan, rules.line),
+        nodes,
+        wires: plan.wires,
+    }
 }
 
 /// The patch that adds `node` with its first wire, for [`complete`].
@@ -655,8 +751,9 @@ fn has_wire(graph: &GraphDoc, node: NodeId, port: &str) -> bool {
 
 /// What the user reads after an add: "Connected: Value, Flow.", and "Not connected: B." when a
 /// required input has no source. `None` when one input at most has a wire and no required input
-/// is open: the user sees that wire.
-pub fn message(graph: &GraphDoc, registry: &Registry, node: NodeId) -> Option<String> {
+/// is open: the user sees that wire. With `line` the line under the card names the open inputs,
+/// so the message leaves them out.
+pub fn message(graph: &GraphDoc, registry: &Registry, node: NodeId, line: bool) -> Option<String> {
     let spec = graph
         .nodes
         .get(&node)
@@ -668,7 +765,10 @@ pub fn message(graph: &GraphDoc, registry: &Registry, node: NodeId) -> Option<St
     if spec.maskable && has_wire(graph, node, FX_MASK) {
         wired.push("Mask");
     }
-    let missing = missing_inputs(graph, registry, node);
+    let missing = match line {
+        true => Vec::new(),
+        false => missing_inputs(graph, registry, node),
+    };
     if wired.len() < 2 && missing.is_empty() {
         return None;
     }

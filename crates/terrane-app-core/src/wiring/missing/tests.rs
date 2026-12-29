@@ -442,7 +442,12 @@ fn receive_needs_a_send_and_not_a_wire() {
         &[],
     );
     let w = Wiring::new(&s.g, &s.reg);
-    let missing = |t: &str| (w.needs(s.id(t)).len(), w.missing_content(s.id(t)));
+    let missing = |t: &str| {
+        (
+            w.needs(s.id(t)).len(),
+            w.missing_content(s.id(t)).map(|c| c.label.as_str()),
+        )
+    };
     assert_eq!(missing("basic.receive"), (0, Some("Channel")));
     assert_eq!(missing("import.import"), (0, Some("File")));
     assert_eq!(missing(PATH), (0, Some("Path")));

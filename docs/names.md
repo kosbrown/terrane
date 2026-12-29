@@ -390,6 +390,8 @@ The user decided to keep the six approved labels that another free terrain tool 
 | Hydraulic Erosion droplet options (new) | Droplet flow (parameter) with Independent, Discharge and momentum (its options); River rounds (parameter) | HL23, M5 | approved |
 | Live link to Blender (new) | Live link to Blender... (File menu item, action id `file.live_link`); Live link to Blender (its window; panel id and probe `live_link`); Watched folder, Local socket, Status (section headers); Export to a folder, Serve a local socket (switches); Folder (row; Choose folder... is reused) and the browser title "Live link: choose a folder"; Socket (row) with Unix socket, 127.0.0.1; Copy token (button); status lines "Update <n> sent: <w> x <h> pixels with colour, in <t> ms.", "Waiting for a height in the 3D view.", "The 3D view does not show a height, so nothing is sent.", "Listening on <address>. <n> clients."; prefs key `live_link`; files `terrane-live.json`, `terrane-live-<n>.height.f32`, `terrane-live-<n>.color.png` (watched folder, default `$XDG_DATA_HOME/terrane/live-link`), `live-link.json` (connection file in the config folder), `live-link.sock`; hello line `TERRANE-LIVE/1 <token>`, frame mark `TLF1`; thread names `terrane-live-link`, `terrane-live-accept`; Blender add-on Terrane Live Link (`tools/blender-addon/terrane_live_link`) with its sidebar tab Terrane, settings Source (Watched folder, Local socket), Folder, Connection file, Scale, Max vertices per side, buttons Connect, Disconnect, the object and material Terrane Terrain and the image Terrane Color | HL31, M5 | approved |
 | Guide 2 node guide (new) | Node guide (window, Help menu item and its help "What each node does and how to connect it.", was "Node reference"; action ids `help.node_reference` and `graph.help` and pane `node_reference` unchanged); "Find in the node guide" (its search field); page headings What it does, Inputs, Outputs, Main settings, All settings (a disclosure), In a chain, Tips; lines "Comes after:", "Goes before:", "No common chain."; port words "required", "optional", "one wire", "many wires", "Takes Height and Mask wires too."; kind sentences "Heights in metres.", "A value from 0 to 1 at each point. White is 1, black is 0.", "One number at each point.", "A direction at each point.", "A color at each point.", "Lines and curves, such as roads and rivers.", "Single points, such as trees and rocks.", "Many named masks in one wire."; chain links "<node>: <output> to <input>"; Open example (button; hover text "Open a small project that uses this node."); "Node guide for <node>" (icon button "?" in the inspector Node tab header and in the help card of the Nodes tab); action argument `type_id` of `help.node_reference`; probe key `example` of `/panels/help`; docs markers `<!-- guide-tips -->`, `<!-- /guide-tips -->` and their heading "Tips:" in `docs/nodes/*.md` | Guide 2 (node guide) | approved |
+| Tour of all nodes (new) | Tour of all nodes (row of the Tutorials window; "See every node in one graph.", "Start at any chapter.", "<n> of <m> nodes seen", Find a node); its 13 chapter names (`assets/tour/all-nodes.tour.json`); card buttons Before, After, Go closer, Skip chapter, Open full page; action id `help.tour` (argument `type_id`), probe `/panels/tutorial/tour`, prefs key `tour` | plan 1.1.3 part 6 | approved |
+| Node page (new) | In this graph, Look for, How it works, Inputs and outputs, When to use it, When not to use it, Similar nodes (headings); Try <value>, Use default, Show in the tour (buttons); "Only when <condition>.", "Not described yet." | plan 1.1.3 part 6 | approved |
 | Globe view (new) | Globe (View menu item, viewport toolbar button, View tab section and switch); action id `view.globe`, shortcut Alt+G, palette text "Wrap the terrain onto a globe."; Relief (View tab slider; Auto is reused); hint "Best with a 2:1 planet map"; disabled and toast texts "Globe: not in the Flat 2D display mode.", "<Tool>: not in the Globe view.", "Relief: set by Auto."; caption "Not in the Globe view." (under Shadows); gesture hints "Drag to turn the globe · Scroll to zoom · Double-click to go to a point"; camera caption "Camera: globe, longitude 30° E, latitude 20.0° N"; hover texts "Wraps the terrain onto a globe.", "Wraps the terrain onto a globe (Alt+G).", "Sets the relief so the heights take 3 % of the globe radius."; project settings `viewport.view.globe`, `viewport.view.globe_relief`, `viewport.globe_camera`; probe `/panels/viewport/globe` | Globe view | approved |
 | Relief Shade lights (new) | Three (option of Lights, next to One, the approved Bounces label) | map styles NATURAL | approved |
 | Water Tint presets (new) | Night Sea, Bright Lake | map styles NATURAL | approved |
@@ -589,14 +591,31 @@ The user approved the first two texts on 2026-12-28 ("Approve all for v1.1.3").
 ## Missing nodes
 
 The user approved these words on 2026-12-28 ("Approve all for v1.1.3"). The rules are in
-`crates/terrane-app-core/src/wiring/missing.rs`; the button under the card comes later.
+`crates/terrane-app-core/src/wiring/missing.rs`, the line under the card in
+`crates/panels/terrane-panel-graph/src/canvas/missing.rs`.
 
 | Text | Where | Status |
 |---|---|---|
-| Add missing nodes | Graph menu, command palette, undo step; the action `graph.add_missing` | approved |
+| Add missing nodes | Graph menu, card menu, command palette, undo step; the action `graph.add_missing`; the setting in Settings > Appearance > Graph | approved |
 | Adds and connects the nodes that the selected node needs. | Help text of the action | approved |
 | "Added: <nodes>." | Message after the action; "Not connected: <inputs>." can follow it | approved |
 | "No node can supply this input. Connect it yourself." | Refusal of the action | approved |
 | "Select a node in the graph first." | Refusal of the action | approved |
 | "Palette Map turns the slope into colors." | Reason in the chains table (`why`), tooltip of a suggestion | proposed |
-| File / Path / Strokes / Channel / Towns | `content` in the chains table: what only the user can give; not on the screen yet | approved |
+| "Missing: <inputs>." | Line under the card of a selected node that has an open required input | approved |
+| Add `<node>` / Add `<n>` missing nodes / Connect | Main button of the line: one new node, more new nodes, or only wires | approved |
+| "Adds <nodes>, and connects them." / "Connects <inputs> to nodes in the graph." | Tooltip of the button | approved |
+| "Adds <node>, and connects it." | The same tooltip for one node | proposed |
+| "Missing: File." / "Path." / "Strokes." / "Channel." / "Towns." | The same line for what only the user can give (`content` in the chains table) | approved |
+| "Choose file..." (reused) / "Edit in viewport" (reused) | Button of the line for a file, a path, towns or strokes | approved |
+| "Missing: <inputs>. No node can supply this input. Connect it yourself." | The line when no node of the program fits | approved |
+| Add `<node>` and missing nodes | Undo step of a new node with the setting Always | approved |
+| Graph | Section in Settings > Appearance | approved |
+| Ask / Always / Never | Choices of the setting Add missing nodes | approved |
+| "A new node can need other nodes. Ask shows a button under its card." | Note under the setting | approved |
+| "No ground is below the sea level. This node changes nothing." | Notice of Coastline Shaper, Coastal Fetch, Pack Ice and Water Bodies on ground that is all above the sea level | approved |
+
+New keys of the probe `/panels/graph/hints`: `missing` (the text of the line, or null) and
+`missing_buttons` (the labels of its buttons, or null). While the pointer is on the button,
+`ghosts` has the wires that it makes, each as `missing:<input>`. The probe `/panels/settings` has
+`add_missing`.

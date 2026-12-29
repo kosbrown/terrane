@@ -132,6 +132,34 @@ impl OutPort {
             OutPort::Points => None,
         }
     }
+
+    /// The name of the port in the app (the same as in the Output node).
+    pub fn label(self) -> &'static str {
+        match self {
+            OutPort::Height => "Height",
+            OutPort::Mask => "Mask",
+            OutPort::Color => "Color",
+            OutPort::Points => "Points",
+        }
+    }
+}
+
+impl OutFormat {
+    /// The name of the format in the app (the same as in the Output node).
+    pub fn label(self) -> &'static str {
+        match self {
+            OutFormat::Png => "PNG",
+            OutFormat::Webp => "WebP",
+            OutFormat::Tiff => "TIFF",
+            OutFormat::Exr => "OpenEXR",
+            OutFormat::Raw => "RAW",
+            OutFormat::Obj => "OBJ mesh",
+            OutFormat::PlyMesh => "PLY mesh",
+            OutFormat::Csv => "CSV points",
+            OutFormat::PlyPoints => "PLY points",
+            OutFormat::Glb => "GLB mesh",
+        }
+    }
 }
 
 /// The export settings of one Output node.
@@ -424,7 +452,7 @@ impl PlannedOutput {
             OutLayout::Tempestarium => Ok(()),
             OutLayout::Tiles => check_tile_set(self, region),
             OutLayout::Single if self.is_points() => check_points(self),
-            OutLayout::Single if self.settings.is_mesh() => Ok(()),
+            OutLayout::Single if self.settings.is_mesh() => check_grid_mesh(self),
             OutLayout::Single => check_raster(self),
         }
     }
@@ -564,6 +592,28 @@ pub(crate) fn settings_error(out: &PlannedOutput, msg: impl Into<String>) -> Exp
     }
 }
 
+/// A port that the format cannot hold, in the words of the Output node.
+fn wrong_port(out: &PlannedOutput) -> ExportError {
+    let s = &out.settings;
+    settings_error(
+        out,
+        format!(
+            "{} cannot be written as {}.",
+            s.port.label(),
+            s.format.label()
+        ),
+    )
+}
+
+/// RAW has one channel, so a colour would lose two of its three.
+fn check_raw_port(out: &PlannedOutput) -> Result<(), ExportError> {
+    let s = &out.settings;
+    if s.format == OutFormat::Raw && s.port == OutPort::Color {
+        return Err(wrong_port(out));
+    }
+    Ok(())
+}
+
 // ---- points ----
 
 fn check_points(out: &PlannedOutput) -> Result<(), ExportError> {
@@ -598,11 +648,21 @@ pub fn mesh_coarsen_factor(region: &Region) -> u32 {
     side.div_ceil(MAX_MESH_VERTS).max(1)
 }
 
+/// A grid mesh is made from heights: a mask or a colour is not in metres.
+fn check_grid_mesh(out: &PlannedOutput) -> Result<(), ExportError> {
+    if out.settings.port == OutPort::Height {
+        Ok(())
+    } else {
+        Err(wrong_port(out))
+    }
+}
+
 fn write_mesh(
     src: &ExportSource<'_>,
     out: &PlannedOutput,
     path: &Path,
 ) -> Result<[u64; 2], ExportError> {
+    check_grid_mesh(out)?;
     let height_layer = out
         .layers
         .first()
@@ -644,8 +704,9 @@ fn skirt_depth(height: &Field, world: &WorldInfo) -> f32 {
 // ---- rasters ----
 
 /// One raster file: the format must hold the values. These are the pairs that the writers
-/// below take; a colour PNG is always 8-bit.
+/// below take; a colour PNG or TIFF is always 8-bit, for every Depth.
 fn check_raster(out: &PlannedOutput) -> Result<(), ExportError> {
+    check_raw_port(out)?;
     let s = &out.settings;
     let (ok, msg) = match s.format {
         OutFormat::Png => (
@@ -659,7 +720,7 @@ fn check_raster(out: &PlannedOutput) -> Result<(), ExportError> {
         OutFormat::Webp => (true, String::new()),
         OutFormat::Tiff | OutFormat::Exr => {
             let ok = match s.format {
-                OutFormat::Tiff => s.depth != OutDepth::F16,
+                OutFormat::Tiff => s.port == OutPort::Color || s.depth != OutDepth::F16,
                 _ => matches!(s.depth, OutDepth::F16 | OutDepth::F32),
             };
             let (f, d) = (s.format.id(), s.depth.id());
@@ -855,7 +916,7 @@ fn write_in_memory(
         (OutFormat::Webp, _) => {
             encode_field(&as_rgba(&f, norm)?, FieldEncoding::WebP { dither: true })?
         }
-        (OutFormat::Tiff, OutDepth::U8) if s.port == OutPort::Color => {
+        (OutFormat::Tiff, _) if s.port == OutPort::Color => {
             ExportFormat::Tiff(Samples::Rgba8 { dither: true }).encode_file(&f)?
         }
         (OutFormat::Tiff, OutDepth::U8) => {
@@ -896,6 +957,7 @@ pub const DEFAULT_TILE_NAMING: &str = "{name}_{x}_{y}";
 /// The tile-set writer's format for the Output node's format and depth (B3 handoff, "Mapping
 /// from ExportSettings"); the samples are quantised as in single files.
 fn tile_format(out: &PlannedOutput, norm: Norm) -> Result<ExportFormat, ExportError> {
+    check_raw_port(out)?;
     let s = &out.settings;
     let colour = s.port == OutPort::Color;
     Ok(match (s.format, s.depth) {
@@ -931,7 +993,7 @@ fn tile_format(out: &PlannedOutput, norm: Norm) -> Result<ExportFormat, ExportEr
 }
 
 /// The settings of the tile set of `out` with the value range `norm`.
-fn tile_set_spec(out: &PlannedOutput, norm: Norm) -> Result<TileSetSpec, ExportError> {
+pub(crate) fn tile_set_spec(out: &PlannedOutput, norm: Norm) -> Result<TileSetSpec, ExportError> {
     let s = &out.settings;
     let naming = match s.naming.trim() {
         "" => DEFAULT_TILE_NAMING,
@@ -1332,6 +1394,23 @@ mod tests {
         }
         let rgba = crate::io::image_in::read_image(&out_dir.join("c.tif")).unwrap();
         assert_eq!((rgba.w, rgba.h, rgba.channels), (40, 24, 4));
+        // A colour TIFF is RGBA with 8 bits for every Depth, like a colour PNG.
+        let eight_bit = std::fs::read(out_dir.join("c.tif")).unwrap();
+        for depth in ["u16", "f16", "f32"] {
+            let mut colour = planned(
+                &[
+                    ("port", e("color")),
+                    ("format", e("tiff")),
+                    ("depth", e(depth)),
+                    ("name", text(depth)),
+                ],
+                false,
+            );
+            colour.layers = vec![OutputLayer::new(NodeId(1), "color", FieldKind::Color)];
+            let files = export_output(&src, &colour, None).unwrap();
+            let bytes = std::fs::read(out_dir.join(&files[0].rel)).unwrap();
+            assert!(bytes == eight_bit, "{depth}");
+        }
         let png = planned(
             &[
                 ("layout", e("tiles")),

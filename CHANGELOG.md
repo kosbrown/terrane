@@ -8,6 +8,11 @@ All notable changes to Terrane are in this file. The format follows
 
 ### Added
 
+- **Tour of all nodes** (Help > Tutorials...). One graph has an example of each node type, in 13
+  chapters. A card tells what the node does and what to look for, and shows the ground before and
+  after it. "Try" changes a setting. The tour keeps your place.
+- **Longer pages in the Node guide.** Each page tells how the node works, what each setting
+  changes, and when to use another node.
 - **Suggestions under the selected node.** Buttons under the card show the next steps: "Connect
   from:" and "Connect to:" make a wire to a card that is already in the graph, and "Add next:" adds
   a node with its wire. When the graph has no source for a required input, "Connect from:" offers
@@ -21,10 +26,19 @@ All notable changes to Terrane are in this file. The format follows
   quick-add and in the Node guide.
 - Every node type now has a next step. Before, some node types had none, for example Plane. An
   Output with a wire offers "Open Build tab".
-- **Add missing nodes** in the Graph menu and in the command palette. It adds the nodes that the
-  selected node needs, connects them and gives them good start values, in one undo step. A node
-  that is in the graph is used before a new one is added. When two nodes are equally good for an
-  input, the message names the input and you choose.
+- **Add missing nodes.** A selected node that needs other nodes says so under its card, for
+  example "Missing: Color, Water Depth.", with a button that adds these nodes, connects them and
+  gives them good start values, in one undo step. Hold the pointer over the button to see the new
+  cards and wires first. A node that is in the graph is used before a new one is added. When two
+  nodes are equally good for an input, you choose with "Connect from:". A node that needs a file,
+  a path, strokes or towns has a button for that. The command is also in the Graph menu, in the
+  menu of the card and in the command palette.
+- **Settings > Appearance > Graph > Add missing nodes.** *Ask* shows the button (default).
+  *Always* adds the missing nodes together with each new node, in one undo step. *Never* shows
+  nothing; the command stays in the menus. `graph.insert` has a new option `add_missing` for
+  scripts.
+- Coastline Shaper, Coastal Fetch, Pack Ice and Water Bodies give a notice when no ground is below
+  the sea level, because then they change nothing.
 - **Four map templates and four lessons:** Topographic Map, 3D Picture, Weather Map, and Life and
   Civilization. The lesson card shows which nodes the map needs, which are optional and which it
   does not need. "Try without it" takes an optional node out of the map, and "Use it again" brings
@@ -38,6 +52,7 @@ All notable changes to Terrane are in this file. The format follows
 - **Eight groups in the node list.** Groups such as "Make ground" and "Erosion and rock" take the
   place of the 20 headings. They are closed at the start. The Node guide has the same groups, and
   all node searches now give the same order.
+- "Add next:" offers an Output as its last button while the graph has no Output.
 - **A new node comes into view with its suggestions.** The graph moves, if necessary, so that you
   see the new card and the buttons under it.
 - **The Tutorials window works better with the keyboard.** The first lesson has the focus when the
@@ -55,15 +70,34 @@ All notable changes to Terrane are in this file. The format follows
 - The Menu key and Shift+F10 open the menu of the selected card also when the graph does not have
   the keyboard focus, and the menu opens at the card. A pane that you choose with F6 gets these
   keys until you move the pointer.
+- The properties hide a setting that has no effect because of another setting, for example Sea level
+  of Water Bodies when Sea is not Custom level.
 
 ### Fixed
 
+- A large graph in which many wires leave the same nodes no longer waits for seconds before each
+  preview.
 - **An empty layer slot no longer moves the layers after it.** When you removed the mask of layer
   2 in Color Layers, the mask of each layer above it moved one layer down, and the last layer
   covered all of the map. The same is correct now in Layer Stack, in Switch and in the splat maps
   of Output: the slot is the number of the layer, of the wire or of the material. A graph without
   an empty slot gives the same result as before.
 - A build that writes only points no longer stops with "manifest: no layers".
+- **A color TIFF is always a color file.** With 16-bit or 32-bit float, Output wrote only the red
+  channel. A color TIFF now has 8 bits for each channel, like a color PNG.
+- The build refuses a color as RAW, and a color or a mask as a mesh. Before, it wrote only one
+  channel, without a message.
+- **Two Outputs no longer write over each other's files.** When two Outputs give the same file name,
+  the build stops before it starts and names the file. Before, one of the files was lost.
+- The build gives a notice when an Output writes an input that has no wire.
+- More nodes say when a setting or a wire has no effect: Point Stamp without a wire on Shape, Debris
+  Settle and Rill Lines on pixels above 64 m, Talus Apron with a Talus angle above its Cliff angle,
+  and a mask on a node that has no ground.
+- The help texts and the node pages say what the nodes really do. Many said too much about heights,
+  limits or inputs.
+- A mask stays between 0 and 1 when a node has a resolution of its own. Before, it went a little
+  below 0 and above 1 at hard edges. A build of such a project that an older version started must
+  start again.
 - A program that you build from the source shows the correct version. It said 1.0.0 for each
   version after 1.0.0, and then offered an update that it already had. The packages of the releases
   were correct.

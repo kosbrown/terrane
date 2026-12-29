@@ -473,6 +473,12 @@ fn read_texture(
     Ok(Some(Texture { region, png }))
 }
 
+/// The material and the texture beside the OBJ file `rel`.
+pub(crate) fn texture_file_names(rel: &str) -> [String; 2] {
+    let stem = rel.strip_suffix(".obj").unwrap_or(DEFAULT_NAME);
+    [format!("{stem}.mtl"), format!("{stem}_color.png")]
+}
+
 fn write_mesh_files(
     src: &ExportSource<'_>,
     out: &PlannedOutput,
@@ -496,8 +502,7 @@ fn write_mesh_files(
         write_file_with(&path, |w| mesh.write_obj(w, None))?;
         return Ok(vec![main("obj")]);
     };
-    let stem = rel.strip_suffix(".obj").unwrap_or(DEFAULT_NAME);
-    let (mtl, png) = (format!("{stem}.mtl"), format!("{stem}_color.png"));
+    let [mtl, png] = texture_file_names(&rel);
     std::fs::write(src.out_dir.join(&png), &texture.png)
         .map_err(|e| IoError::os(&src.out_dir.join(&png), &e))?;
     write_file_with(&src.out_dir.join(&mtl), |w| write_mtl(w, &png))?;

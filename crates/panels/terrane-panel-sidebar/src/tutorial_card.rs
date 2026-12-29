@@ -44,8 +44,10 @@ use terrane_ui_kit::widgets::progress::Progress as ProgressBar;
 use crate::coach::{Offer, OfferChoice};
 use crate::map_card::{self, MapParts};
 use crate::templates;
+use crate::templates_ui::Opener;
+use crate::tour_card::{SKIP_CHAPTER, TourHost, TourState, page_height};
 use crate::tutorial_facts::{FactsBuilder, Sources, resolve, target_node};
-use crate::tutorials_window::{Choice, TutorialsWindow};
+use crate::tutorials_window::{Choice, LessonsView, TutorialsWindow};
 
 /// The card's AccessKit group name and HitRegistry label.
 pub const CARD_LABEL: &str = "Tutorial";
@@ -75,6 +77,8 @@ pub const BOTTOM_RESERVE: f32 = 74.0;
 /// While a lesson waits for the user, the facts are read again at least this often (seconds),
 /// for changes that come without input (a build that finishes, a file that was read).
 const POLL_S: f32 = 0.5;
+/// The same while the project of the tour is being opened.
+const OPEN_POLL_S: f32 = 0.05;
 /// Space between a target and its outline.
 const OUTLINE_GAP: f32 = 3.0;
 /// Width of the outline and the arrow.
@@ -184,6 +188,11 @@ pub struct Tutorial {
     pub offer: Offer,
     /// The parts about the nodes of the graph, in the card of a map lesson.
     map: MapParts,
+    /// The tour of all nodes: it runs in `engine` as one lesson with a step for each node.
+    pub tour: TourHost,
+    /// The tour that starts when its project is open. A lesson that runs goes on until then: the
+    /// user can say Cancel to "Discard changes?".
+    starting: Option<Starting>,
     keymap: Option<Keymap>,
     /// App time when the shown step started (for the pulse).
     entered_at: f64,
@@ -205,6 +214,13 @@ pub struct Tutorial {
     last_pane: usize,
 }
 
+/// See [`Tutorial::starting`].
+struct Starting {
+    engine: Engine,
+    /// The start came from the keyboard or from another window: the card gets the focus.
+    focus: bool,
+}
+
 /// What the card's controls did this frame.
 #[derive(Debug, Default)]
 struct CardInput {
@@ -214,6 +230,18 @@ struct CardInput {
     close: bool,
     button: bool,
     focus: bool,
+}
+
+/// What a frame of the card needs from the last frame.
+struct Place {
+    pivot: Align2,
+    anchor: Pos2,
+    /// Height of the page of a tour step.
+    page_height: f32,
+    /// The height that the card can have.
+    room: f32,
+    /// The height that the card had.
+    card_height: f32,
 }
 
 impl Tutorial {
@@ -234,6 +262,7 @@ impl Tutorial {
         if self.progress.is_none() {
             self.progress = Some(Progress::from_prefs(&app.prefs.extra));
         }
+        self.tour.ensure(app);
     }
 
     fn lessons(&self) -> &[Arc<Lesson>] {
@@ -269,9 +298,56 @@ impl Tutorial {
         self.save(app);
     }
 
-    /// A lesson is running.
+    /// A lesson or the tour is running, or the tour is about to start.
     pub fn is_running(&self) -> bool {
-        self.engine.is_some()
+        self.engine.is_some() || self.starting.is_some()
+    }
+
+    /// A lesson is running (not the tour, which does not ask the user to build something).
+    pub fn is_lesson(&self) -> bool {
+        self.engine.is_some() && !self.tour.is_shown()
+    }
+
+    /// Start the tour of all nodes at the node of type `type_id`, or where it stopped. `focus`:
+    /// the control that started it goes away, so the card gets the keyboard focus.
+    pub fn start_tour(
+        &mut self,
+        app: &mut AppState,
+        opener: &mut Opener,
+        type_id: Option<&str>,
+        focus: bool,
+    ) {
+        self.ensure(app);
+        let Some(tour) = self.tour.tour() else {
+            return;
+        };
+        let lesson = Arc::new(tour.lesson(app.registry()));
+        let index = self.tour.start_index(type_id);
+        let focus = focus || self.card_focus;
+        if self.tour.is_shown() {
+            self.engine = None;
+        }
+        self.tour.stop(app);
+        self.starting = None;
+        if lesson.steps.is_empty() || !self.tour.start(app, opener) {
+            return;
+        }
+        self.offer.hide();
+        self.window.close();
+        let engine = Engine::new(lesson, index);
+        self.starting = Some(Starting { engine, focus });
+        if self.tour.is_shown() {
+            self.show_tour();
+        }
+    }
+
+    /// The project of the tour is open: its card takes the place of a lesson that ran.
+    fn show_tour(&mut self) {
+        if let Some(s) = self.starting.take() {
+            self.engine = Some(s.engine);
+            self.refocus = s.focus;
+            self.shown_step = None;
+        }
     }
 
     /// Start the lesson `id`: from step 1, or where it stopped (resume, design C.3).
@@ -305,6 +381,8 @@ impl Tutorial {
         };
         self.offer.hide();
         self.window.close();
+        self.tour.stop(app);
+        self.starting = None;
         self.engine = Some(Engine::new(lesson, index));
         self.shown_step = None;
         self.save(app);
@@ -322,9 +400,50 @@ impl Tutorial {
     /// Apply a command of the Tutorial actions (`tutorial.next` and the others).
     pub fn command(&mut self, app: &mut AppState, event: Event<'_>) {
         let now = app.clock();
+        if self.tour.is_shown() && matches!(event, Event::Skip) {
+            self.skip_chapter();
+            return;
+        }
         if let Some(e) = self.engine.as_mut() {
             let effects = e.on(event, now);
             self.apply(app, effects);
+        }
+    }
+
+    /// Go to the first node of the next chapter of the tour.
+    fn skip_chapter(&mut self) {
+        let Some(e) = &self.engine else {
+            return;
+        };
+        let next = self.tour.tour().and_then(|t| t.next_chapter(e.index()));
+        if let Some(next) = next {
+            let e = Engine::new(e.lesson().clone(), next);
+            self.announcement = Some(e.announcement());
+            self.engine = Some(e);
+        }
+    }
+
+    /// Follow the project of the tour, and show the node of its step.
+    fn follow_tour(&mut self, ctx: &egui::Context, app: &mut AppState, opener: &Opener) {
+        if !self.tour.is_running() {
+            return;
+        }
+        let shown = self.tour.is_shown();
+        match self.tour.follow(app, opener) {
+            TourState::Opening => {}
+            TourState::Shown => {
+                self.show_tour();
+                if let Some(e) = &self.engine {
+                    self.tour.show_step(ctx, app, e.index());
+                }
+            }
+            TourState::Ended => {
+                self.tour.stop(app);
+                self.starting = None;
+                if shown {
+                    self.engine = None;
+                }
+            }
         }
     }
 
@@ -333,7 +452,9 @@ impl Tutorial {
         self.ensure(cx.app);
         self.opened_template = opened_template;
         let reg = HitRegistry::frame(ctx);
-        if self.engine.is_some() {
+        let opener = cx.ext.get_or_default::<Opener>();
+        self.follow_tour(ctx, cx.app, opener);
+        if self.is_lesson() {
             let probes = cx.ext.get_or_default::<ScriptProbes>();
             self.feed_facts(cx.app, probes, &reg);
         }
@@ -341,14 +462,24 @@ impl Tutorial {
         cx.app.ui.node_captions = map_card::captions(cx.app, lesson);
         self.pane_cycle(ctx, cx.app);
         self.card(ctx, cx.app, &reg);
-        let progress = self.progress();
-        let errors = self.lessons.as_ref().map_or(0, |l| l.errors.len());
-        let lessons = self.lessons().to_vec();
-        if let Some(Choice { lesson, from_start }) =
-            self.window.ui(ctx, &lessons, &progress, errors)
-        {
-            let probes = cx.ext.get_or_default::<ScriptProbes>().clone();
-            self.start(cx.app, &lesson, from_start, ctx, &probes);
+        let view = LessonsView {
+            lessons: self.lessons().to_vec(),
+            progress: self.progress(),
+            errors: self.lessons.as_ref().map_or(0, |l| l.errors.len()),
+            tour: self.tour.tour().cloned(),
+            place: self.tour.place(),
+            registry: cx.app.registry().clone(),
+        };
+        match self.window.ui(ctx, &view) {
+            Some(Choice::Lesson { lesson, from_start }) => {
+                let probes = cx.ext.get_or_default::<ScriptProbes>().clone();
+                self.start(cx.app, &lesson, from_start, ctx, &probes);
+            }
+            Some(Choice::Tour(type_id)) => {
+                let opener = cx.ext.get_or_default::<Opener>();
+                self.start_tour(cx.app, opener, type_id.as_deref(), true);
+            }
+            None => {}
         }
         let area = reg.pane("viewport").map_or(ctx.content_rect(), |e| e.rect);
         let (_, first_minutes) = self.minutes(cx.app);
@@ -370,6 +501,10 @@ impl Tutorial {
     /// outline, the automatic advance of a met step, and a slow poll of the facts while the
     /// lesson waits. Input repaints by itself.
     fn schedule_repaint(&self, ctx: &Context, app: &AppState) {
+        if self.starting.is_some() {
+            // the project of the tour is read in the background
+            ctx.request_repaint_after_secs(OPEN_POLL_S);
+        }
         let Some(engine) = &self.engine else {
             return;
         };
@@ -442,6 +577,7 @@ impl Tutorial {
                 Effect::SaveProgress => self.save(app),
                 Effect::Announce(text) => self.announcement = Some(text),
                 Effect::Finish => {
+                    self.stop_shown_tour(app);
                     if let Some(e) = self.engine.take() {
                         app.toast(
                             Status::Ok,
@@ -449,13 +585,28 @@ impl Tutorial {
                         );
                     }
                 }
-                Effect::Close => self.engine = None,
+                Effect::Close => {
+                    self.stop_shown_tour(app);
+                    self.engine = None;
+                }
             }
+        }
+    }
+
+    /// The card closes: the tour stops, but not a tour that waits for its project while the card
+    /// shows a lesson.
+    fn stop_shown_tour(&mut self, app: &mut AppState) {
+        if self.tour.is_shown() {
+            self.tour.stop(app);
         }
     }
 
     /// Record the running lesson's place and write the progress into the prefs.
     fn save(&mut self, app: &mut AppState) {
+        if self.tour.is_shown() {
+            // the tour keeps its own place
+            return;
+        }
         let mut progress = self.progress();
         if let Some(e) = &self.engine {
             progress.record(e.lesson(), e.index(), e.finished());
@@ -509,18 +660,32 @@ impl Tutorial {
         }
         let keymap = self.keymap.get_or_insert_with(Keymap::new);
         let hint = missing_hint(app, keymap, step.target.as_ref(), target_rect.is_some());
+        let last_chapter = self
+            .tour
+            .tour()
+            .is_none_or(|t| t.next_chapter(engine.index()).is_none());
         let view = CardView {
             engine,
             hint: hint.as_deref(),
             announcement: self.announcement.as_deref(),
             refocus: std::mem::take(&mut self.refocus),
+            header: self
+                .tour
+                .is_shown()
+                .then(|| self.tour.header(engine.index())),
+            last_chapter,
+            card_focus: self.card_focus,
         };
         let (pivot, anchor) = anchor_of(pane, rect);
-        let room = pane.height() - CARD_MARGIN - BOTTOM_RESERVE;
-        let (input, drawn) = view.show(ctx, pivot, anchor, |ui| {
-            let lesson = &engine.lesson().id;
-            self.map.show(ui, app, lesson, room, size.y)
-        });
+        let reserve = CARD_MARGIN + BOTTOM_RESERVE;
+        let place = Place {
+            pivot,
+            anchor,
+            page_height: page_height(pane.height(), reserve, ctx.content_rect().height()),
+            room: pane.height() - reserve,
+            card_height: size.y,
+        };
+        let (input, drawn) = view.show(ctx, place, &mut self.tour, &mut self.map, app);
         self.card_size = Some(drawn.size());
         // egui drops the focus when Escape is pressed, before any widget runs: the focus of the
         // last frame says whether the Escape was meant for the card
@@ -588,6 +753,7 @@ impl Tutorial {
                 (id.clone(), json!({"step": p.step, "done": p.done}))
             }).collect::<serde_json::Map<_, _>>(),
             "offer_seen": progress.offer_seen,
+            "tour": self.tour.probe(),
             "available": self.lessons().iter().map(|l| l.id.clone()).collect::<Vec<_>>(),
             "errors": self.lessons.as_ref().map_or(Vec::new(), |l| l.errors.clone()),
         })
@@ -700,24 +866,30 @@ struct CardView<'a> {
     announcement: Option<&'a str>,
     /// Give the main button (Next, Finish or Skip step) the keyboard focus.
     refocus: bool,
+    /// The line of a tour step ("Erosion. Node 56 of 103"); `None` in a lesson.
+    header: Option<String>,
+    /// The tour is in its last chapter: there is nothing to skip to.
+    last_chapter: bool,
+    /// The card had the keyboard focus in the last frame.
+    card_focus: bool,
 }
 
 impl CardView<'_> {
-    /// Draw the card at `pos`; returns what its controls did and its rect. `more` draws between
-    /// the text of the step and the buttons, and says whether it has the focus.
+    /// Draw the card at `place`; returns what its controls did and its rect.
     fn show(
         &self,
         ctx: &Context,
-        pivot: Align2,
-        anchor: Pos2,
-        more: impl FnOnce(&mut egui::Ui) -> bool,
+        place: Place,
+        tour: &mut TourHost,
+        map: &mut MapParts,
+        app: &mut AppState,
     ) -> (CardInput, Rect) {
         let t = tokens(ctx);
         let mut input = CardInput::default();
         let area = egui::Area::new(Id::unique("terrane-tutorial-card"))
             .order(egui::Order::Middle)
-            .pivot(pivot)
-            .fixed_pos(anchor)
+            .pivot(place.pivot)
+            .fixed_pos(place.anchor)
             .show(ctx, |ui| {
                 Frame::new()
                     .fill(t.card)
@@ -729,8 +901,15 @@ impl CardView<'_> {
                         ui.set_width(CARD_WIDTH - 24.0);
                         ui.spacing_mut().item_spacing.y = 6.0;
                         self.header(ui, &mut input);
-                        self.body(ui, &mut input);
-                        input.focus |= more(ui);
+                        if self.header.is_some() {
+                            let index = self.engine.index();
+                            let (h, had) = (place.page_height, self.card_focus);
+                            tour.step_ui(ui, app, index, h, had, &mut input.focus);
+                        } else {
+                            self.body(ui, &mut input);
+                            let lesson = &self.engine.lesson().id;
+                            input.focus |= map.show(ui, app, lesson, place.room, place.card_height);
+                        }
                         self.footer(ui, &mut input);
                     });
             });
@@ -770,7 +949,10 @@ impl CardView<'_> {
         let e = self.engine;
         let of = e.lesson().steps.len();
         ui.horizontal(|ui| {
-            let title = format!("{CARD_LABEL} \u{b7} {}", e.lesson().title);
+            let title = match &self.header {
+                Some(tour) => tour.clone(),
+                None => format!("{CARD_LABEL} \u{b7} {}", e.lesson().title),
+            };
             ui.label(TextRole::Caption.rich(&title).color(t.text_secondary));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let r = ui.add(IconButton::new(Icon::Close, CLOSE));
@@ -778,6 +960,10 @@ impl CardView<'_> {
                 input.close |= r.clicked();
             });
         });
+        if self.header.is_some() {
+            // the line above has the number
+            return;
+        }
         let step_text = format!("Step {} of {of}", e.index() + 1);
         let fraction = (e.index() + 1) as f32 / of.max(1) as f32;
         ui.add(
@@ -840,6 +1026,15 @@ impl CardView<'_> {
             let back = ui.add_enabled(e.index() > 0, Button::new(BACK).dense(true));
             note_focus(&back, input);
             input.back |= back.clicked();
+            if self.header.is_some() && !self.last_chapter {
+                let r = ui.add(
+                    Button::new(SKIP_CHAPTER)
+                        .dense(true)
+                        .kind(ButtonKind::Plain),
+                );
+                note_focus(&r, input);
+                input.skip |= r.clicked();
+            }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let primary = if e.is_last() { FINISH } else { NEXT };
                 let r = if e.met() || e.is_manual() {

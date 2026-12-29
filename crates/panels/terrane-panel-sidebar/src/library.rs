@@ -13,7 +13,8 @@ use terrane_app_core::edits::{Edit, Transaction};
 use terrane_app_core::guide::catalog::Catalog;
 use terrane_app_core::guide::chains::Chains;
 use terrane_app_core::guide::find::{self, Fit, Scene, Words};
-use terrane_app_core::wiring;
+use terrane_app_core::state::prefs::MissingNodes;
+use terrane_app_core::wiring::{self, AddRules, Completion, Wiring};
 use terrane_core::graph::{Edge, GraphDoc, GraphOp, GraphPatch, NodeDoc, NodeId, PortRef};
 use terrane_core::registry::Registry;
 use terrane_core::spec::NodeSpec;
@@ -113,6 +114,8 @@ pub struct InsertPlan {
     pub wired: Option<Edge>,
     /// What to tell the user about the inputs ([`wiring::message`]).
     pub message: Option<String>,
+    /// The missing nodes that come with it (Add missing nodes: Always).
+    pub added: Vec<NodeId>,
 }
 
 /// Distance between an inserted node and the node it follows, in canvas units.
@@ -144,20 +147,21 @@ fn insert_pos(graph: &GraphDoc, after: Option<NodeId>, pos: Option<[f32; 2]>) ->
 }
 
 /// Plan inserting a node of `spec` after `after` (the selected node): the new node is placed
-/// right of it (or at `pos`) and its fitting input is wired from `after`'s output. With
-/// `connect_all`, its other inputs with one clear source are wired too (the rules of [`wiring`]).
+/// right of it (or at `pos`) and its fitting input is wired from `after`'s output. With `rules`,
+/// its other inputs with one clear source are wired too, and with "Always" it gets the nodes that
+/// it needs (the rules of [`wiring`]). A lesson gives no rules: it shows how to connect a node.
 pub fn plan_insert(
     graph: &GraphDoc,
     registry: &Registry,
     spec: &'static NodeSpec,
     after: Option<NodeId>,
     pos: Option<[f32; 2]>,
-    connect_all: bool,
+    rules: Option<&AddRules>,
 ) -> InsertPlan {
     let link = after
         .and_then(|a| registry.spec(&graph.nodes.get(&a)?.type_id))
         .and_then(|from| wiring::first_link(Chains::builtin(), from, spec));
-    plan_after(graph, registry, spec, after, link, pos, connect_all)
+    plan_after(graph, registry, spec, after, link, pos, rules)
 }
 
 /// [`plan_insert`] with the ports of the first wire given: (output of `after`, input of the new
@@ -169,7 +173,7 @@ pub fn plan_after(
     after: Option<NodeId>,
     link: Option<(&'static str, &'static str)>,
     pos: Option<[f32; 2]>,
-    connect_all: bool,
+    rules: Option<&AddRules>,
 ) -> InsertPlan {
     let id = NodeId(graph.next_id);
     let prev = after.filter(|a| graph.nodes.contains_key(a));
@@ -193,27 +197,38 @@ pub fn plan_after(
     if let Some(e) = &wired {
         tx.push(Edit::Connect(e.clone()));
     }
-    let mut message = None;
-    if let Some(a) = prev.filter(|_| connect_all) {
+    let mut more = Completion::default();
+    if let Some(rules) = rules
+        && let Some(start) = rules.start(graph, prev.map(|a| vec![a]))
+    {
         let patch = wiring::add_patch(id, node, wired.as_ref());
-        let (wires, text) = wiring::complete(graph, registry, &patch, id, &[a]);
-        for e in wires {
-            tx.push(Edit::Connect(e));
-        }
-        message = text;
+        more = wiring::complete(graph, registry, &patch, id, &start, rules);
+        complete_tx(&mut tx, &more);
     }
     InsertPlan {
         tx,
         id,
         wired,
-        message,
+        added: more.added(),
+        message: more.message,
+    }
+}
+
+/// Put `more` into the undo step `tx` that adds a node.
+fn complete_tx(tx: &mut Transaction, more: &Completion) {
+    if !more.nodes.is_empty() {
+        tx.label = format!("{} and missing nodes", tx.label);
+    }
+    let ops: Vec<GraphOp> = more.ops().collect();
+    if !ops.is_empty() {
+        tx.push(Edit::Graph(GraphPatch { ops }));
     }
 }
 
 /// Plan inserting a node of `spec` before the selected node `next`, with the ports of `fit`: the
 /// new node is placed left of it (or at `pos`), below a card that is there. When the input has
-/// a wire, the new node goes into this wire. With `connect_all`, the other inputs of the new node
-/// with one clear source are wired too. `None` when the wire of `fit` is gone.
+/// a wire, the new node goes into this wire. `rules` are for the other inputs of the new node, as
+/// in [`plan_insert`]. `None` when the wire of `fit` is gone.
 pub fn plan_before(
     graph: &GraphDoc,
     registry: &Registry,
@@ -221,7 +236,7 @@ pub fn plan_before(
     next: NodeId,
     fit: &Fit,
     pos: Option<[f32; 2]>,
-    connect_all: bool,
+    rules: Option<&AddRules>,
 ) -> Option<InsertPlan> {
     let id = NodeId(graph.next_id);
     let at = graph.nodes.get(&next)?.pos;
@@ -267,20 +282,20 @@ pub fn plan_before(
         slot,
     };
     ops.push(GraphOp::Connect(wire.clone()));
-    let mut patch = GraphPatch { ops };
-    let mut message = None;
-    if connect_all {
-        // with the wire to `next` in the patch, a source after the new node makes a loop and is
-        // not taken
-        let (wires, text) = wiring::complete(graph, registry, &patch, id, &start);
-        patch.ops.extend(wires.into_iter().map(GraphOp::Connect));
-        message = text;
-    }
+    let patch = GraphPatch { ops };
+    // with the wire to `next` in the patch, a source after the new node makes a loop and is not
+    // taken
+    let more = rules
+        .map(|r| wiring::complete(graph, registry, &patch, id, &start, r))
+        .unwrap_or_default();
+    let mut tx = Transaction::new(format!("Add {}", spec.label)).with(Edit::Graph(patch));
+    complete_tx(&mut tx, &more);
     Some(InsertPlan {
-        tx: Transaction::new(format!("Add {}", spec.label)).with(Edit::Graph(patch)),
+        tx,
         id,
         wired: Some(wire),
-        message,
+        added: more.added(),
+        message: more.message,
     })
 }
 
@@ -351,12 +366,17 @@ pub fn search_presets(presets: &[NodePreset], query: &str) -> Vec<usize> {
 /// Plan inserting `preset` after `after` (the selected node), like [`plan_insert`]: its chain is
 /// placed right of the selection (or at `pos`), the first node's fitting input is wired from
 /// `after`, and the plan's id is the last node of the chain.
+///
+/// Only the first node of a chain can miss an input. With `rules` it gets the nodes that it needs
+/// ("Always"), else the plan's id is that node, so that the line under its card says what is
+/// missing.
 pub fn plan_preset(
     graph: &GraphDoc,
     registry: &Registry,
     preset: &NodePreset,
     after: Option<NodeId>,
     pos: Option<[f32; 2]>,
+    rules: Option<&AddRules>,
 ) -> Result<InsertPlan, String> {
     let mut patch = (preset.build)(graph)?;
     let origin = insert_pos(graph, after, pos);
@@ -376,10 +396,11 @@ pub fn plan_preset(
             added.push((*id, node.type_id.clone()));
         }
     }
-    let (Some((first, first_type)), Some((last, _))) = (added.first().cloned(), added.last())
+    let (Some((first, first_type)), Some(&(last, _))) = (added.first().cloned(), added.last())
     else {
         return Err(format!("The preset {} adds no node.", preset.label));
     };
+    let mut all = patch.clone();
     let mut tx = Transaction::new(format!("Add {}", preset.label)).with(Edit::Graph(patch));
     let mut wired = None;
     if let Some(a) = after
@@ -393,21 +414,45 @@ pub fn plan_preset(
             slot: 0,
         };
         tx.push(Edit::Connect(e.clone()));
+        all.ops.push(GraphOp::Connect(e.clone()));
         wired = Some(e);
+    }
+    let mut more = Completion::default();
+    let mut id = last;
+    if let Some(rules) = rules.filter(|r| r.mode != MissingNodes::Never) {
+        let mut whole = graph.clone();
+        all.apply(&mut whole).map_err(|e| e.to_string())?;
+        if !Wiring::new(&whole, registry).needs(first).is_empty() {
+            let start = rules.start(graph, after.map(|a| vec![a]));
+            match start.filter(|_| rules.mode == MissingNodes::Always) {
+                Some(start) => {
+                    more = wiring::complete(graph, registry, &all, first, &start, rules);
+                    complete_tx(&mut tx, &more);
+                }
+                None => id = first,
+            }
+        }
     }
     Ok(InsertPlan {
         tx,
-        id: *last,
+        id,
         wired,
-        message: None,
+        added: more.added(),
+        message: more.message,
     })
 }
 
 #[cfg(test)]
 mod tests {
     use terrane_app_core::guide::find::Finder;
+    use terrane_core::project::format::Project;
 
     use super::*;
+
+    /// The rules with the message about each open input.
+    fn ask() -> AddRules {
+        AddRules::wires_only(Project::new("Test").world.rect)
+    }
 
     fn reg() -> Registry {
         let mut r = Registry::new();
@@ -467,7 +512,7 @@ mod tests {
         assert!(preset_score(&p, "Smooth twice") > preset_score(&p, "smo"));
         // into an empty graph: both nodes at the origin row, wired, nothing before them
         let mut doc = terrane_app_core::state::document::Document::default();
-        let plan = plan_preset(&doc.project.graph, &r, &p, None, None).unwrap();
+        let plan = plan_preset(&doc.project.graph, &r, &p, None, None, None).unwrap();
         assert!(plan.wired.is_none());
         assert_eq!(plan.id, NodeId(doc.project.graph.next_id + 1));
         plan.tx.apply(&mut doc).unwrap();
@@ -479,7 +524,7 @@ mod tests {
         // after the selected last blur: right of it, its height wired into the chain
         let sel = g.nodes.keys().last().copied();
         let before = g.nodes[&sel.unwrap()].pos;
-        let plan = plan_preset(g, &r, &p, sel, None).unwrap();
+        let plan = plan_preset(g, &r, &p, sel, None, None).unwrap();
         let wire = plan.wired.clone().expect("wired");
         assert_eq!(wire.from.node, sel.unwrap());
         plan.tx.apply(&mut doc).unwrap();
@@ -499,12 +544,12 @@ mod tests {
             }),
             ..p.clone()
         };
-        assert!(plan_preset(&doc.project.graph, &r, &bad, None, None).is_err());
+        assert!(plan_preset(&doc.project.graph, &r, &bad, None, None, None).is_err());
         let empty = NodePreset {
             build: Arc::new(|_: &GraphDoc| Ok(GraphPatch { ops: vec![] })),
             ..p
         };
-        assert!(plan_preset(&doc.project.graph, &r, &empty, None, None).is_err());
+        assert!(plan_preset(&doc.project.graph, &r, &empty, None, None, None).is_err());
     }
 
     #[test]
@@ -515,7 +560,7 @@ mod tests {
         let g = &mut doc.project.graph;
         let palette = g.add_node(NodeDoc::new("color.palette_map"));
         let spec = r.spec("basic.output").unwrap();
-        let plan = plan_insert(g, &r, spec, Some(palette), None, true);
+        let plan = plan_insert(g, &r, spec, Some(palette), None, Some(&ask()));
         plan.tx.apply(&mut doc).unwrap();
         let output = &doc.project.graph.nodes[&plan.id];
         assert!(terrane_app_core::import::writes(output, "color"));
@@ -597,7 +642,7 @@ mod tests {
             "erosion.hydraulic_erosion",
         ] {
             let g = &doc.project.graph;
-            let plan = plan_insert(g, &r, r.spec(id).unwrap(), last, None, true);
+            let plan = plan_insert(g, &r, r.spec(id).unwrap(), last, None, Some(&ask()));
             last = Some(plan.id);
             plan.tx.apply(&mut doc).unwrap();
         }
@@ -614,7 +659,7 @@ mod tests {
         let fit = fits.iter().find(|f| f.type_id == "basic.blur").unwrap();
         assert!(fit.wire.is_some());
         let blur = r.spec("basic.blur").unwrap();
-        let plan = plan_before(g, &r, blur, hydraulic, fit, None, true).unwrap();
+        let plan = plan_before(g, &r, blur, hydraulic, fit, None, Some(&ask())).unwrap();
         let new = plan.id;
         let undo = plan.tx.apply(&mut doc).unwrap();
         assert_eq!(undo.len(), 1, "one step");
@@ -649,7 +694,7 @@ mod tests {
             for fit in after {
                 let spec = r.spec(fit.type_id).unwrap();
                 let link = Some((fit.from, fit.to));
-                let plan = plan_after(g, &r, spec, Some(sel), link, None, true);
+                let plan = plan_after(g, &r, spec, Some(sel), link, None, Some(&ask()));
                 assert!(plan.wired.is_some(), "{fit:?}");
                 let mut doc = doc.clone();
                 plan.tx
@@ -658,7 +703,8 @@ mod tests {
             }
             for fit in before {
                 let spec = r.spec(fit.type_id).unwrap();
-                let plan = plan_before(g, &r, spec, sel, &fit, None, true).expect("a place");
+                let plan =
+                    plan_before(g, &r, spec, sel, &fit, None, Some(&ask())).expect("a place");
                 let mut doc = doc.clone();
                 plan.tx
                     .apply(&mut doc)
@@ -691,14 +737,14 @@ mod tests {
         let r = reg();
         let mut g = GraphDoc::default();
         let noise_spec = r.spec("trial.noise").unwrap();
-        let first = plan_insert(&g, &r, noise_spec, None, None, true);
+        let first = plan_insert(&g, &r, noise_spec, None, None, Some(&ask()));
         assert!(first.wired.is_none());
         assert_eq!(first.id, NodeId(g.next_id));
         let mut n = NodeDoc::new("trial.noise");
         n.pos = [10.0, 20.0];
         let a = g.add_node(n);
         let blur = r.spec("trial.blur").unwrap();
-        let p = plan_insert(&g, &r, blur, Some(a), None, true);
+        let p = plan_insert(&g, &r, blur, Some(a), None, Some(&ask()));
         let e = p.wired.clone().expect("wired");
         assert_eq!(e.from, PortRef::new(a, "height"));
         assert_eq!(e.to, PortRef::new(p.id, "height"));
@@ -711,18 +757,18 @@ mod tests {
         // a node without a fitting input is added without a wire
         let masks = r.spec("trial.masks").unwrap();
         assert!(
-            plan_insert(&g, &r, masks, Some(a), None, true)
+            plan_insert(&g, &r, masks, Some(a), None, Some(&ask()))
                 .wired
                 .is_none()
         );
         // an explicit position is kept, a taken one is shifted
-        let p = plan_insert(&g, &r, blur, None, Some([10.0, 20.0]), true);
+        let p = plan_insert(&g, &r, blur, None, Some([10.0, 20.0]), Some(&ask()));
         match &p.tx.edits[0] {
             Edit::AddNode { node, .. } => assert_eq!(node.pos, [34.0, 44.0]),
             other => panic!("{other:?}"),
         }
         // with no selection the node goes below the others
-        let p = plan_insert(&g, &r, blur, None, None, true);
+        let p = plan_insert(&g, &r, blur, None, None, Some(&ask()));
         match &p.tx.edits[0] {
             Edit::AddNode { node, .. } => assert_eq!(node.pos, [10.0, 20.0 + BELOW_STEP]),
             other => panic!("{other:?}"),

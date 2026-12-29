@@ -75,6 +75,9 @@ pub struct ViewInfo {
     pub camera_target: Option<[f64; 3]>,
 }
 
+/// The notice of a coast node on ground that is all above the sea level.
+pub const NO_SEA_NOTICE: &str = "No ground is below the sea level. This node changes nothing.";
+
 /// What an evaluator supplies to a node. Object safe; `Send` so a context can move between
 /// threads. Generic conveniences live on [`EvalCtx`].
 pub trait CtxBackend: Send {
@@ -108,6 +111,11 @@ pub trait CtxBackend: Send {
     fn set_output(&mut self, id: &str, d: Data);
     fn stat(&mut self, key: &'static str, v: f64);
     fn warn(&mut self, msg: String);
+    /// [`EvalBackend::warn`] for a problem of large pixels: the report leaves it out when the
+    /// request also has this node on pixels of `limit_px` metres or less.
+    fn warn_unless_finer(&mut self, _limit_px: f64, msg: String) {
+        self.warn(msg);
+    }
     fn is_cancelled(&self) -> bool;
     fn progress(&self, f: f32);
     /// Drop every output set so far (used after a failed GPU attempt or a failed eval).
@@ -211,6 +219,13 @@ macro_rules! read_api {
         pub fn warn(&mut self, msg: String) {
             self.backend.warn(msg)
         }
+        /// A warning that the pixels are too large, for a node that needs `limit_px` metres or
+        /// less. A node can run on large pixels only as the source of another node (the ground
+        /// that a landform or an erosion reads as a whole), while the result has fine pixels:
+        /// the report then leaves the warning out.
+        pub fn warn_unless_finer(&mut self, limit_px: f64, msg: String) {
+            self.backend.warn_unless_finer(limit_px, msg)
+        }
         /// `Err(Cancelled)` once the request is cancelled; check at least once per band, chunk or
         /// iteration.
         pub fn cancelled(&self) -> Result<(), NodeError> {
@@ -253,6 +268,25 @@ impl<'a> EvalCtx<'a> {
                 "ctx.{what} called off the thread that entered eval"
             );
         }
+    }
+
+    /// True when the request is for the whole world in one piece. A notice about the map ("no
+    /// ground is below the sea level") is only right then: one tile can be dry in a wet world.
+    pub fn is_whole_world(&self) -> bool {
+        let (r, world) = (self.region().rect(), self.world().rect);
+        // the pixels at the edge can end a part of a pixel before the edge of the world
+        let slack = self.region().px;
+        r.min.x <= world.min.x + slack
+            && r.min.y <= world.min.y + slack
+            && r.max.x >= world.max.x - slack
+            && r.max.y >= world.max.y - slack
+    }
+
+    /// True when no height of `ground` is below the sea level, for [`NO_SEA_NOTICE`] of a node
+    /// that changes only the coast. Never for a tile ([`EvalCtx::is_whole_world`]).
+    pub fn has_no_sea(&self, ground: &[f32]) -> bool {
+        let level = self.world().sea_level;
+        self.is_whole_world() && !ground.iter().any(|h| *h < level)
     }
 
     /// Whole-world input at the simulation resolution.

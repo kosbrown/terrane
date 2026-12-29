@@ -163,6 +163,8 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-29
 
+- **02:50** `64d01b9` Missing nodes: the line under the card, Ask, Always and Never (46 files)
+  - A selected node that needs other nodes says so under its card, with a button that adds and connects them. The pointer on the button shows the new cards and wires. Two equal sources are a choice. A file, a path, strokes or towns get their own button. Without a place for the line, the message has the button. Settings > Appearance > Graph chooses Ask, Always or Never. The card menu has the command to
 - **01:05** `c5d2099` Missing nodes: table keys, planner and the command Add missing nodes (15 files)
   - The chains table says what a node needs: usual sources, nodes that need one wire, types that are never added, start values and content that only the user can give. The planner in app-core uses the nodes of the graph first, then adds as few nodes as possible, and leaves an input open when two sources are equal. The command puts the plan into one undo step. Tests: each type after each type, random g
 - **00:33** `9924cb5` Repairs before v1.1.3: empty layer slots keep their number, and safer first wires (45 files)

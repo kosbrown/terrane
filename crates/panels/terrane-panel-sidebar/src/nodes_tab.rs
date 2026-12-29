@@ -22,6 +22,7 @@ use terrane_app_core::guide::find::{self, Finder, Fit, Fits, Scene};
 use terrane_app_core::guide::pages::guide_label;
 use terrane_app_core::panel::AppCtx;
 use terrane_app_core::state::AppState;
+use terrane_app_core::wiring::AddRules;
 use terrane_core::registry::Registry;
 use terrane_core::spec::NodeSpec;
 use terrane_ui_kit::fonts::TextRole;
@@ -146,7 +147,7 @@ pub fn insert_fit(
     app.queue(Action::Apply(plan.tx));
     app.queue(Action::Select(vec![plan.id]));
     // the new card (tall with its preview) pans into the graph's view
-    app.ui.graph_reveal = Some(plan.id);
+    app.ui.reveal_nodes(plan.id, plan.added);
     let mut prefs = app.prefs.clone();
     prefs.push_recent_node(type_id);
     app.queue(Action::SetPrefs(Box::new(prefs)));
@@ -163,27 +164,30 @@ fn plan_with(
     let g = &app.doc.project.graph;
     let selected = app.selection.primary();
     // a lesson shows how to connect the other inputs
-    let all = !app.ui.lesson_running;
+    let rules = (!app.ui.lesson_running).then(|| AddRules::of(app));
+    let rules = rules.as_ref();
     match (fit, selected) {
         (Some((Fits::After, f)), Some(_)) => {
             let link = Some((f.from, f.to));
-            library::plan_after(g, reg, spec, selected, link, pos, all)
+            library::plan_after(g, reg, spec, selected, link, pos, rules)
         }
-        (Some((Fits::Before, f)), Some(n)) => library::plan_before(g, reg, spec, n, f, pos, all)
-            .unwrap_or_else(|| library::plan_insert(g, reg, spec, None, pos, all)),
-        _ => library::plan_insert(g, reg, spec, selected, pos, all),
+        (Some((Fits::Before, f)), Some(n)) => library::plan_before(g, reg, spec, n, f, pos, rules)
+            .unwrap_or_else(|| library::plan_insert(g, reg, spec, None, pos, rules)),
+        _ => library::plan_insert(g, reg, spec, selected, pos, rules),
     }
 }
 
 /// Insert `preset`'s chain after the selected node (one undo step) and select its last node.
 pub fn insert_preset(app: &mut AppState, preset: &NodePreset, pos: Option<[f32; 2]>) -> bool {
     let reg = app.registry().clone();
+    let rules = (!app.ui.lesson_running).then(|| AddRules::of(app));
     let plan = match library::plan_preset(
         &app.doc.project.graph,
         &reg,
         preset,
         app.selection.primary(),
         pos,
+        rules.as_ref(),
     ) {
         Ok(p) => p,
         Err(e) => {
@@ -191,11 +195,14 @@ pub fn insert_preset(app: &mut AppState, preset: &NodePreset, pos: Option<[f32; 
             return false;
         }
     };
+    if let Some(text) = plan.message {
+        app.toast(Status::Info, text);
+    }
     app.history.seal();
     app.queue(Action::Apply(plan.tx));
     app.queue(Action::Select(vec![plan.id]));
     // the last node of the chain pans into the graph's view, as a single node does
-    app.ui.graph_reveal = Some(plan.id);
+    app.ui.reveal_nodes(plan.id, plan.added);
     true
 }
 

@@ -74,8 +74,8 @@ cd terrane-1.1.2-linux-x86_64
 ./install.sh --uninstall          # removes the links, the menu entry and the icon again
 ```
 
-The package holds `bin/terrane` (command line), `bin/terrane-app` (the app), `assets/templates`
-and `assets/examples` (share data the app reads next to `bin/`), the menu entry and icon under
+The package holds `bin/terrane` (command line), `bin/terrane-app` (the app), `assets/templates`,
+`assets/examples` and `assets/tour` (share data the app reads next to `bin/`), the menu entry and icon under
 `share/`, the Blender add-on `share/terrane/blender/terrane_live_link-1.1.2.zip` (install it in
 Blender with Install from Disk; see [`tools/blender-addon`](tools/blender-addon/README.md)),
 `install.sh`, this README, `LICENSE`, `THIRD-PARTY.md` and the licence texts of every bundled
@@ -363,6 +363,7 @@ matrix. Each one is built, has tests and is merged.
 | No skirt walls | The terrain mesh in the 3D view has no vertical walls at its edges. | Built |
 | Contour casing | The contour overlay draws a light casing on both sides of each dark line, so the line reads on dark colours of the drape. The casing shows only when you zoom in. | Built |
 | Guided tutorial | Help > Tutorials... and the Welcome card "Take the tutorial": three short lessons (First terrain, Import a heightmap, Refine) with coach marks. | Built |
+| Tour of all nodes | Help > Tutorials...: one graph with an example of each node type, in 13 chapters. A card explains each node, and shows the ground before and after it. | Built |
 | Import heightmap | File > Import heightmap... (Ctrl+Shift+I), a Welcome button or a file drop. On an empty document Terrane makes a starter graph. | Built |
 | Refine | Chips in the inspector of the Import node add Blur, Surface Style, Hydraulic Erosion, Thermal Erosion or Palette Map, one undo step each. | Built |
 | Generate heightmap | File > Generate heightmap... (also on the Welcome sheet and in an empty Import node) makes a terrain from a seed and a size, with no image. Eleven kinds: Hills, Mountains, Ridged range, Dunes, Island, Uniform, Continent, Archipelago, Atoll, World map, Equirectangular (a planet map that wraps east-west). | Built |
@@ -396,7 +397,7 @@ video: [`docs/dev/layout`](docs/dev/layout/README.md).
 | Dark work theme, viewport toolbar, camera gizmo | Darker panels; one toolbar strip on the 3D view (display mode, Layers, Sun, Ortho / Persp, Frame All, Render...); a round camera gizmo. | Built |
 | New nodes connect their inputs | A node that you add after another node (Tab with a node selected, a wire dropped on an empty place, Add next, the node library, the stack) gets a wire for every input with one clear source. Inputs that change the terrain (Hardness, Rain, Area and similar) stay open. A message names the inputs. Click an empty place first to add a node without wires. | Built |
 | Suggestions under the selected node | Buttons under the card connect it to another card, add the next node or a missing source with its wire, or open the Build tab for an Output. Dotted lines show the suggested wires. The card menu has the same entries. Help > Graph hints turns them off. | Built |
-| Add missing nodes | One command adds and connects the nodes that the selected node needs, with good start values, in one undo step. It uses the nodes of the graph first, and asks you to choose when two are equally good. Graph menu and command palette. | Built |
+| Add missing nodes | A selected node that needs other nodes says what is missing under its card, with a button that adds and connects them with good start values, in one undo step. It uses the nodes of the graph first, and asks you to choose when two are equally good. Settings > Appearance > Graph: Ask, Always (together with each new node) or Never. Also in the Graph menu, the card menu and the command palette. | Built |
 | Node cards, library and properties | Cards with the preview at the top and folded ports; graph header with Tidy layout, Frame All, Mini map, Maximize graph; library filter pills and "In graph" tags; properties header with tags, help and "Open in Node Guide". | Built |
 | Groups and filters of the node list | Eight function groups. The Filter button filters by graph type, function, use, inputs, outputs and needs, by what fits after or before the selected node, and by what is ready in the graph. Search words (`map:3d`, `out:mask`) work in the library, quick-add and the Node guide. | Built |
 | Why a node failed | The properties of a failed node say why it has no result and how to fix it. Open "Why it failed" for what, where, when, why and how to fix; Copy details copies the text for a problem report. A node that waits for a failed node names the first node that failed, with a button that selects it. The Issues list in the status bar names the node and gives the same reason, one row for one cause. | Built |

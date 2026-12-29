@@ -96,6 +96,49 @@ Tips:
 - Connect Water depth to Water Tint to color the river.
 <!-- /guide-tips -->
 
+<!-- guide-page -->
+how: The node first makes a start line. This is your Guide, or the main valley of the ground. Then it lets the bends of the line grow in many small steps. Last, it cuts the bed, the banks and the flat ground beside the river.
+effect seed: Gives other bends in the same valley. A higher value is not better.
+effect width: A higher value makes a wider river with few, large bends. A low value makes a narrow river with many small bends. The flat ground beside the river also changes.
+effect depth: A higher value makes a deeper river. The course and the floodplain stay the same.
+effect asymmetry: The change is very small: less than 0.5 m in a river of 5 m depth. A higher value moves the deepest part to the outer side of a bend.
+effect meander_steps: A higher value makes larger bends and more old bends beside the river. 0 keeps the river on its start line. A higher value also cuts a wider valley.
+effect migration: How fast the bends grow. 0 gives no bends. A high value gives large bends and many old bends.
+effect belt: Lower values keep the river near its start line, so the bends stay small. A higher value lets the bends go farther to the side.
+effect wander: You see only small changes in the bends. With 0 the river has almost the same bends.
+effect cutoffs: On: bends that touch are cut off and stay as old bends with water. Off: there are no old bends. With many steps the river then crosses itself.
+effect bank_height: A higher value puts the water deeper below the flat ground, so the banks are higher. The river stays at the same place.
+effect floodplain: A higher value makes more flat ground beside the river and cuts more of the hills. 0 leaves only the ground that the bends need.
+effect valley: A low value makes steep walls beside the flat ground. A high value makes long, gentle valley sides and changes much more of the ground.
+effect grade: 0 follows the ground along the river. 1 makes one smooth slope from the start to the end, and cuts deeper where the ground is high.
+effect mask_depth: Changes only the Wear and Deposit masks. A higher value makes them darker. Use a high value to see where the cut is deepest.
+effect sim_res: The size of the grid that finds the main valley and the bends. Another value gives other bends. 0 uses the setting of the build.
+port height: Ground with a wide, gentle valley.
+port guide: The course of the river. Each open line is one river. Without a wire, the river follows the main valley.
+port reference: The river reads this ground and not Height, to find its valley and its levels. Its course can change.
+port hardness: White is hard rock. It keeps the bends small and leaves more of the hills.
+port masks: A mask set from an earlier node. The node adds its own masks to it.
+port height: The ground with the river bed and its flat ground.
+port water_depth: The depth of the river in metres. It is 0 on dry ground.
+port water: The river and the old bends as a mask.
+port direction: The direction of the water at each place in the river.
+port floodplain: White on the flat ground beside the river, with a soft edge.
+port oxbows: The old bends that the river left.
+port wear: White where the node cut the ground.
+port deposit: White where the node filled low ground.
+port path: The final line of each river. You can use it as a Path.
+port masks: The mask set with water, wear and deposit.
+when: Use it to put one large river with bends into a wide, gentle valley. Use a Path at Guide when the river must go to an exact place.
+not: Do not use it on steep mountains: the flat ground then cuts deep into the hills. Do not use it for many small streams. Water Bodies draws them.
+similar water.water_bodies: Finds lakes and streams, and does not cut a river.
+similar erosion.hydraulic_erosion: Cuts many valleys with rain. It makes no wide river bed.
+similar path.profile_sweep: Cuts one shape along a line. The line does not get bends.
+look: A river with bends lies in a flat band of ground. Old bends lie beside it.
+try meander_steps: 0
+try floodplain: 1000
+try width: 150
+<!-- /guide-page -->
+
 ## Water Bodies
 
 <!-- example: water.water_bodies -->
@@ -126,7 +169,7 @@ Inputs:
 Settings:
 
 - **Sea**: World sea level, Custom level, or No sea. Ground below the level and joined to the
-  map edge is sea.
+  map edge is sea. With a sea level, the node gives a notice when it finds no water at all.
 - **Sea level**: the sea level when Sea is set to Custom level.
 - **Flood**: which ground holds standing water besides the sea and the lake shapes.
   - *Fill basins* (default): every hollow fills up to its lowest pass (the behaviour before
@@ -258,6 +301,54 @@ Tips:
 - Turn on the Water layer of the 3D view to see the water.
 <!-- /guide-tips -->
 
+<!-- guide-page -->
+how: The node fills each hollow until the water can flow out at the lowest place. Low ground at the map edge that is below the sea level becomes sea. Then it follows the rain down and draws a stream where enough water comes together.
+effect sea: World sea level uses the level of the project. Custom level uses the Sea level of this node. No sea removes the sea, and only lakes and streams stay.
+effect sea_level: Only when Sea is Custom level. A higher value puts more land below the sea. Low ground without a way to the map edge does not become sea.
+effect flood: Fill basins fills all hollows. From point fills one hollow. Below level puts water on all ground below Flood level. Smooth over mask makes a lake inside the Flood mask.
+effect flood_point: Only when Flood is From point. Selects the hollow that gets water. A point on a slope or on a top gives no lake.
+effect flood_level: Only when Flood is Below level. A higher value puts more ground under water.
+effect flood_edge: Only when Flood is Below level. On: only low ground that joins the map edge gets water. A closed hollow in the middle of the map stays dry.
+effect min_depth: Only when Flood is Fill basins. A higher value removes the shallow lakes. The deep lakes stay the same.
+effect min_area: Only when Flood is Fill basins. A higher value removes the small lakes. 0 also shows very small ones.
+effect shape_depth: Only with a wire at Lake shapes. A higher value makes the drawn lakes deeper. Their edge stays the same.
+effect stream_area: A low value makes many streams, also small ones. A high value leaves only the largest streams.
+effect stream_width: A higher value makes wider streams that you see more clearly. In a view of the whole terrain, thin streams are hard to see.
+effect stream_depth: A higher value makes the streams deeper in Water depth. The masks do not change.
+effect flow_spread: Changes only the Flow mask, and only a little. Adaptive gives thinner lines on steep ground. Fixed spreads the lines more.
+effect flow_accumulation: Changes only the Flow mask, and only a little. Stochastic gives a mask with small grains.
+effect shore_band: Changes only Shore distance. A higher value measures farther from the shore. The water does not change.
+effect sim_res: The size of the grid that finds the water. The large lakes stay almost the same. Small lakes and thin streams change. A higher value takes more time, and 0 uses the setting of the build.
+port height: The final ground, after the erosion.
+port dam: A wall in metres that the node adds to the ground. The lake behind it becomes larger.
+port rain: Changes only the streams and the Flow mask. Dark areas give less water to them. The lakes do not change.
+port lake_shapes: Each closed line becomes a lake. The node cuts the high ground inside it.
+port flood_mask: The area of the lake. It works only when Flood is Smooth over mask.
+port masks: A mask set from an earlier node. The node adds its own masks to it.
+port height: The ground with the dam and the beds of drawn lakes. The water is not in this height.
+port water_surface: The level of the water, and the ground where it is dry.
+port water_depth: The depth of the water in metres. It is 0 on dry ground.
+port water: All water: streams, lakes and sea.
+port lakes: Only the lakes.
+port sea: Only the sea.
+port streams: Only the streams, as thin lines.
+port fresh_water: Lakes and streams, without the sea.
+port water_type: A number for each kind: 0 dry, 1 stream, 2 lake, 3 sea.
+port flow: Shows the lines where the rain comes together, also under the lakes.
+port shore_distance: The distance to the shore in metres. It is below 0 in the water.
+port lake_id: One number for each lake.
+port masks: The mask set with the water masks.
+when: Use it near the end, after the erosion and the coast. Connect Water depth and Water type to Water Tint to color the water.
+not: Do not use it to cut a river: it only shows where water lies. Do not use it for water that moves for a short time. Water Flow does that.
+similar water.river_channel: Cuts one river with bends into the ground.
+similar water.water_flow: Shows moving water after a time of rain. It takes more time.
+similar datamaps.drainage_metrics: Shows wet ground. It makes no lakes.
+look: The hollows are lakes and the low ground at the edge is sea. Thin streams go down to them.
+try flood: level
+try sea: none
+try stream_area: 0.2
+<!-- /guide-page -->
+
 ## Coastline Shaper
 
 <!-- example: water.coastline_shaper -->
@@ -275,7 +366,9 @@ Inputs:
 
 - **Height**: the terrain.
 - **Water** (optional mask): values of 0.5 and more are water. Without it, water is the ground
-  below the world sea level. The profile is always measured from the world sea level.
+  below the world sea level. The profile is always measured from the world sea level. The node
+  gives a notice when Water has no wire and no ground is below the sea level: then it changes
+  nothing.
 - **Exposure** (optional mask, for example the exposure of Coastal Fetch): widens the
   shoreface and the berm on open coast.
 
@@ -331,6 +424,35 @@ Tips:
 - Connect Exposure of Coastal Fetch to make wide beaches on open coast.
 - Set Mode to Smooth shore to smooth only the ground near the waterline.
 <!-- /guide-tips -->
+
+<!-- guide-page -->
+how: The node finds the line where the water meets the land. Then it measures the distance of each point to this line. Shore profile uses this distance to make a sea bed, a beach and a step behind the beach.
+effect mode: Shore profile makes a beach and a shallow sea bed. Smooth shore only makes the ground near the water softer. It makes no beach, and the change is small.
+effect shore_slope: Only when Mode is Shore profile. A higher value makes the sea bed near the shore deeper and steeper. You see it below the water.
+effect shoreface_width: Only when Mode is Shore profile. A higher value makes the shallow water much wider. The Beach mask goes farther into the sea.
+effect shelf_slope: Only when Mode is Shore profile. The change is small. A higher value makes the sea bed behind the shallow water a few metres deeper.
+effect shelf_width: Only when Mode is Shore profile. A higher value makes a wide, flat sea bed around the land. 0 makes the sea bed drop steeply behind the shallow water.
+effect berm_width: Only when Mode is Shore profile. Width of the dry beach. A higher value makes a wider beach and cuts more of the land behind it. 0 leaves no dry beach.
+effect berm_height: Only when Mode is Shore profile. A higher value makes the back of the beach higher, so the beach goes up more. 0 makes a flat beach.
+effect scarp_height: Only when Mode is Shore profile. Height of the step behind the beach. A higher value makes a clearer step. You see it only near the beach.
+effect scarp_width: Only when Mode is Shore profile. A low value makes a sharp step. A high value makes a gentle slope and cuts more of the land behind the beach.
+effect smoothing_band: A higher value makes a softer change between the new coast and the old ground. It also makes the Shoreline mask wider. With 0 the Shoreline mask is empty.
+effect exposure_widening: Only when Mode is Shore profile, and only with a wire at Exposure. A higher value makes the beach and the shallow water wider on open coast. 0 gives all coasts the same width.
+port height: Ground with a coast.
+port water: Shows where the water is. Without a wire, water is the ground below the sea level of the world.
+port exposure: Makes the beach wider where the mask is white. Connect Exposure of Coastal Fetch.
+port height: The ground with the new coast.
+port shoreline: A thin, soft line at the edge of the water.
+port beach: White on the dry beach. It becomes darker into the sea.
+when: Use it after the erosion and before Water Bodies, when the land goes into the sea without a beach.
+not: Do not use it for a lake above the sea level. The node always measures the beach from the sea level of the world. Do not use it for ground without a sea.
+similar water.water_bodies: Puts water on the ground. It does not make a beach.
+similar path.flatten_area: Makes flat ground in an area that you draw.
+look: The land has a light beach, and the sea near it is shallow and smooth.
+try shoreface_width: 1000
+try shelf_width: 3000
+try mode: smooth
+<!-- /guide-page -->
 
 ## Water Flow
 
@@ -424,4 +546,34 @@ Tips:
 - Duration sets how far the water travels.
 - Keep Simulation resolution low, because the run time grows fast with it.
 <!-- /guide-tips -->
+
+<!-- guide-page -->
+how: Rain falls on the ground for a set time. The water runs to lower ground, comes together in lines and stays in the hollows. You see the water at the end of this time.
+effect duration: A longer time puts more water in the hollows and the streams. With a short time you see only a thin film on the slopes. A long time also takes more time to calculate.
+effect rain_rate: A higher value gives deeper water and more white in the mask. With 0 and no water at the start, the ground stays dry.
+effect initial_depth: Puts water on the ground before the rain starts. A higher value makes larger and deeper lakes. All ground that had water is white in Wetted.
+effect infiltration: Water that goes into the ground. A higher value leaves less water. When it is the same as Rain rate, the ground stays dry.
+effect roughness: A higher value makes the water slower, so more water stays on the slopes. A low value makes fast water that goes into the hollows sooner.
+effect open_edges: On: water leaves the map at its edges. Off: it stays, so the hollows near the edges hold more water. The change is small when the water runs to the middle of the map.
+effect sea: On: ground below the sea level of the world is full of water. Off: this ground starts dry and gets only rain.
+effect wet_depth: Changes only the masks. A low value also shows thin water, so much of the map becomes white. A high value shows only the deep water.
+effect sim_res: A higher value shows thinner streams, but the time grows very fast. In the test, 256 took about 9 times as long as 128. A low value gives round, coarse spots of water.
+port height: The ground that the water runs over. Use it after the erosion.
+port rain: Where the rain falls. Black areas get no rain.
+port water: Where water is at the start. It works only when Initial depth is more than 0.
+port water_surface: The level of the water, and the ground where it is dry.
+port water_depth: The depth of the water in metres, at the end of the time.
+port velocity: The speed and the direction of the water at each place.
+port water: Where water is at the start. It works only when Initial depth is more than 0.
+port wetted: White on all ground that the water reached, also when it is dry again.
+port masks: The mask set with the water mask and the water depth.
+when: Use it to show a storm, a flood or wet ground after rain. Connect Rain mask of Climate to Rain to use your own weather.
+not: Do not use it to make lakes that stay: Water Bodies is much faster. Do not use a high Simulation resolution, because it can take more than an hour. It does not cut the ground.
+similar water.water_bodies: Finds lakes, sea and streams that stay.
+similar erosion.hydraulic_erosion: Lets water cut the ground.
+similar datamaps.drainage_metrics: Shows which ground stays wet.
+look: Many small spots and lines of water lie in the hollows. The tops are almost dry.
+try wet_depth: 0.02
+try rain_rate: 10
+<!-- /guide-page -->
 

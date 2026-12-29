@@ -2,17 +2,25 @@
 //! and status ("Not started", "Step n of m", "Done" with a check icon) and a button per lesson
 //! (Start, Resume, Start again). It never blocks the main window. Up and Down move the focus
 //! between the lesson buttons; Enter presses the focused one; Escape and Close close it. The
-//! lessons that make a map are a group of their own. The list scrolls when the window of the
-//! program is low.
+//! lessons that make a map are a group of their own. Under the lessons is the tour of all nodes
+//! with its chapters ([`crate::tour_list`]). The list scrolls when the window of the program is
+//! low.
+
+use std::sync::Arc;
 
 use egui::{Context, CornerRadius, Frame, Id, Key, Margin, Stroke, Ui};
+use terrane_app_core::guide::tour::{Tour, TourPlace};
 use terrane_app_core::tutorial::{Lesson, Progress, Status};
+use terrane_core::registry::Registry;
 use terrane_ui_kit::fonts::TextRole;
 use terrane_ui_kit::hit::{HitEntry, HitExt, HitRegistry, HitRole};
 use terrane_ui_kit::icons::{self, Icon};
 use terrane_ui_kit::theme::controls::{Button, IconButton, section_header};
 use terrane_ui_kit::theme::tokens;
 use terrane_ui_kit::tokens::metrics;
+
+use crate::guide_page::follow_focus;
+use crate::tour_list::TourList;
 
 /// Window title (its HitRegistry label).
 pub const TITLE: &str = "Tutorials";
@@ -35,17 +43,32 @@ const WIDTH: f32 = 440.0;
 /// Where the window first opens (below the menu bar and toolbar).
 const FIRST_POSITION: egui::Pos2 = egui::pos2(260.0, 96.0);
 /// Height of the program window that the list leaves free, in points: the title row, the
-/// margins and a part of the main window around it.
-const FREE_HEIGHT: f32 = 160.0;
+/// margins, the space above the window and the status bar.
+const FREE_HEIGHT: f32 = 208.0;
 /// The list is at least this high.
 const MIN_HEIGHT: f32 = 160.0;
 
 /// What the user chose in the window.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Choice {
-    pub lesson: String,
-    /// Start at step 1 (Start, Start again) instead of resuming.
-    pub from_start: bool,
+pub enum Choice {
+    Lesson {
+        lesson: String,
+        /// Start at step 1 (Start, Start again) instead of resuming.
+        from_start: bool,
+    },
+    /// Start the tour of all nodes: at this node type, or where it stopped.
+    Tour(Option<String>),
+}
+
+/// What the window shows.
+pub struct LessonsView {
+    pub lessons: Vec<Arc<Lesson>>,
+    pub progress: Progress,
+    /// How many lessons could not be loaded.
+    pub errors: usize,
+    pub tour: Option<Tour>,
+    pub place: TourPlace,
+    pub registry: Arc<Registry>,
 }
 
 /// "About 7 min".
@@ -79,6 +102,8 @@ pub struct TutorialsWindow {
     focus_row: Option<usize>,
     /// The window just opened: the first lesson takes the keyboard focus.
     take_focus: bool,
+    /// The search in the nodes of the tour.
+    query: String,
 }
 
 impl TutorialsWindow {
@@ -96,15 +121,8 @@ impl TutorialsWindow {
         self.open = false;
     }
 
-    /// Draw the window (when open); returns the user's choice. `errors` names lessons that could
-    /// not be loaded.
-    pub fn ui(
-        &mut self,
-        ctx: &Context,
-        lessons: &[std::sync::Arc<Lesson>],
-        progress: &Progress,
-        errors: usize,
-    ) -> Option<Choice> {
+    /// Draw the window (when open); returns the user's choice.
+    pub fn ui(&mut self, ctx: &Context, view: &LessonsView) -> Option<Choice> {
         if !self.open {
             return None;
         }
@@ -134,8 +152,8 @@ impl TutorialsWindow {
                     .max_height(height)
                     .min_scrolled_height(height)
                     .show(ui, |ui| {
-                        choice = self.rows(ui, lessons, progress);
-                        if errors > 0 {
+                        choice = self.rows(ui, view);
+                        if view.errors > 0 {
                             let text = "Some lessons are not available. See the log for details.";
                             ui.label(TextRole::Caption.rich(text).color(t.warn));
                         }
@@ -155,12 +173,8 @@ impl TutorialsWindow {
         choice
     }
 
-    fn rows(
-        &mut self,
-        ui: &mut Ui,
-        lessons: &[std::sync::Arc<Lesson>],
-        progress: &Progress,
-    ) -> Option<Choice> {
+    fn rows(&mut self, ui: &mut Ui, view: &LessonsView) -> Option<Choice> {
+        let (lessons, progress) = (&view.lessons, &view.progress);
         let t = tokens(ui.ctx());
         let mut choice = None;
         let mut ids = Vec::with_capacity(lessons.len());
@@ -200,9 +214,7 @@ impl TutorialsWindow {
                 {
                     let label = button_label(&status);
                     let r = ui.add(Button::new(label).dense(true));
-                    if r.gained_focus() {
-                        r.scroll_to_me(None);
-                    }
+                    follow_focus(&r);
                     if r.has_focus() {
                         self.focus_row = Some(i);
                         // Up and Down are for `arrow_keys`: egui must not move the focus too
@@ -214,7 +226,7 @@ impl TutorialsWindow {
                     }
                     ids.push(r.id);
                     if r.clicked() {
-                        choice = Some(Choice {
+                        choice = Some(Choice::Lesson {
                             lesson: lesson.id.clone(),
                             from_start: !matches!(status, Status::AtStep(_)),
                         });
@@ -238,13 +250,31 @@ impl TutorialsWindow {
         {
             ui.memory_mut(|m| m.request_focus(*first));
         }
+        if let Some(tour) = view.tour.as_ref().filter(|t| !t.is_empty()) {
+            ui.separator();
+            let list = TourList {
+                tour,
+                place: &view.place,
+                registry: &view.registry,
+            };
+            let r = list.show(ui, &mut self.query);
+            if r.button_focus {
+                self.focus_row = Some(ids.len());
+            }
+            ids.push(r.button);
+            if let Some(type_id) = r.start {
+                choice = Some(Choice::Tour(type_id));
+            }
+        }
         self.arrow_keys(ui, &ids);
         choice
     }
 
     /// Up and Down move the focus between the lesson buttons.
     fn arrow_keys(&mut self, ui: &Ui, ids: &[Id]) {
-        let Some(row) = self.focus_row else {
+        // only from a lesson button: in the list under it, the keys have no other place to go
+        let on_button = ui.memory(|m| m.focused().is_some_and(|id| ids.contains(&id)));
+        let Some(row) = self.focus_row.filter(|_| on_button) else {
             return;
         };
         let (up, down) = ui.input(|i| (i.key_pressed(Key::ArrowUp), i.key_pressed(Key::ArrowDown)));

@@ -12,6 +12,7 @@
 use std::collections::BTreeSet;
 
 use terrane_app_core::edits::{Edit, Transaction};
+use terrane_app_core::wiring::AddRules;
 use terrane_core::data::PortKind;
 use terrane_core::graph::{Edge, GraphDoc, GraphOp, GraphPatch, NodeDoc, NodeId, PortRef};
 use terrane_core::project::format::Project;
@@ -415,7 +416,12 @@ pub fn plan_add(
 /// Connect the side inputs of the step that `plan` adds, by the rules of
 /// [`terrane_app_core::wiring`], in the same undo step. They look from the step below the new
 /// one. Returns the message for the user.
-pub fn connect_inputs(g: &GraphDoc, reg: &Registry, plan: &mut Plan) -> Option<String> {
+pub fn connect_inputs(
+    g: &GraphDoc,
+    reg: &Registry,
+    plan: &mut Plan,
+    rules: &AddRules,
+) -> Option<String> {
     let id = *plan.select.first()?;
     let start: Vec<NodeId> = plan
         .ops
@@ -425,7 +431,7 @@ pub fn connect_inputs(g: &GraphDoc, reg: &Registry, plan: &mut Plan) -> Option<S
             _ => None,
         })
         .collect();
-    gops::connect_inputs(g, reg, plan, &start)
+    gops::connect_inputs(g, reg, plan, &start, rules).1
 }
 
 /// A canvas position for a new step: right of the node below it, or left of the base.

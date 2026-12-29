@@ -953,6 +953,7 @@ mod tests {
     use crate::build::plan::BuildInput;
     use crate::build::profile::BuildProfile;
     use crate::ctx::EvalCtx;
+    use crate::ctx::PrepareCtx;
     use crate::data::PortKind;
     use crate::error::NodeError;
     use crate::eval::backend::MockExecutor;
@@ -966,7 +967,7 @@ mod tests {
         GpuKernel, GpuKernelSpec, GpuOutput, GpuSetup, GpuStatus, GpuTol, SelfTest, TolScale,
     };
     use crate::graph::{Edge, GraphDoc, NodeDoc};
-    use crate::node::{Node, halo_px};
+    use crate::node::{GlobalState, Node, SimState, halo_px};
     use crate::params::{ParamKind, ParamSpec, ParamValue, Params};
     use crate::registry::Registry;
     use crate::spec::{InputSpec, Locality, NodeSpec, OutputSpec};
@@ -999,6 +1000,42 @@ mod tests {
                 v + 0.25 * gx as f32 + 0.125 * gy as f32 + ((gx * 7 + gy * 3) % 11) as f32
             });
             ctx.set("height", f);
+            Ok(())
+        }
+    }
+
+    static SIM: NodeSpec = NodeSpec {
+        inputs: &[InputSpec::new("height", "Height", PortKind::Height)],
+        outputs: &[
+            OutputSpec::new("height", "Height", PortKind::Height),
+            OutputSpec::new("mask", "Mask", PortKind::Mask),
+        ],
+        locality: Locality::Global {
+            base_res: 64,
+            default_res: 256,
+            max_res: 8192,
+        },
+        ..NodeSpec::new("t.sim", "Sim", "t")
+    };
+    struct Nothing;
+    impl SimState for Nothing {
+        fn bytes(&self) -> u64 {
+            0
+        }
+    }
+    /// Global with a mask, like an erosion: a level of its own above the simulation resolution.
+    struct Sim;
+    impl Node for Sim {
+        fn spec(&self) -> &'static NodeSpec {
+            &SIM
+        }
+        fn prepare(&self, _ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError> {
+            Ok(GlobalState::new(Nothing))
+        }
+        fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError> {
+            let r = ctx.region();
+            ctx.set("height", Field::new(FieldKind::Height, r));
+            ctx.set("mask", Field::new(FieldKind::Mask, r));
             Ok(())
         }
     }
@@ -1274,6 +1311,7 @@ mod tests {
         reg.add(Blur);
         reg.add(Pts);
         reg.add(Out);
+        reg.add(Sim);
         assert!(reg.problems().is_empty(), "{:?}", reg.problems());
         ParallelExecutor::new(Arc::new(Engine::new(Arc::new(reg), Budget::new(GB))))
     }
@@ -1575,6 +1613,87 @@ mod tests {
         assert!(matches!(r, Err(BuildError::KeyChanged)), "{r:?}");
     }
 
+    /// Version 1.1.2 did not cut an enlarged mask to 0 to 1. A build that it started must not go
+    /// on here, but only when the rule changes something: other builds keep their key.
+    #[test]
+    fn only_a_build_that_enlarges_a_mask_gets_a_new_key() {
+        let ex = executor();
+        let key_and_marks = |port: &str, own_resolution: Option<u32>| {
+            let mut g = GraphDoc::new();
+            let k = g.add_node(NodeDoc::new("t.konst"));
+            let o = output(&mut g, "land", &[("port", port)]);
+            g.nodes.get_mut(&o).unwrap().override_res = own_resolution;
+            wire(&mut g, k, "height", o, port);
+            let g = GraphSnapshot::new(g, 1);
+            let profile = profile(512, 256);
+            let input = BuildInput {
+                engine: ex.engine(),
+                graph: &g,
+                world: WorldInfo::default(),
+                resources: Arc::new(ResourceTable::new()),
+                profile: &profile,
+                threads: 1,
+                compute: None,
+                budget: GB,
+                variant: 0,
+            };
+            let plan = BuildPlan::new(&input).unwrap();
+            let mut world = WorldInfo::default();
+            world.seed = profile.effective_seed(world.seed, 0);
+            let key = |mark| crate::build::plan::build_key(&input, &world, &plan.region, mark);
+            (plan.key.clone(), key(false), key(true))
+        };
+        for own in [None, Some(512), Some(1024)] {
+            let (key, old, new) = key_and_marks("mask", own);
+            assert_ne!(old, new);
+            assert_eq!(key, old, "{own:?}");
+        }
+        let (key, _, new) = key_and_marks("mask", Some(128));
+        assert_eq!(key, new);
+    }
+
+    /// A Global node above its simulation resolution has a refine level, which has the level below
+    /// it as its parent. No mask is enlarged there, so the build goes on after an update.
+    #[test]
+    fn a_refine_level_keeps_the_key_of_the_build() {
+        let ex = executor();
+        let mut g = GraphDoc::new();
+        let k = g.add_node(NodeDoc::new("t.konst"));
+        let sim = g.add_node(NodeDoc::new("t.sim"));
+        let o = output(&mut g, "land", &[("port", "mask")]);
+        wire(&mut g, k, "height", sim, "height");
+        wire(&mut g, sim, "mask", o, "mask");
+        let key_and_marks = |own: Option<u32>| {
+            let mut g = g.clone();
+            g.nodes.get_mut(&sim).unwrap().override_res = own;
+            let g = GraphSnapshot::new(g, 1);
+            let profile = profile(2048, 256);
+            let input = BuildInput {
+                engine: ex.engine(),
+                graph: &g,
+                world: WorldInfo::default(),
+                resources: Arc::new(ResourceTable::new()),
+                profile: &profile,
+                threads: 1,
+                compute: None,
+                budget: GB,
+                variant: 0,
+            };
+            let plan = BuildPlan::new(&input).unwrap();
+            let mut world = WorldInfo::default();
+            world.seed = profile.effective_seed(world.seed, 0);
+            let key = |mark| crate::build::plan::build_key(&input, &world, &plan.region, mark);
+            let levels = plan.nodes.values().any(|n| !n.refine_levels.is_empty());
+            (plan.key.clone(), key(false), key(true), levels)
+        };
+        let (key, old, _, levels) = key_and_marks(None);
+        assert!(levels, "the build has no refine level");
+        assert_eq!(key, old);
+        // with a resolution of its own, the mask is enlarged
+        let (key, _, new, _) = key_and_marks(Some(256));
+        assert_eq!(key, new);
+    }
+
     #[test]
     fn preflight_refuses_without_force() {
         let g = GraphSnapshot::new(graph(), 1);
@@ -1700,6 +1819,22 @@ mod tests {
             refused(64, "", &[("port", "points")]),
             "points are written as CSV or PLY points",
         );
+        let color = "Color cannot be written as RAW.";
+        for depth in ["u16", "f32"] {
+            for layout in ["single", "tiles"] {
+                let raw = [("port", "color"), ("format", "raw")];
+                let how = [("depth", depth), ("layout", layout)];
+                says(refused(128, "", &[raw, how].concat()), color);
+            }
+        }
+        for (port, name) in [("color", "Color"), ("mask", "Mask")] {
+            for (format, mesh) in [("obj", "OBJ mesh"), ("ply_mesh", "PLY mesh")] {
+                says(
+                    refused(64, "", &[("port", port), ("format", format)]),
+                    &format!("{name} cannot be written as {mesh}."),
+                );
+            }
+        }
         let tiles = |depth| [("layout", "tiles"), ("depth", depth)];
         says(refused(128, "", &tiles("f16")), "png tiles cannot hold f16");
         says(refused(128, "{name}_{x}", &tiles("u16")), "two tiles");

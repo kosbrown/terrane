@@ -11,7 +11,7 @@
 use crate::data::Data;
 use crate::error::NodeError;
 use crate::eval::cache::Outputs;
-use crate::field::Field;
+use crate::field::{Field, FieldKind};
 use crate::maskset::MaskSet;
 use crate::ops::pyramid::downsample;
 use crate::ops::resample::{Filter, resample, resample_smooth, upsample};
@@ -37,6 +37,10 @@ pub enum AdaptMode {
 /// source on the same grid: a crop (exact). Going up, `DeltaOf` uses `delta` (the named input at
 /// full resolution) and falls back to `Smooth` without it. Going down (or sideways), `Smooth`
 /// and `DeltaOf` use the area average and `Nearest` stays nearest.
+///
+/// The smooth filters go a little past both sides of a hard edge. A mask must stay between 0 and
+/// 1, so an enlarged mask is cut to that range. (Up to version 1.1.2 it was not: see `build_key`
+/// in `build/plan.rs`.)
 pub fn adapt_field(
     src: &Field,
     dst: Region,
@@ -55,7 +59,7 @@ pub fn adapt_field(
         return src.crop(&dst);
     }
     let finer = dst.px < src.region.px;
-    Ok(match rule {
+    let mut out = match rule {
         Upsample::Nearest => resample(src, dst, Filter::Nearest),
         Upsample::DeltaOf(_) if finer => match delta {
             Some(d) if d.region.contains_region(&dst) && d.channels == src.channels => {
@@ -64,7 +68,13 @@ pub fn adapt_field(
             _ => resample_smooth(src, dst),
         },
         Upsample::Smooth | Upsample::DeltaOf(_) => resample_smooth(src, dst),
-    })
+    };
+    if finer && out.kind == FieldKind::Mask {
+        for v in out.data_mut() {
+            *v = v.clamp(0.0, 1.0);
+        }
+    }
+    Ok(out)
 }
 
 /// The source index for index `i` of a mirrored axis of `n` samples: the axis is reflected
@@ -214,7 +224,6 @@ pub fn adapt_outputs(
 mod tests {
     use super::*;
     use crate::data::PortKind;
-    use crate::field::FieldKind;
     use crate::paths::PathSet;
     use crate::spec::OutputSpec;
 
@@ -278,6 +287,39 @@ mod tests {
         )
         .unwrap();
         assert!(n.data().iter().all(|v| *v == 7.0));
+    }
+
+    /// The smooth enlargement of a hard edge goes past both sides of it. A height keeps that; a
+    /// mask stays a mask, also inside a mask set.
+    #[test]
+    fn an_enlarged_mask_stays_between_0_and_1() {
+        let coarse = Region::on_grid(4.0, 0, 0, 8, 8);
+        let fine = Region::on_grid(1.0, 0, 0, 32, 32);
+        let edge = |kind| Field::from_fn(kind, coarse, |x, _, _| if x < 4 { 0.0 } else { 1.0 });
+        let range = |f: &Field| f.min_max(0).unwrap();
+        let height = adapt_field(&edge(FieldKind::Height), fine, Upsample::Smooth, None).unwrap();
+        let (low, high) = range(&height);
+        assert!(low < -0.01 && high > 1.01, "{low} {high}");
+        let mask = edge(FieldKind::Mask);
+        for rule in [Upsample::Smooth, Upsample::DeltaOf("mask")] {
+            let up = adapt_field(&mask, fine, rule, None).unwrap();
+            assert_eq!(range(&up), (0.0, 1.0), "{rule:?}");
+            // values inside the range are those of the plain enlargement
+            for (m, h) in up.data().iter().zip(height.data()) {
+                assert_eq!(m.to_bits(), h.clamp(0.0, 1.0).to_bits());
+            }
+        }
+        let input = Field::from_fn(
+            FieldKind::Mask,
+            fine,
+            |x, _, _| if x < 15 { 0.0 } else { 1.0 },
+        );
+        let up = adapt_field(&mask, fine, Upsample::DeltaOf("mask"), Some(&input)).unwrap();
+        assert_eq!(range(&up), (0.0, 1.0));
+        let mut set = MaskSet::default();
+        set.maps.insert("snow".into(), Arc::new(mask));
+        let up = adapt_data(&Data::from(set), fine, Upsample::Smooth, None).unwrap();
+        assert_eq!(range(&up.as_masks().unwrap().maps["snow"]), (0.0, 1.0));
     }
 
     #[test]
