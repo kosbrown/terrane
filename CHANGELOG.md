@@ -52,6 +52,10 @@ All notable changes to Terrane are in this file. The format follows
   can take Replace instead of Combine, and Shift while you drop always replaces. All of this is one
   undo step. From the keyboard: the menu of the card, then "Combine input". A wire that would be
   the same ground once more, or a later step of the same chain, replaces the old wire as before.
+- **See where a wire fits.** While you drag a wire, each port that takes it has a ring. An input
+  that has a wire has a ring too when both sources can come together. Ports and cards that do not
+  take the wire are weak. A ring on a folded row says that a folded port takes it. A port without
+  a ring that is not weak takes the wire in place of the old one, or through a Convert node.
 - **Combine Masks**, a new node: joins two or more masks into one with Union, Overlap, Subtract or
   Average.
 - Coastline Shaper, Coastal Fetch, Pack Ice and Water Bodies give a notice when no ground is below

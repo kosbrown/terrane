@@ -18,7 +18,8 @@
 //! empty graph, "Connect to:" in port tooltips and the common chains first in the quick-add list
 //! of a dropped wire. The [`suggest`] submodule adds the suggestions of a selected node: chips
 //! under its card ([`crate::suggest_area`]), the same entries in the card menu, and ghost wires
-//! to the ports that it can connect to.
+//! to the ports that it can connect to. While a wire is dragged, the [`fit`] submodule marks the
+//! ports that take it.
 //!
 //! Frame all (F, the canvas menu, opening a document) never zooms below the zoom where card
 //! titles are drawn (HA2). A graph larger than the view at that zoom is shown around the viewed
@@ -29,6 +30,7 @@
 //! state (one undo step each; a drag is one coalesced step).
 
 mod combine;
+mod fit;
 mod missing;
 mod suggest;
 
@@ -252,6 +254,8 @@ pub struct GraphPanel {
     no_place: Option<NodeId>,
     /// A wire on an input that has one already.
     combine: combine::CombineUi,
+    /// The wire that the user drags, and where it fits.
+    held: Option<fit::Held>,
     /// That message and its node.
     message_of: Option<(u64, NodeId)>,
     /// "Choose file..." was pressed for this setting of a node, and the file browser is open for
@@ -315,6 +319,7 @@ impl GraphPanel {
             suggest: suggest::Suggest::default(),
             no_place: None,
             combine: combine::CombineUi::default(),
+            held: None,
             message_of: None,
             missing_file: None,
             waiting_file: None,
@@ -1778,6 +1783,7 @@ impl GraphPanel {
             Some(_) => None,
             None => self.ghost_source(app, reg),
         };
+        self.update_held(app, reg);
         let feedback = self.wire_feedback(ui, rect, &t, app, reg);
         let geo = self.geo(app);
         let ghosts = match &missing {
@@ -2378,6 +2384,7 @@ impl GraphPanel {
             );
         }
         painter.rect_stroke(r, radius, border, StrokeKind::Inside);
+        self.paint_veil(painter, r, t, c.id, rad);
         // AccessKit: one node per drawn card (no-op unless AccessKit is on)
         let vr = r.intersect(rect);
         let status_word = word.clone().unwrap_or_else(|| "Idle".into());
@@ -2415,11 +2422,13 @@ impl GraphPanel {
                 .view
                 .to_screen(rect, c.layout.row_pos(pos, side, pl.row));
             let wired = geo.wired(c.id, side, p.id);
+            let held = self.held.as_ref();
+            let strength = held.map_or(1.0, |h| h.strength(c.id, side, p.id));
             paint_port(
                 painter,
                 centre,
                 pr,
-                model::kind_color(t, p.kind),
+                model::kind_color(t, p.kind).gamma_multiply(strength),
                 model::shape(p.kind),
                 wired,
                 t.card,
@@ -2439,7 +2448,7 @@ impl GraphPanel {
                     anchor,
                     label,
                     FontId::new(metrics::TEXT_CAPTION * z, fonts::family(Weight::Regular)),
-                    t.text,
+                    t.text.gamma_multiply(strength),
                 );
             }
             let hit = Rect::from_center_size(centre, Vec2::splat(metrics::MIN_TARGET));
@@ -2460,6 +2469,7 @@ impl GraphPanel {
             );
             count += 1;
         }
+        self.paint_fit_rings(painter, rect, t, c);
         count
     }
 
@@ -2690,6 +2700,7 @@ impl GraphPanel {
                 "tooltip": self.hints.tooltip,
             },
             "combine": self.combine_probe(cx.app),
+            "wire_fit": self.held_probe(),
             "ui_ms": self.timer.last(),
             "ui_ms_median": self.timer.median(),
         });

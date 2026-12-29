@@ -341,6 +341,73 @@ fn a_300_node_graph_stays_under_3_ms_of_ui_time_per_frame() {
     }
 }
 
+/// The user takes a wire: the frame in which the drag starts finds where the wire fits in the whole
+/// graph, and the next frames only draw that. Both ends of the long chains, so that the walks over
+/// the graph are as long as they can be, and a wire that is picked up from an input.
+#[test]
+fn a_held_wire_stays_in_the_budget() {
+    let mut runs = Vec::new();
+    for (name, node, port) in [
+        ("first of a row", 0, "out:height"),
+        ("end of a row", 19, "out:height"),
+        ("picked up", 10, "in:height"),
+    ] {
+        let mut reg = common::registry(true);
+        terrane_pack_trial::register(&mut reg);
+        let mut app = AppState::new(Arc::new(reg));
+        let project = skipping_graph(app.registry());
+        let at = project.graph.nodes[&NodeId(node)].pos;
+        app.doc = Document::from_project(project, None);
+        let ctx = Context::default();
+        terrane_ui_kit::theme::Theme::dark().apply(&ctx);
+        let mut panel = GraphPanel::new();
+        let mut frame = |panel: &mut GraphPanel, events: Vec<Event>| -> f64 {
+            let raw = RawInput {
+                screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1280.0, 640.0))),
+                events,
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(raw, |ui| panel.canvas_ui(ui, &mut app));
+            out.textures_delta.clear();
+            panel.timer().last().unwrap_or(f64::NAN)
+        };
+        frame(&mut panel, vec![]);
+        panel.set_view(View {
+            pan: vec2(at[0] - 600.0, at[1] - 300.0),
+            zoom: 0.5,
+        });
+        frame(&mut panel, vec![]);
+        frame(&mut panel, vec![]);
+        let hits = terrane_ui_kit::hit::HitRegistry::frame(&ctx);
+        let from = hits.port(node, port).expect("the port").rect.center();
+        frame(&mut panel, vec![Event::PointerMoved(from)]);
+        let press = Event::PointerButton {
+            pos: from,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame(&mut panel, vec![press]);
+        let mut held = Vec::new();
+        for f in 0..60 {
+            let to = pos2(100.0 + (f * 19 % 900) as f32, 60.0 + (f * 7 % 300) as f32);
+            held.push(frame(&mut panel, vec![Event::PointerMoved(to)]));
+        }
+        // the slowest of the first frames has the start of the drag
+        let start = held[..3].iter().copied().fold(0.0, f64::max);
+        let median = percentile(&held[3..], 0.5).unwrap_or(f64::NAN);
+        println!("held wire, {name}: start {start:.3} ms, then {median:.3} ms");
+        runs.push((name, start, median));
+    }
+    if gated() {
+        for (name, start, median) in runs {
+            assert!(median < BUDGET_MS, "{name}: {median:.3} ms");
+            // one frame of 60 in a second
+            assert!(start < 16.0, "{name}: the drag starts in {start:.3} ms");
+        }
+    }
+}
+
 /// The target of a menu that was closed asks for no suggestions while a card moves.
 #[test]
 fn a_closed_card_menu_makes_no_suggestions() {
