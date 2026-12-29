@@ -168,8 +168,8 @@ impl Sheet {
                 });
                 any_focus
             });
-        let (escape, enter_key) =
-            ctx.input(|i| (i.key_pressed(Key::Escape), i.key_pressed(Key::Enter)));
+        let escape = crate::escape::closes(ctx);
+        let enter_key = ctx.input(|i| i.key_pressed(Key::Enter));
         if out.pressed.is_none() && enter_key && !modal.inner {
             out.pressed = enter;
         }

@@ -114,3 +114,11 @@
 {"wait": {"seconds": 1}}
 {"screenshot": "missing_file_light.png"}
 {"action": "view.theme"}
+{"caption": "Zoomed out, the message has the button", "seconds": 2}
+{"scroll": {"at": {"pane": "editor", "uv": [0.5, 0.5]}, "delta": [0, -3000], "modifiers": ["ctrl"]}}
+{"wait": {"until": {"state": "/panels/graph/zoom", "lt": 50}}, "timeout": 5}
+{"action": "graph.insert", "args": {"type_id": "import.import", "pos": [600.0, 600.0]}}
+{"wait": {"until": {"target": {"label": "Missing: File.", "role": "toast"}, "exists": true}}, "timeout": 5}
+{"assert": {"all": [{"state": "/panels/graph/hints/missing", "eq": null}, {"target": {"label": "Choose file...", "role": "button"}, "exists": true}]}}
+{"wait": {"seconds": 1}}
+{"screenshot": "missing_message_dark.png"}

@@ -614,7 +614,7 @@ The user approved these words on 2026-12-28 ("Approve all for v1.1.3"). The rule
 | Graph | Section in Settings > Appearance | approved |
 | Ask / Always / Never | Choices of the setting Add missing nodes | approved |
 | "A new node can need other nodes. Ask shows a button under its card." | Note under the setting | approved |
-| "No ground is below the sea level. This node changes nothing." | Notice of Coastline Shaper, Coastal Fetch, Pack Ice and Water Bodies on ground that is all above the sea level | approved |
+| "No ground is below the sea level. This node changes nothing." | Notice of Coastline Shaper, Coastal Fetch and Pack Ice on ground that is all above the sea level; of Water Bodies only when it also finds no water | approved |
 | Image size | First row of Landform and Noise, World section, Build tab, undo step | approved |
 | Width, px / Height, px | Fields of the image size | approved (picture of the plan) |
 | "<n> m for each pixel" / "All nodes use this size." | Captions of the image size | approved |

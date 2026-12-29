@@ -843,38 +843,50 @@ fn a_mask_makes_the_half_layer_full() {
         &["a:color -> to:color"],
     );
     t.drop("b:color", "to:color");
-    let ops = connect_layer_mask(&t.g, &t.reg, &t.at("m:mask"), t.id("new"), 0);
-    let mut changed = t.g.clone();
-    t.run(ops);
+    let mut changed = Test {
+        reg: registry(),
+        g: t.g.clone(),
+        names: t.names.clone(),
+    };
+    t.drop("m:mask", "new:layer_masks");
     assert_eq!(t.layers("new"), [("normal".into(), 1.0)]);
     assert!(
         t.fed("new")
             .contains(&"layer_masks#0 <- m:mask".to_string())
     );
     // an opacity of the user stays
-    let id = t.id("new");
+    let id = changed.id("new");
     let list = vec![
         Params::new()
             .with("blend", enums("multiply"))
             .with("opacity", ParamValue::Float(0.5)),
     ];
-    let node = changed.nodes.get_mut(&id).unwrap();
+    let node = changed.g.nodes.get_mut(&id).unwrap();
     node.params.set(LAYERS, ParamValue::List(list));
-    let ops = connect_layer_mask(&changed, &t.reg, &t.at("m:mask"), id, 0);
-    assert_eq!(ops.len(), 1);
+    let plan = changed.drop("m:mask", "new:layer_masks");
+    assert_eq!(plan.ops.len(), 1, "only the wire");
 }
 
 #[test]
-fn a_suggested_mask_goes_to_the_highest_layer_without_one() {
+fn a_mask_goes_to_the_highest_layer_without_one() {
     let mut t = three();
     let to = PortRef::new(t.id("new"), LAYER_MASKS);
     assert_eq!(open_mask_slot(&t.g, &to), Some(1));
     for left in [Some(0), None] {
         let slot = open_mask_slot(&t.g, &to).expect("a layer without a mask");
-        let ops = connect_layer_mask(&t.g, &t.reg, &t.at("m:mask"), t.id("new"), slot);
-        t.run(ops);
+        // one mask output for each layer: the same wire twice is refused
+        let from = ["m:mask", "n:mask"][usize::from(left.is_none())];
+        t.drop(from, "new:layer_masks");
+        let wire = format!("layer_masks#{slot} <- {from}");
+        assert!(t.fed("new").contains(&wire), "{:?}", t.fed("new"));
         assert_eq!(open_mask_slot(&t.g, &to), left);
     }
+    // only the second layer has a mask: the next one goes to the first, not after the last
+    let first = |e: &&Edge| e.to == to && e.slot == 0;
+    let first = t.g.edges.iter().find(first).cloned().expect("a mask");
+    assert!(t.g.disconnect(&first), "the mask goes");
+    t.drop("n:mask", "new:layer_masks");
+    assert!(t.fed("new").contains(&"layer_masks#0 <- n:mask".into()));
     // only the masks of a node with layers
     assert_eq!(open_mask_slot(&t.g, &t.at("to:fx.mask")), None);
 }
@@ -916,6 +928,8 @@ fn three() -> Test {
             "c=basic.constant",
             "to=basic.blur",
             "m=datamaps.slope",
+            "n=basic.band_select",
+            "a2=basic.noise",
         ],
         &["a:height -> to:height"],
     );
@@ -933,7 +947,7 @@ fn a_node_with_one_source_goes_again() {
     assert_eq!(t.layers("new"), [("add".into(), 1.0)]);
     t.cut(&["c"], &[]);
     assert_eq!(t.fed("to"), ["height#0 <- a:height"]);
-    assert_eq!(t.g.nodes.len(), 3);
+    assert_eq!(t.g.nodes.len(), 5);
 
     // both at once, and with a removed wire
     let mut t = three();
@@ -988,6 +1002,60 @@ fn a_node_that_the_user_changed_stays() {
     t.cut(&["a", "b"], &[]);
     let want = ["layer_masks#0 <- m:mask", "layers#0 <- c:height"];
     assert_eq!(t.fed("new"), want, "the Base has no mask");
+}
+
+/// Without its Base, a layer that the user set keeps its settings: the Base has none.
+#[test]
+fn a_layer_that_the_user_set_does_not_become_the_base() {
+    let set = |t: &mut Test, key: &str, value: ParamValue| {
+        let id = t.id("new");
+        let node = t.g.nodes.get_mut(&id).unwrap();
+        let mut list = items(node).to_vec();
+        list[0].set(key, value);
+        node.params.set(LAYERS, ParamValue::List(list));
+    };
+    let changes = [
+        ("mode", enums("subtract")),
+        // Max is no mode of the app for a ground
+        ("mode", enums("max")),
+        ("opacity", ParamValue::Float(0.4)),
+        ("k", ParamValue::Float(90.0)),
+        ("z_offset", ParamValue::Float(10.0)),
+    ];
+    for (key, value) in changes {
+        let mut t = three();
+        set(&mut t, key, value.clone());
+        let before = t.g.nodes[&t.id("new")].params.clone();
+        t.cut(&["a"], &[]);
+        let want = ["layers#0 <- b:height", "layers#1 <- c:height"];
+        assert_eq!(t.fed("new"), want, "{key}");
+        assert_eq!(t.g.nodes[&t.id("new")].params, before, "{key}");
+        // the next terrain on the Base finds it free
+        t.drop("a2:height", "new:base");
+        assert!(t.fed("new").contains(&"base#0 <- a2:height".into()));
+    }
+
+    // the same for a color, when only the wire goes
+    let mut t = Test::new(&TWO_COLORS, &["a:color -> out:color"]);
+    t.drop("b:color", "out:color");
+    set(&mut t, "blend", enums("multiply"));
+    set(&mut t, "opacity", ParamValue::Float(0.4));
+    t.cut(&[], &["a:color -> new:base"]);
+    assert_eq!(t.fed("new"), ["layers#0 <- b:color"]);
+    assert_eq!(t.layers("new"), [("multiply".into(), 0.4)]);
+    assert_eq!(t.fed("out"), ["color#0 <- new:color"]);
+
+    // a layer without settings, in a stack that the user made, becomes the Base
+    let mut t = Test::new(
+        &[
+            "a=basic.noise",
+            "b=landform.landform",
+            "s=compose.layer_stack",
+        ],
+        &["a:height -> s:base", "b:height -> s:layers"],
+    );
+    t.cut(&["a"], &[]);
+    assert_eq!(t.fed("s"), ["base#0 <- b:height"]);
 }
 
 /// A stack that the user made by hand keeps its nodes, also with one layer.

@@ -12,9 +12,10 @@ use serde_json::{Value, json};
 use terrane_app_core::automation::state_json;
 use terrane_app_core::core::AppCore;
 use terrane_app_core::state::document::Document;
-use terrane_core::graph::{Edge, NodeDoc, PortRef};
+use terrane_core::graph::{Edge, GraphDoc, GraphPatch, NodeDoc, PortRef};
 use terrane_core::project::format::Project;
 use terrane_core::registry::Registry;
+use terrane_panel_graph::ops::plan_connect;
 use terrane_ui_kit::hit::{HitRegistry, HitRole};
 
 /// Landform (0) feeds Hydraulic Erosion (2); two more grounds (1 and 3) have no wire.
@@ -213,4 +214,31 @@ fn the_keyboard_combines_from_the_card_menu_and_changes_the_choice() {
 {"assert": {"all": [{"state": "/doc/nodes", "eq": 5}, {"state": "/history/len", "eq": 1}, {"state": "/panels/graph/combine/bar", "eq": "combine"}]}}
 "#,
     );
+}
+
+/// A mask goes to the layer that has none, not to a slot after the last mask.
+#[test]
+fn a_dropped_mask_goes_to_a_layer_without_one() {
+    let mut reg = Registry::new();
+    terrane_nodes::register_all(&mut reg);
+    let mut g = GraphDoc::new();
+    let mut add = |t: &str| g.add_node(NodeDoc::new(t));
+    let colors = [add("color.palette_map"), add("color.palette_map")];
+    let masks = [add("datamaps.slope"), add("basic.band_select")];
+    let to = add("color.color_layers");
+    let mut wire = |from: PortRef, port: &str, slot: u32| {
+        let to = PortRef::new(to, port);
+        g.connect(Edge { from, to, slot }).unwrap();
+    };
+    for (slot, n) in (0..).zip(colors) {
+        wire(PortRef::new(n, "color"), "layers", slot);
+    }
+    wire(PortRef::new(masks[0], "mask"), "layer_masks", 1);
+    let drop = PortRef::new(to, "layer_masks");
+    let plan = plan_connect(&g, &reg, &PortRef::new(masks[1], "mask"), &drop).unwrap();
+    GraphPatch { ops: plan.ops }.apply(&mut g).unwrap();
+    let into = g.edges.iter().filter(|e| e.to == drop);
+    let mut slots: Vec<u32> = into.map(|e| e.slot).collect();
+    slots.sort_unstable();
+    assert_eq!(slots, [0, 1]);
 }
