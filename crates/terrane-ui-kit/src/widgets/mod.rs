@@ -9,6 +9,7 @@ pub mod disclosure;
 pub mod empty_state;
 pub mod gradient_editor;
 pub mod image_size_field;
+pub mod labelled_text;
 pub mod layer_list;
 pub mod popover;
 pub mod popup_menu;

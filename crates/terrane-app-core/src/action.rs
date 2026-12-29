@@ -358,6 +358,12 @@ pub const ACTIONS: &[ActionInfo] = &[
         "Adds and connects the nodes that the selected node needs.",
     ),
     a(
+        "graph.failure",
+        crate::failure::TITLE,
+        G,
+        "Explain why the selected node has no result.",
+    ),
+    a(
         "graph.bypass",
         "Bypass",
         G,
@@ -919,6 +925,8 @@ pub enum Action {
     AddMissing,
     Tidy,
     AddFrame,
+    /// Open "Why it failed" at the card of the selected node.
+    WhyFailed,
     ToggleBypass,
     PinPreview,
     ViewNode(NodeId),
@@ -1080,6 +1088,7 @@ impl Action {
             AddMissing => "graph.add_missing",
             Tidy => "graph.tidy",
             AddFrame => "graph.add_frame",
+            WhyFailed => "graph.failure",
             ToggleBypass => "graph.bypass",
             PinPreview => "graph.pin",
             ViewNode(_) => "graph.view_node",
@@ -1280,6 +1289,7 @@ impl Action {
             "graph.add_missing" => AddMissing,
             "graph.tidy" => Tidy,
             "graph.add_frame" => AddFrame,
+            "graph.failure" => WhyFailed,
             "graph.bypass" => ToggleBypass,
             "graph.pin" => PinPreview,
             "graph.view_node" => ViewNode(node("node")?),

@@ -82,7 +82,7 @@ impl PanelAction for Forwarded {
 pub fn owner_panel(a: &Action) -> Option<PanelId> {
     use Action::*;
     Some(PanelId(match a {
-        QuickAdd | Tidy | AddFrame => "graph",
+        QuickAdd | Tidy | AddFrame | WhyFailed => "graph",
         Frame | TopView | ToggleProjection | ToggleGlobe | CameraPreset(_) | ToggleLayer(_)
         | ReferenceOverlay | Variations => "viewport",
         Render => "render",
@@ -142,6 +142,10 @@ pub fn is_enabled(state: &AppState, id: &str) -> bool {
             let w = Wiring::new(&state.doc.project.graph, state.registry());
             !w.needs(n).is_empty()
         }),
+        "graph.failure" => {
+            let node = state.selection.primary();
+            node.is_some_and(|n| state.failure_of(n).is_some())
+        }
         "file.revert" => state.doc.path.is_some() && state.doc.is_dirty(),
         "build.cancel" => state.bridge.build_running(),
         // The Globe view does not wrap the Flat 2D map (the viewport says why).

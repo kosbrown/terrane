@@ -29,7 +29,10 @@ use terrane_ui_kit::widgets::toast::Toasts;
 use crate::action::{Action, MoveMode, PanelAction, Tool};
 use crate::dispatch::Outcome;
 use crate::edits::{EditError, Transaction};
-use crate::engine_bridge::{EngineBridge, PreviewResult, default_target, output_of};
+use crate::engine_bridge::{
+    EngineBridge, NodeState, NodeStatusInfo, PreviewResult, default_target, output_of,
+};
+use crate::failure::{self, Explanation, FixAction};
 use crate::guide::tour::Closer;
 use crate::layout::{LayoutPrefs, PanelLayout};
 use crate::node_actions::NodeActionJob;
@@ -172,6 +175,9 @@ pub struct UiState {
     pub graph_ports: Vec<(NodeId, String)>,
     /// The word above the card of a node while a map lesson runs: Optional or Other choice.
     pub node_captions: BTreeMap<NodeId, &'static str>,
+    /// Failures of the small pictures on the cards ([`failure::add_card_failure`]), written by
+    /// the graph panel: also of nodes that the main preview does not calculate.
+    pub card_failures: BTreeMap<NodeId, NodeStatusInfo>,
     /// A lesson of the tutorial is running: a new node then gets only its first wire, because
     /// the lesson shows how to connect the others.
     pub lesson_running: bool,
@@ -221,6 +227,7 @@ impl Default for UiState {
             preview_limit: None,
             graph_ports: Vec::new(),
             node_captions: BTreeMap::new(),
+            card_failures: BTreeMap::new(),
             lesson_running: false,
             combined: None,
         }
@@ -601,6 +608,46 @@ impl AppState {
     /// Ask for a preview at the end of this frame.
     pub fn schedule_preview(&mut self, dragging: bool) {
         self.preview_pending = Some(self.preview_pending.unwrap_or(false) || dragging);
+    }
+
+    /// Where the failure of node `id` is, if it has one now: in the main preview, else in the
+    /// picture of its card. A node with a result has none.
+    fn failure_source(&self, id: NodeId) -> Option<&BTreeMap<NodeId, NodeStatusInfo>> {
+        let main = self.bridge.statuses();
+        match main.get(&id) {
+            Some(s)
+                if s.failure.is_some()
+                    || matches!(s.state, NodeState::Error(_) | NodeState::Blocked(_)) =>
+            {
+                Some(main)
+            }
+            Some(s) if matches!(s.state, NodeState::Done | NodeState::Cached) => None,
+            _ => Some(&self.ui.card_failures).filter(|c| c.contains_key(&id)),
+        }
+    }
+
+    /// Why node `id` has no result, for its card and for everything that opens from it.
+    pub fn failure_of(&self, id: NodeId) -> Option<Explanation> {
+        let from = self.failure_source(id)?;
+        failure::explain(&self.doc.project.graph, &self.registry, from, id)
+    }
+
+    /// The text of "Copy details" for [`Self::failure_of`].
+    pub fn failure_details(&self, id: NodeId) -> Option<String> {
+        let from = self.failure_source(id)?;
+        failure::details(&self.doc.project.graph, &self.registry, from, id)
+    }
+
+    /// Do what the fix button of a failure of node `id` says.
+    pub fn run_fix(&mut self, id: NodeId, fix: FixAction) {
+        match fix {
+            FixAction::ResetParams => {
+                self.queue(Action::Select(vec![id]));
+                self.queue(Action::ResetParams);
+            }
+            FixAction::Select(n) => self.queue(Action::Select(vec![n])),
+            FixAction::Retry => self.schedule_preview(false),
+        }
     }
 
     /// The picture does not show the open document yet, or a node action runs.

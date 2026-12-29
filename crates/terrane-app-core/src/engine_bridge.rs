@@ -760,6 +760,9 @@ impl EngineBridge {
     ) -> Option<u64> {
         let g = &doc.project.graph;
         self.refresh_issues(g);
+        // first, so that an old failure goes also when there is nothing to show
+        self.status.retain(|id, _| g.nodes.contains_key(id));
+        self.drop_old_failures(g);
         let viewed = target
             .filter(|t| g.nodes.contains_key(&t.node))
             .or_else(|| default_target(g, &self.registry))?;
@@ -782,7 +785,6 @@ impl EngineBridge {
             up.insert(c.node);
         }
         self.signatures = up.iter().map(|n| (*n, node_signature(g, *n))).collect();
-        self.drop_old_failures(g);
         for (id, s) in self.status.iter_mut() {
             if up.contains(id) {
                 s.state = NodeState::Computing;
@@ -2224,6 +2226,19 @@ mod tests {
 
     fn failure(b: &EngineBridge, n: NodeId) -> Option<FailureInfo> {
         b.node_status(n)?.failure.clone()
+    }
+
+    #[test]
+    fn a_failure_goes_when_there_is_nothing_to_show() {
+        let mut p = failing();
+        let out = p.colour_out;
+        view(&mut p, out, "color");
+        assert!(p.bridge.wait_idle(WAIT));
+        assert!(failure(&p.bridge, p.colorize).is_some());
+        let mut empty = p.doc.clone();
+        empty.project.graph = GraphDoc::new();
+        assert_eq!(p.bridge.request_preview(&empty, None, false), None);
+        assert_eq!(p.bridge.node_status(p.colorize), None);
     }
 
     #[test]
