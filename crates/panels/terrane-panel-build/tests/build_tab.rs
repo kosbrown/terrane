@@ -470,3 +470,50 @@ fn a_profile_picked_in_the_toolbar_sets_the_width_and_keeps_the_shape() {
         serde_json::json!([800, 1600])
     );
 }
+
+#[test]
+fn a_picked_profile_never_gives_an_image_outside_the_limits() {
+    use terrane_panel_sidebar::toolbar::{BuildProfileChoice, PROFILES};
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = Context::default();
+    let mut core = core_for(&ctx, &dir.path().join("out"), &dir.path().join("missing"));
+    for (size, profile, expected) in [
+        ([8000, 16_000], "World 256K", [131_072, 262_144]),
+        ([16_000, 100], "Draft 1K", [2401, 16]),
+    ] {
+        set_image_size(&mut core, size[0], size[1]);
+        frame(&mut core, &ctx);
+        let world = core.app().doc.project.world.clone();
+        // the choice must be a new one
+        for name in ["Preview 4K", profile] {
+            let i = PROFILES.iter().position(|n| *n == name).unwrap();
+            *core.extensions().get_or_default::<BuildProfileChoice>() = BuildProfileChoice(i);
+            frame(&mut core, &ctx);
+        }
+        assert_eq!(
+            probe(&mut core)["image_size"],
+            serde_json::json!(expected),
+            "{size:?} {profile}"
+        );
+        assert_eq!(core.app().doc.project.world, world, "the shape stays");
+    }
+}
+
+#[test]
+fn a_new_size_that_undo_takes_back_leaves_the_profile_unedited() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = Context::default();
+    let mut core = core_for(&ctx, &dir.path().join("out"), &dir.path().join("missing"));
+    // the output folder of the test is a change too
+    let state = core.extensions().get_or_default::<BuildState>();
+    state.editor.mark_saved();
+    frame(&mut core, &ctx);
+    assert_eq!(probe(&mut core)["edited"], false);
+    set_image_size(&mut core, 800, 600);
+    frame(&mut core, &ctx);
+    assert_eq!(probe(&mut core)["edited"], true);
+    core.app_mut().queue(Action::Undo);
+    frame(&mut core, &ctx);
+    frame(&mut core, &ctx);
+    assert_eq!(probe(&mut core)["edited"], false);
+}

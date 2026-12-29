@@ -9,7 +9,7 @@
 use egui::{Color32, CornerRadius, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use terrane_app_core::action::Action;
 use terrane_app_core::edits::Transaction;
-use terrane_app_core::image_size::{self, ImageSize, ProfileWidth};
+use terrane_app_core::image_size::{self, ProfileWidth};
 use terrane_app_core::panel::AppCtx;
 use terrane_core::build::profile::BuildProfile;
 use terrane_core::eval::threads::available_cores;
@@ -101,8 +101,7 @@ fn tab_contents(ui: &mut Ui, cx: &mut AppCtx<'_>, st: &mut BuildState) {
         let _ = Banner::new(Status::Warning, msg).show(ui);
         ui.add_space(8.0);
     }
-    let before = st.editor.profile.clone();
-    let loaded = profile_section(ui, cx, st);
+    profile_section(ui, cx, st);
     area_section(ui, cx, &mut st.editor);
     let current = st.plan_is_current(cx.app.doc.revision());
     let fresh_plan = plan_of(&st.plan).filter(|_| current).cloned();
@@ -113,9 +112,6 @@ fn tab_contents(ui: &mut Ui, cx: &mut AppCtx<'_>, st: &mut BuildState) {
     memory_section(ui, &mut st.editor, fresh_plan.as_ref());
     estimate_section(ui, &st.plan, current);
     notices_section(ui, st);
-    if !loaded && st.editor.profile != before {
-        st.editor.edited = true;
-    }
     ui.add_space(SECTION_GAP);
     build_button(ui, cx, st);
     ui.add_space(SECTION_GAP);
@@ -173,21 +169,20 @@ fn popup(ui: &mut Ui, label: &str, index: usize, options: &[String]) -> usize {
     i
 }
 
-/// The profile pop-up, its name and Save profile; returns true when another profile was loaded.
-fn profile_section(ui: &mut Ui, cx: &mut AppCtx<'_>, st: &mut BuildState) -> bool {
+/// The profile pop-up, its name and Save profile.
+fn profile_section(ui: &mut Ui, cx: &mut AppCtx<'_>, st: &mut BuildState) {
     controls::section_header(ui, "Profile");
     let saved = saved_profiles(&cx.app.doc.project.settings);
     let names = ProfileEditor::names(&saved);
     let picked = field_row(ui, "Profile", |ui| {
         popup(ui, "Profile", st.editor.selected, &names)
     });
-    let loaded = picked != st.editor.selected;
-    if loaded {
+    if picked != st.editor.selected {
         st.pick_profile(cx.app, cx.ext, picked);
         st.keep_picked_width(cx.app);
     }
     text_row(ui, "Name", &mut st.editor.profile.name, "Profile name");
-    let can_save = st.editor.can_save() && st.editor.edited;
+    let can_save = st.editor.can_save() && st.editor.edited();
     field_row(ui, "", |ui| {
         let r = ui
             .add_enabled(can_save, Button::new("Save profile").dense(true))
@@ -198,7 +193,6 @@ fn profile_section(ui: &mut Ui, cx: &mut AppCtx<'_>, st: &mut BuildState) -> boo
         }
     });
     ui.add_space(SECTION_GAP);
-    loaded
 }
 
 fn save_profile(cx: &mut AppCtx<'_>, st: &mut BuildState, saved: &[BuildProfile]) {
@@ -211,7 +205,7 @@ fn save_profile(cx: &mut AppCtx<'_>, st: &mut BuildState, saved: &[BuildProfile]
                 .iter()
                 .position(|n| *n == st.editor.profile.name)
                 .unwrap_or(st.editor.selected);
-            st.editor.edited = false;
+            st.editor.mark_saved();
         }
         Err(e) => cx
             .app
@@ -332,7 +326,7 @@ fn image_size_section(ui: &mut Ui, cx: &mut AppCtx<'_>, st: &mut BuildState) {
     let mut change = None;
     if let Some([w, h]) = image_size_field(ui, [size.width, size.height], image_size::side_range())
     {
-        change = image_size::set(project, ImageSize::new(w, h), dragging);
+        change = image_size::set_field(project, size, [w, h], dragging);
         st.size_drag |= dragging;
     }
     caption(ui, image_size::caption(project, size));

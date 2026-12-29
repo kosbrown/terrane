@@ -31,10 +31,11 @@ use terrane_core::build::profile::{BuildProfile, DEFAULT_OUT_DIR, ProfileCompute
 use terrane_core::eval::budget::default_limit;
 use terrane_core::eval::threads::available_cores;
 use terrane_core::graph::{NodeDoc, NodeId};
-use terrane_core::image_size::stored_width;
+use terrane_core::image_size::{ImageSize, stored_width};
 use terrane_core::params::ParamValue;
 use terrane_panel_sidebar::toolbar::{BuildProfileChoice, PROFILES};
 use terrane_ui_kit::tokens::Status;
+use terrane_ui_kit::widgets::image_size_field::take_left_behind;
 
 use crate::PANEL_ID;
 use crate::child::{ChildEvent, ChildRun, ChildSpec, PROFILE_FILE};
@@ -158,6 +159,12 @@ impl BuildState {
     pub fn tick(&mut self, ctx: &egui::Context, cx: &mut AppCtx<'_>) {
         self.follow_toolbar(cx);
         self.follow_saved_profiles(cx);
+        if let Some((before, new)) = take_left_behind(ctx) {
+            let before = ImageSize::new(before[0], before[1]);
+            if let Some(tx) = image_size::set_field(&cx.app.doc.project, before, new, false) {
+                cx.app.queue(Action::Apply(tx));
+            }
+        }
         self.follow_image_size(cx);
         self.take_actions(cx);
         self.take_out_dir_choice(cx);
@@ -316,7 +323,6 @@ impl BuildState {
         let template = out_dir_in(&folder, &self.editor.profile.out_dir);
         if template != self.editor.profile.out_dir {
             self.editor.profile.out_dir = template;
-            self.editor.edited = true;
         }
     }
 
@@ -361,10 +367,16 @@ impl BuildState {
     }
 
     /// The user picked a profile: a project that has its own image size takes the width of the
-    /// profile, as from the menu of presets (one undo step). A project without one stays as it is.
+    /// profile, as from the menu of presets (one undo step). When the height for this width is
+    /// outside the limits, the width is the nearest one that is possible with the shape. A project
+    /// without an image size stays as it is.
     pub fn keep_picked_width(&self, app: &mut AppState) {
-        let width = self.editor.profile.res;
-        if stored_width(&app.doc.project.settings).is_some_and(|w| w != width)
+        let Some(stored) = stored_width(&app.doc.project.settings) else {
+            return;
+        };
+        let world = &app.doc.project.world;
+        let width = ImageSize::nearest(world, self.editor.profile.res).map_or(stored, |s| s.width);
+        if width != stored
             && let Err(e) = app.commit(image_size::set_width(width))
         {
             app.toast(Status::Error, e.to_string());
@@ -377,6 +389,7 @@ impl BuildState {
         let settings = &cx.app.doc.project.settings;
         self.editor
             .follow_width(&saved_profiles(settings), stored_width(settings));
+        self.editor.follow_world(&cx.app.doc.project.world);
         *cx.ext.get_or_default::<ProfileWidth>() = ProfileWidth(self.editor.profile.res);
     }
 
@@ -608,7 +621,7 @@ impl BuildState {
             "mem_budget_auto": p.mem_budget.is_none(),
             "mem_budget_bytes": p.mem_budget.unwrap_or(auto_budget),
             "mem_budget_text": budget_text(p.mem_budget, auto_budget),
-            "edited": self.editor.edited,
+            "edited": self.editor.edited(),
             "builds_started": self.builds_started,
             "message": self.message.as_ref().map(|m| m.1.clone()),
             "plan": plan_probe(&self.plan),

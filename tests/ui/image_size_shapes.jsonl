@@ -1,7 +1,7 @@
 # Worlds that are not square, after a new image size: the paint strokes stay at their place in
 # metres, a new stroke lands under the pointer, and the Top view, the side view and the globe show
 # the new shape. Then the limits: the largest and the smallest image, a very wide strip, and a
-# world past the limit of 100,000 km, which is refused with a message.
+# very deep one, whose width becomes the nearest one that a world can have.
 # Run: tests/ui/_harness/run.sh --tier a tests/ui/image_size_shapes.jsonl
 {"caption": "A stroke on a square world", "seconds": 1}
 {"action": "file.open_path", "args": {"path": "${fixtures}/../../assets/templates/dune-field.terrane"}}
@@ -111,7 +111,7 @@
 {"wait": {"until": {"all": [{"state": "/panels/build/plan_current", "eq": true}, {"state": "/panels/build/plan/state", "eq": "ready"}]}}, "timeout": 120}
 {"wait": {"frames": 10}}
 {"screenshot": "shapes_largest_plan.png"}
-{"caption": "A world past the limit is refused with a message", "seconds": 1}
+{"caption": "16 x 262144: the world would be too deep, so the width becomes the nearest one", "seconds": 1}
 {"action": "window.node_tab"}
 {"wait": {"until": {"state": "/panels/inspector/mode", "eq": "document"}}, "timeout": 5}
 {"wait": {"frames": 10}}
@@ -120,7 +120,8 @@
 {"key": "Ctrl+A"}
 {"type": "16"}
 {"key": "Enter"}
-{"wait": {"frames": 10}}
-{"assert": {"state": "/panels/inspector/image_size", "eq": [262144, 262144]}}
+{"wait": {"until": {"state": "/panels/inspector/image_size", "eq": [22, 262144]}}, "timeout": 5}
+{"wait": {"idle": true}, "timeout": 600}
+{"action": "view.frame"}
 {"wait": {"seconds": 2.5}}
-{"screenshot": "shapes_refused.png"}
+{"screenshot": "shapes_longest.png"}

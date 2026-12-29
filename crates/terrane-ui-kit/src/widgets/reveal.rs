@@ -75,10 +75,11 @@ mod tests {
 
     #[test]
     fn with_reduced_motion_the_content_jumps() {
+        // the frame after the request still shows the old place
         let rows = run(true);
-        assert_eq!(rows.first(), rows.last());
+        assert_eq!(Some(&rows[1]), rows.last());
         let rows = run(false);
-        assert_ne!(rows.first(), rows.last(), "without it the content moves");
+        assert_ne!(Some(&rows[1]), rows.last(), "without it the content moves");
     }
 
     #[test]

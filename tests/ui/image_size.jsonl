@@ -60,6 +60,25 @@
 {"wait": {"until": {"state": "/panels/build/image_size", "eq": [2048, 1536]}}, "timeout": 5}
 {"action": "edit.undo"}
 {"wait": {"until": {"state": "/panels/build/image_size", "eq": [800, 600]}}, "timeout": 5}
+{"caption": "A click on another tab does not lose a typed number", "seconds": 2}
+{"click": {"label": "Width, px", "role": "number_field"}}
+{"wait": {"frames": 2}}
+{"key": "Ctrl+A"}
+{"type": "640"}
+{"click": {"label": "Node", "role": "segment", "pane": "inspector"}}
+{"wait": {"until": {"state": "/panels/inspector/image_size", "eq": [640, 600]}}, "timeout": 5}
+{"wait": {"frames": 5}}
+{"click": {"label": "Height, px", "role": "number_field"}}
+{"wait": {"frames": 2}}
+{"key": "Ctrl+A"}
+{"type": "480"}
+{"click": {"label": "Build", "role": "segment", "pane": "inspector"}}
+{"wait": {"until": {"state": "/panels/build/image_size", "eq": [640, 480]}}, "timeout": 5}
+{"action": "edit.undo"}
+{"wait": {"until": {"state": "/panels/build/image_size", "eq": [640, 600]}}, "timeout": 5}
+{"action": "edit.undo"}
+{"wait": {"until": {"state": "/panels/build/image_size", "eq": [800, 600]}}, "timeout": 5}
+{"wait": {"frames": 10}}
 {"caption": "The build writes 800 x 600 px", "seconds": 2}
 {"click": {"label": "Region", "role": "segment"}}
 {"wait": {"frames": 10}}

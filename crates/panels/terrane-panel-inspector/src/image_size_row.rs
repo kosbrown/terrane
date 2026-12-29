@@ -4,7 +4,7 @@
 use egui::Ui;
 use serde_json::{Value, json};
 use terrane_app_core::action::Action;
-use terrane_app_core::image_size::{self, ALL_NODES_CAPTION, ImageSize, ProfileWidth};
+use terrane_app_core::image_size::{self, ALL_NODES_CAPTION, ProfileWidth};
 use terrane_app_core::panel::AppCtx;
 use terrane_ui_kit::fonts::TextRole;
 use terrane_ui_kit::theme::{controls, tokens};
@@ -37,7 +37,7 @@ impl InspectorPanel {
         ui.add_space(6.0);
         let dragging = ui.input(|i| i.pointer.any_down());
         if let Some([w, h]) = new
-            && let Some(tx) = image_size::set(project, ImageSize::new(w, h), dragging)
+            && let Some(tx) = image_size::set_field(project, size, [w, h], dragging)
         {
             self.gesture |= dragging;
             cx.app.queue(Action::Apply(tx));

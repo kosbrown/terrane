@@ -7,7 +7,7 @@
 //! 1.1.2) builds with the resolution of its build profile, as before.
 
 use crate::build::profile::{MAX_RES, MIN_RES};
-use crate::world::WorldInfo;
+use crate::world::{MAX_WORLD_COORD_M, WorldInfo};
 use serde_json::{Map, Value};
 
 /// The document setting with the image width in pixels.
@@ -48,21 +48,58 @@ impl ImageSize {
         if Self::of_world(world, self.width) == self {
             return Some(world.clone());
         }
+        let px = world.px_for_res(self.width);
         // The second try is a millionth of a pixel less: far from the origin the rounding of the
         // coordinates can make the exact depth one row too many.
         [0.0, 1e-6].into_iter().find_map(|less| {
-            let w = self.reshape(world, less);
+            let mut w = world.clone();
+            w.rect.max.y = w.rect.min.y + (f64::from(self.height) - less) * px;
             (w.validate().is_ok() && Self::of_world(&w, self.width) == self).then_some(w)
         })
     }
 
-    /// `world` with the depth of `less` pixels fewer than the height of this image. The result
-    /// can be past the limits of a world.
-    pub fn reshape(self, world: &WorldInfo, less: f64) -> WorldInfo {
-        let mut w = world.clone();
-        let px = world.px_for_res(self.width);
-        w.rect.max.y = w.rect.min.y + (f64::from(self.height) - less) * px;
-        w
+    /// The size with the shape of `world` whose width is as near as possible to `width`, so that
+    /// both sides are inside [`SIDE_RANGE`]. `None` for a world that is too long and thin.
+    pub fn nearest(world: &WorldInfo, width: u32) -> Option<Self> {
+        let size = Self::of_world(world, width);
+        if size.is_valid() {
+            return Some(size);
+        }
+        let s = world.rect.size();
+        let shape = s.x / s.y;
+        let (min, max) = (f64::from(SIDE_RANGE.0), f64::from(SIDE_RANGE.1));
+        let nearest = f64::from(width.clamp(SIDE_RANGE.0, SIDE_RANGE.1));
+        // a part of a row counts as a row: more than 15 rows are 16
+        let least = ((min - 1.0) * shape).floor() + 1.0;
+        let most = (max * shape).floor();
+        let size = Self::of_world(world, nearest.max(least).min(most).clamp(1.0, max) as u32);
+        size.is_valid().then_some(size)
+    }
+
+    /// The size for a change of one side by the user (`width_changed`: the width, else the
+    /// height), so that `world` can have it. A height that was outside the limits before (an old
+    /// project with a very flat world) keeps the shape, or becomes the limit. A size that needs
+    /// a world past its limits gets the nearest value for the changed side.
+    pub fn corrected(mut self, world: &WorldInfo, width_changed: bool) -> Self {
+        let (min, max) = SIDE_RANGE;
+        self.width = self.width.clamp(min, max);
+        if width_changed && !(min..=max).contains(&self.height) {
+            let same_shape = Self::of_world(world, self.width);
+            if same_shape.is_valid() {
+                return same_shape;
+            }
+        }
+        self.height = self.height.clamp(min, max);
+        let depth = MAX_WORLD_COORD_M - world.rect.min.y;
+        let most = depth / world.rect.size().x; // height / width
+        if f64::from(self.height) > f64::from(self.width) * most {
+            if width_changed {
+                self.width = ((f64::from(self.height) / most).ceil() as u32).clamp(min, max);
+            } else {
+                self.height = ((f64::from(self.width) * most).floor() as u32).clamp(min, max);
+            }
+        }
+        self
     }
 }
 
@@ -91,7 +128,6 @@ pub fn metres_per_pixel_text(world: &WorldInfo, width: u32) -> String {
 mod tests {
     use super::*;
     use crate::region::DRect;
-    use crate::world::MAX_WORLD_COORD_M;
     use glam::DVec2;
     use serde_json::json;
 
@@ -140,6 +176,57 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_width_whose_height_is_outside_the_limits_becomes_the_nearest_one() {
+        let of = |w: f64, h: f64, width| ImageSize::nearest(&world([0.0, 0.0], [w, h]), width);
+        let size = |w, h| Some(ImageSize::new(w, h));
+        assert_eq!(of(8000.0, 16_000.0, 1024), size(1024, 2048));
+        assert_eq!(of(8000.0, 16_000.0, 262_144), size(131_072, 262_144));
+        assert_eq!(of(16_000.0, 100.0, 1024), size(2401, 16));
+        assert_eq!(of(16_000.0, 100.0, 262_144), size(262_144, 1639));
+        assert_eq!(of(1.0, 1e6, 1024), None, "no width gives both sides");
+        assert_eq!(of(1e6, 1.0, 1024), None);
+    }
+
+    #[test]
+    fn every_typed_side_gives_a_size_that_the_world_can_have() {
+        for start in [
+            world([0.0, 0.0], [16_384.0, 16_384.0]),
+            world([0.0, 0.0], [16_384.0, 100.0]),
+            world([-500.0, 9e7], [1000.0, 300.0]),
+            world([0.0, 0.0], [1.0, 1e6]),
+        ] {
+            for typed in [16, 17, 600, 1024, 100_000, 262_144] {
+                for width_changed in [true, false] {
+                    let now = ImageSize::of_world(&start, 1024);
+                    let new = if width_changed {
+                        ImageSize::new(typed, now.height)
+                    } else {
+                        ImageSize::new(now.width, typed)
+                    };
+                    let got = new.corrected(&start, width_changed);
+                    assert!(got.shape(&start).is_some(), "{start:?} {new:?} {got:?}");
+                }
+            }
+        }
+        // the usual case is what the user typed
+        let w = WorldInfo::default();
+        let size = ImageSize::new(800, 1024);
+        assert_eq!(size.corrected(&w, true), size);
+        // a flat world of an old project: 1024 x 7 px
+        let flat = world([0.0, 0.0], [16_384.0, 100.0]);
+        assert_eq!(ImageSize::of_world(&flat, 1024), ImageSize::new(1024, 7));
+        let wide = ImageSize::new(8192, 7).corrected(&flat, true);
+        assert_eq!(wide, ImageSize::new(8192, 50), "the shape stays");
+        let small = ImageSize::new(800, 7).corrected(&flat, true);
+        assert_eq!(small, ImageSize::new(800, 16), "the smallest height");
+        // 16 x 262,144 px would be 268,435 km deep
+        let long = ImageSize::new(16, 262_144).corrected(&w, true);
+        assert_eq!(long, ImageSize::new(43, 262_144));
+        let long = ImageSize::new(16, 262_144).corrected(&w, false);
+        assert_eq!(long, ImageSize::new(16, 97_656));
     }
 
     #[test]

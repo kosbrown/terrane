@@ -41,15 +41,9 @@ pub fn caption(project: &Project, size: ImageSize) -> String {
 }
 
 /// The change to `size`: the world gets the shape of the image and the project keeps the width.
-/// `dragging` joins the changes of one drag. `None` for a size outside the limits. A size whose
-/// world is too large for a project gives a change that the document refuses with its message.
+/// `dragging` joins the changes of one drag. `None` for a size that a project cannot have.
 pub fn set(project: &Project, size: ImageSize, dragging: bool) -> Option<Transaction> {
-    if !size.is_valid() {
-        return None;
-    }
-    let world = size
-        .shape(&project.world)
-        .unwrap_or_else(|| size.reshape(&project.world, 0.0));
+    let world = size.shape(&project.world)?;
     let mut tx = Transaction::new("Image size");
     if world != project.world {
         tx = tx.with(Edit::SetWorld(world));
@@ -60,6 +54,18 @@ pub fn set(project: &Project, size: ImageSize, dragging: bool) -> Option<Transac
     } else {
         tx
     })
+}
+
+/// The change after the user edited one of the two number fields that showed `before`.
+pub fn set_field(
+    project: &Project,
+    before: ImageSize,
+    [w, h]: [u32; 2],
+    dragging: bool,
+) -> Option<Transaction> {
+    let width_changed = w != before.width;
+    let size = ImageSize::new(w, h).corrected(&project.world, width_changed);
+    set(project, size, dragging)
 }
 
 /// The change to an image of `width` pixels with the same shape; the world stays as it is.
@@ -187,14 +193,21 @@ mod tests {
     }
 
     #[test]
-    fn a_world_past_its_limit_is_refused_with_a_message() {
+    fn a_typed_side_always_gives_a_size() {
         let mut d = document();
-        let before = d.project.clone();
-        // 16,384 m for 16 px gives 268,435 km for 262,144 px
-        let tx = set(&d.project, ImageSize::new(16, 262_144), false).unwrap();
-        let e = tx.apply(&mut d).unwrap_err().to_string();
-        assert!(e.contains("reaches beyond"), "{e}");
-        assert_eq!(d.project.world, before.world);
-        assert_eq!(stored_width(&d.project.settings), None);
+        let r = &mut d.project.world.rect;
+        r.max = r.min + DVec2::new(16_384.0, 100.0);
+        let flat = shown(&d.project, ProfileWidth(1024));
+        assert_eq!(flat, ImageSize::new(1024, 7));
+        let tx = set_field(&d.project, flat, [800, 7], false).unwrap();
+        tx.apply(&mut d).unwrap();
+        let now = shown(&d.project, ProfileWidth(1024));
+        assert_eq!(now, ImageSize::new(800, 16));
+        let tx = set_field(&d.project, now, [800, 600], false).unwrap();
+        tx.apply(&mut d).unwrap();
+        assert_eq!(
+            shown(&d.project, ProfileWidth(1024)),
+            ImageSize::new(800, 600)
+        );
     }
 }
