@@ -895,6 +895,12 @@ pub enum Action {
         type_id: String,
         pos: Option<[f32; 2]>,
     },
+    /// `graph.insert` with `"add_missing": true`: the nodes that the new node needs come with it,
+    /// in one undo step.
+    InsertComplete {
+        type_id: String,
+        pos: Option<[f32; 2]>,
+    },
     QuickAdd,
     /// Add and connect the nodes that the selected node needs, in one undo step
     /// ([`crate::wiring::Wiring::missing_plan`]).
@@ -1043,7 +1049,7 @@ impl Action {
             NextPane => "view.next_pane",
             PrevPane => "view.prev_pane",
             AddNodeDialog => "graph.add_node",
-            InsertNode { .. } => "graph.insert",
+            InsertNode { .. } | InsertComplete { .. } => "graph.insert",
             QuickAdd => "graph.quick_add",
             AddMissing => "graph.add_missing",
             Tidy => "graph.tidy",
@@ -1228,13 +1234,19 @@ impl Action {
             "view.next_pane" => NextPane,
             "view.prev_pane" => PrevPane,
             "graph.add_node" => AddNodeDialog,
-            "graph.insert" => InsertNode {
-                type_id: string("type_id")?,
-                pos: match args.get("pos") {
+            "graph.insert" => {
+                let type_id = string("type_id")?;
+                let pos = match args.get("pos") {
                     Some(v) if !v.is_null() => Some(de(id, v.clone(), "pos")?),
                     _ => None,
-                },
-            },
+                };
+                match args.get("add_missing") {
+                    Some(v) if de::<bool>(id, v.clone(), "add_missing")? => {
+                        InsertComplete { type_id, pos }
+                    }
+                    _ => InsertNode { type_id, pos },
+                }
+            }
             "graph.quick_add" => QuickAdd,
             "graph.add_missing" => AddMissing,
             "graph.tidy" => Tidy,

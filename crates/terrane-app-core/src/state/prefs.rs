@@ -59,6 +59,48 @@ impl Default for PerfPrefs {
     }
 }
 
+/// Settings > Appearance > Add missing nodes: what happens when a node that the user adds needs
+/// other nodes ([`crate::wiring::Wiring::missing_plan`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "String", into = "String")]
+pub enum MissingNodes {
+    /// The line under the card says what is missing, with a button that adds it.
+    #[default]
+    Ask,
+    /// The missing nodes come together with the node, in one undo step.
+    Always,
+    /// Nothing happens by itself. The command "Add missing nodes" is always there.
+    Never,
+}
+
+impl MissingNodes {
+    pub const ALL: [Self; 3] = [Self::Ask, Self::Always, Self::Never];
+
+    /// The word on the switch.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Ask => "Ask",
+            Self::Always => "Always",
+            Self::Never => "Never",
+        }
+    }
+}
+
+impl From<String> for MissingNodes {
+    /// An unknown word is Ask, so that a newer prefs file does not lose the other prefs.
+    fn from(word: String) -> Self {
+        let all = Self::ALL.into_iter();
+        let mut same = all.filter(|m| m.label().eq_ignore_ascii_case(&word));
+        same.next().unwrap_or_default()
+    }
+}
+
+impl From<MissingNodes> for String {
+    fn from(m: MissingNodes) -> Self {
+        m.label().to_ascii_lowercase()
+    }
+}
+
 /// Appearance.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -75,6 +117,9 @@ pub struct UiPrefs {
     /// The graph hints (Help > Graph hints): the Start here card, "Connect to" in port
     /// tooltips and the Add next chips. On by default; a prefs file without the key reads as on.
     pub graph_hints: bool,
+    /// Whether a new node gets the nodes that it needs: `ask`, `always` or `never`. This does not
+    /// belong to `graph_hints`: with the hints off the line under the card still shows.
+    pub add_missing: MissingNodes,
     /// The work layout: panel sizes, collapse and maximize states (`crate::layout`). An old
     /// file without the key, or a layout of an unknown version, reads as the defaults.
     #[serde(deserialize_with = "crate::layout::deserialize_layout")]
@@ -90,6 +135,7 @@ impl Default for UiPrefs {
             increase_contrast: false,
             accent: None,
             graph_hints: true,
+            add_missing: MissingNodes::Ask,
             layout: LayoutPrefs::default(),
         }
     }
@@ -384,6 +430,24 @@ mod tests {
             ..UiPrefs::default()
         };
         assert_eq!(wild.apply_to(base).ui_scale, 1.0);
+    }
+
+    #[test]
+    fn add_missing_is_ask_by_default_and_for_an_unknown_word() {
+        let read = |text: &str| serde_json::from_str::<UiPrefs>(text).expect("parses");
+        assert_eq!(read("{}").add_missing, MissingNodes::Ask);
+        assert_eq!(
+            read(r#"{"add_missing": "later"}"#).add_missing,
+            MissingNodes::Ask
+        );
+        for m in MissingNodes::ALL {
+            let p = UiPrefs {
+                add_missing: m,
+                ..UiPrefs::default()
+            };
+            let text = serde_json::to_string(&p).expect("writes");
+            assert_eq!(read(&text).add_missing, m);
+        }
     }
 
     #[test]

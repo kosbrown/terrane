@@ -48,7 +48,7 @@
 //! the halo holds; on finer grids all widths shrink in proportion (the depth law stays).
 
 use crate::common::{height_on, input, mask_on, metres, number, par_pixels};
-use terrane_core::ctx::EvalCtx;
+use terrane_core::ctx::{EvalCtx, NO_SEA_NOTICE};
 use terrane_core::data::PortKind;
 use terrane_core::error::NodeError;
 use terrane_core::field::{Field, FieldKind, Unit};
@@ -463,6 +463,9 @@ impl Node for CoastlineShaper {
         let sea_level = ctx.world().sea_level;
         let work = out.expand_px(settings.halo_px(out.px));
         let ground = height_on(input(ctx, "height")?, work);
+        if ctx.field("water").is_none() && ctx.has_no_sea(&ground) {
+            ctx.warn(NO_SEA_NOTICE.into());
+        }
         let water = water_mask(&ground, ctx.field("water"), sea_level, work)?;
         let shore =
             distance::signed_edt_banded(&water, out, WATER_THRESHOLD, settings.band_m(out.px))?;

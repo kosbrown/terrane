@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use terrane_app_core::edits::{Edit, Transaction};
 use terrane_app_core::guide::chains::Chains;
-use terrane_app_core::wiring;
+use terrane_app_core::wiring::{self, AddRules};
 use terrane_core::data::{Connect, PortKind};
 use terrane_core::graph::{Edge, GraphDoc, GraphOp, GraphPatch, NodeDoc, NodeId, PortRef};
 use terrane_core::registry::Registry;
@@ -490,20 +490,28 @@ pub fn start_nodes(g: &GraphDoc, pending: &Pending) -> Option<Vec<NodeId>> {
 }
 
 /// Connect the other inputs of the node that `plan` adds (the first node it selects), by the
-/// rules of [`wiring`], in the same undo step. Returns the message for the user.
+/// rules of [`wiring`], in the same undo step. With "Always" the nodes that it needs are in that
+/// step too. Returns the ids of these nodes and the message for the user.
 pub fn connect_inputs(
     g: &GraphDoc,
     reg: &Registry,
     plan: &mut Plan,
     start: &[NodeId],
-) -> Option<String> {
-    let id = *plan.select.first()?;
+    rules: &AddRules,
+) -> (Vec<NodeId>, Option<String>) {
+    let Some(&id) = plan.select.first() else {
+        return (Vec::new(), None);
+    };
     let patch = GraphPatch {
         ops: plan.ops.clone(),
     };
-    let (wires, message) = wiring::complete(g, reg, &patch, id, start);
-    plan.ops.extend(wires.into_iter().map(GraphOp::Connect));
-    message
+    let more = wiring::complete(g, reg, &patch, id, start, rules);
+    plan.ops.extend(more.ops());
+    let added = more.added();
+    if !added.is_empty() {
+        plan.label = format!("{} and missing nodes", plan.label);
+    }
+    (added, more.message)
 }
 
 /// Add a node of `type_id` at `pos` (snapped) and wire `from` (an output) to its input

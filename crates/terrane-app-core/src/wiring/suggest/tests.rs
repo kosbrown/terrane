@@ -46,7 +46,8 @@ fn a_lone_landform_gets_the_next_nodes_of_the_table() {
     assert_eq!(
         show(&groups),
         ["AddNext 0:out:height>+erosion.hydraulic_erosion:in:height \
-             0:out:height>+basic.field_math:in:a 0:out:height>+surface.surface_style:in:height"]
+             0:out:height>+basic.field_math:in:a 0:out:height>+basic.output:in:height"],
+        "a graph without an Output gets one as the last chip"
     );
     let first = &groups[0].entries[0];
     assert_eq!(first.text, "Hydraulic Erosion");

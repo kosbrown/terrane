@@ -10,6 +10,8 @@ use serde_json::json;
 use terrane_app_core::action::Action;
 use terrane_app_core::dispatch::{Outcome, dispatch};
 use terrane_app_core::state::AppState;
+use terrane_app_core::state::prefs::MissingNodes;
+use terrane_app_core::wiring::AddRules;
 use terrane_core::graph::{NodeId, PortRef};
 use terrane_core::registry::Registry;
 use terrane_panel_graph::ops::{self, Pending, Plan};
@@ -65,7 +67,14 @@ fn wires(s: &AppState) -> BTreeSet<String> {
 fn by_graph(s: &mut AppState, add: impl Fn(&AppState) -> (Plan, Vec<NodeId>)) {
     let (mut plan, start) = add(s);
     let reg = s.registry().clone();
-    let text = ops::connect_inputs(&s.doc.project.graph, &reg, &mut plan, &start);
+    let text = ops::connect_inputs(
+        &s.doc.project.graph,
+        &reg,
+        &mut plan,
+        &start,
+        &AddRules::of(s),
+    )
+    .1;
     assert_eq!(text.as_deref(), Some("Connected: Value, Flow."));
     assert_eq!(dispatch(s, Action::Apply(plan.into_tx())), Outcome::Done);
 }
@@ -139,6 +148,73 @@ fn every_route_makes_the_same_wires_in_one_undo_step() {
         assert_eq!(dispatch(&mut s, Action::Redo), Outcome::Done);
         assert_eq!(wires(&s), want, "{name}: redo");
     }
+}
+
+/// With Always, a node comes complete by each route, in one undo step, and the wire that the user
+/// made stays. A node without a wire in a graph with nodes gets nothing: the user wants it loose.
+#[test]
+fn always_makes_a_node_complete_by_every_route() {
+    const TINT: &str = "color.water_tint";
+    let hydraulic = NodeId(2);
+    let height = PortRef::new(hydraulic, "height");
+    let pending = |s: &mut AppState, pending: &Pending| {
+        let g = &s.doc.project.graph;
+        let mut plan = ops::plan_add(g, s.registry(), TINT, [900.0, 0.0], pending).expect("fits");
+        let start = ops::start_nodes(g, pending).expect("not loose");
+        ops::connect_inputs(g, s.registry(), &mut plan, &start, &AddRules::of(s));
+        assert_eq!(dispatch(s, Action::Apply(plan.into_tx())), Outcome::Done);
+    };
+    type Route<'a> = (&'a str, Box<dyn Fn(&mut AppState) + 'a>);
+    let routes: Vec<Route> = vec![
+        (
+            "a dropped wire",
+            Box::new(|s| pending(s, &Pending::FromOutput(height.clone()))),
+        ),
+        (
+            "Tab on the selected node",
+            Box::new(|s| pending(s, &Pending::Node(hydraulic))),
+        ),
+        (
+            "the node library",
+            Box::new(|s| {
+                s.selection.select(hydraulic);
+                assert!(nodes_tab::insert(s, TINT, None));
+                run_queue(s);
+            }),
+        ),
+    ];
+    for (name, add) in routes {
+        let d = tempfile::tempdir().expect("temp dir");
+        let mut s = terrain(d.path());
+        s.prefs.ui.add_missing = MissingNodes::Always;
+        let (nodes, before) = (s.doc.project.graph.nodes.len(), wires(&s));
+        let steps = s.history.len();
+        add(&mut s);
+        let g = &s.doc.project.graph;
+        assert_eq!(g.check(s.registry()), [], "{name}");
+        assert!(g.nodes.values().any(|n| n.type_id == PALETTE), "{name}");
+        assert!(wires(&s).is_superset(&before), "{name}: no wire is lost");
+        assert_eq!(s.history.len(), steps + 1, "{name}: one undo step");
+        let label = "Add Water Tint and missing nodes";
+        assert_eq!(s.history.undo_label(), Some(label), "{name}");
+        assert_eq!(dispatch(&mut s, Action::Undo), Outcome::Done);
+        assert_eq!(s.doc.project.graph.nodes.len(), nodes, "{name}");
+        // with Ask and Never the node comes alone
+        for mode in [MissingNodes::Ask, MissingNodes::Never] {
+            s.prefs.ui.add_missing = mode;
+            add(&mut s);
+            assert_eq!(s.doc.project.graph.nodes.len(), nodes + 1, "{name}");
+            assert_eq!(dispatch(&mut s, Action::Undo), Outcome::Done);
+        }
+    }
+    let d = tempfile::tempdir().expect("temp dir");
+    let mut s = terrain(d.path());
+    s.prefs.ui.add_missing = MissingNodes::Always;
+    s.selection.clear();
+    let nodes = s.doc.project.graph.nodes.len();
+    assert!(nodes_tab::insert(&mut s, TINT, None));
+    run_queue(&mut s);
+    assert_eq!(s.doc.project.graph.nodes.len(), nodes + 1, "a loose node");
 }
 
 #[test]

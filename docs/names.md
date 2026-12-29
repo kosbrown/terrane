@@ -560,14 +560,31 @@ The user approved the first two texts on 2026-12-28 ("Approve all for v1.1.3").
 ## Missing nodes
 
 The user approved these words on 2026-12-28 ("Approve all for v1.1.3"). The rules are in
-`crates/terrane-app-core/src/wiring/missing.rs`; the button under the card comes later.
+`crates/terrane-app-core/src/wiring/missing.rs`, the line under the card in
+`crates/panels/terrane-panel-graph/src/canvas/missing.rs`.
 
 | Text | Where | Status |
 |---|---|---|
-| Add missing nodes | Graph menu, command palette, undo step; the action `graph.add_missing` | approved |
+| Add missing nodes | Graph menu, card menu, command palette, undo step; the action `graph.add_missing`; the setting in Settings > Appearance > Graph | approved |
 | Adds and connects the nodes that the selected node needs. | Help text of the action | approved |
 | "Added: <nodes>." | Message after the action; "Not connected: <inputs>." can follow it | approved |
 | "No node can supply this input. Connect it yourself." | Refusal of the action | approved |
 | "Select a node in the graph first." | Refusal of the action | approved |
 | "Palette Map turns the slope into colors." | Reason in the chains table (`why`), tooltip of a suggestion | proposed |
-| File / Path / Strokes / Channel / Towns | `content` in the chains table: what only the user can give; not on the screen yet | approved |
+| "Missing: <inputs>." | Line under the card of a selected node that has an open required input | approved |
+| Add `<node>` / Add `<n>` missing nodes / Connect | Main button of the line: one new node, more new nodes, or only wires | approved |
+| "Adds <nodes>, and connects them." / "Connects <inputs> to nodes in the graph." | Tooltip of the button | approved |
+| "Adds <node>, and connects it." | The same tooltip for one node | proposed |
+| "Missing: File." / "Path." / "Strokes." / "Channel." / "Towns." | The same line for what only the user can give (`content` in the chains table) | approved |
+| "Choose file..." (reused) / "Edit in viewport" (reused) | Button of the line for a file, a path, towns or strokes | approved |
+| "Missing: <inputs>. No node can supply this input. Connect it yourself." | The line when no node of the program fits | approved |
+| Add `<node>` and missing nodes | Undo step of a new node with the setting Always | approved |
+| Graph | Section in Settings > Appearance | approved |
+| Ask / Always / Never | Choices of the setting Add missing nodes | approved |
+| "A new node can need other nodes. Ask shows a button under its card." | Note under the setting | approved |
+| "No ground is below the sea level. This node changes nothing." | Notice of Coastline Shaper, Coastal Fetch, Pack Ice and Water Bodies on ground that is all above the sea level | approved |
+
+New keys of the probe `/panels/graph/hints`: `missing` (the text of the line, or null) and
+`missing_buttons` (the labels of its buttons, or null). While the pointer is on the button,
+`ghosts` has the wires that it makes, each as `missing:<input>`. The probe `/panels/settings` has
+`add_missing`.

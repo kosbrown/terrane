@@ -300,7 +300,8 @@ cliff erosion, sand, foam and colour along the shore.
   land at 0. On fine grids the band is at most 64 pixels wide.
 
 Inputs: **Height**, and an optional **Water** mask. Water is where the Water mask is at least
-0.5; without it, water is the ground below the world's sea level. Outputs: **Fetch** (metres;
+0.5; without it, water is the ground below the world's sea level (the node gives a notice when no
+ground is). Outputs: **Fetch** (metres;
 0 on land outside the shore band) and **Exposure** (Fetch / Max Fetch, 0 to 1). Bypassed, the
 node passes the Water mask through as the exposure.
 

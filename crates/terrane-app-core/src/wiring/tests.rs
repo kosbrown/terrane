@@ -2,6 +2,12 @@
 
 use super::*;
 
+/// A first path is made for this world.
+const WORLD: DRect = DRect {
+    min: glam::DVec2::ZERO,
+    max: glam::DVec2::splat(16384.0),
+};
+
 fn registry() -> Registry {
     let mut r = Registry::new();
     terrane_nodes::register_all(&mut r);
@@ -105,7 +111,9 @@ impl Graph {
     ) -> (Vec<String>, Option<String>) {
         let id = NodeId(self.g.next_id);
         let mut patch = add_patch(id, NodeDoc::new(new), first.as_ref());
-        let (wires, text) = complete(&self.g, &self.reg, &patch, id, start);
+        let rules = AddRules::wires_only(WORLD);
+        let more = complete(&self.g, &self.reg, &patch, id, start, &rules);
+        let (wires, text) = (more.wires, more.message);
         patch
             .ops
             .extend(wires.iter().cloned().map(GraphOp::Connect));
@@ -671,5 +679,5 @@ fn a_loose_node_needs_no_message_but_its_missing_inputs_are_known() {
     let g = Graph::new(&[BLEND], &[]);
     assert_eq!(missing_inputs(&g.g, &g.reg, NodeId(0)), ["A", "B", "Mask"]);
     assert_eq!(missing_inputs(&g.g, &g.reg, NodeId(9)), Vec::<&str>::new());
-    assert_eq!(message(&g.g, &g.reg, NodeId(9)), None);
+    assert_eq!(message(&g.g, &g.reg, NodeId(9), false), None);
 }

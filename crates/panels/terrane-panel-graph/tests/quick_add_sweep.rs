@@ -31,10 +31,12 @@
 use std::collections::BTreeMap;
 
 use terrane_app_core::guide::chains::Chains;
+use terrane_app_core::wiring::AddRules;
 use terrane_core::data::{Connect, PortKind};
 use terrane_core::graph::{
     Edge, GraphDoc, GraphIssue, GraphOp, GraphPatch, NodeDoc, NodeId, PortRef, links,
 };
+use terrane_core::project::format::Project;
 use terrane_core::registry::Registry;
 use terrane_core::spec::NodeSpec;
 use terrane_panel_graph::model::{self, PortInfo, Side};
@@ -46,6 +48,11 @@ use terrane_panel_graph::quick_add;
 const MIN_SHIPPING_NODES: usize = 84;
 /// Id of the node the wire is dragged from, in a graph that holds only that node.
 const SOURCE_ID: NodeId = NodeId(1);
+/// The rules without added nodes: these tests are about the wires.
+fn wires_only() -> AddRules {
+    AddRules::wires_only(Project::new("Test").world.rect)
+}
+
 /// Canvas position of the dropped wire's end (any free spot; snapped by `plan_add`).
 const DROP_POS: [f32; 2] = [400.0, 160.0];
 
@@ -805,7 +812,7 @@ fn the_other_inputs_of_every_node_get_safe_wires() {
                 continue;
             };
             let first = plan.ops.len();
-            ops::connect_inputs(&g, &reg, &mut plan, &start);
+            ops::connect_inputs(&g, &reg, &mut plan, &start, &wires_only());
             adds += 1;
             wires += plan.ops.len() - first;
             let mut found = check_extra_wires(&reg, &g, first, &plan);
@@ -829,7 +836,7 @@ fn a_planted_wire_to_a_control_fails_the_check() {
     let mut plan = ops::plan_add(&g, &reg, "erosion.hydraulic_erosion", DROP_POS, &after)
         .expect("Hydraulic Erosion after Thermal Erosion");
     let first = plan.ops.len();
-    ops::connect_inputs(&g, &reg, &mut plan, &[NodeId(2)]);
+    ops::connect_inputs(&g, &reg, &mut plan, &[NodeId(2)], &wires_only());
     assert_eq!(plan.ops.len(), first, "every other input is a control");
     plan.ops.push(GraphOp::Connect(Edge {
         from: PortRef::new(NodeId(9), "hardness"),
@@ -882,7 +889,7 @@ fn a_planted_open_input_with_a_clear_source_fails_the_check() {
         slot: 0,
     }));
     assert_eq!(check_required(&reg, &g, first, &wrong, &start).len(), 1);
-    ops::connect_inputs(&g, &reg, &mut plan, &start);
+    ops::connect_inputs(&g, &reg, &mut plan, &start, &wires_only());
     assert_eq!(
         check_required(&reg, &g, first, &plan, &start),
         Vec::<String>::new()

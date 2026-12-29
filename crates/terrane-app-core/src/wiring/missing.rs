@@ -27,10 +27,8 @@
 //! in [`MissingPlan::unclear`], and the plan has no wire for it. A new node that is between two
 //! equal grounds takes the nearest one, because the user can see and change that wire.
 
-use terrane_core::region::DRect;
-
 use super::*;
-use crate::guide::chains::End;
+use crate::guide::chains::{Content, End};
 
 /// At most this many new nodes in one plan.
 const MAX_NEW: usize = 4;
@@ -86,6 +84,12 @@ impl MissingPlan {
     /// True when there is nothing to add or to connect.
     pub fn is_empty(&self) -> bool {
         self.nodes.is_empty() && self.wires.is_empty()
+    }
+
+    /// The names of the new nodes.
+    pub fn labels(&self, registry: &Registry) -> Vec<&'static str> {
+        let label = |(_, n): &(NodeId, NodeDoc)| registry.spec(&n.type_id).map(|s| s.label);
+        self.nodes.iter().filter_map(label).collect()
     }
 }
 
@@ -372,9 +376,9 @@ impl Wiring<'_> {
             .collect()
     }
 
-    /// The word for what only the user can give to `node` and that is not there: "File" for an
-    /// Import without a file. `None` when nothing of this kind is missing.
-    pub fn missing_content(&self, node: NodeId) -> Option<&str> {
+    /// What only the user can give to `node` and that is not there: the file of an Import.
+    /// `None` when nothing of this kind is missing.
+    pub fn missing_content(&self, node: NodeId) -> Option<&Content> {
         let doc = self.graph.nodes.get(&node)?;
         let c = self.chains.content(&doc.type_id)?;
         if (c.input.as_deref()).is_some_and(|i| has_wire(self.graph, node, i)) {
@@ -386,7 +390,7 @@ impl Wiring<'_> {
             Some(ParamValue::Paths(p)) => p.paths.is_empty(),
             Some(_) => false,
         };
-        empty.then_some(c.label.as_str())
+        empty.then_some(c)
     }
 
     /// What to add and to connect so that `node` gives a result, or `None` when it needs nothing.
@@ -657,22 +661,36 @@ pub fn place_missing(
     placed
 }
 
+/// The new nodes of `plan` at the places of [`place_missing`].
+pub fn placed_nodes(
+    graph: &GraphDoc,
+    registry: &Registry,
+    node: NodeId,
+    plan: &MissingPlan,
+) -> Vec<(NodeId, NodeDoc)> {
+    let places = place_missing(graph, registry, node, plan);
+    let mut nodes = plan.nodes.clone();
+    for (id, doc) in &mut nodes {
+        doc.pos = places.get(id).copied().unwrap_or(doc.pos);
+    }
+    nodes
+}
+
 /// What the user reads after the plan was used: "Added: Landform, Slope.", and what is still
-/// open. `graph` is the graph with the plan in it.
+/// open (not with `line`, see [`message`]). `graph` is the graph with the plan in it.
 pub fn missing_message(
     graph: &GraphDoc,
     registry: &Registry,
     node: NodeId,
     plan: &MissingPlan,
+    line: bool,
 ) -> Option<String> {
     if plan.nodes.is_empty() {
-        return message(graph, registry, node);
+        return message(graph, registry, node, line);
     }
-    let label = |(_, n): &(NodeId, NodeDoc)| registry.spec(&n.type_id).map(|s| s.label);
-    let added: Vec<&str> = plan.nodes.iter().filter_map(label).collect();
-    let mut text = format!("Added: {}.", added.join(", "));
+    let mut text = format!("Added: {}.", plan.labels(registry).join(", "));
     let open = missing_inputs(graph, registry, node);
-    if !open.is_empty() {
+    if !open.is_empty() && !line {
         text.push_str(&format!(" Not connected: {}.", open.join(", ")));
     }
     Some(text)

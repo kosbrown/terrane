@@ -24,9 +24,9 @@ use crate::new_node_previews;
 use crate::node_actions::{self, ActionRequest, Applied};
 use crate::panel::PanelId;
 use crate::state::document::Document;
-use crate::state::prefs::{PREVIEW_RES_RANGE, UI_SCALE_STEP, clamp_scale};
+use crate::state::prefs::{MissingNodes, PREVIEW_RES_RANGE, UI_SCALE_STEP, clamp_scale};
 use crate::state::{AppState, Confirm, ConfirmThen, FileRequest, IoJob, PANES};
-use crate::wiring::{self, Wiring};
+use crate::wiring::{self, AddRules, Wiring};
 
 /// Clipboard format id of copied nodes.
 pub const CLIPBOARD_FORMAT: &str = "terrane.nodes";
@@ -495,7 +495,8 @@ fn view_action(state: &mut AppState, action: Action) -> Routed {
 fn graph_action(state: &mut AppState, action: Action) -> Routed {
     use Action::*;
     Routed::Handled(match action {
-        InsertNode { type_id, pos } => insert_node(state, &type_id, pos),
+        InsertNode { type_id, pos } => insert_node(state, &type_id, pos, false),
+        InsertComplete { type_id, pos } => insert_node(state, &type_id, pos, true),
         ConnectTypes { from, to, add_to } => connect_types(state, &from, &to, add_to),
         AddMissing => add_missing(state),
         ToggleBypass => edit_selected_nodes(state, "Bypass", |id, n| {
@@ -949,7 +950,14 @@ fn connect(state: &mut AppState, e: Edge) -> Outcome {
     tx_outcome(state, tx)
 }
 
-fn insert_node(state: &mut AppState, type_id: &str, pos: Option<[f32; 2]>) -> Outcome {
+/// `graph.insert`: add a node without a wire. With `complete` the nodes that it needs come in the
+/// same undo step, as with [`MissingNodes::Always`].
+fn insert_node(
+    state: &mut AppState,
+    type_id: &str,
+    pos: Option<[f32; 2]>,
+    complete: bool,
+) -> Outcome {
     let Some(spec) = state.registry().spec(type_id) else {
         return Outcome::Refused(format!("The node type `{type_id}` is not installed."));
     };
@@ -971,13 +979,32 @@ fn insert_node(state: &mut AppState, type_id: &str, pos: Option<[f32; 2]>) -> Ou
     let id = NodeId(g.next_id);
     let mut node = NodeDoc::new(spec.type_id);
     node.pos = pos;
-    let tx = Transaction::new(format!("Add {}", spec.label)).with(Edit::AddNode { id, node });
+    let more = if complete {
+        let rules = AddRules {
+            mode: MissingNodes::Always,
+            ..AddRules::of(state)
+        };
+        let reg = state.registry();
+        let patch = wiring::add_patch(id, node.clone(), None);
+        wiring::complete(g, reg, &patch, id, &[], &rules)
+    } else {
+        wiring::Completion::default()
+    };
+    let label = wiring::add_label(spec.label, &more.added());
+    let mut tx = Transaction::new(label).with(Edit::AddNode { id, node });
+    let ops: Vec<GraphOp> = more.ops().collect();
+    if !ops.is_empty() {
+        tx.push(Edit::Graph(GraphPatch { ops }));
+    }
     let outcome = commit_with_previews(state, tx);
     if outcome == Outcome::Done {
+        if let Some(text) = more.message.clone() {
+            state.toast(Status::Info, text);
+        }
         state.selection.select(id);
         state.prefs.push_recent_node(spec.type_id);
         // a card with its preview is tall: pan the graph so the new card is in view
-        state.ui.graph_reveal = Some(id);
+        state.ui.reveal_nodes(id, more.added());
     }
     outcome
 }
@@ -1066,11 +1093,13 @@ fn connect_types(state: &mut AppState, from: &TypePort, to: &TypePort, add_to: b
     let mut message = None;
     if let Some(node) = added.filter(|_| !state.ui.lesson_running) {
         let patch = wiring::add_patch(to_id, node, Some(&wire));
-        let (wires, text) = wiring::complete(g, &reg, &patch, to_id, &[from_id]);
-        for e in wires {
+        // a script names each node, so no other node comes with it
+        let rules = AddRules::wires_only(state.doc.project.world.rect);
+        let more = wiring::complete(g, &reg, &patch, to_id, &[from_id], &rules);
+        for e in more.wires {
             tx.push(Edit::Connect(e));
         }
-        message = text;
+        message = more.message;
     }
     let outcome = tx_outcome(state, tx);
     if is_new && outcome == Outcome::Done {
@@ -1097,20 +1126,21 @@ fn add_missing(state: &mut AppState) -> Outcome {
     if plan.is_empty() && plan.unclear.is_empty() {
         return Outcome::Refused("No node can supply this input. Connect it yourself.".into());
     }
-    let places = wiring::place_missing(g, &reg, node, &plan);
+    let nodes = wiring::placed_nodes(g, &reg, node, &plan);
+    let added: Vec<NodeId> = nodes.iter().map(|(id, _)| *id).collect();
     let mut tx = Transaction::new("Add missing nodes");
     let mut after = g.clone();
-    for (id, doc) in &plan.nodes {
-        let mut doc = doc.clone();
-        doc.pos = places.get(id).copied().unwrap_or(doc.pos);
-        after.nodes.insert(*id, doc.clone());
-        tx.push(Edit::AddNode { id: *id, node: doc });
+    for (id, doc) in nodes {
+        after.nodes.insert(id, doc.clone());
+        tx.push(Edit::AddNode { id, node: doc });
     }
     for e in &plan.wires {
         after.edges.push(e.clone());
         tx.push(Edit::Connect(e.clone()));
     }
-    let message = wiring::missing_message(&after, &reg, node, &plan);
+    // nothing to add or to connect: the user asked, so the message is the answer
+    let line = AddRules::of(state).line && !tx.is_empty();
+    let message = wiring::missing_message(&after, &reg, node, &plan, line);
     let outcome = if tx.is_empty() {
         Outcome::Done
     } else {
@@ -1118,8 +1148,9 @@ fn add_missing(state: &mut AppState) -> Outcome {
         tx_outcome(state, tx)
     };
     if outcome == Outcome::Done {
-        // the card that feeds the node is the last one of its line
-        state.ui.graph_reveal = plan.nodes.last().map(|(id, _)| *id);
+        if !added.is_empty() {
+            state.ui.reveal_nodes(node, added);
+        }
         if let Some(text) = message {
             state.toast(Status::Info, text);
         }
