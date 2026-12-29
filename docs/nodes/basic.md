@@ -478,6 +478,19 @@ Tips:
 - With Subtract the order of the wires is important, and with the other operations it is not.
 <!-- /guide-tips -->
 
+<!-- guide-page -->
+how: The node compares the masks at each point and makes one mask. Operation sets which value stays.
+effect operation: Union keeps all areas. Overlap keeps only the ground that is white in every mask. Subtract takes the other masks away from the first one. Average gives the mean value, so ground that is white in one of two masks becomes gray.
+port masks: The masks. Connect two or more. With Subtract, the first mask is the one that stays.
+port mask: The one mask that the node makes.
+when: Use it to select ground by two rules, for example steep ground that is also high. Use it to put two selections into one Mask input.
+not: Do not use it to combine heights. Use Layer Stack for that.
+similar basic.mask_morphology: Makes one mask wider or narrower.
+similar life.mask_collector: Puts many masks in one wire and keeps each one separate.
+look: Only the steep ground at middle height is white.
+try operation: union
+<!-- /guide-page -->
+
 ## Remap
 
 <!-- example: basic.remap -->

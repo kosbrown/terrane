@@ -321,7 +321,7 @@ impl TourHost {
         })
     }
 
-    /// "Erosion. Node 56 of 103".
+    /// "Erosion. Node 57 of 104".
     pub fn header(&self, index: usize) -> String {
         let Some(tour) = &self.tour else {
             return String::new();
@@ -614,7 +614,7 @@ mod tests {
             tour: Some(Tour::builtin().clone()),
             ..TourHost::default()
         };
-        assert_eq!(host.header(0), "Make the first shape. Node 1 of 103");
-        assert_eq!(host.header(102), "Maps, light and files. Node 103 of 103");
+        assert_eq!(host.header(0), "Make the first shape. Node 1 of 104");
+        assert_eq!(host.header(103), "Maps, light and files. Node 104 of 104");
     }
 }

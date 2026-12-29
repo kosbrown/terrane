@@ -54,6 +54,7 @@
         "datamaps.slope",
         "datamaps.curvature",
         "datamaps.feature_select",
+        "basic.combine_masks",
         "paint.paint_mask"
       ]
     },

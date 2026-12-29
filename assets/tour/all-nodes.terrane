@@ -1861,9 +1861,31 @@
           "node": 119,
           "port": "occlusion"
         }
+      },
+      {
+        "from": {
+          "node": 31,
+          "port": "mask"
+        },
+        "slot": 0,
+        "to": {
+          "node": 130,
+          "port": "masks"
+        }
+      },
+      {
+        "from": {
+          "node": 34,
+          "port": "mask"
+        },
+        "slot": 1,
+        "to": {
+          "node": 130,
+          "port": "masks"
+        }
       }
     ],
-    "next_id": 130,
+    "next_id": 131,
     "nodes": [
       {
         "bypass": false,
@@ -7065,6 +7087,24 @@
           5440.0
         ],
         "type": "path.path"
+      },
+      {
+        "bypass": false,
+        "id": 130,
+        "label": null,
+        "note": "Selects the steep ground between 300 m and 900 m.",
+        "override_res": null,
+        "params": {
+          "operation": {
+            "t": "Enum",
+            "v": "overlap"
+          }
+        },
+        "pos": [
+          528.0,
+          2110.0
+        ],
+        "type": "basic.combine_masks"
       }
     ]
   },
@@ -7167,7 +7207,8 @@
           34,
           35,
           36,
-          37
+          37,
+          130
         ],
         "rect": [
           -24.0,
