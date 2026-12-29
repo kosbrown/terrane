@@ -176,6 +176,24 @@ fn variadic_links_keep_their_order() {
     assert_eq!(slots, vec![(0, a), (1, b)]);
 }
 
+/// An empty slot has a meaning (a layer without a mask), so it stays empty.
+#[test]
+fn variadic_links_keep_their_slots() {
+    let r = reg();
+    let mut g = GraphDoc::new();
+    let a = add(&mut g, "t.source");
+    let b = add(&mut g, "t.source");
+    let v = add(&mut g, "t.var");
+    wire(&mut g, a, "height", v, "items", 0);
+    wire(&mut g, b, "height", v, "items", 2);
+    let rep = plan_replace(&g, &r, v, "t.var2").expect("replace");
+    let mut g2 = g.clone();
+    apply(&mut g2, &rep.plan);
+    let mut slots: Vec<(u32, NodeId)> = g2.edges.iter().map(|e| (e.slot, e.from.node)).collect();
+    slots.sort();
+    assert_eq!(slots, vec![(0, a), (2, b)]);
+}
+
 #[test]
 fn parameters_the_new_type_accepts_are_kept() {
     let r = reg();

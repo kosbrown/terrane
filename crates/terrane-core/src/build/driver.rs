@@ -43,7 +43,7 @@ use crate::eval::exec::ParallelExecutor;
 use crate::eval::request::{CancelToken, EvalError};
 use crate::eval::threads::{EvalPool, IoThreads, enter_low_priority};
 use crate::eval::tiled::{self, TiledOpts};
-use crate::field::Field;
+use crate::field::{Field, FieldKind};
 use crate::graph::{GraphSnapshot, NodeId, PortRef};
 use crate::io::common::IoError;
 use crate::io::manifest::ExportManifest;
@@ -924,14 +924,25 @@ fn open_store(plan: &BuildPlan, scratch: &Path, resume: bool) -> Result<TileStor
     Ok(TileStore::create(&dir, manifest, opts)?)
 }
 
-/// The store layout of a plan: one lossless layer per output layer.
+/// The one layer of the store of a build without raster outputs ([`store_manifest`]).
+const NO_RASTER_LAYER: &str = "none";
+
+/// The store layout of a plan: one lossless layer per output layer. A store needs a layer, so a
+/// build that writes only points gets one that holds no tile.
 pub fn store_manifest(plan: &BuildPlan) -> StoreManifest {
-    let layers = plan
+    let mut layers: Vec<LayerSpec> = plan
         .layers()
         .map(|(_, l)| {
             LayerSpec::new(&l.layer, l.kind, SCRATCH_CODEC).with_channels(l.kind.channels())
         })
         .collect();
+    if layers.is_empty() {
+        layers.push(LayerSpec::new(
+            NO_RASTER_LAYER,
+            FieldKind::Mask,
+            SCRATCH_CODEC,
+        ));
+    }
     StoreManifest::new(plan.region, plan.tile_px, layers)
 }
 
@@ -948,7 +959,6 @@ mod tests {
     use crate::eval::budget::Budget;
     use crate::eval::engine::Engine;
     use crate::eval::request::ResourceTable;
-    use crate::field::FieldKind;
     use crate::gpu::cost::StaticCost;
     use crate::gpu::registry::GpuRegistry;
     use crate::gpu::types::{
@@ -1623,6 +1633,81 @@ mod tests {
         assert_eq!(names, ["land.obj", "water.ply", "trees.csv"]);
         let csv = std::fs::read_to_string(tmp.path().join("trees.csv")).unwrap();
         assert_eq!(csv.lines().count(), 1 + 16, "header + 4 x 4 points");
+    }
+
+    #[test]
+    fn a_build_of_points_only_is_written() {
+        let mut g = GraphDoc::new();
+        let p = g.add_node(NodeDoc::new("t.pts"));
+        let pts = output(&mut g, "trees", &[("port", "points"), ("format", "csv")]);
+        wire(&mut g, p, "points", pts, "points");
+        let g = GraphSnapshot::new(g, 1);
+        let ex = executor();
+        let plan = plan_for(&ex, &g, &profile(64, 32), 2, None);
+        let tmp = tempfile::tempdir().unwrap();
+        for resume in [false, true] {
+            let opts = BuildOptions {
+                resume,
+                keep_scratch: true,
+                ..build_opts(tmp.path())
+            };
+            let rep = run_build(&ex, &g, &plan, &opts, &CancelToken::new()).unwrap();
+            assert_eq!(rep.outcome, BuildOutcome::Complete);
+            assert_eq!(rep.tiles_total, 0);
+            let names: Vec<String> = rep.files.iter().map(|f| f.rel.clone()).collect();
+            assert_eq!(names, ["trees.csv"]);
+        }
+    }
+
+    /// The plan refuses what the export cannot write, so nobody waits for the sweep first.
+    #[test]
+    fn the_plan_refuses_settings_that_the_export_cannot_write() {
+        let refused = |res: u32, naming: &str, set: &[(&str, &str)]| -> Option<String> {
+            let mut g = GraphDoc::new();
+            let k = g.add_node(NodeDoc::new("t.konst"));
+            let o = output(&mut g, "land", set);
+            let params = &mut g.nodes.get_mut(&o).unwrap().params;
+            params.set("naming", ParamValue::Text(naming.into()));
+            params.set("tile_size", ParamValue::Int(64));
+            wire(&mut g, k, "height", o, "height");
+            let ex = executor();
+            BuildPlan::new(&BuildInput {
+                engine: ex.engine(),
+                graph: &GraphSnapshot::new(g, 1),
+                world: WorldInfo::default(),
+                resources: Arc::new(ResourceTable::new()),
+                profile: &profile(res, 32),
+                threads: 1,
+                compute: None,
+                budget: GB,
+                variant: 0,
+            })
+            .err()
+            .map(|e| e.to_string())
+        };
+        let says = |r: Option<String>, text: &str| {
+            assert!(r.as_ref().is_some_and(|e| e.contains(text)), "{r:?}");
+        };
+        says(
+            refused(64, "", &[("depth", "f32")]),
+            "PNG is 8-bit or 16-bit",
+        );
+        says(
+            refused(64, "", &[("format", "raw"), ("depth", "u8")]),
+            "RAW is 16-bit or 32-bit float",
+        );
+        says(
+            refused(64, "", &[("port", "points")]),
+            "points are written as CSV or PLY points",
+        );
+        let tiles = |depth| [("layout", "tiles"), ("depth", depth)];
+        says(refused(128, "", &tiles("f16")), "png tiles cannot hold f16");
+        says(refused(128, "{name}_{x}", &tiles("u16")), "two tiles");
+        says(refused(128, "{name}_{z}", &tiles("u16")), "unknown token");
+        assert_eq!(refused(128, "", &tiles("u16")), None);
+        assert_eq!(refused(128, "{row}-{col}", &tiles("u16")), None);
+        // one tile needs no position in its name
+        assert_eq!(refused(64, "{name}", &tiles("u16")), None);
     }
 
     fn gpu_graph() -> GraphDoc {

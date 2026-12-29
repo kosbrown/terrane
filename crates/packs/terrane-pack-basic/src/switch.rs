@@ -1,7 +1,9 @@
 //! `basic.switch`: picks one of several heights by index (HL14). Pointwise pass-through.
 //!
 //! Index 1 picks A, index 2 picks B, and index 3 and up pick the wires of More in their order
-//! (an index past the last wire picks the last wire and warns).
+//! (an index past the last wire picks the last wire and warns). An empty slot of More keeps its
+//! number, so a wire that you remove does not move the wires after it. The index of an empty
+//! slot picks the next wire and warns.
 //! Only the picked input is planned and computed (the node declares only that input region), and
 //! its field is handed on without a copy. Own design after the switch nodes of common node
 //! editors (plan.json HL14).
@@ -57,7 +59,7 @@ pub static SPEC: NodeSpec = NodeSpec {
 pub enum Pick {
     A,
     B,
-    /// The wire of More in this slot order position (0 = the first wire).
+    /// The wire of More in this slot (0 = the first one).
     More(usize),
 }
 
@@ -106,23 +108,31 @@ impl Node for Switch {
     }
 }
 
-/// The field of the picked input, or an error that names the missing wire. An index past the
-/// last wire of More picks the last wire, with a warning.
+/// The field of the picked input, or an error that names the missing wire. The index of an empty
+/// slot of More picks the next wire, and one past the last wire picks the last, with a warning.
 fn picked_field(ctx: &mut EvalCtx, pick: Pick) -> Result<Arc<Field>, NodeError> {
-    let wires = ctx.fields(pick.input()).to_vec();
-    let slot = match pick {
-        Pick::More(slot) if slot >= wires.len() && !wires.is_empty() => {
-            ctx.warn(format!(
-                "Index asks for wire {} of More, which has {} wires; the last one is used",
-                slot + 1,
-                wires.len()
-            ));
-            wires.len() - 1
+    let wires = ctx.slot_fields(pick.input());
+    let picked = match pick {
+        Pick::More(slot) => {
+            let next = wires.range(slot..).next();
+            match next.or_else(|| wires.last_key_value()) {
+                Some((&found, _)) if found > slot => ctx.warn(format!(
+                    "Index asks for wire {} of More, which is empty; wire {} is used",
+                    slot + 1,
+                    found + 1
+                )),
+                Some((&found, _)) if found < slot => ctx.warn(format!(
+                    "Index asks for wire {} of More, which has {} wires; the last one is used",
+                    slot + 1,
+                    wires.len()
+                )),
+                _ => {}
+            }
+            next.or_else(|| wires.last_key_value())
         }
-        Pick::More(slot) => slot,
-        Pick::A | Pick::B => 0,
+        Pick::A | Pick::B => wires.first_key_value(),
     };
-    wires.get(slot).cloned().ok_or_else(|| match pick {
+    picked.map(|(_, f)| f.clone()).ok_or_else(|| match pick {
         Pick::A => NodeError::MissingInput("a".into()),
         Pick::B => unwired("B is not connected"),
         Pick::More(_) => unwired("More is not connected"),

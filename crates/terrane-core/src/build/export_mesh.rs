@@ -65,17 +65,23 @@ const OBJ_BYTES_PER_TRIANGLE: u64 = 96;
 /// Name of the material of the mesh.
 const MATERIAL_NAME: &str = "terrain";
 
-/// Writes the Adaptive mesh layout of `out`.
-pub fn export_adaptive_mesh(
-    src: &ExportSource<'_>,
-    out: &PlannedOutput,
-) -> Result<Vec<WrittenFile>, ExportError> {
+/// The settings an Adaptive mesh layout can be written with.
+pub(crate) fn check_adaptive_mesh(out: &PlannedOutput) -> Result<(), ExportError> {
     if !matches!(out.settings.format, OutFormat::Glb | OutFormat::Obj) {
         return Err(settings_error(
             out,
             "an adaptive mesh is written as GLB or OBJ",
         ));
     }
+    check_mesh_settings(out)
+}
+
+/// Writes the Adaptive mesh layout of `out`.
+pub fn export_adaptive_mesh(
+    src: &ExportSource<'_>,
+    out: &PlannedOutput,
+) -> Result<Vec<WrittenFile>, ExportError> {
+    check_adaptive_mesh(out)?;
     let built = build_adaptive_mesh(src, out)?;
     let mut files = write_mesh_files(src, out, &built.mesh, built.texture.as_ref())?;
     files[0].meta.extend(mesh_meta(
@@ -104,7 +110,7 @@ pub(crate) fn build_adaptive_mesh(
     src: &ExportSource<'_>,
     out: &PlannedOutput,
 ) -> Result<AdaptiveMesh, ExportError> {
-    check_settings(out)?;
+    check_mesh_settings(out)?;
     let height = out
         .layers
         .iter()
@@ -267,7 +273,8 @@ fn spans(n: u32, tile_px: u32) -> Vec<RangeInclusive<u32>> {
         .collect()
 }
 
-fn check_settings(out: &PlannedOutput) -> Result<(), ExportError> {
+/// The settings of the mesh itself, also for a USD scene.
+pub(crate) fn check_mesh_settings(out: &PlannedOutput) -> Result<(), ExportError> {
     let s = &out.settings;
     if s.port != OutPort::Height {
         return Err(settings_error(out, "an adaptive mesh is made from Height"));

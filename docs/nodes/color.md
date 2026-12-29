@@ -121,6 +121,8 @@ order, masks to Layer Masks.
   only Solo layers show).
 - A layer shows where its mask is white and its own alpha is 1. A missing mask means the whole
   layer.
+- Layer 3 always uses the third entry of the list and the third slot of Layer Masks. When a slot
+  is empty, the slots after it do not move.
 - Without a Base the stack starts transparent.
 
 Blending works on linear colour, so Overlay and Soft Light look a little different from image

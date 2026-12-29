@@ -87,6 +87,9 @@ pub trait CtxBackend: Send {
     /// All fields connected to an input (one for a single input), on that input's own padded,
     /// aligned region.
     fn fields(&self, id: &str) -> &[Arc<Field>];
+    /// The slot number of each field of [`CtxBackend::fields`], in the same order. An empty slot
+    /// keeps its number, so the numbers can have gaps.
+    fn slots(&self, id: &str) -> &[u32];
     fn paths(&self, id: &str) -> Option<&PathSet>;
     fn points(&self, id: &str) -> Option<&PointSet>;
     fn masks(&self, id: &str) -> Option<&MaskSet>;
@@ -152,9 +155,23 @@ macro_rules! read_api {
         pub fn field(&self, id: &str) -> Option<&Field> {
             self.backend.fields(id).first().map(|f| f.as_ref())
         }
-        /// All fields of a variadic input, in slot order.
+        /// All fields of a variadic input, in slot order, without the empty slots. A node that
+        /// pairs two such inputs, or that counts the slots, uses [`Self::slot_fields`].
         pub fn fields(&self, id: &str) -> &[Arc<Field>] {
             self.backend.fields(id)
+        }
+        /// The slot number of each field of [`Self::fields`] (change log row 18).
+        pub fn slots(&self, id: &str) -> &[u32] {
+            self.backend.slots(id)
+        }
+        /// The fields of a variadic input by slot number: an empty slot is not in the map, and
+        /// the other slots keep their numbers (change log row 18).
+        pub fn slot_fields(&self, id: &str) -> BTreeMap<usize, Arc<Field>> {
+            self.slots(id)
+                .iter()
+                .map(|s| *s as usize)
+                .zip(self.fields(id).iter().cloned())
+                .collect()
         }
         pub fn paths(&self, id: &str) -> Option<&PathSet> {
             self.backend.paths(id)
@@ -358,6 +375,7 @@ pub struct MemBackend {
     quality: Quality,
     level: LevelInfo,
     fields: BTreeMap<String, Vec<Arc<Field>>>,
+    slots: BTreeMap<String, Vec<u32>>,
     paths: BTreeMap<String, Arc<PathSet>>,
     points: BTreeMap<String, Arc<PointSet>>,
     masks: BTreeMap<String, Arc<MaskSet>>,
@@ -390,6 +408,7 @@ impl MemBackend {
             quality: Quality::default(),
             level: LevelInfo::FINAL,
             fields: BTreeMap::new(),
+            slots: BTreeMap::new(),
             paths: BTreeMap::new(),
             points: BTreeMap::new(),
             masks: BTreeMap::new(),
@@ -452,10 +471,21 @@ impl MemBackend {
         self
     }
 
-    /// Connect a value to an input; fields append (variadic slot order).
-    pub fn input(mut self, id: &str, d: impl Into<Data>) -> Self {
+    /// Connect a value to an input; a field goes into the slot after the last one.
+    pub fn input(self, id: &str, d: impl Into<Data>) -> Self {
+        let next = self.slots(id).last().map_or(0, |s| s + 1);
+        self.input_at(id, next, d)
+    }
+
+    /// Connect a value to slot `slot` of an input. The slots of one input are given in
+    /// increasing order; a slot that is left out stays empty.
+    pub fn input_at(mut self, id: &str, slot: u32, d: impl Into<Data>) -> Self {
         match d.into() {
-            Data::Field(f) => self.fields.entry(id.to_string()).or_default().push(f),
+            Data::Field(f) => {
+                debug_assert!(self.slots(id).last().is_none_or(|s| *s < slot));
+                self.fields.entry(id.to_string()).or_default().push(f);
+                self.slots.entry(id.to_string()).or_default().push(slot);
+            }
             Data::Paths(p) => {
                 self.paths.insert(id.to_string(), p);
             }
@@ -658,6 +688,9 @@ impl CtxBackend for MemBackend {
             .get(id)
             .map(|v| v.as_slice())
             .unwrap_or(&NO_FIELDS)
+    }
+    fn slots(&self, id: &str) -> &[u32] {
+        self.slots.get(id).map_or(&[], |v| v.as_slice())
     }
     fn paths(&self, id: &str) -> Option<&PathSet> {
         self.paths.get(id).map(|p| p.as_ref())

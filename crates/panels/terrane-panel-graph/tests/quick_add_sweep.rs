@@ -574,7 +574,9 @@ fn wires_away(g: &GraphDoc, id: NodeId, start: &[NodeId]) -> BTreeMap<NodeId, us
 /// The clear source of the required input `port` of the new node, by the written rule: of the
 /// outputs above the node, a Height for the first required height or number, else an output
 /// from the chains table, else one with the same label; the nearest; of two as near the one that
-/// is after the other. `None` when none or more than one is left.
+/// is after the other. `None` when none or more than one is left. The mask of a blend (an input
+/// that follows another one in the chains table) has a clear source only in the node that feeds
+/// that other input, and only when the table has the pair.
 fn clear_source(
     reg: &Registry,
     g: &GraphDoc,
@@ -593,9 +595,17 @@ fn clear_source(
                 && (c.to.type_id.as_str(), c.to.port.as_str()) == (spec.type_id, port)
         })
     };
+    let follows = Chains::builtin().follows(spec.type_id, port);
+    let leader = match follows {
+        Some(of) => {
+            let to = PortRef::new(id, of);
+            Some(g.edges.iter().find(|e| e.to == to)?.from.node)
+        }
+        None => None,
+    };
     // (how well it fits, wires away, output)
     let mut found: Vec<(u8, usize, PortRef)> = Vec::new();
-    for (n, d) in &away {
+    for (n, d) in away.iter().filter(|(n, _)| leader.is_none_or(|l| l == **n)) {
         let from = reg.spec(&g.nodes[n].type_id)?;
         for o in from.outputs {
             let out = PortRef::new(*n, o.id);
@@ -614,7 +624,7 @@ fn clear_source(
                 0
             } else if table(from.type_id, o.id) {
                 1
-            } else if names_match(o.label, input.label) {
+            } else if leader.is_none() && names_match(o.label, input.label) {
                 2
             } else {
                 continue;

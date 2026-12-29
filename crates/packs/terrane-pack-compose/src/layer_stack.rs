@@ -2,7 +2,7 @@
 //!
 //! Inputs: `base` (optional; zero when not connected) and the two parallel variadic inputs
 //! `layers` (Height) and `layer_masks` (Mask), with one `LayerList` parameter over both:
-//! connection `i` of each belongs to item `i` (items missing from the list use the item
+//! slot `i` of each belongs to item `i`, also when a slot below it is empty (items missing from the list use the item
 //! defaults). Starting from the base, the layers are applied in list order (the first item is
 //! the bottom layer):
 //!
@@ -28,7 +28,6 @@ use crate::common::{Cancel, fetch_opt, metres, mix, number};
 use crate::xform::{
     self, EDGE_OPTIONS, EdgeMode, FILTER_OPTIONS, Filter, Grid, Sampler, Xform, pixel_centre,
 };
-use std::sync::Arc;
 use terrane_core::ctx::EvalCtx;
 use terrane_core::data::PortKind;
 use terrane_core::error::NodeError;
@@ -444,9 +443,10 @@ pub fn eval_with(ctx: &mut EvalCtx, p: &Params) -> Result<(), NodeError> {
     let stack = Stack::new(p, ctx.world())?;
     let (grid, r) = stack.plan(out, ctx.world());
     let base = fetch_opt(ctx, "base", out)?;
-    let fields: Vec<Arc<Field>> = ctx.fields("layers").to_vec();
-    let masks: Vec<Arc<Field>> = ctx.fields("layer_masks").to_vec();
-    for f in fields.iter().chain(&masks) {
+    // An empty slot keeps its number, so each layer keeps its own settings, mask and Coverage.
+    let fields = ctx.slot_fields("layers");
+    let masks = ctx.slot_fields("layer_masks");
+    for f in fields.values().chain(masks.values()) {
         if !f.region.contains_region(&r) {
             return Err(NodeError::Contract(format!(
                 "compose.layer_stack: a layer on {:?} does not cover {r:?}",
@@ -455,7 +455,7 @@ pub fn eval_with(ctx: &mut EvalCtx, p: &Params) -> Result<(), NodeError> {
         }
     }
     let mut inputs = Vec::with_capacity(fields.len());
-    for (slot, f) in fields.iter().enumerate() {
+    for (&slot, f) in &fields {
         let layer = *stack.layer(slot);
         if !stack.applied(&layer) {
             continue;
@@ -465,7 +465,7 @@ pub fn eval_with(ctx: &mut EvalCtx, p: &Params) -> Result<(), NodeError> {
             slot,
             height: Sampler::new(f, grid, layer.edge, stack.filter)?,
             mask: masks
-                .get(slot)
+                .get(&slot)
                 .map(|m| Sampler::new(m, grid, layer.edge, stack.filter))
                 .transpose()?,
         });

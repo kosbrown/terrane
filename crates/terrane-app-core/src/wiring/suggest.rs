@@ -19,8 +19,6 @@ use crate::guide::chains::Next;
 /// At most this many entries in one group, and for one port.
 pub const MAX_SUGGESTIONS: usize = 3;
 
-const OUTPUT_TYPE: &str = "basic.output";
-
 /// What a suggestion does.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Step {

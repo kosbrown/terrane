@@ -21,12 +21,28 @@ All notable changes to Terrane are in this file. The format follows
 
 - **A new node comes into view with its suggestions.** The graph moves, if necessary, so that you
   see the new card and the buttons under it.
+- An Output that you add after a color, a mask or points writes that input. Before, it wrote
+  Height, which had no wire, and you had to set Write.
+- Water Tint no longer takes a height as its Water Depth when you add it after a height node. A
+  wire that you pull there still works.
+- The Mask of Mask Blend and Gradient Blend gets a wire by itself only from the node in B. Before,
+  it could get the mask of the ground in A.
+- Hydraulic Erosion gives a notice when Preserve volume lifts the ground by more than 10 % of its
+  height range. Output gives a notice when Skirt is on and Mask has a wire.
+- A build checks the format, the depth and the tile names of each Output before it calculates the
+  terrain.
 - The Menu key and Shift+F10 open the menu of the selected card also when the graph does not have
   the keyboard focus, and the menu opens at the card. A pane that you choose with F6 gets these
   keys until you move the pointer.
 
 ### Fixed
 
+- **An empty layer slot no longer moves the layers after it.** When you removed the mask of layer
+  2 in Color Layers, the mask of each layer above it moved one layer down, and the last layer
+  covered all of the map. The same is correct now in Layer Stack, in Switch and in the splat maps
+  of Output: the slot is the number of the layer, of the wire or of the material. A graph without
+  an empty slot gives the same result as before.
+- A build that writes only points no longer stops with "manifest: no layers".
 - A program that you build from the source shows the correct version. It said 1.0.0 for each
   version after 1.0.0, and then offered an update that it already had. The packages of the releases
   were correct.

@@ -102,5 +102,13 @@
     "Vector2": [
       {"type": "datamaps.direction_hue", "port": "vector"}
     ]
-  }
+  },
+  "only": [
+    {"type": "color.water_tint", "port": "water_depth"},
+    {"type": "color.water_tint", "port": "water_type"}
+  ],
+  "follow": [
+    {"type": "basic.mask_blend", "port": "mask", "of": "b"},
+    {"type": "compose.gradient_blend", "port": "mask", "of": "b"}
+  ]
 }

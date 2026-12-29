@@ -812,8 +812,17 @@ fn prepare_impl(ctx: &mut PrepareCtx, v: Variant) -> Result<GlobalState, NodeErr
             u.iter().map(|v| *v as f64).sum::<f64>() * p.px * p.px,
         );
     }
-    if s.preserve && !preserve_volume(&mut h_out, &h_base) {
-        ctx.warn("Preserve volume: nothing was deposited, so the wear could not be kept.".into());
+    if s.preserve {
+        match preserve_volume(&mut h_out, &h_base) {
+            None => ctx.warn(
+                "Preserve volume: nothing was deposited, so the wear could not be kept.".into(),
+            ),
+            Some(lift) => {
+                if let Some(text) = lift_notice(lift, &h_in, ctx.world().sea_level) {
+                    ctx.warn(text);
+                }
+            }
+        }
     }
     let cell = p.px * p.px;
     let volume_delta: f64 = h_out
@@ -898,8 +907,9 @@ fn bedrock_field(
 }
 
 /// Preserve volume: scale the deposits of `h_out` (above the input `h_in`) so that they hold
-/// the volume of the wear. Returns false when there is wear but no deposit to scale.
-fn preserve_volume(h_out: &mut [f32], h_in: &[f32]) -> bool {
+/// the volume of the wear. Returns how far the scale lifts the ground at most, in metres, or
+/// `None` when there is wear but no deposit to scale.
+fn preserve_volume(h_out: &mut [f32], h_in: &[f32]) -> Option<f32> {
     let wear: f64 = h_out
         .iter()
         .zip(h_in)
@@ -912,15 +922,37 @@ fn preserve_volume(h_out: &mut [f32], h_in: &[f32]) -> bool {
         .sum();
     if dep > 0.0 {
         let k = wear / dep;
+        let mut lift = 0.0_f32;
         for (o, i) in h_out.iter_mut().zip(h_in) {
             if *o > *i {
-                *o = (*i as f64 + (*o - *i) as f64 * k) as f32;
+                let scaled = (*i as f64 + (*o - *i) as f64 * k) as f32;
+                lift = lift.max(scaled - *o);
+                *o = scaled;
             }
         }
-        true
+        Some(lift)
     } else {
-        wear <= 0.0
+        (wear <= 0.0).then_some(0.0)
     }
+}
+
+/// A lift by Preserve volume above this part of the height range of the input gets a notice.
+const LIFT_NOTICE: f32 = 0.1;
+
+/// The notice when Preserve volume lifts the ground by `lift` metres, much more than erosion
+/// does. On an island most of the material goes into the sea, so the little that stays on land
+/// is scaled up and the peaks grow. The text names the sea only when the ground reaches it.
+fn lift_notice(lift: f32, h_in: &[f32], sea_level: f32) -> Option<String> {
+    let low = h_in.iter().copied().fold(f32::INFINITY, f32::min);
+    let high = h_in.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+    if lift <= LIFT_NOTICE * (high - low) {
+        return None;
+    }
+    let mut text = format!("Preserve volume lifts the ground by {lift:.0} m.");
+    if low <= sea_level {
+        text.push_str(" Much material goes into the sea.");
+    }
+    Some(text)
 }
 
 /// The prepare state from the solve `out`, the input `h_in` and the output `h_out` at S.
@@ -1559,6 +1591,33 @@ impl Node for CutDeepen {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// On an island the material that stays on land is little, so Preserve volume makes peaks.
+    #[test]
+    fn a_large_lift_by_preserve_volume_gives_a_notice() {
+        // 90 m of wear and 5 m of deposit: the deposit grows by 85 m
+        let h_in = [100.0, 0.0, 50.0];
+        let mut out = [10.0, 0.0, 55.0];
+        let lift = preserve_volume(&mut out, &h_in);
+        assert_eq!((out, lift), ([10.0, 0.0, 140.0], Some(85.0)));
+        assert_eq!(
+            lift_notice(85.0, &h_in, 0.0).as_deref(),
+            Some("Preserve volume lifts the ground by 85 m. Much material goes into the sea.")
+        );
+        // no ground at the sea: the material leaves over the border
+        assert_eq!(
+            lift_notice(85.0, &h_in, -5.0).as_deref(),
+            Some("Preserve volume lifts the ground by 85 m.")
+        );
+        // up to 10 % of the height range is no surprise
+        assert_eq!(lift_notice(10.0, &h_in, 0.0), None);
+        assert_eq!(lift_notice(0.0, &[5.0; 3], 0.0), None);
+        // more deposit than wear lowers the ground
+        let mut out = [90.0, 0.0, 90.0];
+        assert_eq!(preserve_volume(&mut out, &h_in), Some(0.0));
+        assert_eq!(out, [90.0, 0.0, 60.0]);
+        assert_eq!(preserve_volume(&mut [90.0, 0.0, 50.0], &h_in), None);
+    }
 
     /// The Creep slider shows and reaches the useful values (found in the app: the HR4 fixture's
     /// 0.003 showed as "0.00" on a 0..1 slider with step 0.01).

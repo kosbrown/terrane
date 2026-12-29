@@ -61,7 +61,9 @@ the foot of slopes. Use it after the large landforms and before surface detail.
   below.
 - **Preserve volume** (Solve): scales every deposit so the total deposit equals the total wear
   (within 1e-4 over the simulated area). Off: what leaves the map is lost; the change of volume
-  is reported as the statistic `volume_delta` (m³).
+  is reported as the statistic `volume_delta` (m³). On an island most of the material goes into
+  the sea, so the little that stays on land becomes high peaks. The node gives a notice when this
+  setting lifts the ground by more than 10 % of the height range of the input.
 - **Creep** (Solve): soil creep between the channels, the coefficient `K` in m² per year
   (0 = off, the default; slider 0 to 0.05 in steps of 0.0005, typed values up to 100). One solve step stands for 10,000 years
   of creep. It rounds the hilltops and keeps the hillsides straight below the critical slope.

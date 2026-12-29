@@ -398,3 +398,33 @@ fn plans_become_one_transaction() {
         Some(PortKind::Height)
     );
 }
+
+/// An added Output writes the input that its first wire goes to, in every way to add it.
+#[test]
+fn an_added_output_writes_its_wired_input() {
+    let mut r = Registry::new();
+    terrane_nodes::register_all(&mut r);
+    let mut g = GraphDoc::new();
+    let palette = add(&mut g, "color.palette_map", [0.0, 0.0]);
+    let slope = add(&mut g, "datamaps.slope", [0.0, 0.0]);
+    let land = add(&mut g, "landform.landform", [0.0, 0.0]);
+    let written = |p: Plan| {
+        let mut g = g.clone();
+        apply(&mut g, &p);
+        let n = &g.nodes[&p.select[0]];
+        match n.params.get("port") {
+            Some(terrane_core::params::ParamValue::Enum(v)) => v.clone(),
+            _ => String::new(),
+        }
+    };
+    let at = [0.0, 0.0];
+    let pick = |p: Pending| written(plan_add(&g, &r, "basic.output", at, &p).expect("plan"));
+    assert_eq!(pick(Pending::Node(palette)), "color");
+    assert_eq!(pick(Pending::Node(slope)), "mask");
+    assert_eq!(pick(Pending::Node(land)), "");
+    assert_eq!(pick(Pending::None), "");
+    let mask = PortRef::new(land, "mask");
+    assert_eq!(pick(Pending::FromOutput(mask.clone())), "mask");
+    let hint = plan_add_to(&g, &r, "basic.output", at, &mask, "mask");
+    assert_eq!(written(hint.expect("plan")), "mask");
+}

@@ -47,6 +47,23 @@ pub struct Chains {
     /// The usual inputs for an output of each kind, best first; a table can leave them out.
     #[serde(default)]
     pub defaults: BTreeMap<PortKind, Vec<End>>,
+    /// Inputs that get a wire by itself only from an entry of the table or from an output with
+    /// the same label. The kind alone says too little: a height is not a water depth.
+    #[serde(default)]
+    pub only: Vec<End>,
+    /// Inputs that belong to another input of their node.
+    #[serde(default)]
+    pub follow: Vec<Follow>,
+}
+
+/// An input that takes its wire only from the node that feeds another input of the same node:
+/// the mask of a blend is the footprint of the shape in B, not of the ground in A.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Follow {
+    #[serde(flatten)]
+    pub input: End,
+    /// The id of the other input.
+    pub of: String,
 }
 
 /// A usual next step after an output ([`Chains::next`]).
@@ -97,6 +114,22 @@ impl Chains {
         self.chains
             .iter()
             .filter(move |c| c.to.type_id == type_id && c.to.port == port)
+    }
+
+    /// True when input `port` of `type_id` gets a wire by itself only from an entry of the table
+    /// or from an output with the same label.
+    pub fn is_only(&self, type_id: &str, port: &str) -> bool {
+        self.only
+            .iter()
+            .any(|e| e.type_id == type_id && e.port == port)
+    }
+
+    /// The input that input `port` of `type_id` follows ([`Follow`]).
+    pub fn follows(&self, type_id: &str, port: &str) -> Option<&str> {
+        self.follow
+            .iter()
+            .find(|f| f.input.type_id == type_id && f.input.port == port)
+            .map(|f| f.of.as_str())
     }
 
     /// The usual next steps after output `port` of `type_id`, which has the kind `kind`: the
@@ -169,6 +202,22 @@ impl Chains {
                     }
                     _ => {}
                 }
+            }
+        }
+        let known = |e: &End| input_kind(reg, e).is_some();
+        for e in self.only.iter().filter(|e| !known(e)) {
+            errors.push(format!("only {}:{}: no such input", e.type_id, e.port));
+        }
+        for f in &self.follow {
+            let of = End {
+                type_id: f.input.type_id.clone(),
+                port: f.of.clone(),
+            };
+            if !known(&f.input) || !known(&of) || f.input == of {
+                errors.push(format!(
+                    "follow {}:{} -> {}: no such pair of inputs",
+                    f.input.type_id, f.input.port, f.of
+                ));
             }
         }
         errors
@@ -359,6 +408,30 @@ mod tests {
             types("basic.mask_morphology", "mask", PortKind::Mask),
             ["basic.mask_blend", "basic.output"]
         );
+    }
+
+    #[test]
+    fn the_check_finds_bad_only_and_follow_inputs() {
+        let c = Chains::parse(
+            r#"{"version": 1, "chains": [],
+                "only": [
+                    {"type": "color.water_tint", "port": "water_depth"},
+                    {"type": "color.water_tint", "port": "nope"}
+                ],
+                "follow": [
+                    {"type": "basic.mask_blend", "port": "mask", "of": "b"},
+                    {"type": "basic.mask_blend", "port": "mask", "of": "nope"},
+                    {"type": "basic.mask_blend", "port": "mask", "of": "mask"}
+                ]
+            }"#,
+        )
+        .expect("parses");
+        let e = c.check(&registry());
+        assert_eq!(e.len(), 3, "{e:?}");
+        assert!(c.is_only("color.water_tint", "water_depth"));
+        assert!(!c.is_only("color.water_tint", "color"));
+        assert_eq!(c.follows("basic.mask_blend", "mask"), Some("b"));
+        assert_eq!(c.follows("basic.mask_blend", "a"), None);
     }
 
     #[test]

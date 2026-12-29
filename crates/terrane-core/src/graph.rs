@@ -635,6 +635,28 @@ impl GraphSnapshot {
         v.sort_by_key(|e| e.slot);
         v.into_iter().map(|e| &e.from).collect()
     }
+
+    /// [`GraphSnapshot::inputs`] with the slot number of each source. An empty slot of an input
+    /// that takes many wires keeps its number: the mask in slot 2 belongs to layer 2, also when
+    /// slot 1 has no wire. The numbers always increase; two wires with the same slot number
+    /// (a file that was written without slots) take one slot after the other.
+    pub fn input_slots(&self, id: NodeId, port: &str) -> Vec<(u32, &PortRef)> {
+        let mut wires: Vec<_> = self
+            .resolved
+            .iter()
+            .filter(|e| e.to.node == id && e.to.port == port)
+            .collect();
+        wires.sort_by_key(|e| e.slot);
+        let mut next = 0u32;
+        wires
+            .into_iter()
+            .map(|e| {
+                let slot = e.slot.max(next);
+                next = slot.saturating_add(1);
+                (slot, &e.from)
+            })
+            .collect()
+    }
 }
 
 #[cfg(test)]

@@ -550,6 +550,9 @@ impl CtxBackend for Holding<'_> {
     fn fields(&self, id: &str) -> &[Arc<Field>] {
         self.inner.fields(id)
     }
+    fn slots(&self, id: &str) -> &[u32] {
+        self.inner.slots(id)
+    }
     fn paths(&self, id: &str) -> Option<&PathSet> {
         self.inner.paths(id)
     }

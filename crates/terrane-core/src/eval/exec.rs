@@ -1484,6 +1484,7 @@ mod tests {
                 step: 0,
                 port: "height".into(),
             }],
+            slots: vec![0],
         };
         // Outputs: height (1 ch) + color (4 ch) on the region; the path output has no bytes.
         // Scratch: 3 layers x 4 channels (widest output) on the padded region.
@@ -1540,6 +1541,7 @@ mod tests {
                 step: i,
                 port: "height".into(),
             }],
+            slots: vec![0],
         };
         let mut s0 = step(StepKind::Eval, r, Vec::new());
         s0.node = NodeId(1);

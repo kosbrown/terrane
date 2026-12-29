@@ -450,7 +450,7 @@ fn tab_connects_to_the_selected_node_and_covers_no_card() {
 {"wait": {"frames": 2}}
 {"key": "Enter"}
 {"wait": {"frames": 3}}
-{"assert": {"all": [{"state": "/doc/nodes", "eq": 3}, {"state": "/doc/edges", "eq": 2}, {"state": "/history/len", "eq": 1}, {"state": "/panels/graph/message", "eq": "Connected: A, Mask. Not connected: B."}]}}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 3}, {"state": "/doc/edges", "eq": 1}, {"state": "/history/len", "eq": 1}, {"state": "/panels/graph/message", "eq": "Connected: A. Not connected: B, Mask."}]}}
 "#,
     );
     // clear of both cards by their places in the document (a card outside the view is not drawn)
@@ -474,7 +474,7 @@ fn tab_connects_to_the_selected_node_and_covers_no_card() {
 {"wait": {"frames": 2}}
 {"key": "Enter"}
 {"wait": {"frames": 3}}
-{"assert": {"state": "/doc/edges", "eq": 2}}
+{"assert": {"state": "/doc/edges", "eq": 1}}
 "#;
     let click = r#"{"click": {"pane": "editor", "uv": [0.9, 0.94]}}
 "#;
