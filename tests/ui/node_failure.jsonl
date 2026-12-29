@@ -33,10 +33,9 @@
 {"wait": {"frames": 5}}
 {"screenshot": "cards_dark.png"}
 {"caption": "The tooltip has what, where, when and why", "seconds": 2}
-{"drag": {"from": {"pane": "editor", "uv": [0.5, 0.97]}, "to": {"label": "Why it failed", "role": "button", "index": 0}}}
+{"scroll": {"at": {"label": "Why it failed", "role": "button", "index": 0}, "delta": [0, 0]}, "comment": "only moves the pointer"}
 {"wait": {"seconds": 1}}
 {"screenshot": "tooltip_dark.png"}
-{"action": "graph.select", "args": {"nodes": []}}
 {"caption": "A click on the reason opens all answers", "seconds": 2}
 {"click": {"label": "Why it failed", "role": "button", "index": 0}}
 {"wait": {"until": {"state": "/panels/graph/failure/node", "eq": 3}}, "timeout": 5}
