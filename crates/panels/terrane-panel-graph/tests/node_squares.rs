@@ -38,11 +38,15 @@ struct Case {
     scale: f32,
     mode: ThemeMode,
     graph: bool,
+    /// The part of the window height that the graph takes.
+    frac: Option<f32>,
     stack: bool,
 }
 
 const WIDE: egui::Vec2 = vec2(1600.0, 1000.0);
 const NARROW: egui::Vec2 = vec2(1360.0, 800.0);
+/// The smallest window.
+const LEAST: egui::Vec2 = vec2(1100.0, 700.0);
 /// The bar has no free space at this width.
 const SMALL: egui::Vec2 = vec2(1000.0, 800.0);
 
@@ -56,6 +60,7 @@ impl Case {
             scale: 1.0,
             mode: ThemeMode::Dark,
             graph: true,
+            frac: None,
             stack: false,
         }
     }
@@ -111,6 +116,7 @@ fn run(c: &Case) -> Seen {
     app.replace_document(Document::from_project(p, None));
     app.viewed = Some(PortRef::new(ids[c.nodes - 1], "height"));
     app.ui.layout.graph_visible = c.graph;
+    app.ui.layout.graph_frac = c.frac;
     app.prefs.perf.threads = ThreadSetting::Count(4);
     let ctx = Context::default();
     let gpu = GpuHandles::none();
@@ -189,11 +195,12 @@ fn run(c: &Case) -> Seen {
             }
         }
         let labels: Vec<&String> = hits.iter().map(|e| &e.label).collect();
-        let b = &core.app().bridge;
+        let b = &mut core.app_mut().bridge;
+        let state = format!("{b:?}");
         let now = b.node_squares(Instant::now(), true);
         assert!(
             Instant::now() < end,
-            "{}: no squares: {labels:?} {b:?} {now:?}",
+            "{}: no squares: {labels:?} {state} {now:?}",
             c.name
         );
         std::thread::sleep(Duration::from_millis(5));
@@ -287,19 +294,29 @@ fn the_squares_are_in_the_bar_of_the_graph_and_the_stack() {
 #[test]
 fn without_the_graph_the_squares_are_over_the_view() {
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-    for (name, nodes, done, mode, small) in [
-        ("dark-131-view", 131, 52, ThemeMode::Dark, false),
-        ("dark-11-view", 11, 4, ThemeMode::Dark, false),
-        ("light-131-view", 131, 52, ThemeMode::Light, false),
-        ("dark-131-full-bar", 131, 52, ThemeMode::Dark, true),
+    let view = |name, nodes, done| Case {
+        graph: false,
+        ..Case::new(name, nodes, done)
+    };
+    for c in [
+        view("dark-131-view", 131, 52),
+        view("dark-11-view", 11, 4),
+        Case {
+            mode: ThemeMode::Light,
+            ..view("light-131-view", 131, 52)
+        },
+        // the graph is there, but there is no space in its bar
+        Case {
+            size: SMALL,
+            ..Case::new("dark-131-full-bar", 131, 52)
+        },
+        // the 3D view is as low as it can be: the plate reaches the height of the gizmo
+        Case {
+            size: LEAST,
+            frac: Some(0.6),
+            ..Case::new("dark-131-low-view", 131, 52)
+        },
     ] {
-        let c = Case {
-            // closed, or there but without space in its bar
-            graph: small,
-            size: if small { SMALL } else { WIDE },
-            mode,
-            ..Case::new(name, nodes, done)
-        };
         let s = run(&c);
         let e = s.squares();
         assert_eq!(e.pane.as_deref(), Some("viewport"));
@@ -311,7 +328,13 @@ fn without_the_graph_the_squares_are_over_the_view() {
         assert!(view.contains_rect(e.rect));
         // above the captions (they end 10 pt above the edge) and centred
         assert!(e.rect.bottom() <= view.bottom() - 40.0);
-        assert!((e.rect.center().x - view.center().x).abs() <= 1.0);
+        for other in ["N", "NW", "W", "SW", "S", "Top"] {
+            let part = s.with.iter().find(|e| e.label == other).expect(other);
+            assert!(!part.rect.intersects(e.rect), "{}: {other}", c.name);
+        }
+        if c.frac.is_none() {
+            assert!((e.rect.center().x - view.center().x).abs() <= 1.0);
+        }
         assert!(e.rect.height() <= view.height() / 4.0);
     }
 }

@@ -1537,6 +1537,18 @@ impl ToolHost {
         }
     }
 
+    /// Where [`ToolHost::cards`] draws its cards in the viewport `rect`.
+    pub fn card_rects(&self, rect: Rect) -> Vec<Rect> {
+        let path = (self.tool == Tool::Path)
+            .then(|| self.path.card_rect(rect))
+            .flatten();
+        self.reference
+            .card_rect(rect)
+            .into_iter()
+            .chain(path)
+            .collect()
+    }
+
     /// Draw the floating cards and sheets (reference card, Variations sheet).
     pub fn cards(&mut self, ui: &mut Ui, rect: Rect, app: &mut AppState, view: &mut ViewOptions) {
         self.reference.card(ui, rect, app, view);

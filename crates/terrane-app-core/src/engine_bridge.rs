@@ -1520,12 +1520,13 @@ impl EngineBridge {
     /// The nodes that the running preview calculates, for the squares: `None` when there is
     /// nothing to show (see [`crate::squares`]) and while a build runs (its line at the edge of
     /// the 3D view shows the build). `linger`: see [`PreviewSquares::at`].
-    pub fn node_squares(&self, now: Instant, linger: bool) -> Option<Vec<NodeSquare>> {
+    pub fn node_squares(&mut self, now: Instant, linger: bool) -> Option<Vec<NodeSquare>> {
         if self.build_running {
             return None;
         }
+        let (registry, types) = (&self.registry, &self.types);
         let category = |id: &NodeId| {
-            let spec = self.registry.spec(self.types.get(id)?)?;
+            let spec = registry.spec(types.get(id)?)?;
             Some(spec.category)
         };
         let nodes = self.squares.at(now, linger)?.states();

@@ -9,12 +9,13 @@
 //!   squares of a finished rung stay full, and they start again only for a rung that runs
 //!   longer than [`SHOW_AFTER`]. So the quick first rungs do not make the squares jump back, and
 //!   a long rung shows its own true count instead of a full row while the app still works.
-//! - A new request (each step of a drag on a value) keeps the squares of the old one for at
-//!   most [`SHOW_AFTER`]. By then the new request shows its own, or they go away and stay away
-//!   until the drag pauses. They never start again at every step.
-//! - Squares stay for [`SHOW_AT_LEAST`], so a request that is a little longer than the delay
-//!   does not flash them. This is only for a window: the automation and the tests see the state
-//!   as it is.
+//! - A new request (each step of a drag on a value) holds the squares of the old one, still,
+//!   until its own are due after [`SHOW_AFTER`] or it ends. So they never start again at every
+//!   step, and they do not blink when the steps are uneven or when the old request is slow to
+//!   stop: while the app works, squares that are on the screen stay on the screen.
+//! - Squares stay for [`SHOW_AT_LEAST`] from the frame that first showed them, so a request
+//!   that is a little longer than the delay does not flash them. This is only for a window: the
+//!   automation and the tests see the state as it is.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -31,12 +32,21 @@ pub const SHOW_AFTER: Duration = Duration::from_millis(250);
 /// Squares that are on the screen stay at least this long.
 pub const SHOW_AT_LEAST: Duration = Duration::from_millis(400);
 
-/// A progress that the squares show from `at`.
+/// A progress that is due at `at`.
+#[derive(Clone, Debug)]
+struct Next {
+    res: u32,
+    progress: Arc<NodeProgress>,
+    at: Instant,
+}
+
+/// The progress on the screen.
 #[derive(Clone, Debug)]
 struct Shown {
     res: u32,
     progress: Arc<NodeProgress>,
-    at: Instant,
+    /// The first frame that showed it.
+    since: Instant,
 }
 
 /// Which progress the squares show at a time. The caller gives the time, so the rules are
@@ -46,19 +56,17 @@ pub struct PreviewSquares {
     /// Start of the running request.
     started: Option<Instant>,
     current: Option<Shown>,
+    /// `current` belongs to a request that was replaced.
+    held: bool,
     /// Takes the place of `current` at its own time.
-    next: Option<Shown>,
-    /// `current` belongs to a request that ended or was replaced; it goes at this time.
+    next: Option<Next>,
+    /// No request runs: `current` goes at this time.
     until: Option<Instant>,
 }
 
 impl PreviewSquares {
-    /// `next` becomes `current` when its time has come; a `current` whose time is over goes.
-    fn settle(&mut self, now: Instant) {
-        if self.next.as_ref().is_some_and(|n| n.at <= now) {
-            self.current = self.next.take();
-            self.until = None;
-        } else if self.until.is_some_and(|u| u <= now) {
+    fn expire(&mut self, now: Instant) {
+        if self.until.is_some_and(|u| u <= now) {
             self.current = None;
             self.until = None;
         }
@@ -66,12 +74,11 @@ impl PreviewSquares {
 
     /// A new request replaces the running one.
     pub fn request(&mut self, now: Instant) {
-        self.settle(now);
+        self.expire(now);
         self.next = None;
         self.started = Some(now);
-        if self.current.is_some() && self.until.is_none() {
-            self.until = Some(now + SHOW_AFTER);
-        }
+        self.held = self.current.is_some();
+        self.until = None;
     }
 
     /// The rung of `res` px of the running request begins, or begins again after a GPU fault.
@@ -79,28 +86,22 @@ impl PreviewSquares {
         let Some(started) = self.started else {
             return;
         };
-        self.settle(now);
-        let shown = self.current.as_ref().filter(|_| self.until.is_none());
-        let at = match shown {
+        let at = match (&self.next, &self.current) {
             // the same rung again: its finished nodes stay finished
-            Some(c) if c.res == res => c.at,
-            Some(_) => now + SHOW_AFTER,
-            None => started + SHOW_AFTER,
+            (Some(n), _) if n.res == res => n.at,
+            (_, Some(c)) if !self.held && c.res == res => now,
+            (_, Some(_)) if !self.held => now + SHOW_AFTER,
+            _ => started + SHOW_AFTER,
         };
-        self.next = Some(Shown { res, progress, at });
-        self.settle(now);
+        self.next = Some(Next { res, progress, at });
     }
 
     /// The request finished or failed.
     pub fn end(&mut self, now: Instant) {
-        self.settle(now);
         self.next = None;
         self.started = None;
-        self.until = match &self.current {
-            Some(c) if self.until.is_none() => Some(c.at + SHOW_AT_LEAST),
-            _ => Some(now),
-        };
-        self.settle(now);
+        self.until = self.current.as_ref().map(|c| c.since + SHOW_AT_LEAST);
+        self.expire(now);
     }
 
     /// The user or the app cancelled the request.
@@ -108,20 +109,27 @@ impl PreviewSquares {
         *self = Self::default();
     }
 
-    /// The progress to show at `now`. `linger` keeps the squares of a finished request for
-    /// [`SHOW_AT_LEAST`].
-    pub fn at(&self, now: Instant, linger: bool) -> Option<&NodeProgress> {
+    /// The progress to show in the frame at `now`. `linger` keeps the squares of a finished
+    /// request for [`SHOW_AT_LEAST`].
+    pub fn at(&mut self, now: Instant, linger: bool) -> Option<&NodeProgress> {
         if self.started.is_none() && !linger {
-            return None;
+            self.cancel();
         }
-        let shown = match &self.next {
-            Some(n) if n.at <= now => Some(n),
-            _ => self
+        self.expire(now);
+        if let Some(n) = self.next.take_if(|n| n.at <= now) {
+            // the same rung again is no new picture
+            let again = self
                 .current
                 .as_ref()
-                .filter(|_| self.until.is_none_or(|u| now < u)),
-        };
-        shown.map(|s| &*s.progress)
+                .filter(|c| !self.held && c.res == n.res);
+            self.current = Some(Shown {
+                res: n.res,
+                progress: n.progress,
+                since: again.map_or(now, |c| c.since),
+            });
+            self.held = false;
+        }
+        self.current.as_ref().map(|c| &*c.progress)
     }
 }
 
@@ -156,16 +164,18 @@ pub fn draw_in_bar(ui: &Ui, frame: &mut FrameSquares, free: Rect, now: Option<f6
 }
 
 /// Draw the squares that the bar did not take over the 3D view `view`, on a plate of the
-/// captions that ends at `bottom`.
+/// captions that ends at `bottom`. `others` are the parts of the view that are drawn there too
+/// (the camera gizmo, the cards of the tools).
 pub fn draw_over_view(
     ui: &Ui,
     frame: &mut FrameSquares,
     view: Rect,
     bottom: f32,
+    others: &[Rect],
     now: Option<f64>,
 ) {
     draw(ui, frame, now, "viewport", |n, words, ppp| {
-        node_squares::over_view(view, bottom, n, words, ppp)
+        node_squares::over_view(view, bottom, others, n, words, ppp)
     });
 }
 
@@ -226,11 +236,11 @@ mod tests {
         fn at(&self, ms: u64) -> Instant {
             self.0 + Duration::from_millis(ms)
         }
-        fn shows(&self, s: &PreviewSquares, ms: u64, p: &Arc<NodeProgress>) -> bool {
+        fn shows(&self, s: &mut PreviewSquares, ms: u64, p: &Arc<NodeProgress>) -> bool {
             s.at(self.at(ms), true)
                 .is_some_and(|x| std::ptr::eq(x, &**p))
         }
-        fn empty(&self, s: &PreviewSquares, ms: u64) -> bool {
+        fn empty(&self, s: &mut PreviewSquares, ms: u64) -> bool {
             s.at(self.at(ms), true).is_none()
         }
     }
@@ -242,14 +252,14 @@ mod tests {
         s.request(c.at(0));
         s.rung(c.at(35), 256, rung());
         s.rung(c.at(90), 512, rung());
-        assert!(c.empty(&s, 249));
+        assert!(c.empty(&mut s, 249));
         s.end(c.at(240));
         for ms in [240, 251, 600] {
-            assert!(c.empty(&s, ms), "{ms}");
+            assert!(c.empty(&mut s, ms), "{ms}");
         }
         // events that come late do not show it again
         s.rung(c.at(300), 1024, rung());
-        assert!(c.empty(&s, 900));
+        assert!(c.empty(&mut s, 900));
     }
 
     #[test]
@@ -261,19 +271,19 @@ mod tests {
         s.rung(c.at(40), 256, a);
         // the first rung was quick: the delay counts from the request
         s.rung(c.at(100), 512, b.clone());
-        assert!(c.empty(&s, 200));
-        assert!(c.shows(&s, 250, &b));
+        assert!(c.empty(&mut s, 200));
+        assert!(c.shows(&mut s, 250, &b));
         // the next rung is quick: the full squares stay
         s.rung(c.at(1000), 1024, d.clone());
-        assert!(c.shows(&s, 1200, &b));
+        assert!(c.shows(&mut s, 1200, &b));
         s.rung(c.at(1200), 2048, e.clone());
-        assert!(c.shows(&s, 1449, &b));
-        assert!(c.shows(&s, 1450, &e));
+        assert!(c.shows(&mut s, 1449, &b));
+        assert!(c.shows(&mut s, 1450, &e));
         // the same rung again after a GPU fault: at once
         s.rung(c.at(2000), 2048, d.clone());
-        assert!(c.shows(&s, 2000, &d));
+        assert!(c.shows(&mut s, 2000, &d));
         s.end(c.at(3000));
-        assert!(c.empty(&s, 3000));
+        assert!(c.empty(&mut s, 3000));
     }
 
     #[test]
@@ -283,26 +293,78 @@ mod tests {
         let mut s = PreviewSquares::default();
         s.request(c.at(0));
         s.rung(c.at(40), 256, a.clone());
-        assert!(c.shows(&s, 500, &a));
-        // steps every 50 ms: the old squares hold still, then go, and stay away
+        assert!(c.shows(&mut s, 500, &a));
+        // steps every 50 ms: the old squares hold still
         for k in 0..20 {
             let t = 500 + k * 50;
             s.request(c.at(t));
             s.rung(c.at(t + 35), 256, rung());
-            assert_eq!(c.shows(&s, t + 40, &a), t + 40 < 750, "{t}");
-            assert_eq!(c.empty(&s, t + 40), t + 40 >= 750, "{t}");
+            assert!(c.shows(&mut s, t + 40, &a), "{t}");
         }
         // the drag pauses: the last request shows its own
         s.request(c.at(1500));
         s.rung(c.at(1540), 256, b.clone());
-        assert!(c.empty(&s, 1749) && c.shows(&s, 1750, &b));
+        assert!(c.shows(&mut s, 1749, &a) && c.shows(&mut s, 1750, &b));
         // one slow step: no gap between the old and the new squares
         let d = rung();
         s.request(c.at(2000));
         s.rung(c.at(2040), 256, d.clone());
-        assert!(c.shows(&s, 2249, &b) && c.shows(&s, 2250, &d));
+        assert!(c.shows(&mut s, 2249, &b) && c.shows(&mut s, 2250, &d));
         s.cancel();
-        assert!(c.empty(&s, 2251));
+        assert!(c.empty(&mut s, 2251));
+    }
+
+    #[test]
+    fn an_uneven_drag_does_not_make_the_squares_blink() {
+        let c = Clock(Instant::now());
+        let mut s = PreviewSquares::default();
+        // short pauses, then two quick steps; a frame every 10 ms
+        let steps = [0, 300, 400, 1000, 1100, 1700, 1900, 2100, 2800];
+        for ms in (0..3200).step_by(10) {
+            if steps.contains(&ms) {
+                s.request(c.at(ms));
+            }
+            if ms >= 30 && steps.contains(&(ms - 30)) {
+                s.rung(c.at(ms), 256, rung());
+            }
+            assert_eq!(c.empty(&mut s, ms), ms < 250, "{ms}");
+        }
+        // the new request waits for the old one to stop: no hole
+        s.request(c.at(4000));
+        assert!(!c.empty(&mut s, 5000));
+        let a = rung();
+        s.rung(c.at(5000), 256, a.clone());
+        assert!(c.shows(&mut s, 5000, &a));
+        // everything from the cache: the held squares go with the end of the request
+        s.request(c.at(6000));
+        s.end(c.at(6020));
+        assert!(c.empty(&mut s, 6020));
+    }
+
+    #[test]
+    fn squares_that_come_late_do_not_flash() {
+        let c = Clock(Instant::now());
+        let a = rung();
+        let mut s = PreviewSquares::default();
+        // the request before was slow to stop: the first rung begins after the delay
+        s.request(c.at(0));
+        assert!(c.empty(&mut s, 990));
+        s.rung(c.at(1000), 256, a.clone());
+        assert!(c.shows(&mut s, 1000, &a));
+        s.end(c.at(1030));
+        assert!(c.shows(&mut s, 1399, &a) && c.empty(&mut s, 1400));
+        // no frame between the first rung and the end: nothing to keep
+        s.request(c.at(2000));
+        s.rung(c.at(2040), 256, a.clone());
+        s.end(c.at(3000));
+        assert!(c.empty(&mut s, 3000));
+        // held squares that are new stay long enough, too
+        s.request(c.at(4000));
+        s.rung(c.at(4040), 256, a.clone());
+        assert!(c.shows(&mut s, 4250, &a));
+        s.request(c.at(4260));
+        s.end(c.at(4290));
+        assert!(c.shows(&mut s, 4649, &a) && c.empty(&mut s, 4650));
     }
 
     #[test]
@@ -312,15 +374,17 @@ mod tests {
         let mut s = PreviewSquares::default();
         s.request(c.at(0));
         s.rung(c.at(40), 256, a.clone());
+        assert!(c.shows(&mut s, 250, &a));
         s.end(c.at(270));
-        assert!(c.shows(&s, 649, &a) && c.empty(&s, 650));
+        assert!(c.shows(&mut s, 649, &a) && c.empty(&mut s, 650));
         // without lingering (the automation, tests) they end with the request
         assert!(s.at(c.at(271), false).is_none());
         // a held picture of an older request does not linger
         s.request(c.at(1000));
         s.rung(c.at(1040), 256, a.clone());
+        assert!(c.shows(&mut s, 1250, &a));
         s.request(c.at(2000));
         s.end(c.at(2050));
-        assert!(c.empty(&s, 2050));
+        assert!(c.empty(&mut s, 2050));
     }
 }

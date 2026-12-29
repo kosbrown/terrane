@@ -19,11 +19,12 @@ use terrane_core::eval::request::{CancelToken, EvalOpts};
 use terrane_core::eval::tiled::{self, TileReady, TiledOpts};
 use terrane_core::field::{Field, FieldKind};
 use terrane_core::graph::{Edge, GraphDoc, GraphSnapshot, NodeDoc, NodeId, PortRef};
-use terrane_core::node::Node;
-use terrane_core::params::{ParamKind, ParamSpec, ParamValue};
+use terrane_core::node::{InputPlan, InputRequest, Node};
+use terrane_core::params::{ParamKind, ParamSpec, ParamValue, Params};
 use terrane_core::region::Region;
 use terrane_core::registry::Registry;
-use terrane_core::spec::{InputSpec, NodeSpec, OutputSpec};
+use terrane_core::spec::{InputSpec, Locality, NodeSpec, OutputSpec};
+use terrane_core::world::WorldInfo;
 
 /// Each test has gates of its own; gate 0 is never used (it means "no gate").
 static OPEN: [AtomicBool; 16] = [const { AtomicBool::new(false) }; 16];
@@ -47,6 +48,45 @@ static SPEC: NodeSpec = NodeSpec {
     outputs: &[OutputSpec::new("height", "Height", PortKind::Height)],
     ..NodeSpec::new("np.step", "Step", "t")
 };
+
+/// The rows that [`Reach`] reads below its own.
+const DOWN: u32 = 200;
+static REACH: NodeSpec = NodeSpec {
+    params: PARAMS,
+    inputs: &[InputSpec::new("a", "A", PortKind::Height)],
+    outputs: &[OutputSpec::new("height", "Height", PortKind::Height)],
+    locality: Locality::Pull,
+    ..NodeSpec::new("np.reach", "Reach", "t")
+};
+
+/// Reads so far that a tiled request makes a world field of its input.
+struct Reach;
+impl Node for Reach {
+    fn spec(&self) -> &'static NodeSpec {
+        &REACH
+    }
+    fn input_regions(&self, _: &Params, out: Region, _: &WorldInfo) -> InputPlan {
+        InputPlan::Explicit(vec![InputRequest {
+            input: "a",
+            region: down(out),
+            lod: 0,
+        }])
+    }
+    fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError> {
+        let v = ctx.p().float32("v")?;
+        let a = ctx.fetch("a", down(ctx.region()))?;
+        let f = Field::from_fn(FieldKind::Height, ctx.region(), |x, y, _| {
+            v + a.get(x, y, 0).unwrap_or(0.0)
+        });
+        ctx.set("height", f);
+        Ok(())
+    }
+}
+
+fn down(r: Region) -> Region {
+    let [x, y] = r.world_px();
+    Region::on_grid(r.px, x, y, r.w, r.h + DOWN)
+}
 
 /// `v` more than the input, after the gate is open.
 struct Step;
@@ -77,6 +117,7 @@ impl Node for Step {
 fn engine() -> Arc<Engine> {
     let mut reg = Registry::new();
     reg.add(Step);
+    reg.add(Reach);
     Arc::new(Engine::new(Arc::new(reg), Budget::new(1 << 30)))
 }
 
@@ -318,5 +359,109 @@ fn a_tiled_request_finishes_a_node_with_its_last_tile() {
     for (done, states) in seen.iter() {
         let want = if *done == 4 { Done } else { Running };
         assert_eq!(states[..], [want; 2], "tile {done}");
+    }
+}
+
+#[test]
+fn a_tiled_node_is_finished_before_its_window_ends() {
+    const GATE: i64 = 5;
+    let ex = ParallelExecutor::new(engine());
+    let (g, ids) = chain(&[(1.0, 0, false), (2.0, 0, false), (3.0, GATE, false)]);
+    let (plans, opts) = listen();
+    let opts = EvalOpts {
+        threads: Some(4),
+        ..opts
+    };
+    // one window for all four tiles
+    let topts = TiledOpts {
+        tile_px: 32,
+        window: None,
+        force: true,
+        on_tile: None,
+    };
+    let (snap, target) = (GraphSnapshot::new(g, 0), PortRef::new(ids[2], "height"));
+    std::thread::scope(|s| {
+        let c = CancelToken::new();
+        let job =
+            s.spawn(move || tiled::evaluate(&ex, &snap, &target, region(), &opts, &topts, &c));
+        let p = wait("a plan", || plans.lock().unwrap().first().cloned());
+        wait("the quick nodes are finished", || {
+            (runs(&p) == [Done, Done, Running]).then_some(())
+        });
+        OPEN[GATE as usize].store(true, Ordering::SeqCst);
+        job.join().unwrap().result.unwrap();
+        assert_eq!(runs(&p), [Done; 3]);
+    });
+}
+
+/// A long, low world, so a tiled world field needs few pixels.
+fn strip() -> WorldInfo {
+    let mut w = WorldInfo::default();
+    w.rect.max.y = w.rect.max.x / 64.0;
+    w
+}
+
+#[test]
+fn a_tiled_request_counts_only_what_a_world_field_does_not_have_in_the_cache() {
+    // the world field is a direct request, and a tiled request of its own
+    for (world, res, tile_px) in [(WorldInfo::default(), 256, 32), (strip(), 4160, 32)] {
+        let ex = ParallelExecutor::new(engine());
+        let (mut g, ids) = chain(&[(1.0, 0, false), (2.0, 0, false), (3.0, 0, false)]);
+        let mut add = |from: NodeId| {
+            let id = g.add_node(NodeDoc::new("np.reach"));
+            g.connect(Edge {
+                from: PortRef::new(from, "height"),
+                to: PortRef::new(id, "a"),
+                slot: 0,
+            })
+            .unwrap();
+            id
+        };
+        // a world field that needs another one
+        let first = add(ids[2]);
+        let last = add(first);
+        for (round, changed) in [(0, None), (1, Some(last)), (2, Some(first))] {
+            if let Some(n) = changed {
+                let n = g.nodes.get_mut(&n).unwrap();
+                n.params.set("v", ParamValue::Float(f64::from(round)));
+            }
+            let (plans, opts) = listen();
+            let opts = EvalOpts {
+                world: world.clone(),
+                ..opts
+            };
+            let topts = TiledOpts {
+                tile_px,
+                window: Some(4),
+                force: true,
+                on_tile: None,
+            };
+            let out = tiled::evaluate(
+                &ex,
+                &GraphSnapshot::new(g.clone(), 0),
+                &PortRef::new(last, "height"),
+                world.preview_region(res),
+                &opts,
+                &topts,
+                &CancelToken::new(),
+            );
+            out.result.unwrap();
+            assert!(!out.stats.world_fields.is_empty());
+            let timings = out.report.timings.iter();
+            let mut ran: Vec<NodeId> = timings
+                .filter(|t| !t.cached && t.what == "eval")
+                .map(|t| t.node)
+                .collect();
+            let plans = plans.lock().unwrap();
+            assert_eq!(plans.len(), 1);
+            let mut listed: Vec<NodeId> = plans[0].states().map(|(n, _)| n).collect();
+            ran.sort();
+            ran.dedup();
+            listed.sort();
+            assert_eq!(listed, ran, "round {round} at {res} px");
+            assert_eq!(plans[0].done(), listed.len());
+            let want = [5, 1, 2][round as usize];
+            assert_eq!(listed.len(), want, "round {round} at {res} px");
+        }
     }
 }

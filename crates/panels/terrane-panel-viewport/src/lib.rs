@@ -706,7 +706,9 @@ impl Panel for ViewportPanel {
         };
         overlay::caption(ui, rect, &camera_caption, false);
         overlay::caption(ui, rect, &self.terrain_caption(cx.app), true);
-        progress_ui(ui, cx, &f);
+        let mut others = self.tools.card_rects(rect);
+        others.push(overlay::gizmo_rect(rect));
+        progress_ui(ui, cx, &f, &others);
         self.options_bar_ui(ui, &response, cx.app, rect, keys);
         self.tools.reference.file_question(cx, &mut self.view);
         self.context_menu_ui(ui, &response, cx.app, &f);
@@ -1278,13 +1280,14 @@ impl ViewportPanel {
 /// The progress line at the bottom edge of the viewport while a build runs: the done part when
 /// it is known, else a moving part (a still line when animations are off). While a preview runs:
 /// its squares, when the bar with the Graph and Stack tabs has no place for them (the graph area
-/// is closed or narrow). They are above the captions and above the place of the tool's bar.
-fn progress_ui(ui: &Ui, cx: &mut AppCtx<'_>, f: &FrameInfo) {
+/// is closed or narrow). They are above the captions and above the place of the tool's bar, and
+/// beside `others` (the gizmo, the cards of the tools).
+fn progress_ui(ui: &Ui, cx: &mut AppCtx<'_>, f: &FrameInfo, others: &[Rect]) {
     if !cx.app.bridge.build_running() {
         let bottom = options_bar::bar_rect(f.rect, 0.0).top() - 8.0;
         let frame = cx.ext.get_or_default::<FrameSquares>();
         let now = (f.dur > 0.0).then_some(f.now);
-        squares::draw_over_view(ui, frame, f.rect, bottom, now);
+        squares::draw_over_view(ui, frame, f.rect, bottom, others, now);
         return;
     }
     let fraction = cx.app.bridge.build_fraction();

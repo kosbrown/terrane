@@ -36,18 +36,22 @@ pub enum NodeRun {
 #[derive(Debug)]
 struct Entry {
     node: NodeId,
-    /// Parts of the node (steps, or tiles in tiled mode) that are not finished.
+    /// Steps of the node that are not finished.
     left: AtomicU32,
+    /// Tiled mode: the steps of the phases after the running one. `left` does not go below it,
+    /// so a step that nobody planned does not finish the node too early.
+    later: AtomicU32,
     running: AtomicU32,
     started: AtomicBool,
     failed: AtomicBool,
 }
 
 impl Entry {
-    fn new(node: NodeId, left: u32) -> Self {
+    fn new(node: NodeId, left: u32, parts: bool) -> Self {
         Self {
             node,
             left: AtomicU32::new(left),
+            later: AtomicU32::new(if parts { left } else { 0 }),
             running: AtomicU32::new(0),
             started: AtomicBool::new(false),
             failed: AtomicBool::new(false),
@@ -75,13 +79,13 @@ impl Entry {
 pub struct NodeProgress {
     entries: Vec<Entry>,
     index: HashMap<NodeId, usize>,
-    /// Tiled mode: a node is finished with its last tile ([`NodeProgress::part_done`]), not
-    /// with a step.
+    /// Tiled mode: the steps come in phases ([`NodeProgress::phase_start`]), and a node runs
+    /// from its first to its last tile.
     parts: bool,
 }
 
 impl NodeProgress {
-    /// `work` has one item for each part of a node, in the order in which they run.
+    /// `work` has one item for each step of a node, in the order in which they run.
     /// `before` is the progress of an earlier attempt of the same request (a GPU fault starts it
     /// again): its nodes keep their places, and those that need no more work stay finished.
     fn new(
@@ -89,7 +93,7 @@ impl NodeProgress {
         parts: bool,
         before: Option<&NodeProgress>,
     ) -> Self {
-        // the number of parts of each node, and the place of its last one
+        // the number of steps of each node, and the place of its last one
         let mut count: HashMap<NodeId, (u32, usize)> = HashMap::new();
         for (at, node) in work.into_iter().enumerate() {
             let c = count.entry(node).or_default();
@@ -98,11 +102,14 @@ impl NodeProgress {
         let mut entries: Vec<Entry> = before
             .iter()
             .flat_map(|b| &b.entries)
-            .map(|e| Entry::new(e.node, count.remove(&e.node).map_or(0, |(n, _)| n)))
+            .map(|e| Entry::new(e.node, count.remove(&e.node).map_or(0, |(n, _)| n), parts))
             .collect();
         let mut new: Vec<(NodeId, (u32, usize))> = count.into_iter().collect();
         new.sort_by_key(|(_, (_, last))| *last);
-        entries.extend(new.into_iter().map(|(node, (n, _))| Entry::new(node, n)));
+        entries.extend(
+            new.into_iter()
+                .map(|(node, (n, _))| Entry::new(node, n, parts)),
+        );
         let index = entries
             .iter()
             .enumerate()
@@ -160,15 +167,31 @@ impl NodeProgress {
 
     /// A step of `node` has its result.
     pub(crate) fn step_done(&self, node: NodeId) {
-        if !self.parts {
-            self.count_down(node);
+        if let Some(e) = self.entry(node) {
+            // a step that was planned as a cache hit and ran all the same is not counted
+            let later = e.later.load(Ordering::Relaxed);
+            let _ = e
+                .left
+                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
+                    (n > later).then(|| n - 1)
+                });
         }
     }
 
-    /// One tile of `node` is finished (tiled mode).
-    pub(crate) fn part_done(&self, node: NodeId) {
-        if self.parts {
-            self.count_down(node);
+    /// Tiled mode: the phase that runs the steps of `nodes` (one item for each step) starts.
+    pub(crate) fn phase_start(&self, nodes: &[NodeId]) {
+        for e in nodes.iter().filter_map(|n| self.entry(*n)) {
+            let (set, get) = (Ordering::Relaxed, Ordering::Relaxed);
+            let _ = e.later.fetch_update(set, get, |n| n.checked_sub(1));
+        }
+    }
+
+    /// Tiled mode: the phase of `nodes` ended. Its steps are finished, also one that was planned
+    /// and was in the cache in the end.
+    pub(crate) fn phase_done(&self, nodes: &[NodeId]) {
+        for e in nodes.iter().filter_map(|n| self.entry(*n)) {
+            e.left
+                .store(e.later.load(Ordering::Relaxed), Ordering::Relaxed);
         }
     }
 
@@ -176,15 +199,6 @@ impl NodeProgress {
     pub(crate) fn failed(&self, node: NodeId) {
         if let Some(e) = self.entry(node) {
             e.failed.store(true, Ordering::Relaxed);
-        }
-    }
-
-    fn count_down(&self, node: NodeId) {
-        if let Some(e) = self.entry(node) {
-            // a step that was planned as a cache hit and ran all the same is not counted
-            let _ = e
-                .left
-                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1));
         }
     }
 }
@@ -232,9 +246,9 @@ impl ProgressHook {
         self.publish(work.map(|s| s.node), false)
     }
 
-    /// The options hook for the windows of a tiled request, and its progress. `work` has one
-    /// item for each unit and each node in it, in the order in which the units run. `None` for a
-    /// tiled request inside another one: its parts are not the parts that are counted.
+    /// The options hook for the phases of a tiled request, and its progress. `work` has the node
+    /// of each step that will run, in the order of the phases. `None` for a tiled request inside
+    /// another one: its steps are a part of a phase of the outer one.
     pub(crate) fn begin_tiled(
         &self,
         work: impl FnOnce() -> Vec<NodeId>,
@@ -331,13 +345,28 @@ mod tests {
         assert!(Arc::ptr_eq(&part.begin(std::iter::empty()), &p));
         assert_eq!(lock_unpoisoned(&got).len(), 1);
         assert!(part.begin_tiled(Vec::new).is_none());
+        // the first phase runs one step of A and the one of B
+        p.phase_start(&[A, B]);
         p.start(A);
         p.step_done(A);
         p.stop(A);
-        p.part_done(A);
+        p.step_done(A); // a step that nobody planned
+        assert_eq!(
+            states(&p),
+            vec![(B, NodeRun::Waiting), (A, NodeRun::Running)]
+        );
+        // B is finished before its phase ends
+        p.start(B);
+        p.step_done(B);
+        p.stop(B);
+        assert_eq!(states(&p)[0], (B, NodeRun::Done));
+        p.phase_done(&[A, B]);
         assert_eq!(states(&p)[1], (A, NodeRun::Running));
-        p.part_done(A);
-        assert_eq!(states(&p)[1], (A, NodeRun::Done));
+        // the last step comes from the cache after all: the end of the phase counts it
+        p.phase_start(&[A]);
+        assert_eq!(p.done(), 1);
+        p.phase_done(&[A]);
+        assert_eq!(p.done(), 2);
         // a plan that runs no node is not told
         let quiet = ProgressHook::new(|_| panic!("nothing runs"));
         assert!(quiet.begin(std::iter::empty()).is_empty());

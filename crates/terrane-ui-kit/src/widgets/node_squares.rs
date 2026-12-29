@@ -10,7 +10,7 @@
 //! a whole pixel and the squares are one mesh without smoothing, so they stay crisp at every
 //! scale factor. Drawing only: nothing here takes pointer or key input.
 
-use egui::{Color32, CornerRadius, Mesh, Painter, Pos2, Rect, Vec2, pos2, vec2};
+use egui::{Color32, CornerRadius, Mesh, Painter, Pos2, Rangef, Rect, Vec2, pos2, vec2};
 
 use crate::fonts::TextRole;
 use crate::tokens::{AccentPreset, Tokens, metrics, mix};
@@ -33,6 +33,9 @@ pub const VIEW_COLS: usize = 33;
 /// Inner margin of the plate over the 3D view, and the gap to its words.
 const PLATE_PAD: Vec2 = vec2(12.0, 8.0);
 const PLATE_TEXT_GAP: f32 = 6.0;
+/// From the plate to the left and right edges of the view, and to other parts on it.
+const PLATE_EDGE: f32 = 12.0;
+const PLATE_GAP: f32 = 8.0;
 /// A 3D view that is lower than this has no place for the plate.
 const VIEW_MIN_H: f32 = 200.0;
 
@@ -218,16 +221,47 @@ pub fn in_bar(free: Rect, nodes: usize, words: Vec2, ppp: f32) -> Option<Squares
 
 /// The place over the 3D view `view`: a plate at the bottom centre that ends at `bottom` (above
 /// the captions and the bar of the tool), never higher than a quarter of the view. The words are
-/// under the squares.
+/// under the squares. In a small view the plate gets narrower and moves aside for `others`, the
+/// parts of the view that must stay visible.
 pub fn over_view(
     view: Rect,
     bottom: f32,
+    others: &[Rect],
+    nodes: usize,
+    words: Vec2,
+    ppp: f32,
+) -> Option<SquaresLayout> {
+    let place = |free: Rangef| plate(view, bottom, free, nodes, words, ppp);
+    let all = view.x_range().shrink(PLATE_EDGE);
+    let first = place(all)?;
+    let hit = |l: &SquaresLayout| others.iter().any(|o| o.intersects(l.rect()));
+    if !hit(&first) {
+        return Some(first);
+    }
+    // the free part beside everything that the highest plate can reach
+    let band = Rangef::new(bottom - view.height() / 4.0, bottom);
+    let mut free = all;
+    for o in others.iter().filter(|o| o.y_range().intersects(band)) {
+        if o.center().x < view.center().x {
+            free.min = free.min.max(o.right() + PLATE_GAP);
+        } else {
+            free.max = free.max.min(o.left() - PLATE_GAP);
+        }
+    }
+    place(free).filter(|l| !hit(l))
+}
+
+/// The plate of [`over_view`] in the `free` columns, as near to the centre as it can be.
+fn plate(
+    view: Rect,
+    bottom: f32,
+    free: Rangef,
     nodes: usize,
     words: Vec2,
     ppp: f32,
 ) -> Option<SquaresLayout> {
     let (side, gap) = cell(VIEW_SIDE, ppp);
-    let room = view.width() - 24.0 - 2.0 * PLATE_PAD.x;
+    let room = free.max - free.min - 2.0 * PLATE_PAD.x;
     let most_cols = fits(room, side, gap).min(VIEW_COLS);
     let head = 2.0 * PLATE_PAD.y + PLATE_TEXT_GAP + words.y;
     // one pixel less: the plate is put on whole pixels
@@ -242,7 +276,10 @@ pub fn over_view(
     let rows = count.div_ceil(cols);
     let grid = vec2(span(cols, side, gap), span(rows, side, gap));
     let size = vec2(grid.x.max(words.x) + 2.0 * PLATE_PAD.x, grid.y + head);
-    let corner = snap(pos2(view.center().x - size.x / 2.0, bottom - size.y), ppp);
+    let left = (view.center().x - size.x / 2.0)
+        .min(free.max - size.x)
+        .max(free.min);
+    let corner = snap(pos2(left, bottom - size.y), ppp);
     let plate = Rect::from_min_size(corner, size);
     let at = |w: f32, y: f32| snap(pos2(plate.center().x - w / 2.0, y), ppp);
     let origin = at(grid.x, plate.top() + PLATE_PAD.y);
@@ -409,7 +446,7 @@ mod tests {
                 for size in [vec2(400.0, 300.0), vec2(956.0, 520.0), vec2(1900.0, 1000.0)] {
                     let view = Rect::from_min_size(pos2(10.0, 40.0), size);
                     let bottom = view.bottom() - 82.0;
-                    let l = over_view(view, bottom, nodes, WORDS, ppp).unwrap();
+                    let l = over_view(view, bottom, &[], nodes, WORDS, ppp).unwrap();
                     check(&l, nodes, ppp);
                     let p = l.plate.unwrap();
                     assert!(p.height() <= size.y / 4.0, "{nodes} in {size:?}: {l:?}");
@@ -421,7 +458,41 @@ mod tests {
             }
         }
         let low = Rect::from_min_size(pos2(0.0, 0.0), vec2(900.0, 120.0));
-        assert_eq!(over_view(low, 40.0, 11, WORDS, 1.0), None);
+        assert_eq!(over_view(low, 40.0, &[], 11, WORDS, 1.0), None);
+    }
+
+    #[test]
+    fn the_plate_goes_aside_for_other_parts_of_the_view() {
+        let at = |w: f32, h: f32, others: &[Rect], nodes: usize| {
+            let view = Rect::from_min_size(pos2(200.0, 60.0), vec2(w, h));
+            over_view(view, view.bottom() - 82.0, others, nodes, WORDS, 1.0)
+        };
+        let part = |l: f32, t: f32, w: f32, h: f32| {
+            Rect::from_min_size(pos2(200.0 + l, 60.0 + t), vec2(w, h))
+        };
+        for (w, h) in [(480.0, 240.0), (580.0, 240.0), (720.0, 500.0)] {
+            // a gizmo at the right top, a card at the right bottom, a card at the left top
+            let gizmo = part(w - 112.0, 60.0, 96.0, 96.0);
+            let card = part(w - 212.0, h - 150.0, 200.0, 84.0);
+            let left = part(12.0, 68.0, 80.0, 196.0);
+            for others in [&[gizmo][..], &[card], &[gizmo, card], &[gizmo, left]] {
+                for nodes in [1, 11, 131, 400] {
+                    let l = at(w, h, others, nodes).unwrap();
+                    check(&l, nodes, 1.0);
+                    for o in others {
+                        assert!(!o.intersects(l.rect()), "{nodes} in {w} x {h}: {l:?} {o:?}");
+                    }
+                    assert!(part(0.0, 0.0, w, h).contains_rect(l.rect()));
+                    assert!(l.rect().height() <= h / 4.0);
+                }
+            }
+            // a small plate that touches nothing stays at the centre
+            let l = at(w, h, &[gizmo], 1).unwrap();
+            assert!((l.rect().center().x - (200.0 + w / 2.0)).abs() <= 1.0);
+        }
+        // no space beside them: no squares
+        let all = part(0.0, 0.0, 480.0, 240.0);
+        assert_eq!(at(480.0, 240.0, &[all], 11), None);
     }
 
     #[test]

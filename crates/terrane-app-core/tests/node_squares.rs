@@ -111,9 +111,9 @@ fn the_squares_count_the_nodes_that_run_and_the_finished_ones() {
     assert!(b.wait_idle(WAIT));
     // finished: full for a moment in a window, gone for the automation
     let now = Instant::now();
-    assert_eq!(b.node_squares(now, false), None);
     let after = b.node_squares(now, true);
     assert!(after.is_none_or(|s| s.iter().all(|n| n.0 == NodeRun::Done)));
+    assert_eq!(b.node_squares(now, false), None);
     assert_eq!(b.node_squares(now + SHOW_AT_LEAST, true), None);
 }
 
