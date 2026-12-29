@@ -8,7 +8,7 @@ use crate::fonts::TextRole;
 use crate::hit::{HitEntry, HitRegistry, HitRole};
 use crate::theme::tokens;
 use crate::tokens::metrics;
-use egui::{Align2, DragValue, Sense, Ui, vec2};
+use egui::{Align2, DragValue, Rect, Sense, Ui, pos2, vec2};
 use std::ops::RangeInclusive;
 
 /// The names of the two fields (also for scripts and screen readers).
@@ -18,6 +18,8 @@ pub const HEIGHT_LABEL: &str = "Height, px";
 const TIMES: &str = "x";
 const TIMES_WIDTH: f32 = 12.0;
 const GAP: f32 = 6.0;
+/// Between a name and its field.
+const NAME_GAP: f32 = 2.0;
 /// Pixels for each point of a drag on a field.
 const DRAG_SPEED: f64 = 4.0;
 
@@ -30,39 +32,54 @@ pub fn image_size_field(
     let mut new = size;
     let field_width =
         ((ui.available_width() - TIMES_WIDTH - 2.0 * GAP) / 2.0).max(metrics::MIN_TARGET);
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = GAP;
-        // The names are one row and the fields another: both fields stand at the same height.
-        name(ui, WIDTH_LABEL, field_width);
-        ui.add_space(TIMES_WIDTH + GAP);
-        name(ui, HEIGHT_LABEL, field_width);
-    });
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = GAP;
-        number(ui, WIDTH_LABEL, &mut new[0], range.clone(), field_width);
-        let color = tokens(ui.ctx()).text_secondary;
-        let times = egui::Label::new(TextRole::Label.rich(TIMES).color(color));
-        ui.add_sized(vec2(TIMES_WIDTH, metrics::CONTROL_HEIGHT_DENSE), times);
-        number(ui, HEIGHT_LABEL, &mut new[1], range, field_width);
-    });
+    // Fixed places: the names are one row and the fields another, at exactly the same height.
+    let names = ui.text_style_height(&egui::TextStyle::Body);
+    let fields = metrics::CONTROL_HEIGHT_DENSE;
+    let total = vec2(
+        2.0 * field_width + TIMES_WIDTH + 2.0 * GAP,
+        names + NAME_GAP + fields,
+    );
+    let (rect, _) = ui.allocate_exact_size(total, Sense::hover());
+    let second = rect.left() + field_width + TIMES_WIDTH + 2.0 * GAP;
+    let color = tokens(ui.ctx()).text_secondary;
+    let row = rect.top() + names + NAME_GAP;
+    let texts = [
+        (
+            rect.left(),
+            rect.top() + names / 2.0,
+            Align2::LEFT_CENTER,
+            WIDTH_LABEL,
+        ),
+        (
+            second,
+            rect.top() + names / 2.0,
+            Align2::LEFT_CENTER,
+            HEIGHT_LABEL,
+        ),
+        (
+            second - GAP - TIMES_WIDTH / 2.0,
+            row + fields / 2.0,
+            Align2::CENTER_CENTER,
+            TIMES,
+        ),
+    ];
+    for (x, y, align, text) in texts {
+        let font = TextRole::Caption.font();
+        ui.painter().text(pos2(x, y), align, text, font, color);
+    }
+    let field = |x| Rect::from_min_size(pos2(x, row), vec2(field_width, fields));
+    number(
+        ui,
+        WIDTH_LABEL,
+        &mut new[0],
+        range.clone(),
+        field(rect.left()),
+    );
+    number(ui, HEIGHT_LABEL, &mut new[1], range, field(second));
     (new != size).then_some(new)
 }
 
-/// The name of a field, as wide as the field.
-fn name(ui: &mut Ui, text: &str, width: f32) {
-    let color = tokens(ui.ctx()).text_secondary;
-    let height = ui.text_style_height(&egui::TextStyle::Body);
-    let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
-    ui.painter().text(
-        rect.left_center(),
-        Align2::LEFT_CENTER,
-        text,
-        TextRole::Caption.font(),
-        color,
-    );
-}
-
-fn number(ui: &mut Ui, label: &str, value: &mut u32, range: RangeInclusive<u32>, width: f32) {
+fn number(ui: &mut Ui, label: &str, value: &mut u32, range: RangeInclusive<u32>, rect: Rect) {
     // The range counts only for what the user types or drags: a size that comes from a world
     // outside it is shown as it is.
     let drag = DragValue::new(value)
@@ -70,9 +87,7 @@ fn number(ui: &mut Ui, label: &str, value: &mut u32, range: RangeInclusive<u32>,
         .clamp_existing_to_range(false)
         .update_while_editing(false)
         .speed(DRAG_SPEED);
-    let field = ui
-        .add_sized(vec2(width, metrics::CONTROL_HEIGHT_DENSE), drag)
-        .accessible_name(label);
+    let field = ui.put(rect, drag).accessible_name(label);
     HitRegistry::register(
         ui.ctx(),
         HitEntry::from_response(label, HitRole::NumberField, &field).with_value(value.to_string()),
