@@ -98,7 +98,7 @@
 {"wait": {"frames": 10}}
 {"wait": {"seconds": 2.5}, "comment": "the caption fades out"}
 {"screenshot": "step12_path.png"}
-{"drag": {"from": {"pane": "viewport", "uv": [0.492, 0.485]}, "to": {"pane": "viewport", "uv": [0.41, 0.47]}, "steps": 8}}
+{"drag": {"from": {"pane": "viewport", "uv": [0.489, 0.522]}, "to": {"pane": "viewport", "uv": [0.407, 0.507]}, "steps": 8}}
 {"wait": {"until": {"state": "/panels/tutorial/step", "eq": 13}}, "timeout": 900}
 {"wait": {"frames": 10}}
 {"wait": {"idle": true}, "timeout": 900}

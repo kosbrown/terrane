@@ -1,8 +1,9 @@
-//! Overlays drawn by the panel over the viewport image (workspace layout, spec sections 2.2 and
-//! 6): the viewport toolbar (one strip at the top: the viewed or pinned node, the display mode,
-//! Layers, Sun, the computing badge; on the right Ortho / Persp, Frame All and Render...), the
-//! round camera gizmo under it at the top right, the build progress line at the bottom edge,
-//! and the caption lines at the bottom. Owner: A7.
+//! The viewport toolbar and the overlays over the viewport image (workspace layout, spec
+//! sections 2.2 and 6). The toolbar is a fixed bar at the top of the pane (the viewed or pinned
+//! node, the display mode, Layers, Sun, the computing badge; on the right Ortho / Persp, Frame
+//! All and Render...); the image starts below it. Over the image: the round camera gizmo at the
+//! top right, the build progress line at the bottom edge, and the caption lines at the bottom.
+//! Owner: A7.
 //!
 //! Every interactive overlay item registers in the `HitRegistry` under its visible label, so
 //! scripts can click "Top", "NW", "Layers" or the "Pinned: ..." item. Icon-only items keep their
@@ -21,10 +22,10 @@ use terrane_ui_kit::widgets::tooltip::tooltip;
 
 use crate::camera_ctrl::{CameraState, Preset, Projection};
 
-/// Height of the viewport toolbar strip.
-pub const STRIP_H: f32 = 40.0;
-/// Inset of the strip from the top, left and right edges of the viewport.
-pub const INSET: f32 = 8.0;
+/// Height of the viewport toolbar strip, with the separator line at its lower edge.
+pub const STRIP_H: f32 = 48.0;
+/// Space between the left or right end of the strip and its first item.
+pub const STRIP_PADDING: f32 = 14.0;
 /// Height of one item of the strip.
 pub const ITEM_H: f32 = metrics::CONTROL_HEIGHT;
 /// Gap between two items of the strip.
@@ -37,7 +38,7 @@ pub const GIZMO_CELL: f32 = metrics::MIN_TARGET;
 pub const GIZMO_TOP: f32 = 28.0;
 /// Distance of the gizmo from the right edge of the viewport.
 const GIZMO_RIGHT: f32 = 16.0;
-/// Gap between the strip and the gizmo.
+/// Gap between the top of the image and the gizmo.
 const GIZMO_GAP: f32 = 12.0;
 /// Height of the build progress line.
 pub const PROGRESS_H: f32 = 2.0;
@@ -118,15 +119,14 @@ impl Chip {
     }
 }
 
-/// The rectangle of the strip in a viewport `rect`.
-pub fn strip_rect(rect: Rect) -> Rect {
-    Rect::from_min_max(
-        rect.min + vec2(INSET, INSET),
-        pos2(
-            (rect.max.x - INSET).max(rect.min.x + INSET),
-            rect.min.y + INSET + STRIP_H,
-        ),
-    )
+/// The rectangle of the strip in the viewport `pane`: the whole width, at the top.
+pub fn strip_rect(pane: Rect) -> Rect {
+    pane.with_max_y((pane.min.y + STRIP_H).min(pane.max.y))
+}
+
+/// The rectangle of the image in the viewport `pane`: all of it below the strip.
+pub fn image_rect(pane: Rect) -> Rect {
+    pane.with_min_y(strip_rect(pane).max.y)
 }
 
 /// The colour of the text of `c`.
@@ -322,7 +322,10 @@ pub const PERSP: &str = "Persp";
 /// The rectangles of the right group of the strip `bar`: Ortho, Persp, Frame All, Render...
 pub fn right_items(ui: &Ui, bar: Rect) -> [Rect; 4] {
     let y = bar.center().y - ITEM_H * 0.5;
-    let render = Rect::from_min_size(pos2(bar.max.x - 6.0 - ITEM_H, y), Vec2::splat(ITEM_H));
+    let render = Rect::from_min_size(
+        pos2(bar.max.x - STRIP_PADDING - ITEM_H, y),
+        Vec2::splat(ITEM_H),
+    );
     let frame = render.translate(vec2(-(ITEM_H + GAP), 0.0));
     let seg = |s: &str| {
         ui.painter()
@@ -346,7 +349,7 @@ pub fn right_items(ui: &Ui, bar: Rect) -> [Rect; 4] {
 /// left out; buttons are never left out.
 pub fn left_layout(ui: &Ui, bar: Rect, max_x: f32, list: &[Chip]) -> (Vec<Option<Rect>>, bool) {
     let y = bar.center().y - ITEM_H * 0.5;
-    let start = bar.min.x + 6.0;
+    let start = bar.min.x + STRIP_PADDING;
     let total = |compact: bool| -> f32 {
         list.iter()
             .map(|c| chip_width(ui, c, compact) + if c.group_end { 4.0 * GAP } else { GAP })
@@ -377,19 +380,20 @@ pub fn left_layout(ui: &Ui, bar: Rect, max_x: f32, list: &[Chip]) -> (Vec<Option
     (rects, compact)
 }
 
-/// The viewport toolbar: one strip at the top of the viewport `rect` with `left` (the viewed
+/// The viewport toolbar: a fixed bar at the top of the viewport `pane` with `left` (the viewed
 /// node, the display mode, Layers, Sun, badges) and, on the right, the Ortho / Persp segments,
 /// Frame All and Render... The projection segments also register the old label of the
 /// projection item ("Orthographic" or "Perspective": the projection now; a click switches to
 /// the other one) for scripts written before the strip.
-pub fn strip(ui: &mut Ui, rect: Rect, left: &[Chip], projection: Projection) -> StripOut {
+pub fn strip(ui: &mut Ui, pane: Rect, left: &[Chip], projection: Projection) -> StripOut {
     let t = tokens(ui.ctx());
-    let bar = strip_rect(rect);
-    let painter = ui.painter().clone();
-    painter.rect_filled(
-        bar,
-        CornerRadius::same(metrics::RADIUS_DIALOG),
-        t.viewport_bar,
+    let bar = strip_rect(pane);
+    // the colour of the other fixed bars (the toolbar of the window, the graph header)
+    ui.painter().rect_filled(bar, 0.0, t.panel);
+    ui.painter().hline(
+        bar.x_range(),
+        bar.max.y - metrics::BORDER * 0.5,
+        Stroke::new(metrics::BORDER, t.separator),
     );
     let mut out = StripOut::default();
     let [ortho, persp, frame, render] = right_items(ui, bar);
@@ -536,13 +540,10 @@ pub const GIZMO: [(&str, Preset, Option<f32>); 9] = [
     ("NW", Preset::IsoNorthWest, Some(315.0)),
 ];
 
-/// The rectangle of the gizmo in a viewport `rect` (top right, under the strip).
+/// The rectangle of the gizmo in the image `rect` (top right).
 pub fn gizmo_rect(rect: Rect) -> Rect {
     Rect::from_min_size(
-        pos2(
-            rect.max.x - GIZMO_RIGHT - GIZMO_D,
-            rect.min.y + INSET + STRIP_H + GIZMO_GAP,
-        ),
+        pos2(rect.max.x - GIZMO_RIGHT - GIZMO_D, rect.min.y + GIZMO_GAP),
         Vec2::splat(GIZMO_D),
     )
 }
@@ -893,12 +894,13 @@ mod tests {
     #[test]
     fn the_strip_and_the_gizmo_register_their_targets() {
         let ctx = Context::default();
-        let rect = Rect::from_min_size(pos2(0.0, 0.0), vec2(1024.0, 544.0));
+        let pane = Rect::from_min_size(pos2(0.0, 0.0), vec2(1024.0, 544.0));
+        let rect = image_rect(pane);
         crate::test_frame(&ctx, RawInput::default(), |ui| {
             assert_eq!(gizmo(ui, rect, &CameraState::default()), None);
             let out = strip(
                 ui,
-                rect,
+                pane,
                 &left_items("Viewing: Output \u{b7} Height"),
                 Projection::Orthographic,
             );
@@ -912,12 +914,15 @@ mod tests {
             caption(ui, rect, "x", true);
         });
         let reg = HitRegistry::frame(&ctx);
-        let bar = strip_rect(rect);
+        // a fixed bar at the left, top and right edges; the image has the rest of the pane
+        let bar = strip_rect(pane);
         assert_eq!(bar.height(), STRIP_H);
-        assert_eq!(bar.min, pos2(INSET, INSET));
-        assert_eq!(bar.max.x, rect.max.x - INSET);
+        assert_eq!(bar.min, pane.min);
+        assert_eq!(bar.max.x, pane.max.x);
+        assert_eq!(rect.min, pos2(pane.min.x, bar.max.y));
+        assert_eq!(rect.max, pane.max);
         // the strip covers v < 0.09 at 1024 x 544 (spec 10.2)
-        assert!(bar.max.y / rect.height() < 0.09);
+        assert!(bar.max.y / pane.height() < 0.09);
         for l in [
             "Viewing: Output \u{b7} Height",
             "Lit",
@@ -976,6 +981,27 @@ mod tests {
         assert_eq!(alias.rect, reg.by_label("Persp").unwrap().rect);
         assert!(reg.by_label("Perspective").is_none());
         assert!(reg.undersized_targets().is_empty());
+    }
+
+    #[test]
+    fn a_pane_lower_than_the_strip_has_an_empty_image() {
+        let pane = Rect::from_min_size(pos2(10.0, 20.0), vec2(480.0, 30.0));
+        assert_eq!(strip_rect(pane), pane);
+        let image = image_rect(pane);
+        assert_eq!(image.height(), 0.0);
+        assert_eq!(image.width(), pane.width());
+    }
+
+    #[test]
+    fn the_strip_text_is_readable_on_the_bar_in_both_themes() {
+        use terrane_ui_kit::tokens::contrast_ratio;
+        for t in [Tokens::dark(), Tokens::light()] {
+            assert_eq!(t.panel.a(), 255, "the bar is opaque");
+            for c in [t.text, t.text_secondary, t.accent_text] {
+                let r = contrast_ratio(c, t.panel);
+                assert!(r >= 4.5, "dark {}: {r:.2}", t.dark);
+            }
+        }
     }
 
     #[test]

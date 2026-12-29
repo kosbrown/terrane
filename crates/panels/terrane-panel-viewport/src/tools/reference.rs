@@ -382,7 +382,7 @@ impl ReferenceOverlay {
         }
         let t = tokens(ui.ctx());
         let cur = ReferenceSettings::of(app);
-        let r = Rect::from_min_size(rect.min + vec2(12.0, 68.0), vec2(300.0, 196.0));
+        let r = Rect::from_min_size(rect.min + vec2(12.0, 40.0), vec2(300.0, 196.0));
         ui.painter().rect(
             r,
             metrics::RADIUS_SURFACE as f32,

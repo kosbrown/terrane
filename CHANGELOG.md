@@ -43,6 +43,9 @@ All notable changes to Terrane are in this file. The format follows
   first time you close it, the tutorial offer comes. The Welcome sheet is in Help > Welcome, with
   all its functions. New terrain, open, import and generate are in the File menu, and the templates
   are in the Templates tab.
+- **The viewport toolbar is a fixed bar of the main window.** It fills the width at the top of the 3D
+  view, with the colour of the other bars and a thin line below. The picture starts below the bar,
+  so the bar covers no terrain. The buttons stay where they were.
 
 ### Fixed
 

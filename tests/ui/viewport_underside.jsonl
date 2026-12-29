@@ -28,9 +28,9 @@
 {"assert": {"all": [{"state": "/panels/viewport/camera/projection", "eq": "Orthographic"}, {"state": "/panels/viewport/camera/elevation", "lt": 3}]}}
 {"assert": {"all": [{"state": "/panels/viewport/backend/triangles", "ge": 8192}, {"state": "/panels/viewport/backend/triangles", "le": 85714}]}}
 {"screenshot": "ortho_edge_low.png"}
-{"assert": {"pixel": {"pane": "viewport", "uv": [0.359, 0.5685]}, "eq": "#394d5c", "tolerance": 10}}
-{"assert": {"pixel": {"pane": "viewport", "uv": [0.425, 0.5762]}, "eq": "#384c5a", "tolerance": 10}}
-{"assert": {"pixel": {"pane": "viewport", "uv": [0.4722, 0.5723]}, "eq": "#374b59", "tolerance": 10}}
+{"assert": {"pixel": {"pane": "viewport", "uv": [0.3714, 0.6066]}, "eq": "#394d5c", "tolerance": 10}}
+{"assert": {"pixel": {"pane": "viewport", "uv": [0.4316, 0.6136]}, "eq": "#384c5a", "tolerance": 10}}
+{"assert": {"pixel": {"pane": "viewport", "uv": [0.4747, 0.6100]}, "eq": "#374b59", "tolerance": 10}}
 {"caption": "Orthographic, level with the terrain", "seconds": 1}
 {"drag": {"from": {"pane": "viewport", "uv": [0.5, 0.95]}, "to": {"pane": "viewport", "uv": [0.5, 0.05]}, "steps": 8}}
 {"wait": {"until": {"all": [{"state": "/panels/viewport/camera/animating", "eq": false}, {"state": "/panels/viewport/busy", "eq": false}]}}, "timeout": 300}
@@ -49,6 +49,6 @@
 {"assert": {"all": [{"state": "/panels/viewport/camera/projection", "eq": "Perspective"}, {"state": "/panels/viewport/camera/elevation", "eq": 0}]}}
 {"assert": {"all": [{"state": "/panels/viewport/backend/triangles", "ge": 8192}, {"state": "/panels/viewport/backend/triangles", "le": 85714}]}}
 {"screenshot": "perspective_below.png"}
-{"assert": {"pixel": {"pane": "viewport", "uv": [0.359, 0.4874]}, "eq": "#5c625a", "tolerance": 10}}
-{"assert": {"pixel": {"pane": "viewport", "uv": [0.3684, 0.4932]}, "eq": "#5c625a", "tolerance": 10}}
+{"assert": {"pixel": {"pane": "viewport", "uv": [0.3714, 0.5326]}, "eq": "#5c625a", "tolerance": 10}}
+{"assert": {"pixel": {"pane": "viewport", "uv": [0.3800, 0.5379]}, "eq": "#5c625a", "tolerance": 10}}
 {"dump_ui": "viewport_underside.json"}

@@ -658,7 +658,9 @@ impl Tutorial {
         let size = self
             .card_size
             .unwrap_or(Vec2::new(CARD_WIDTH, FIRST_HEIGHT));
-        let rect = card_rect(pane, size, target_rect);
+        // the card stays below the toolbar of the 3D view
+        let view_area = reg.by_label("Viewport image").map_or(pane, |e| e.rect);
+        let rect = card_rect(view_area, size, target_rect);
         let sheet_open = !reg.by_role(HitRole::Sheet).is_empty();
         if let Some(target) = target_rect {
             let reduce = theme::current(ctx).settings.reduce_motion;
@@ -686,7 +688,7 @@ impl Tutorial {
             card_focus: self.card_focus,
             busy: app.runs_node_action(),
         };
-        let (pivot, anchor) = anchor_of(pane, rect);
+        let (pivot, anchor) = anchor_of(view_area, rect);
         let reserve = CARD_MARGIN + BOTTOM_RESERVE;
         let place = Place {
             pivot,

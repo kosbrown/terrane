@@ -488,7 +488,7 @@ impl PathTool {
         draw_tag(
             cx.ui,
             &painter,
-            cx.map.rect.min + vec2(12.0, 40.0),
+            cx.map.rect.min + vec2(12.0, 12.0),
             &format!("Editing: {}", self.label),
             path_col,
         );

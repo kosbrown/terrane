@@ -68,7 +68,7 @@
 
    VARIABLES (on .tl)
      surfaces  --bg-base --panel --panel-2 --field-fill --canvas --glass-fill-hover (row hover)
-               --viewport-bar (#0d0f12 at 88 %: strip and gizmo over the 3D view)
+               --viewport-bar (#0d0f12 at 88 %: the gizmo over the 3D view)
      lines     --line --line-strong --glass-edge (= --line-strong)
      text      --ink --ink-dim
      accent    --accent --accent-dim --accent-tint (#3d8bfd26) --on-accent --focus
