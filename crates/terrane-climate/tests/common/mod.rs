@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 
 use serde_json::Value;
-use terrane_climate::{Geometry, Settings, TempestariumGrid, Wind, World};
+use terrane_climate::{Geometry, MountainAir, Settings, TempestariumGrid, Wind, World};
 
 /// The comparison cases.
 pub const CASES: [&str; 5] = [
@@ -59,6 +59,8 @@ pub fn case(name: &str) -> (World, Geometry, Settings) {
         wind: Wind::Auto,
         prevailing_strength: 1.0,
         seed: c["seed"].as_u64().unwrap() as u32,
+        // the rule of the JavaScript model
+        mountain_air: MountainAir::AllLifted,
     };
     (world, geometry, settings)
 }

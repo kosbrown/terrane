@@ -13,8 +13,9 @@
 
 use super::Model;
 use super::surface::{LAPSE_C_PER_KM, SNOW_COVER_MM, flag};
+use crate::MountainAir;
 use crate::bands::rows_mut;
-use crate::constants::{SOIL_CAPACITY_MM, tuning};
+use crate::constants::{SOIL_CAPACITY_MM, STEP_S, tuning};
 use crate::vapour::saturation;
 
 /// Slots of the output bands of the column loop, in the order of `column_physics`.
@@ -41,6 +42,11 @@ const STEPS_PER_HOUR: f64 = 2.0;
 const SURFACE_AIR_RATE: f64 = 0.12;
 /// Warming of air that comes down a slope, degC per unit of downslope wind.
 const FOEHN_WARMING: f64 = 0.6;
+/// Stability of the air, 1/s (Brunt-Vaisala frequency of the standard atmosphere, which cools
+/// by 6.5 degC per km: `sqrt(9.81 / 288 * (0.0098 - 0.0065))`).
+const STABILITY: f64 = 0.0106;
+/// In calm air the warm slopes still lift the air by this much, m.
+const LEAST_CLIMB_M: f64 = 300.0;
 /// Rising air holds less water: drop of the saturation limit per unit of rise.
 const RISING_DRYING: f64 = 0.22;
 /// Sea water evaporates at this part of the saturation value of fresh water (salt).
@@ -135,6 +141,8 @@ impl Model {
             sst: &f.sst,
             u: &f.u,
             v: &f.v,
+            u0: &f.u0,
+            v0: &f.v0,
             conv: &f.conv,
             ice: &f.ice,
         };
@@ -209,7 +217,9 @@ impl Model {
             u * f64::from(self.statics.slope_x[i]) + v * f64::from(self.statics.slope_y[i]);
         self.warm_air(&site, &mut col, upslope);
         let cv = f64::from(read.conv[i]);
-        let limit = self.saturation_limit(&site, &col, cv, upslope);
+        let (u0, v0) = (f64::from(read.u0[i]), f64::from(read.v0[i]));
+        let approach = tuning::TRANSPORT_WIND * (u0 * u0 + v0 * v0).sqrt();
+        let limit = self.saturation_limit(&site, &col, cv, upslope, approach);
         let rising = if site.land {
             self.rows.land_rising[site.y]
         } else {
@@ -322,11 +332,29 @@ impl Model {
 
     /// Saturation limit of the column: that of the air mass at the height of the ground, lower
     /// in rising air and on the windward side of a mountain.
-    fn saturation_limit(&self, site: &Site, col: &Column, cv: f64, upslope: f64) -> f64 {
-        let mut limit = saturation(col.tf - tuning::SATURATION_LAPSE * site.lift_z)
+    fn saturation_limit(
+        &self,
+        site: &Site,
+        col: &Column,
+        cv: f64,
+        upslope: f64,
+        approach: f64,
+    ) -> f64 {
+        let (cooling, rise) = match self.settings.mountain_air {
+            MountainAir::FlowsAround => {
+                let climb = climb(f64::from(self.statics.elevation[site.i]), approach);
+                // In one step the air cannot rise by more than the ground that it climbs. Without
+                // this, a steep coast lifts the air for the whole step, although the air crosses
+                // the cell in a few minutes.
+                let rise = (upslope * climb.slope_share).min(climb.height_m / STEP_S);
+                (LAPSE_C_PER_KM * climb.height_m / 1000.0, rise)
+            }
+            MountainAir::AllLifted => (site.lift_z, upslope),
+        };
+        let mut limit = saturation(col.tf - tuning::SATURATION_LAPSE * cooling)
             * (1.0 - RISING_DRYING * cv.clamp(-1.0, 1.5));
-        if upslope > 0.0 {
-            limit *= terrane_core::ops::fmath::exp64(-upslope / tuning::OROGRAPHIC_LIFT);
+        if rise > 0.0 {
+            limit *= terrane_core::ops::fmath::exp64(-rise / tuning::OROGRAPHIC_LIFT);
         }
         limit
     }
@@ -463,6 +491,31 @@ impl Model {
     }
 }
 
+/// The mountain that the air climbs.
+struct Climb {
+    /// Height that the air rises above the sea level, m.
+    height_m: f64,
+    /// Part of the ground slope that the air follows.
+    slope_share: f64,
+}
+
+/// How far the air climbs ground of `height_m` metres when it comes with `speed` m/s.
+///
+/// Stable air has the energy to rise by about `speed / STABILITY` only. On a higher mountain,
+/// the air below that level under the top goes around (Sheppard 1956; Snyder et al. 1985: a
+/// Froude number below 1). So the air climbs a lower mountain: nearly the real one up to half of
+/// that rise, and never more than that rise. The slope share is the derivative of that height.
+fn climb(height_m: f64, speed: f64) -> Climb {
+    let most = (speed / STABILITY).max(LEAST_CLIMB_M);
+    let r2 = (height_m / most) * (height_m / most);
+    let k = 1.0 + r2 * r2;
+    let root = k.sqrt().sqrt();
+    Climb {
+        height_m: height_m / root,
+        slope_share: 1.0 / (k * root),
+    }
+}
+
 /// The fields that the column loop reads.
 struct ColumnReads<'a> {
     ta_adv: &'a [f32],
@@ -473,6 +526,8 @@ struct ColumnReads<'a> {
     sst: &'a [f32],
     u: &'a [f32],
     v: &'a [f32],
+    u0: &'a [f32],
+    v0: &'a [f32],
     conv: &'a [f32],
     ice: &'a [f32],
 }
@@ -592,4 +647,36 @@ fn ground_water(s: &mut [&mut [f32]], o: usize, mm: f64, ta: f64, ts: f64) {
     } else {
         m * 0.9999
     } as f32;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn low_ground_is_climbed_and_a_high_mountain_is_not() {
+        let hill = climb(200.0, 10.0);
+        assert!((hill.height_m - 200.0).abs() < 1.0 && hill.slope_share > 0.99);
+        let most = 10.0 / STABILITY;
+        for height in [2500.0, 5000.0, 9000.0] {
+            let c = climb(height, 10.0);
+            assert!(c.height_m < most && c.height_m > 0.9 * most, "{height}");
+            assert!(c.slope_share < 0.05, "{height}");
+        }
+        // more wind lifts the air higher; calm air still rises on warm slopes
+        assert!(climb(2500.0, 20.0).height_m > climb(2500.0, 10.0).height_m);
+        assert!(climb(2500.0, 0.0).height_m > 0.9 * LEAST_CLIMB_M);
+        assert_eq!(climb(0.0, 0.0).height_m, 0.0);
+    }
+
+    #[test]
+    fn the_slope_share_is_the_derivative_of_the_height() {
+        for height in [100.0, 700.0, 1500.0] {
+            let d = (climb(height + 0.5, 8.0).height_m - climb(height - 0.5, 8.0).height_m) / 1.0;
+            assert!(
+                (d - climb(height, 8.0).slope_share).abs() < 1e-5,
+                "{height}"
+            );
+        }
+    }
 }

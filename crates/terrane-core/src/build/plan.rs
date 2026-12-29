@@ -248,7 +248,13 @@ impl BuildPlan {
             plan_nodes(input, &outputs, &opts, &snap, reference, &mut notices)?;
         let device = device_info(input.compute.as_ref());
         let estimate = estimate_build(input, &region, &tiles, tile_px, &outputs, &nodes);
-        let key = build_key(input, &world, &region, enlarges_mask);
+        let marks = KeyMarks {
+            enlarges_mask,
+            climate: nodes
+                .values()
+                .any(|n| CLIMATE_NODES.contains(&n.type_id.as_str())),
+        };
+        let key = build_key(input, &world, &region, marks);
         Ok(Self {
             profile: p.clone(),
             region,
@@ -925,13 +931,25 @@ fn has_empty_slot(input: &BuildInput<'_>) -> bool {
     })
 }
 
+/// The nodes that run the climate model.
+const CLIMATE_NODES: [&str; 2] = ["climate.climate", "climate.weather_state"];
+
+/// What a build uses that gave another result in an earlier version. Only such a build gets
+/// another key; every other build goes on after an update.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct KeyMarks {
+    /// A node of the build enlarges a mask.
+    pub enlarges_mask: bool,
+    /// The build has a climate node.
+    pub climate: bool,
+}
+
 /// blake3 over everything that changes the results of a build.
-/// `enlarges_mask`: a node of the build enlarges a mask.
 pub(crate) fn build_key(
     input: &BuildInput<'_>,
     world: &WorldInfo,
     region: &Region,
-    enlarges_mask: bool,
+    marks: KeyMarks,
 ) -> String {
     let p = input.profile;
     let mut h = blake3::Hasher::new();
@@ -954,8 +972,12 @@ pub(crate) fn build_key(
         put(b"empty slots keep their number");
     }
     // Up to version 1.1.2 an enlarged mask could go outside 0 to 1. Same reason.
-    if enlarges_mask {
+    if marks.enlarges_mask {
         put(b"enlarged masks stay between 0 and 1");
+    }
+    // Up to version 1.1.3 high mountains got far too much rain. Same reason.
+    if marks.climate {
+        put(b"air goes around high mountains");
     }
     h.finalize().to_hex().to_string()
 }

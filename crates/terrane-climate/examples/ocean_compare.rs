@@ -96,6 +96,8 @@ fn setup(c: &Value) -> Result<(World, Geometry, Settings), Box<dyn std::error::E
         wind: Wind::Auto,
         prevailing_strength: 1.0,
         seed: c["seed"].as_u64().ok_or("seed")? as u32,
+        // the rule of the JavaScript model
+        mountain_air: terrane_climate::MountainAir::AllLifted,
     };
     Ok((world, geometry, settings))
 }

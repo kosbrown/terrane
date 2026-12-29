@@ -100,6 +100,13 @@ All notable changes to Terrane are in this file. The format follows
 
 ### Fixed
 
+- **High mountains no longer get far too much rain** in Climate and Weather State. The air now
+  climbs a mountain only as far as its wind can lift it, and the rest goes around. A mountain of
+  2,500 m on the equator gets 4,200 mm in a year at its wettest place, not 18,400 mm, and a steep
+  coast no longer has a bright ring. Projects with one of these nodes give another result where the
+  ground is higher than about 500 m: less rain, less snow and drier rain and snowfall masks. Low
+  ground stays about the same. A build of such a project that an older version started must start
+  again.
 - A large graph in which many wires leave the same nodes no longer waits for seconds before each
   preview.
 - **An empty layer slot no longer moves the layers after it.** When you removed the mask of layer
