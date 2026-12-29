@@ -22,6 +22,7 @@ use terrane_core::field::{Field, FieldKind};
 use terrane_core::graph::{GraphPatch, GraphSnapshot, NodeId, PortRef};
 use terrane_core::variation;
 use terrane_ui_kit::fonts::TextRole;
+use terrane_ui_kit::press::click_pending;
 use terrane_ui_kit::theme::controls;
 use terrane_ui_kit::theme::tokens;
 use terrane_ui_kit::tokens::Status;
@@ -223,6 +224,9 @@ impl VariationsSheet {
         let Some(run) = &self.run else {
             return;
         };
+        if click_pending(ctx) {
+            return;
+        }
         loop {
             match run.rx.try_recv() {
                 Ok((i, Ok(img))) => {

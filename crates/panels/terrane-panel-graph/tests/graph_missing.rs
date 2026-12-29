@@ -5,13 +5,15 @@
 mod common;
 
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use common::*;
-use egui::Context;
+use egui::{Context, Event, Modifiers, PointerButton, RawInput};
 use serde_json::{Value, json};
 use terrane_app_core::action::{Action, Tool};
 use terrane_app_core::automation::state_json;
 use terrane_app_core::core::AppCore;
+use terrane_app_core::engine_bridge::EngineBridge;
 use terrane_app_core::panel::PanelId;
 use terrane_app_core::state::document::Document;
 use terrane_app_core::state::prefs::MissingNodes;
@@ -458,4 +460,65 @@ fn insert_with_add_missing_is_one_step() {
 {"assert": {"state": "/doc/nodes", "eq": 5}}
 "#,
     );
+}
+
+/// The preview fails while the user clicks in the card menu: the menu then has one more item
+/// ("Why it failed") above the clicked one, and the click must not be lost or go to another item.
+#[test]
+fn a_result_that_comes_during_a_click_does_not_change_the_menu() {
+    let ev = |pos, button, pressed| Event::PointerButton {
+        pos,
+        button,
+        pressed,
+        modifiers: Modifiers::default(),
+    };
+    let d = tempfile::tempdir().unwrap();
+    // the result comes before the pointer moves to the item, before the press, before the release
+    for when in 0..3 {
+        let ctx = Context::default();
+        let nodes = [(TINT, [0.0, 0.0]), ("landform.landform", [0.0, 500.0])];
+        let mut c = at(d.path(), &ctx, &nodes, Some(0));
+        // the preview does not run the card first, so that it has no failure
+        c.app_mut().pinned = Some(PortRef::new(NodeId(1), "height"));
+        c.app_mut().bridge = EngineBridge::new(c.app().registry().clone());
+        c.app_mut().schedule_preview(false);
+        assert!(c.app_mut().run_until_idle(Duration::from_secs(60)));
+        frames(&ctx, &mut c, 3);
+        assert!(c.app().failure_of(NodeId(0)).is_none());
+        let card = HitRegistry::frame(&ctx).node(0).expect("the card").rect;
+        let on_card = card.center_top() + egui::vec2(0.0, 10.0);
+        let input = |events| RawInput { events, ..window() };
+        for pressed in [true, false] {
+            let press = ev(on_card, PointerButton::Secondary, pressed);
+            let events = vec![Event::PointerMoved(on_card), press];
+            frame(&ctx, &mut c, input(events));
+        }
+        frames(&ctx, &mut c, 3);
+        let reg = HitRegistry::frame(&ctx);
+        assert!(reg.by_label("Why it failed").is_none(), "no failure yet");
+        let item = reg.by_label("Add missing nodes").expect("the item");
+        let to = item.center();
+        let steps = [
+            Event::PointerMoved(to),
+            ev(to, PointerButton::Primary, true),
+            ev(to, PointerButton::Primary, false),
+        ];
+        for (step, event) in steps.into_iter().enumerate() {
+            if step == when {
+                let app = c.app_mut();
+                app.pinned = Some(PortRef::new(NodeId(0), "color"));
+                app.schedule_preview(false);
+                app.end_frame();
+                let end = Instant::now() + Duration::from_secs(60);
+                while !app.bridge.has_waiting_results() {
+                    assert!(Instant::now() < end, "no result came");
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+            }
+            frame(&ctx, &mut c, input(vec![event]));
+        }
+        frames(&ctx, &mut c, 3);
+        assert!(c.app().doc.project.graph.nodes.len() > 2, "{when}");
+        assert_eq!(c.app().history.undo_label(), Some("Add missing nodes"));
+    }
 }

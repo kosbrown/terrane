@@ -41,6 +41,10 @@ All notable changes to Terrane are in this file. The format follows
 
 ### Fixed
 
+- **A click is no longer lost when the preview ends at the same moment.** A result could put a
+  notice or a menu item above the pressed button. The click then did nothing, or it went to the
+  next item. Now results wait until the pointer button is up, and an open card menu keeps its
+  items in place.
 - **High mountains no longer get far too much rain** in Climate and Weather State. The air now
   climbs a mountain only as far as its wind can lift it, and the rest goes around. A mountain of
   2,500 m on the equator gets 4,200 mm in a year at its wettest place, not 18,400 mm, and a steep

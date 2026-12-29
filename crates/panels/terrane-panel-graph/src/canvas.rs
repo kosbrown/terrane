@@ -224,6 +224,9 @@ pub struct GraphPanel {
     /// unchanged.
     framed: Option<(Framed, View)>,
     menu: Option<Hit>,
+    /// Whether the menu says "Why it failed" for its node. It stays as it was when the menu
+    /// opened: a result that comes later must not move the items under the pointer.
+    menu_failed: Option<bool>,
     /// The canvas took the keyboard focus for the menu, and gives it back when the menu closes.
     menu_focus: bool,
     renaming: Option<(u64, String)>,
@@ -307,6 +310,7 @@ impl GraphPanel {
             frame_all: true,
             framed: None,
             menu: None,
+            menu_failed: None,
             menu_focus: false,
             renaming: None,
             params_clip: None,
@@ -965,6 +969,7 @@ impl GraphPanel {
                 app.selection.select(*n);
             }
             self.menu = Some(h);
+            self.menu_failed = None;
         }
     }
 
@@ -1477,6 +1482,7 @@ impl GraphPanel {
         }
         if keyboard_requested(ui, resp) {
             self.menu = Some(app.selection.primary().map_or(Hit::Canvas, Hit::Node));
+            self.menu_failed = None;
         }
         let target = self.menu.clone().unwrap_or(Hit::Canvas);
         let state = self.menu_state(&target, app, reg);
@@ -1533,6 +1539,12 @@ impl GraphPanel {
             Hit::Node(n) | Hit::Fold(n) | Hit::Port { node: n, .. } => Some(*n),
             _ => None,
         };
+        let failed = match self.menu_failed {
+            Some(failed) => failed,
+            None => node.is_some_and(|n| app.failure_of(n).is_some()),
+        };
+        // the target is there only from the click that opens the menu until it closes
+        self.menu_failed = node.map(|_| failed);
         MenuState {
             has_selection: !app.selection.is_empty(),
             can_paste: app.clipboard.is_some(),
@@ -1544,7 +1556,7 @@ impl GraphPanel {
             suggested: node.map(|n| self.area_suggestions(app, reg, n)),
             needs_nodes: node
                 .is_some_and(|n| !Wiring::new(&app.doc.project.graph, reg).needs(n).is_empty()),
-            failed: node.is_some_and(|n| app.failure_of(n).is_some()),
+            failed,
             combine: node.map_or_else(Rc::default, |n| {
                 self.suggest.combine_of(&app.doc.project.graph, reg, n)
             }),

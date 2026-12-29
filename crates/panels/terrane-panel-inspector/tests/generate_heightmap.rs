@@ -9,6 +9,7 @@ mod common;
 
 use std::path::Path;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use common::*;
 use egui::{Context, Event, Key, Modifiers, Ui};
@@ -16,6 +17,7 @@ use terrane_app_core::action::Action;
 use terrane_app_core::core::AppCore;
 use terrane_app_core::ctx::HostInfo;
 use terrane_app_core::dispatch::Forwarded;
+use terrane_app_core::engine_bridge::EngineBridge;
 use terrane_app_core::generate::{
     GENERATE_PANEL, GenKind, GenSettings, GenTarget, GenerateRequest, RESEED_LABEL, SAVE_AS_LABEL,
     TITLE, generated_for_selection, next_seed, starter,
@@ -100,11 +102,26 @@ fn labels(ctx: &Context) -> Vec<String> {
 }
 
 fn click_button(ctx: &Context, c: &mut AppCore, label: &str) {
-    let e = inspector_entries(ctx)
-        .into_iter()
-        .find(|e| e.label == label && e.role == HitRole::Button)
-        .unwrap_or_else(|| panic!("no button `{label}` in {:?}", labels(ctx)));
-    click_at(ctx, c, e.center());
+    let find = || {
+        inspector_entries(ctx)
+            .into_iter()
+            .find(|e| e.label == label && e.role == HitRole::Button)
+            .unwrap_or_else(|| panic!("no button `{label}` in {:?}", labels(ctx)))
+            .center()
+    };
+    // a preview result can move the button until the press: the pointer follows it, as a user does
+    let mut at = find();
+    loop {
+        let mut raw = window();
+        raw.events = vec![Event::PointerMoved(at)];
+        frame(ctx, c, raw);
+        let now = find();
+        if now == at {
+            break;
+        }
+        at = now;
+    }
+    press_here(ctx, c, at, egui::PointerButton::Primary);
     frame(ctx, c, window());
     frame(ctx, c, window());
 }
@@ -174,6 +191,57 @@ fn choose_file_opens_the_file_browser_of_the_node() {
         entry(&ctx, "Choose file").is_some_and(|e| e.role == HitRole::Sheet),
         "the browser is open"
     );
+}
+
+/// The preview ends while the user clicks: its notice then comes above the button, and the
+/// click must not be lost or go to another button.
+#[test]
+fn a_result_that_comes_during_a_click_does_not_take_the_click() {
+    let d = tempfile::tempdir().expect("tmp");
+    // the result comes before the press and before the release
+    for when in [true, false] {
+        let ctx = Context::default();
+        let (mut p, import) = empty_import();
+        let land = p.graph.add_node(NodeDoc::new("landform.landform"));
+        let mut c = core_with(d.path(), &ctx, p, import);
+        // the preview does not run the Import node first, so that it has no notice
+        c.app_mut().pinned = Some(PortRef::new(land, "height"));
+        c.app_mut().bridge = EngineBridge::new(c.app().registry().clone());
+        c.app_mut().schedule_preview(false);
+        settle(&ctx, &mut c);
+        assert!(probe(&mut c)["banner"].is_null(), "no result yet");
+        let at = entry(&ctx, CHOOSE_FILE).expect("the button").center();
+        let mut moved = window();
+        moved.events = vec![Event::PointerMoved(at)];
+        frame(&ctx, &mut c, moved);
+        for pressed in [true, false] {
+            if pressed == when {
+                let app = c.app_mut();
+                app.pinned = Some(PortRef::new(import, "height"));
+                app.schedule_preview(false);
+                app.end_frame();
+                let end = Instant::now() + Duration::from_secs(60);
+                while !app.bridge.has_waiting_results() {
+                    assert!(Instant::now() < end, "no result came");
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+            }
+            let mut raw = window();
+            raw.events = vec![Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::default(),
+            }];
+            frame(&ctx, &mut c, raw);
+        }
+        settle(&ctx, &mut c);
+        assert!(probe(&mut c)["banner"].is_string(), "the notice came");
+        assert!(
+            entry(&ctx, "Choose file").is_some_and(|e| e.role == HitRole::Sheet),
+            "the browser is open"
+        );
+    }
 }
 
 #[test]

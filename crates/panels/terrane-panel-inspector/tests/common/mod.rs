@@ -269,8 +269,16 @@ pub fn type_text(ctx: &Context, core: &mut AppCore, text: &str) {
     }
 }
 
-/// Press and release `button` at a screen position.
+/// Move the pointer to a screen position, then press and release `button`.
 pub fn press_at(ctx: &Context, core: &mut AppCore, at: egui::Pos2, button: egui::PointerButton) {
+    let mut raw = window();
+    raw.events = vec![egui::Event::PointerMoved(at)];
+    frame(ctx, core, raw);
+    press_here(ctx, core, at, button);
+}
+
+/// Press and release `button` at `at`, where the pointer is.
+pub fn press_here(ctx: &Context, core: &mut AppCore, at: egui::Pos2, button: egui::PointerButton) {
     use egui::{Event, Modifiers};
     let ev = |pressed| Event::PointerButton {
         pos: at,
@@ -278,12 +286,7 @@ pub fn press_at(ctx: &Context, core: &mut AppCore, at: egui::Pos2, button: egui:
         pressed,
         modifiers: Modifiers::default(),
     };
-    for events in [
-        vec![Event::PointerMoved(at)],
-        vec![ev(true)],
-        vec![ev(false)],
-        vec![],
-    ] {
+    for events in [vec![ev(true)], vec![ev(false)], vec![]] {
         let mut raw = window();
         raw.events = events;
         frame(ctx, core, raw);

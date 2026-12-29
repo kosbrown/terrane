@@ -59,6 +59,7 @@ use terrane_core::registry::Registry;
 use terrane_core::world::WorldInfo;
 use terrane_ui_kit::fonts::{self, Weight};
 use terrane_ui_kit::hit::{HitEntry, HitRegistry, HitRole};
+use terrane_ui_kit::press::click_pending;
 use terrane_ui_kit::tokens::{Tokens, metrics};
 
 pub use render::{PreviewMode, THUMB_PX, Thumbnail};
@@ -369,6 +370,9 @@ impl CardPreviews {
     /// Take every finished picture of the running job and upload it; true when one came.
     fn collect(&mut self, ctx: &Context, app: &AppState) -> bool {
         let Some(job) = &self.job else { return false };
+        if click_pending(ctx) {
+            return false;
+        }
         let mut any = false;
         loop {
             match job.results.try_recv() {

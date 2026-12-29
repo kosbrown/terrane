@@ -26,6 +26,7 @@ use terrane_core::eval::request::{CancelToken, DIRECT_MAX_PX, EvalOpts};
 use terrane_core::graph::{GraphDoc, NodeId, PortRef};
 use terrane_core::params::{ParamValue, Params};
 use terrane_core::spec::NodeSpec;
+use terrane_ui_kit::press::click_pending;
 use terrane_ui_kit::widgets::range_histogram::{Band, DEFAULT_BINS, Histogram};
 
 use crate::panel::InspectorPanel;
@@ -147,7 +148,7 @@ impl InputHistograms {
         id: NodeId,
         range: &RangeNode,
     ) -> Option<Arc<Histogram>> {
-        self.collect();
+        self.collect(ctx);
         let Some(key) = self.wanted_key(app, id, range) else {
             self.clear();
             return None;
@@ -182,8 +183,11 @@ impl InputHistograms {
     }
 
     /// Take the result of a finished job.
-    fn collect(&mut self) {
+    fn collect(&mut self, ctx: &Context) {
         let Some(job) = &self.job else { return };
+        if click_pending(ctx) {
+            return;
+        }
         match job.result.try_recv() {
             Ok(result) => {
                 let key = job.key.clone();
