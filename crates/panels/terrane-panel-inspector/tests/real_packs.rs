@@ -134,6 +134,7 @@ fn the_image_size_is_one_value_in_landform_noise_and_the_world_section() {
     settle(&ctx, &mut c);
     let y = |label: &str| entry(&ctx, label).expect(label).rect.min.y;
     assert!(y("Width, px") < y("Resolution"));
+    assert_eq!(y("Width, px"), y("Height, px"), "one row");
     click(&ctx, &mut c, "Height, px");
     type_text(&ctx, &mut c, "600");
     settle(&ctx, &mut c);

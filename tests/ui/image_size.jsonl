@@ -75,6 +75,7 @@
 {"wait": {"until": {"state": "/panels/build/out_dir_template", "contains": "image-size-build"}}, "timeout": 5}
 {"action": "build.build"}
 {"wait": {"until": {"state": "/panels/build/build/outcome", "eq": "complete"}}, "timeout": 900}
+{"wait": {"until": {"state": "/panels/build/build/files_found", "eq": true}}, "timeout": 30}
 {"assert": {"state": "/panels/build/build/manifest_complete", "eq": true}}
 {"caption": "8000 x 16000: the plan says the time, the memory and the disk", "seconds": 2}
 {"action": "window.node_tab"}
