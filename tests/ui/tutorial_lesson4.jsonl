@@ -59,6 +59,7 @@
 {"click": {"node": 1, "uv": [0.5, 0.06]}}
 {"wait": {"until": {"state": "/panels/inspector/type", "eq": "basic.noise"}}, "timeout": 10}
 {"scroll": {"at": {"pane": "inspector", "uv": [0.5, 0.6]}, "delta": [0, -200]}, "comment": "Amplitude is under the last visible row in this window"}
+{"wait": {"frames": 20}, "comment": "the scroll stops before the drag"}
 {"wait": {"until": {"label": "Amplitude", "role": "slider", "pane": "inspector"}}, "timeout": 10}
 {"drag": {"from": {"label": "Amplitude", "role": "slider", "pane": "inspector", "uv": [0.5, 0.5]}, "to": {"label": "Amplitude", "role": "slider", "pane": "inspector", "uv": [0.15, 0.5]}, "steps": 6}}
 {"wait": {"until": {"state": "/panels/tutorial/step", "eq": 7}}, "timeout": 60}
