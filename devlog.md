@@ -163,6 +163,11 @@ What was built and when. This file is generated from the git history by `tools/d
 
 ### 2026-12-29
 
+- **09:38** `a7b1785` Merge the import range and the depth choice of Rill Lines for 1.1.4 (1 files)
+- **09:38** `ffeee5e` Rill Lines: choose the depth by pixel or in metres (4 files)
+  - By pixel is the old rule and the default, so old projects keep their bits.
+- **09:38** `ea8ad78` Import: Bicubic stays in the range of the image (6 files)
+  - Bicubic went past both sides of a hard edge. The value is now cut to the lowest and highest value of the image. A build with a Bicubic import gets a new key.
 - **09:24** `fbd538a` Merge the repairs of climate, plants, masks and roads for 1.1.4 (1 files)
 - **09:24** `fe55984` Merge dragged wires, failure on the card and debug mode for 1.1.4 (0 files)
 - **09:23** `69777a0` Debug mode: the switch, the Debug window and the report (33 files)
