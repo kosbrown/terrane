@@ -129,6 +129,41 @@ Tips:
 - Map sets the quantity that the Map output shows in color.
 <!-- /guide-tips -->
 
+<!-- guide-page -->
+how: The node makes one year of weather on a coarse grid. Air goes over the sea and takes up water. When it goes up at a mountain, it becomes cold and drops rain or snow.
+effect season: Whole year gives the sum of all four seasons. In the test, summer had most of the rain and no snow. Winter had most of the snow and little rain.
+effect latitude: A value far from 0 makes a colder climate with more snow. 0 is the equator: it is hot, there is much rain and no snow. Values below 0 are south of the equator.
+effect grid: A higher value shows more detail in the rain map. The amount of rain stays about the same. 200 takes about 4 times as long as 100.
+effect wind: Auto uses the usual winds for the latitude. Set direction lets you choose the wind with Wind from. The place and the amount of rain and snow change.
+effect wind_from: Only when Wind is Set direction. Moves most of the rain and snow to another side of the mountains. 90 is a wind from the east, 270 from the west.
+effect wind_strength: A higher value gives faster wind and more rain. A low value gives a drier land.
+effect seed: Gives another year of weather. The amount of rain can change much: in one test it became less than half.
+effect full_rain: Changes only Rain mask. A lower value makes more of the mask white. Use a lower value when the mask is too dark.
+effect full_snow: Changes only Snowfall mask. A lower value makes more of the mask white, so Snow Cover puts down more snow.
+effect map: Selects what the colored Map shows: rain, snow, temperature, wind speed, humidity or clouds. The other outputs do not change.
+port height: The ground that the wind goes over. Use the large shape before the erosion.
+port water: Shows where water is. Without a wire, ground below the sea level counts as water. More water changes where the rain falls.
+port height: The same ground, with no change.
+port rainfall: The rain in millimetres, for the season or the year.
+port snowfall: The snow in millimetres of water, for the season or the year.
+port temperature: The mean temperature in degrees C. High ground is colder.
+port wind_speed: The mean wind speed in metres for each second. It is lower over land.
+port wind_direction: The direction that the wind comes from, in degrees. 0 is north, 90 is east.
+port humidity: White where the air holds much water.
+port cloud_cover: White where there are many clouds.
+port rain_mask: White where much rain falls. Connect it to Rain of Hydraulic Erosion.
+port snowfall_mask: White where much snow falls. Connect it to Snowfall of Snow Cover.
+port map: A colored weather map. You choose what it shows with Map.
+when: Use it when the mountains must decide where rain and snow fall. Use it for a weather map of a large world, 200 km wide or more.
+not: Do not use it for a small terrain. The node reads each smaller world as 200 km wide, so the weather does not fit its real size. You do not need it for simple snow on the tops: Snow Cover is enough.
+similar climate.weather_state: Shows the weather at one time, and not the sum of a season.
+similar aeolian.snow_cover: Puts snow on the ground from a height that you set.
+look: Most rain and snow falls on the high ground. The sea and the low ground are drier.
+try season: winter
+try map: temperature
+try latitude: 0
+<!-- /guide-page -->
+
 ## Weather State
 
 <!-- example: climate.weather_state -->
@@ -168,6 +203,39 @@ Tips:
 - Season, Day and Time of day set the moment.
 - Change Seed to get other weather on the same day.
 <!-- /guide-tips -->
+
+<!-- guide-page -->
+how: The node starts the weather two days before the time that you choose. Then it lets the air move over the sea and the mountains until that time. You see the weather of this one moment.
+effect season: Selects the season of the moment. In the test, winter was about 9 degrees colder than summer, with snow on the high ground. South of the equator, summer is December to February.
+effect day: Another day gives other weather. In the test, the end of summer was warmer than its start. A day after the end of the season counts as the last day.
+effect time: Changes the temperature of the land most. In the summer test, 14 was about 4 degrees warmer than 4 at night. In winter the change is much smaller.
+effect latitude: A value far from 0 makes the weather colder. 0 is the equator: it is hot, with more clouds and rain.
+effect grid: A higher value shows smaller shapes in the clouds and takes more time. The weather stays almost the same.
+effect wind: Auto uses the usual winds for the latitude and the season. Set direction lets you choose the wind with Wind from. The rain falls in other places.
+effect wind_from: Only when Wind is Set direction. The direction that the wind comes from. 90 is a wind from the east. The amount of rain can change much.
+effect wind_strength: A higher value gives faster wind. A low value gives slow wind and less rain.
+effect seed: Gives other weather on the same day: other clouds, other rain and another temperature.
+effect map: Selects what the colored Map shows: rain, temperature, wind speed, humidity, clouds or pressure. The other outputs do not change.
+port height: The ground under the weather. Use the large shape before the erosion.
+port water: Shows where water is. Without a wire, ground below the sea level counts as water.
+port height: The same ground, with no change.
+port temperature: The temperature in degrees C. High ground is colder.
+port precipitation: Rain or snow at this moment, in millimetres for each hour. It is 0 where it is dry.
+port wind_speed: The wind speed in metres for each second. It is lower over land.
+port wind_direction: The direction that the wind comes from, in degrees. 0 is north, 90 is east.
+port humidity: White where the air holds much water.
+port cloud_cover: White where there are many clouds.
+port pressure: The pressure of the air in hPa.
+port snow_water: The snow on the ground, in millimetres of water. It is 0 on warm days.
+port map: A colored weather map. You choose what it shows with Map.
+when: Use it for a weather map of one day, for example a storm or a cold winter night. Change Seed until you like the clouds.
+not: Do not use it to decide where forests or snow are. Climate gives the sum of a season for that. Do not use it for a world that is much smaller than 200 km.
+similar climate.climate: Gives the rain and the snow of a season or a year.
+look: The clouds and the rain are not even. The land has another temperature than the sea.
+try map: temperature
+try seed: 1
+try day: 90
+<!-- /guide-page -->
 
 ## Map colours
 

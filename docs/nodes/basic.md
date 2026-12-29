@@ -312,6 +312,37 @@ Tips:
 - Amplitude sets the height from the lowest to the highest point.
 <!-- /guide-tips -->
 
+<!-- guide-page -->
+how: The node adds many layers of soft random waves. The first layer makes the large hills. Each next layer is smaller and weaker, and adds detail. The pattern is fixed to places in the world, so it does not move when you change the resolution.
+effect seed: Gives another version of the same kind of shape. A higher value is not better.
+effect kind: Changes the kind of ground. Ridged gives sharp crests, fBm gives rolling hills, and Billow gives round hills with sharp valleys. Cellular gives cells, Dendritic gives branching valleys, and Gabor and Phasor give stripes.
+effect basis: Only when Kind is fBm, Ridged, Billow, Damped ridged or Damped turbulence. Value gives more square shapes. Simplex gives smaller and steeper hills than Gradient with the same Period.
+effect period: A higher value makes wider hills, fewer of them, and gentler slopes. A lower value makes many small, steep hills.
+effect octaves: Only when Kind is not Cellular. A low value gives smooth ground. More layers add smaller detail and take more time. Above 8 you see almost no change. Dendritic uses at most 6.
+effect lacunarity: Only when Kind is not Cellular or Dendritic. A higher value makes each layer much smaller than the one before, so the ground becomes rougher. A low value gives softer ground.
+effect roughness: Only when Kind is not Cellular. A low value gives smooth hills. A high value gives many small, steep bumps. With 0 only the largest shapes stay.
+effect ridges: Only when Kind is Dendritic. Turns the shape upside down: the branching valleys become branching ridges.
+effect direction: Only when Kind is Gabor or Phasor. Turns the stripes. With 0 they run north to south, with 90 they run east to west.
+effect anisotropy: Only when Kind is Gabor or Phasor. With 1 the stripes are almost parallel. With 0 they turn every way.
+effect bandwidth: Only when Kind is Gabor or Phasor. A low value gives long, regular stripes. A high value gives short, broken pieces.
+effect octave_fade: Only when Kind is fBm, Ridged, Billow or Exponential. On removes the smallest bumps from small previews and far views. The full-size result stays almost the same.
+effect cell_value: Only when Kind is Cellular. Nearest makes a low point in each cell. Second nearest makes broad, low hills with folds. Edge and Exact edge make high cells with valleys along their borders. The sides are straighter with Exact edge.
+effect jitter: Only when Kind is Cellular. With 0 the cells are equal squares. A higher value makes the cells less regular.
+effect warp: Bends the pattern. A higher value makes curved, twisted crests. The heights stay about the same. Warp takes more time.
+effect amplitude: A higher value makes higher hills and steeper slopes. The real hills use only a part of it: 900 m gave hills with a height difference of about 680 m.
+effect base: Moves all of the ground up or down. The shapes do not change.
+port height: The hills, in metres. This is the ground for the next nodes.
+when: Use it as the first node of most terrains. Use it for hills, foothills or a sea floor. Use it as the Base of a Landform, or as a source of small detail.
+not: Do not use it for one mountain at a place that you choose. Landform does that. Do not use it when you have a height picture. Import reads the picture.
+similar landform.landform: Makes one large shape at one place.
+similar form3d.sphere_noise: Makes noise for a planet map. Its left and right edges join.
+similar basic.constant: Gives flat ground without hills.
+look: Hills of many sizes cover all of the map.
+try kind: billow
+try period: 2000
+try roughness: 0.7
+<!-- /guide-page -->
+
 ## Constant
 
 <!-- example: basic.constant -->
@@ -329,6 +360,20 @@ Tips:
 - Use Height as a flat base for Layer Stack or Mask Blend.
 - Connect Mask to a mask input to apply a node with the same strength everywhere.
 <!-- /guide-tips -->
+
+<!-- guide-page -->
+how: The node gives the same height and the same mask value at each point. It has no shapes.
+effect height: A higher value moves the flat ground up. In a Field Math node with Max, it fills the valleys up to this height.
+effect mask: Changes only the Mask output. 1 is white everywhere, 0 is black everywhere, and 0.3 is dark gray.
+port height: Flat ground at one height, in metres.
+port mask: A mask with one value everywhere.
+when: Use it as a sea level or a floor in Field Math. Use its mask to give a node the same strength everywhere.
+not: Do not use it for a slope. Plane does that. Do not use it to make only one area flat. Flatten Area does that.
+similar landform.plane: Interchangeable for flat ground. It can also tilt the ground.
+similar basic.clamp: Limits the height in one node, without Field Math.
+look: Flat ground without shapes. In the next node you see where it fills the valleys.
+try height: 700
+<!-- /guide-page -->
 
 ## Field Math
 
@@ -352,6 +397,25 @@ Tips:
 - When B has no wire, the node uses B Value.
 <!-- /guide-tips -->
 
+<!-- guide-page -->
+how: The node takes the height of A and the value of B at each point. The operation makes one new height from the two values.
+effect operation: Add puts B on top of A, and Subtract cuts B out of A. Max keeps the higher one, and Min keeps the lower one. The Smooth types make a round seam. Average gives the middle of the two. Difference gives the distance between them. Multiply is for small values of B, such as a mask.
+effect b_value: The value for B when B has no wire. With Add, 500 lifts all of the ground by 500 m. With Multiply, 0.5 makes the ground half as high. With a wire on B it changes nothing.
+effect smoothness: Only when Operation is Smooth Max or Smooth Min. A higher value makes the seam wider and rounder. With Smooth Max it also lifts the ground near the seam. 0 gives a sharp seam.
+port a: The main ground.
+port b: The second height, a mask or numbers. A mask adds 1 m at most with Add, so use it with Multiply.
+port fx.mask: The operation works only where the mask is white. Black areas show A.
+port height: The combined ground.
+when: Use it to put hills on a landform with Add. Use it to put a mountain on a plain with Smooth Max.
+not: Do not use Multiply with two heights. The result is then thousands of times too high. Do not use it for more than two heights.
+similar compose.layer_stack: Combines many heights in one node.
+similar basic.mask_blend: A mask decides which height shows.
+similar basic.clamp: Keeps the ground between two fixed levels.
+look: The low ground becomes flat at 20 m. The seam to the hills is round.
+try operation: min
+try smoothness: 400
+<!-- /guide-page -->
+
 ## Mask Blend
 
 <!-- example: basic.mask_blend -->
@@ -370,6 +434,24 @@ Tips:
 - Use the Mask output of Landform or a Paint Mask as the mask.
 - Black areas of the mask show A, and white areas show B.
 <!-- /guide-tips -->
+
+<!-- guide-page -->
+how: The node shows A where the mask is black and B where the mask is white. Gray areas show a mix of the two heights.
+effect strength: A lower value shows less of B. At 0 you see only A. At 0.3 B shows only weakly.
+effect invert: On swaps the two areas. B then shows where the mask is black.
+port a: The ground in the black areas of the mask.
+port b: The ground in the white areas of the mask.
+port mask: Decides where B shows. A soft edge makes a soft change from A to B.
+port height: The mixed ground.
+when: Use it to put another kind of ground in one area. Use it with a soft mask and with two heights that are almost equally high.
+not: Do not use it with a hard mask when A and B have different heights. You then see a wall at the edge.
+similar compose.gradient_blend: Joins the two heights without a wall at the edge.
+similar compose.layer_stack: Combines more than two heights, each with its own mask.
+similar basic.field_math: Combines two heights without a mask.
+look: You see the soft ground in the black areas and the valleys in the white areas.
+try strength: 0.3
+try invert: true
+<!-- /guide-page -->
 
 ## Remap
 
@@ -392,6 +474,27 @@ Tips:
 - Use Curve to change how the heights between the two ends move.
 <!-- /guide-tips -->
 
+<!-- guide-page -->
+how: The node reads where a height lies between Input Low and Input High. It puts the height at the same place between Output Low and Output High. The curve can change this place.
+effect in_min: This height becomes Output Low. A higher value makes the ground lower. With Clamp on, all ground below this height becomes flat.
+effect in_max: This height becomes Output High. A lower value makes the ground higher and steeper. With Clamp on, all ground above this height becomes flat.
+effect out_min: The new height of the low end. A higher value lifts the low ground most and makes the slopes gentler. A value above Output High turns the ground upside down.
+effect out_max: The new height of the high end. A higher value makes the tops higher and the slopes steeper.
+effect curve: Shapes the heights between the two ends. A curve below the straight line makes the middle ground lower. A curve above it makes the middle ground higher.
+effect clamp: On cuts the result at Output Low and Output High. Off lets heights outside the input range go past these limits. It changes nothing when all heights are in the input range.
+port height: The ground with the heights to change.
+port fx.mask: The heights change only where the mask is white. Black areas keep their heights.
+port height: The ground with the new heights.
+when: Use it to set the lowest and the highest height of a terrain. Use it to make low ground flatter with Curve.
+not: Do not use it only to cut off tops. Clamp is easier. Do not use it to make only one area higher without a mask.
+similar basic.clamp: Cuts the heights outside a range and keeps the other ground.
+similar compose.placement: Multiplies and lifts the heights with Z scale and Z offset.
+look: The valleys become lower and their sides become gentler, but the pattern stays the same.
+try out_max: 1200
+try in_max: 800
+try out_min: 400
+<!-- /guide-page -->
+
 ## Clamp
 
 <!-- example: basic.clamp -->
@@ -411,6 +514,24 @@ Tips:
 - Increase Smoothness to make the edges of the cut round.
 <!-- /guide-tips -->
 
+<!-- guide-page -->
+how: The node lifts all ground below Low to Low. It cuts all ground above High down to High. The ground between the two stays the same.
+effect low: A higher value fills more of the low ground and makes it flat. A value below the lowest ground changes nothing.
+effect high: A lower value cuts more of the tops and makes them flat. A value above the highest ground changes nothing. When High is lower than Low, the node swaps the two.
+effect smoothness: A higher value makes the edges of the cut round. The ground near Low rises and the ground near High becomes lower. 0 gives a sharp edge.
+port height: The ground to cut.
+port fx.mask: The node cuts and fills only where the mask is white.
+port height: The ground between Low and High.
+when: Use it to make flat tops, such as a table mountain. Use it to fill deep holes.
+not: Do not use it to fit all heights into a range. Remap keeps the shapes. Do not use it for steps on a slope.
+similar basic.remap: Moves all heights into a new range and keeps the shapes.
+similar surface.step_terraces: Cuts the slopes into many flat steps.
+look: The highest tops are flat at 900 m.
+try high: 400
+try low: 200
+try smoothness: 300
+<!-- /guide-page -->
+
 ## Invert
 
 <!-- example: basic.invert -->
@@ -428,6 +549,21 @@ Tips:
 - Use it to make a valley from a ridge, or a basin from a peak.
 - Around sets the height that does not change.
 <!-- /guide-tips -->
+
+<!-- guide-page -->
+how: The node mirrors each height at one level. Ground above the level goes below it, and ground below goes above it. The slopes stay equally steep.
+effect around: World height range uses the middle of the world heights as the mirror level. Pivot height uses the level that you set in Pivot.
+effect pivot: Only when Around is Pivot height. A higher value moves the whole result up. 100 m more lifts all of the ground by 200 m. The shape stays the same.
+port height: The ground to turn upside down.
+port fx.mask: Only the white areas turn upside down. Black areas keep their heights. A hard mask edge makes a step.
+port height: The ground upside down.
+when: Use it to make valleys from the ridges of Noise. Use it to make a basin from a mountain.
+not: Do not use it to swap the black and white areas of a mask. Use the Invert setting of the mask node.
+similar basic.remap: Also turns the ground upside down when Output Low is higher than Output High. It can also change the height range.
+similar compose.placement: A negative Z scale also turns the ground upside down.
+look: The sharp ridges are now sharp valleys.
+try pivot: 1000
+<!-- /guide-page -->
 
 ## Band Select
 
@@ -448,6 +584,29 @@ Tips:
 - Set Select By to Slope to select steep or flat ground.
 - Connect the mask to Mask Blend, or to the Area input of an erosion node.
 <!-- /guide-tips -->
+
+<!-- guide-page -->
+how: The node reads the height or the slope of each point. A point between the low and high limit becomes white. Other points become black, with a soft edge between them.
+effect by: Height selects the ground by metres. Slope selects it by steepness and uses the slope settings.
+effect low: Only when Select By is Height. A higher value removes the low ground from the selection.
+effect high: Only when Select By is Height. A higher value adds higher ground to the selection. When it is lower than Low, the node swaps the two.
+effect falloff: Only when Select By is Height. A higher value makes a wider soft edge outside the band. 0 gives a hard edge.
+effect low_slope: Only when Select By is Slope. A higher value removes the gentle ground from the selection.
+effect high_slope: Only when Select By is Slope. A lower value removes the steep ground from the selection. When it is above the steepest slope, it changes nothing.
+effect slope_falloff: Only when Select By is Slope. A higher value adds more gray ground around the band. 0 gives a hard edge.
+effect invert: On makes the band black and all other ground white.
+port height: The ground that the node measures.
+port mask: White where the ground is in the band.
+when: Use it to select a beach, a tree line or the peaks. Use Slope to select the flat ground for fields and towns.
+not: Do not use it for an area that you want to draw. Paint Mask does that. Do not use it for a slow change from black to white over the full height. Convert does that.
+similar datamaps.slope: Makes a soft mask that becomes brighter on steeper ground.
+similar basic.convert: Makes a gray mask from all heights.
+similar datamaps.feature_select: Selects valleys, bumps and other shapes.
+look: The ground between 300 m and 900 m is white.
+try by: slope
+try low: 100
+try falloff: 300
+<!-- /guide-page -->
 
 ## Convert
 
@@ -471,6 +630,28 @@ Tips:
 - Low and High set which heights become 0 and 1 in a mask.
 <!-- /guide-tips -->
 
+<!-- guide-page -->
+how: The node reads the first input that has a wire. The order is Height, Mask, Scalar, Color. It gives this data as each of the four output kinds.
+effect range: World height range uses the lowest and highest height of the world as black and white. Custom uses Low and High. A smaller range gives a mask with more contrast.
+effect low: Only when Height Range is Custom. This height becomes black. A higher value makes the mask darker, and all ground below it is black.
+effect high: Only when Height Range is Custom. This height becomes white. A lower value makes the mask brighter, and all ground above it is white.
+port height: A height to change into a mask, a number or a gray color.
+port mask: A mask to change into a height, a number or a gray color. The node uses it only when Height has no wire.
+port scalar: Numbers to change. 1 becomes 1 m in the Height output. In the Mask output, all values of 1 or more are white.
+port color: A color to change. The node uses only its brightness. It needs that the other three inputs have no wire.
+port height: The data as a height. White of a mask becomes the high end of the range. A height input stays the same.
+port mask: The data as a mask. Low ground is dark and high ground is bright.
+port scalar: The data as numbers. A height gives its metres, and a mask gives 0 to 1.
+port color: The data as a gray color.
+when: The graph adds it when you connect two kinds that do not fit. Add it yourself to make a soft mask from a height.
+not: Do not connect two inputs, because it uses only the first one. Do not use it to select a band of heights. Band Select does that.
+similar basic.band_select: Makes a mask of the heights between two limits.
+similar datamaps.slope: Makes a mask of the steep ground.
+look: The high ground is bright and the low ground is dark in the Mask output.
+try high: 600
+try low: 400
+<!-- /guide-page -->
+
 ## Blur
 
 <!-- example: basic.blur -->
@@ -492,6 +673,20 @@ Tips:
 - Use a large radius to keep only the large shapes.
 - A large radius makes the node slower.
 <!-- /guide-tips -->
+
+<!-- guide-page -->
+how: The node gives each point the average height of the ground around it. Near ground counts more than ground that is far away.
+effect radius: A larger radius removes larger shapes. The tops become lower and the slopes become gentler. A radius of 0 changes nothing. A large radius also takes more time.
+port height: The ground that you want to make smooth.
+port fx.mask: The ground becomes smooth only where the mask is white. Black areas keep their shape.
+port height: The smooth ground.
+when: Use it after Import, to remove noise and small steps. Use it to make a soft copy of the ground for a mix.
+not: Do not use it to remove only small bumps on flat ground. Deposit Smooth keeps the steep rock. Do not use it to change one size of detail only. Frequency Bands does that. Do not use it last on a finished mountain. It makes all tops lower.
+similar surface.deposit_smooth: Makes only the gentle ground smooth.
+similar basic.frequency_bands: Changes each size of detail alone.
+look: The ridges become round and the highest top becomes lower.
+try radius: 1000
+<!-- /guide-page -->
 
 ## Frequency Bands
 
@@ -556,6 +751,32 @@ Tips:
 - Decrease the middle bands to make the terrain smoother.
 - Connect a mask to apply the change in one area only.
 <!-- /guide-tips -->
+
+<!-- guide-page -->
+how: The node sorts the shapes of the ground by size, from small bumps to large hills. Each band holds one group of sizes. The node makes each band weaker or stronger, and then adds all bands together again.
+effect base_scale: Moves all bands to other sizes. A low value changes only small bumps. A high value changes larger hills. You see no change when all weights are 1.
+effect bands: Sets how many groups you can change. Shapes larger than the last band stay as they are. A higher value only gives you more weights: the new weights start at 1.
+effect band_1: The smallest bumps. 0 removes them, and the ground looks smooth. 3 makes the ground rough and the slopes much steeper.
+effect band_2: Only when Bands is 2 or more. Small bumps. 0 makes them weaker, 3 makes them strong and steep.
+effect band_3: Only when Bands is 3 or more. Small hills. 0 makes them weaker, 3 makes them higher and steeper.
+effect band_4: Only when Bands is 4 or more. Hills of middle size. 0 makes the ground more even, 3 makes higher hills and deeper valleys.
+effect band_5: Only when Bands is 5 or more. Larger hills. 0 makes the ground flatter, 3 makes much higher hills and deeper valleys.
+effect band_6: Only when Bands is 6 or more. The large hills. 0 takes them away but the small bumps stay. 3 makes the difference between high and low ground much larger.
+effect band_7: Only when Bands is 7 or more. Very large shapes. It moves wide areas up or down. The slopes almost do not change.
+effect band_8: Only when Bands is 8. The largest shapes. On a small map you see almost no change.
+port height: The ground that you want to change.
+port mask: Shows the change only where the mask is white. In the black areas the ground stays as it is.
+port height: The ground with the changed bands.
+port removed: The difference in metres: the input minus the result. Values are negative where the node made the ground higher.
+when: Use it to make small bumps weaker and keep the hills. Use it to make large hills higher and keep the detail.
+not: Do not use it only to make all of the ground smooth. Blur is simpler. Do not use it to add detail to smooth ground: a weight cannot make a shape that is not there.
+similar basic.blur: Makes all small shapes weaker with one setting.
+similar surface.fine_detail: Adds new small detail.
+similar compose.detail_transfer: Takes the small detail from another terrain.
+look: The small bumps change, but the large hills stay at the same place.
+try band_1: 3
+try band_5: 3
+<!-- /guide-page -->
 
 ## Mask Morphology
 
@@ -631,6 +852,22 @@ Tips:
 - Use Open to remove small spots, and Close to fill small holes.
 - Increase Feather to make the edge soft.
 <!-- /guide-tips -->
+
+<!-- guide-page -->
+how: The node first makes the mask only black and white. Then it moves the edge of the white areas out or in. Open and Close do both, one after the other.
+effect operation: Grow makes the white areas larger, and Shrink makes them smaller. Open removes small white parts. Close fills small holes and gaps. Top-hat (bright) shows only the parts that Open removes. Top-hat (dark) shows only the gaps that Close fills.
+effect radius: A higher value moves the edge more. Open then removes larger parts, and Close fills larger holes. At 0 the edge does not move.
+effect threshold: A higher value counts less of the gray edge as white, so the areas are smaller. At 0 the full map counts as white.
+effect feather: A higher value makes the edge softer. With Grow the soft edge is outside the white area. With Shrink it stays inside the first mask. 0 gives a hard edge.
+port mask: The mask to change.
+port mask: The changed mask.
+when: Use Grow to make a wide bank from a river mask. Use Open to remove small spots, and Close to fill holes.
+not: Do not use it on a mask with useful gray values, because it makes them black or white. Do not use it to remove areas by their size in km². Mask Regions does that.
+similar basic.mask_regions: Removes full areas by their size and does not move the edges.
+look: The thin white parts are gone. The large white areas stay.
+try operation: close
+try radius: 600
+<!-- /guide-page -->
 
 ## Mask Regions
 
@@ -708,6 +945,24 @@ Tips:
 - The node finds the areas on the whole world, so a change can take more time.
 <!-- /guide-tips -->
 
+<!-- guide-page -->
+how: The node finds each white area that has no contact with the other areas. It measures the size of each area. Then it keeps, removes or draws the areas.
+effect mode: Remove small areas makes the small areas black. Keep largest areas keeps only the largest ones. Skeleton draws a thin line in the middle of each area. Centre distance makes a soft slope from a dark edge to a white middle line.
+effect threshold: A higher value counts less of the gray edge as part of an area. The kept areas become slightly smaller.
+effect min_area: Only when Mode is Remove small areas. A higher value removes larger areas. 0 removes nothing.
+effect keep_count: Only when Mode is Keep largest areas. A higher value keeps more areas. When the number is higher than the number of areas, all areas stay.
+effect sim_res: The size of the grid that finds the areas. With Skeleton, a higher value gives a thinner line with more small branches. A low value gives a thick, simple line. The other modes change only a little. 0 uses the setting of the build.
+port mask: The mask with the areas.
+port mask: The areas that stay, or the lines that the node draws.
+when: Use it to keep only the main island. Use it to remove small spots from a lake mask. Use Skeleton to find the middle line of a valley mask.
+not: Do not use it to make the edges round or wider. Mask Morphology does that.
+similar basic.mask_morphology: Moves the edges and removes thin parts.
+similar datamaps.drainage_metrics: Finds where water collects. Use it for streams.
+look: Only one white area is left.
+try mode: centre_distance
+try keep_count: 3
+<!-- /guide-page -->
+
 ## Switch
 
 <!-- example: basic.switch -->
@@ -730,6 +985,22 @@ Tips:
 - Only the selected input runs, so the other versions take no time.
 <!-- /guide-tips -->
 
+<!-- guide-page -->
+how: The node lets one input through and stops the others. It does not change the height. Only the selected input is calculated, so the others take no time.
+effect index: 1 shows A and 2 shows B. 3 shows the first wire of More, 4 the second, and so on. Above the last wire, you see the last wire and a notice. An index for A or B without a wire stops the node with an error.
+port a: The first ground. This input needs a wire.
+port b: The second ground.
+port more: More grounds, in the order of their wires. This input takes many wires.
+port height: The selected ground.
+when: Use it to compare two or more versions of a terrain with one click. Put it before the color nodes, so that the colors also change.
+not: Do not use it to mix two grounds. Mask Blend and Layer Stack do that. It takes only heights, not colors or masks.
+similar basic.mask_blend: Shows two grounds at the same time, each in its own area.
+similar compose.layer_stack: Puts all grounds together.
+look: You see one of the grounds, with no change.
+try index: 2
+try index: 13
+<!-- /guide-page -->
+
 ## Wire Point
 
 <!-- example: basic.wire_point -->
@@ -748,6 +1019,16 @@ Tips:
 - Use it to move a long wire around other nodes.
 - It does not change the data and it takes no time.
 <!-- /guide-tips -->
+
+<!-- guide-page -->
+how: The node passes the height on without a change. It is only a dot that holds a wire at one place. It has no settings.
+port height: The wire that you want to lead around other nodes.
+port height: The same height.
+when: Use it to lead a long wire around other nodes. Use it as one clear point from which many wires start.
+not: Do not use it when a wire must go across all of the graph. Send and Receive do that without a wire. It does not change the terrain.
+similar basic.send: Sends the height to another place in the graph without a wire.
+look: The picture is the same before and after this node.
+<!-- /guide-page -->
 
 ## Send and Receive
 
@@ -782,6 +1063,30 @@ Tips:
 - Give the Send node and its Receive nodes the same Channel.
 - A link that makes a loop is refused.
 <!-- /guide-tips -->
+
+<!-- guide-page: basic.send -->
+how: The node gives its height a name. Each Receive node with the same name gives out this height. No wire crosses the graph.
+effect channel: The name of the link. When you change it here, change it in each Receive node also. If not, Receive has no height and the nodes after it stop. Capital letters count: Ground is not the same as ground.
+port height: The ground that you want to send.
+port height: The same height, for a node that is near.
+when: Use it when one ground feeds many parts of a large graph. Use one clear name for each ground.
+not: Do not use it for a near node. A wire is easier to follow. Do not use one name for two Send nodes: Receive uses only the first one that you added.
+similar basic.receive: The other end of the link. Send needs it.
+similar basic.wire_point: Keeps a visible wire, but moves it around other nodes.
+look: The picture is the same before and after this node. The Receive node shows it also.
+<!-- /guide-page -->
+
+<!-- guide-page: basic.receive -->
+how: The node looks for the Send node with the same name. Then it gives out the height of that node, as if a wire joined them.
+effect channel: The name of the Send node to read. With another name you get the ground of another Send node. When no Send node has this name, there is no height and the nodes after it stop. Capital letters count.
+port height: Hidden, because the ground comes from the Send node with the same Channel.
+port height: The height of that Send node.
+when: Use it at the start of a part of a large graph. You can use many Receive nodes for one Send node.
+not: Do not use it without a Send node. Do not use it to go back to an earlier node: the app does not let you make a loop.
+similar basic.send: The other end of the link. Receive needs it.
+similar basic.wire_point: Keeps a visible wire.
+look: You see the same ground as at the Send node.
+<!-- /guide-page -->
 
 ## Output
 
@@ -973,4 +1278,43 @@ Tips:
 - Set Write to the kind of data, for example Height or Color.
 - Double-click an Output to see what the build writes.
 <!-- /guide-tips -->
+
+<!-- guide-page -->
+how: Output marks a result for the build. It does not change the graph. Build writes a file, or a set of files, for each Output. The size of the picture comes from the build.
+effect port: Selects the input that goes into the file. One Output writes one kind of data, so use two Outputs for a height and a color. Without a wire on that input, the file is empty.
+effect name: Gives the file its name. With no name, the file is called terrain. Two Outputs with the same name write to the same file, and only one result stays.
+effect format: Changes the type of the file. PNG is good for pictures. OpenEXR keeps exact values and needs a float Depth. OBJ, PLY mesh and GLB make a 3D surface. GLB also needs Layout Adaptive mesh. WebP is only for masks and colors. CSV and PLY points are only for points.
+effect depth: How many gray steps the file can hold. A height in 8-bit has visible steps. 16-bit is smooth. A 32-bit TIFF or OpenEXR holds the real metres. Use 8-bit for colors.
+effect layout: Single file writes one file. Tiles cuts the picture into squares. Splat RGBA writes the Layers masks. Normal map writes the direction of the slopes. Adaptive mesh and USD scene write a 3D surface. Tempestarium writes a height file and settings for that program.
+effect tile_size: Only when Layout is Tiles. A smaller value gives more files. A tile as large as the picture gives one file.
+effect shared_edge: Only when Layout is Tiles. On repeats the edge of each tile in the next tile, so a game engine shows no gaps. Use it with a size such as 129 or 1025.
+effect y_up: Only when Layout is Tiles. On starts the row numbers in the south. The pictures stay the same, and only their names change.
+effect naming: Changes the pattern of the file name. Write {name} for the name. Tiles need {x} and {y}, or {row} and {col}. Without them the build stops when there is more than one tile.
+effect normalization: Only when Write is Height. World height range gives the same gray for the same height in all builds. Measured range uses all grays from black to white, so small heights show better.
+effect skirt: Only when Format is OBJ mesh or PLY mesh. On adds walls at the edge, so that the mesh looks solid. It does nothing when Mask has a wire.
+effect splat_preset: Only when Layout is Splat RGBA. Unity and Godot put four masks into one picture, and only the file name differs. Unreal writes one gray picture for each mask.
+effect normal_convention: Only when Layout is Normal map. DirectX turns the green part around. With the wrong choice, bumps look like holes. Use DirectX for Unreal and OpenGL for Blender, Unity and Godot.
+effect normal_strength: Only when Layout is Normal map. A higher value makes the slopes look steeper. With 0 the map is flat.
+effect mesh_error: Only when Layout is Adaptive mesh or USD scene. A higher value gives far fewer triangles and a smaller file, but small shapes go away.
+effect mesh_triangles: Only when Layout is Adaptive mesh or USD scene. The mesh stops at this number of triangles. A low value makes the ground coarse.
+effect usd_up_axis: Only when Layout is USD scene. Selects the axis that points up. With the wrong choice, the terrain lies on its side in the other program.
+port height: The height to write. The mesh and Normal map layouts also use it.
+port mask: The mask to write. With OBJ or PLY mesh, only the ground in the white area goes into the file.
+port color: The color to write. With Adaptive mesh and USD scene, it is the picture on the surface.
+port points: Plants or rocks to write. Set Format to CSV points or PLY points.
+port layers: The masks for a splat map, one for each material. Only Splat RGBA uses them. This input takes many wires.
+port curves: Roads and rivers as lines. Only USD scene uses them. This input takes many wires.
+port height: The same height as the input.
+port mask: The same mask as the input.
+port color: The same color as the input.
+port points: The same points as the input.
+when: Use one for each file that you want. Put it at the end of the graph.
+not: Do not use it to look at a result. The view shows every node without it. Do not use it for the picture of Camera View, because its button Render writes that.
+similar render.camera_view: Writes a picture from the side with its button Render.
+look: The height does not change here. After a build, you find the file in the build folder.
+try format: tiff
+try depth: u8
+try layout: tiles
+with layout: tile_size 64
+<!-- /guide-page -->
 

@@ -105,6 +105,45 @@ Tips:
 - Tilt and Fold amount bend the layers.
 <!-- /guide-tips -->
 
+<!-- guide-page -->
+how: The node puts layers of hard and soft rock through the ground. Where a hard layer comes out, it makes a steep step. Between the steps the ground becomes almost flat. Then the node puts the average height back.
+effect thickness: A higher value makes few, high steps. A lower value makes many small steps. Layers thinner than a few pixels show almost nothing.
+effect variation: With 0 all layers have the same thickness. A higher value mixes thin and thick layers, so the steps are not regular.
+effect hard_ratio: A higher value makes more steep steps and flatter ground between them. With 0 there are only soft waves on the slope.
+effect riser: A higher value makes steeper steps and flatter benches. 0 removes the steps fully.
+effect tilt: 0 keeps the steps level around a hill. A high value makes long, almost parallel steps that also cross flat ground.
+effect dip_direction: Only when Tilt is more than 0. Turns the direction in which the layers go down.
+effect fold_amount: A higher value bends the layers up and down, so a step climbs and falls along a slope. 0 keeps them straight.
+effect fold_scale: Only when Fold amount is more than 0. A low value gives many small bends. A high value gives a few wide ones.
+effect distortion: A higher value makes the step edges uneven and rough. With 0 the edges are clean.
+effect seed: Gives other layers. The steps come at other heights.
+effect per_block: On breaks the ground into blocks with straight edges. The steps do not meet at the edges, as at a fault.
+effect block_size: Only when Per block is on. A lower value makes more and smaller blocks.
+effect block_offset: Only when Per block is on. A higher value moves the layers of each block farther up or down. The steps then meet less well at the edges.
+effect block_tilt: Only when Per block is on. A higher value gives each block its own direction of steps.
+effect strength: 0 leaves the ground as it is. 0.3 gives weak steps. Above 1 the steps are higher than normal.
+effect keep_scale: With thin layers you see almost no change. With thick layers a low value makes the steps lower and keeps the ground nearer to its old height.
+effect slope_range: Only ground with a slope in this range changes. 20 to 90 keeps gentle ground as it is.
+effect slope_feather: Only when Slope range is not 0 to 90. A higher value lets the change fade out far outside the range. 0 gives a hard edge.
+effect altitude_range: Only ground with a height in this range changes. The other heights keep their shape.
+effect altitude_feather: Only when Altitude range does not contain all heights. A higher value lets the change also show far outside the range. 0 gives a hard edge.
+port height: The ground that gets the layers. On flat ground you see little.
+port mask: The steps show only where the mask is white.
+port height: The ground with steps.
+port layer_id: The number of the layer at each place. Use it to give each layer its own color.
+port riser: White on the steep steps of the hard layers. The Mask input does not cut this output.
+port hardness: Bright on hard layers and dark on soft layers. Connect it to Hardness of an erosion node. The Mask input does not cut this output.
+when: Use it for canyons, table mountains and cliffs with benches. Put it before Hydraulic Erosion, and use its Hardness there.
+not: Do not use it for regular steps, such as rice fields. Step Terraces does that. Do not use it last, after erosion, when you want soft slopes.
+similar surface.step_terraces: Makes equal steps. It has no hard and soft layers.
+similar surface.surface_style: Makes layers, joints and soft material in one node.
+similar compose.cliff_boost: Makes slopes steeper, but adds no layers.
+look: Steps run around the hills, with flat benches between them.
+try thickness: 150
+try tilt: 15
+try per_block: true
+<!-- /guide-page -->
+
 ## Rock Joints
 
 <!-- example: surface.rock_joints -->
@@ -145,6 +184,39 @@ Tips:
 - Use the Cracks mask to color the cracks.
 <!-- /guide-tips -->
 
+<!-- guide-page -->
+how: The node draws two or three directions of cracks on the ground. The cracks cut the rock into blocks. Then each block moves a little up or down and tilts. The average height stays the same.
+effect sets: 2 gives blocks with four sides. 3 adds a third direction of cracks, so the blocks are smaller and more pointed.
+effect direction: Turns the full pattern of cracks.
+effect set_angle: 90 gives almost square blocks. A low value gives long, narrow, slanted blocks.
+effect spacing: A higher value makes larger blocks and fewer cracks. A low value makes a fine, rough surface.
+effect stretch: A higher value makes long, straight cracks and larger height differences. 1 makes small blocks with short sides.
+effect jitter: 0 gives a regular pattern. A higher value makes the blocks less equal.
+effect crack_width: Only when Crack depth is more than 0. A higher value makes wide, soft cracks. When they are too wide, they run together. With 0 there are no cracks, only blocks.
+effect crack_depth: Only when Crack width is more than 0. A higher value makes deep, dark cracks and a much rougher surface. 0 removes the cracks.
+effect block_offset: A higher value makes large steps between the blocks. With 0 the blocks have the same level, but can still tilt.
+effect block_tilt: A higher value turns the blocks to all sides, so the ground looks broken. With 0 they follow the slope.
+effect seed: Gives another pattern of cracks. A higher value is not better.
+effect strength: 0 leaves the ground as it is. 0.3 gives weak cracks. Above 1 the cracks are deeper and the steps are higher than normal.
+effect keep_scale: With small blocks you see almost no change. With large, uneven blocks a low value makes their height differences smaller.
+effect slope_range: Only ground with a slope in this range changes. 20 to 90 keeps gentle ground as it is.
+effect slope_feather: Only when Slope range is not 0 to 90. A higher value lets the change fade out far outside the range. 0 gives a hard edge.
+effect altitude_range: Only ground with a height in this range changes. The other heights keep their shape.
+effect altitude_feather: Only when Altitude range does not contain all heights. A higher value lets the change also show far outside the range. 0 gives a hard edge.
+port height: The ground that gets the cracks.
+port mask: The cracks and blocks show only where the mask is white.
+port height: The ground with blocks and cracks.
+port cracks: White on the cracks. Use it to color them dark. The Mask input does not cut this output.
+port block_id: One gray value for each block. Use it to give the blocks different colors.
+when: Use it for bare rock, cliffs and rock floors that you see from near. Use a slope mask, so that only steep rock breaks.
+not: Do not use it on soft hills, sand or grass. Do not use it when a pixel is larger than the blocks. You then see nothing or only noise.
+similar surface.rock_layers: Cuts along level layers, not along standing cracks.
+similar surface.surface_style: Has ready styles with joints.
+look: Go closer. Lines cut the rock into blocks of different heights.
+try block_tilt: 10
+try sets: 3
+<!-- /guide-page -->
+
 ## Fine Detail
 
 <!-- example: surface.fine_detail -->
@@ -173,6 +245,33 @@ Tips:
 - Increase Slope scale to put more detail on steep ground.
 - The average height is kept.
 <!-- /guide-tips -->
+
+<!-- guide-page -->
+how: The node adds small waves to the ground. It starts with the size in Scale and adds smaller ones down to the size of a pixel. Steep ground can get more of them. The average height stays the same.
+effect kind: Smooth gives round, weak bumps. Ridged gives small sharp crests, and the ground looks rougher.
+effect scale: A higher value makes wider bumps. A low value makes the ground rough and grainy. When Scale is smaller than two pixels, you see no detail.
+effect amplitude: A higher value makes higher bumps. They reach only about half of this value above and below the ground, and less on flat ground.
+effect roughness: A higher value makes the small bumps stronger and the large ones weaker. With a low value you see mostly bumps of one size.
+effect slope_scale: 0 puts the same detail on all ground. With 1 flat ground stays almost smooth, and only slopes get detail.
+effect seed: Gives other bumps of the same kind. A higher value is not better.
+effect strength: 0 leaves the ground as it is. 0.3 gives weak bumps. Above 1 the bumps are higher than normal.
+effect keep_scale: You see almost no change, because the bumps are small.
+effect slope_range: Only ground with a slope in this range changes. 20 to 90 keeps gentle ground as it is.
+effect slope_feather: Only when Slope range is not 0 to 90. A higher value lets the change fade out far outside the range. 0 gives a hard edge.
+effect altitude_range: Only ground with a height in this range changes. The other heights keep their shape.
+effect altitude_feather: Only when Altitude range does not contain all heights. A higher value lets the change also show far outside the range. 0 gives a hard edge.
+port height: The ground that gets the detail.
+port mask: Detail comes only where the mask is white.
+port height: The ground with small bumps.
+when: Use it as one of the last height nodes, for ground that you see from near. Use a high build resolution, so that the small bumps show.
+not: Do not use it to make hills. Noise does that. Do not put it before the erosion nodes. Put it after them.
+similar basic.noise: Makes the large hills, and can also be a detail layer.
+similar surface.surface_style: Adds a full rock surface, not only bumps.
+look: Go closer. The ground has small bumps. From far away you see almost no change.
+try scale: 200
+try amplitude: 12
+try slope_scale: 0
+<!-- /guide-page -->
 
 ## Deposit Smooth
 
@@ -203,6 +302,28 @@ Tips:
 - The volume stays the same.
 <!-- /guide-tips -->
 
+<!-- guide-page -->
+how: The node lets material move from bumps into hollows, as loose earth does. It does this only on gentle ground. Steep ground keeps its shape. No material is lost.
+effect radius: A higher value removes larger bumps and fills larger hollows. A very high value also makes steep ground lower and more gentle.
+effect slope_limit: A higher value also makes steeper ground smooth. A low value keeps more of the ground rough.
+effect strength: 0 leaves the ground as it is. 0.3 gives a weak effect. Above 1 it goes too far and makes new, reversed bumps.
+effect keep_scale: You see little change. A low value moves less material and keeps the large hills nearer to their old height.
+effect slope_range: Only ground with a slope in this range changes. The node reads the slope of each small bump, so the edge of the area is uneven.
+effect slope_feather: Only when Slope range is not 0 to 90. A higher value lets the change fade out far outside the range. 0 gives a hard edge.
+effect altitude_range: Only ground with a height in this range changes. The other heights keep their shape.
+effect altitude_feather: Only when Altitude range does not contain all heights. A higher value lets the change also show far outside the range. 0 gives a hard edge.
+port height: The ground that you want to make smooth.
+port mask: The ground becomes smooth only where the mask is white.
+port height: The ground with smooth, gentle parts and rough, steep parts.
+when: Use it after rock nodes or erosion, to get smooth valley floors. Use it where soil or sand must lie.
+not: Do not use it to make all ground soft. Blur does that. Do not use a very large radius when the high rock must stay.
+similar basic.blur: Makes all ground smooth, also the cliffs.
+similar erosion.debris_settle: Lets loose material roll down and stop at the foot of a slope.
+look: The gentle ground is clean. The steep rock still has its detail.
+try radius: 300
+try slope_limit: 50
+<!-- /guide-page -->
+
 ## Step Terraces
 
 <!-- example: surface.step_terraces -->
@@ -231,6 +352,32 @@ Tips:
 - Step height sets the height of each step.
 - Connect a mask to make terraces in one area only.
 <!-- /guide-tips -->
+
+<!-- guide-page -->
+how: The node divides the height into equal steps. It makes the ground flat at each step and steep between two steps. A noise moves the edges a little, so that they look natural. The average height stays the same.
+effect step: A higher value makes few, high steps with broad flat parts. A low value makes many small ones. Steps closer than a few pixels disappear.
+effect sharpness: 0 leaves the slope as it is. A higher value makes flatter steps with steeper sides. Above 0.7 the change is small.
+effect offset: Moves all steps up or down, so the edges lie at other places. A move of one full Step height gives the same result as 0.
+effect level_noise: With 0 the edges follow one height exactly. A higher value makes them go up and down along the slope.
+effect noise_scale: Only when Level noise is more than 0. A low value makes short, rough waves in the edges. A high value makes long, calm bends.
+effect seed: Only when Level noise is more than 0. Gives other bends in the edges. A higher value is not better.
+effect strength: 0 leaves the ground as it is. 0.3 gives weak steps. Above 1 the flat parts start to slope the wrong way.
+effect keep_scale: With small steps you see almost no change. With high steps a low value keeps the ground nearer to its old height.
+effect slope_range: Only ground with a slope in this range changes. 20 to 90 keeps gentle ground as it is.
+effect slope_feather: Only when Slope range is not 0 to 90. A higher value lets the change fade out far outside the range. 0 gives a hard edge.
+effect altitude_range: Only ground with a height in this range changes. The other heights keep their shape.
+effect altitude_feather: Only when Altitude range does not contain all heights. A higher value lets the change also show far outside the range. 0 gives a hard edge.
+port height: The ground that gets the steps.
+port mask: Steps come only where the mask is white.
+port height: The ground with flat steps.
+when: Use it for rice fields, open mines and stepped hills. Use a mask to put the steps on one slope only.
+not: Do not use it for natural rock with hard and soft layers. Rock Layers does that. Do not use it for one flat place. Flatten Area does that.
+similar surface.rock_layers: Makes uneven steps with tilt and folds.
+similar path.flatten_area: Makes one area flat, inside a line.
+look: The slopes are now stairs with flat steps.
+try step: 200
+try level_noise: 40
+<!-- /guide-page -->
 
 ## Surface Style
 
@@ -268,6 +415,32 @@ Tips:
 - Set Style to the rock that you want.
 - Use Expand to see the nodes that it stands for.
 <!-- /guide-tips -->
+
+<!-- guide-page -->
+how: The node runs a short chain of surface nodes with ready values. Style decides which nodes it uses, such as Rock Layers, Rock Joints and Deposit Smooth. The Expand button puts these nodes in the graph.
+effect style: Changes the kind of rock. Layered rock gives steps. Jointed rock gives blocks and cracks. Weathered gives small, worn blocks. Sediment-soft gives low, soft steps. Alpine gives large, tilted blocks and is the roughest. Desert rock gives steps with cracks.
+effect scale: A higher value makes larger layers and blocks, and a stronger change. A low value makes many small ones.
+effect age: A higher value makes softer steps and blocks in Layered rock, Weathered and Sediment-soft. In Desert rock the cracks disappear, but the high steps stay. It changes nothing in Jointed rock, and almost nothing in Alpine.
+effect seed: Gives other layers and cracks. A higher value is not better.
+effect strength: 0 leaves the ground as it is. 0.3 gives a weak rock surface. Above 1 the steps and blocks are stronger than normal.
+effect keep_scale: You see little change. A low value keeps the ground nearer to its old height, so the steps are a little lower.
+effect slope_range: Only ground with a slope in this range changes. 20 to 90 keeps gentle ground as it is.
+effect slope_feather: Only when Slope range is not 0 to 90. A higher value lets the change fade out far outside the range. 0 gives a hard edge.
+effect altitude_range: Only ground with a height in this range changes. The other heights keep their shape.
+effect altitude_feather: Only when Altitude range does not contain all heights. A higher value lets the change also show far outside the range. 0 gives a hard edge.
+port height: The ground that gets the rock surface.
+port mask: The rock surface shows only where the mask is white.
+port height: The ground with the rock surface.
+when: Use it when you want rock quickly and do not want to set many values. Put it after the large shapes and before Hydraulic Erosion.
+not: Do not use it when you need the Hardness, Riser or Cracks mask. Use Rock Layers or Rock Joints for that. Do not put it after Rock Layers. The two sets of steps then mix.
+similar surface.rock_layers: Only the layers, with more settings.
+similar surface.rock_joints: Only the blocks and cracks, with more settings.
+similar surface.step_terraces: Only regular steps.
+look: The full ground has a rock surface: steps, blocks or cracks.
+try style: alpine
+try scale: 80
+try age: 1
+<!-- /guide-page -->
 
 ## Speeds
 

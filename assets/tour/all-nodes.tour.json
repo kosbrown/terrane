@@ -1,0 +1,175 @@
+{
+  "version": 1,
+  "project": "all-nodes.terrane",
+  "chapters": [
+    {
+      "title": "Make the first shape",
+      "nodes": [
+        "basic.noise",
+        "landform.landform",
+        "paint.sketch_height",
+        "landform.plane",
+        "form3d.sphere_noise",
+        "import.import",
+        "basic.constant",
+        "form3d.pattern"
+      ]
+    },
+    {
+      "title": "Combine heights",
+      "nodes": [
+        "basic.frequency_bands",
+        "compose.layer_stack",
+        "form3d.terrain_resynthesis",
+        "form3d.variant",
+        "compose.detail_transfer",
+        "basic.wire_point",
+        "basic.send",
+        "basic.receive"
+      ]
+    },
+    {
+      "title": "Change heights",
+      "nodes": [
+        "basic.blur",
+        "basic.invert",
+        "basic.remap",
+        "basic.convert",
+        "basic.mask_blend",
+        "compose.gradient_blend",
+        "basic.field_math",
+        "basic.clamp",
+        "compose.cliff_boost",
+        "compose.placement",
+        "compose.point_stamp",
+        "compose.seamless_tile"
+      ]
+    },
+    {
+      "title": "Select areas with masks",
+      "nodes": [
+        "basic.band_select",
+        "basic.mask_morphology",
+        "basic.mask_regions",
+        "datamaps.slope",
+        "datamaps.curvature",
+        "datamaps.feature_select",
+        "paint.paint_mask"
+      ]
+    },
+    {
+      "title": "Draw paths and areas",
+      "nodes": [
+        "path.path",
+        "path.contour_surface",
+        "path.path_resample",
+        "path.path_roughen",
+        "path.profile_sweep",
+        "path.path_offset",
+        "path.distance_field",
+        "path.flatten_area",
+        "path.region_mask"
+      ]
+    },
+    {
+      "title": "Add rock and small shapes",
+      "nodes": [
+        "surface.rock_layers",
+        "surface.rock_joints",
+        "rock.rock_masses",
+        "form3d.volume_displace",
+        "rock.gully_carve",
+        "rock.branching_gullies",
+        "surface.deposit_smooth",
+        "surface.fine_detail",
+        "surface.step_terraces",
+        "surface.surface_style"
+      ]
+    },
+    {
+      "title": "Erosion",
+      "nodes": [
+        "erosion.thermal_erosion",
+        "erosion.hydraulic_erosion",
+        "erosion.cut_deepen",
+        "erosion.talus_apron",
+        "erosion.debris_settle",
+        "erosion.rill_lines",
+        "datamaps.soil_cover"
+      ]
+    },
+    {
+      "title": "Sea, lakes and rivers",
+      "nodes": [
+        "datamaps.coastal_fetch",
+        "water.coastline_shaper",
+        "water.river_channel",
+        "water.water_bodies",
+        "datamaps.drainage_metrics"
+      ]
+    },
+    {
+      "title": "Climate, snow, ice and wind",
+      "nodes": [
+        "climate.climate",
+        "climate.weather_state",
+        "water.water_flow",
+        "aeolian.snow_cover",
+        "ice.pack_ice",
+        "ice.ice_carve",
+        "ice.ice_flow",
+        "aeolian.wind_sand"
+      ]
+    },
+    {
+      "title": "Plants, rocks and roads",
+      "nodes": [
+        "life.mask_collector",
+        "life.mask_split",
+        "life.plant_cover",
+        "life.habitat_layers",
+        "route.road_network",
+        "route.route_grade",
+        "life.rock_scatter",
+        "life.fragment_scatter"
+      ]
+    },
+    {
+      "title": "Measure the terrain",
+      "nodes": [
+        "datamaps.occlusion",
+        "datamaps.sun_exposure",
+        "datamaps.sun_shadow",
+        "datamaps.terrain_metrics",
+        "datamaps.landform_classes",
+        "datamaps.map_clusters",
+        "datamaps.direction_hue"
+      ]
+    },
+    {
+      "title": "Color",
+      "nodes": [
+        "color.palette_map",
+        "weather.mineral_staining",
+        "weather.pigment_transport",
+        "color.lookup_map",
+        "color.photo_gradient",
+        "color.color_layers",
+        "color.water_tint"
+      ]
+    },
+    {
+      "title": "Maps, light and files",
+      "nodes": [
+        "carto.map_sheet",
+        "carto.value_lines",
+        "render.relief_shade",
+        "render.light_bake",
+        "render.camera_view",
+        "basic.switch",
+        "basic.output"
+      ]
+    }
+  ],
+  "closer": {}
+}

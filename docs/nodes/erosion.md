@@ -347,6 +347,58 @@ Tips:
 - More Iterations give deeper valleys, but the node takes more time.
 <!-- /guide-tips -->
 
+<!-- guide-page -->
+how: The node finds the way that water takes down the ground. More water and a steeper slope cut deeper. The water carries the material and drops it where it becomes slow. Each step starts from the new ground.
+effect iterations: More steps cut deeper valleys and fill more hollows. More steps take more time.
+effect erosion: A higher value cuts deeper in each step. 3 at 24 steps gives almost the same depth as 80 steps at 1.
+effect deposition: A higher value leaves more material on the map, so the valleys are less deep. 0 takes almost all material away, and the hollows stay open.
+effect talus: A lower value lets the valley sides slide, so the slopes become gentler and smoother. A higher value keeps steep valley sides.
+effect channel_area: Only when the view or the build is finer than Simulation resolution. A lower value starts the channels nearer to the tops. The change is small.
+effect incision: Only when the view or the build is finer than Simulation resolution. A higher value cuts the ground deeper and makes it smoother. 0 adds no fine cuts.
+effect droplets: Only when the view or the build is finer than Simulation resolution. A higher value adds more small water lines. 0 adds none.
+effect droplet_flow: Only when Droplets is more than 0, and the view or the build is finer than Simulation resolution. Independent makes many small lines. Discharge and momentum joins them into wider rivers and takes much more time.
+effect river_rounds: Only when Droplet flow is Discharge and momentum. More rounds make the joined rivers clearer. More rounds also take more time.
+effect routing: Random per iteration makes the rivers less straight. The valleys are a little less deep. The main rivers stay.
+effect preserve_volume: On makes the filled material equal to the cut material, so the low ground becomes higher. On an island most material goes into the sea. On then makes very high peaks.
+effect creep: A higher value makes the hills rounder and the slopes gentler. The small shapes disappear. 0 is off.
+effect critical_slope: Only when Creep is more than 0. A lower value moves the soil faster on steep ground, so the slopes become gentler. A higher value keeps more of the steep shapes.
+effect bedrock_mode: None lets the water cut to any depth. Input uses the Bedrock input as the lowest level. From elevation and slope lets the water cut only the soil, so the cliffs stay.
+effect soil_depth: Only when Bedrock is From elevation and slope. A higher value lets the water cut deeper before it stops.
+effect soil_rise: Only when Bedrock is From elevation and slope. A higher value gives more soil on high ground, so the high valleys become deeper.
+effect cliff_angle: Only when Bedrock is From elevation and slope. A lower value protects more of the slopes. A higher value lets the water cut steeper ground too.
+effect uplift_rate: Only when Uplift has a wire. A higher value lifts the land more where the mask is white. The land can become much higher than the first ground.
+effect duration: Only when Uplift has a wire. A longer time lifts the land more. 3 times the time gives the same result as 3 times the rate.
+effect mask_depth: A lower value makes the Wear, Deposit and Soil flow masks whiter. It does not change the ground.
+effect seed: Gives other small valleys. The main rivers stay almost the same.
+effect sim_res: A lower value is faster and cuts deeper, wider valleys. A higher value is slower and makes narrower valleys. Set it before the other settings, because it changes the depth. 0 uses the setting of the build.
+port height: The ground before the rain.
+port hardness: White ground is hard rock. The water cuts it much more slowly. Black ground is normal rock.
+port rain: White ground gets full rain and black ground gets none. Water from other places can still cut the black ground. Climate can give this mask.
+port area: The water cuts only where the mask is white. Slopes steeper than the Talus angle can still slide in the black area.
+port loose: The depth of loose material, in metres. Water cuts it faster than rock, so the valleys become deeper.
+port bedrock: The level that the water cannot cut. It works only when Bedrock is Input.
+port outlets: White points let water and material leave the map. The water does not cut the white points. Use it for a hollow, so that less material stays in it.
+port uplift: White ground rises during the erosion. The rise is Uplift rate multiplied by Duration, and the default is 1,000 m.
+port masks: A mask set from an earlier node. The node adds its own masks to it.
+port height: The ground with valleys and filled hollows.
+port flow: White where much water flows. Use it for the colors and the plants.
+port flow_dir: The direction of the water at each point.
+port wear: White where the water cut the ground.
+port deposit: White where the material came down.
+port sediment: White where the water carries much material. It is not a map of the filled hollows. Deposit gives that map.
+port soil_flow: White where the loose ground slid down the slopes.
+port masks: The mask set with Wear, Deposit and Flow.
+when: Use it after the large shapes and before the small rock detail. Use it for all ground with valleys and rivers. Use its Flow output for the colors and the plants.
+not: Do not use it for dry sand dunes. Do not use it to cut one river in an exact place, because River Channel does that. Do not use Preserve volume on an island.
+similar erosion.cut_deepen: Cuts valleys and drops no material. Use it for canyons.
+similar erosion.thermal_erosion: Moves loose rock without water. Many mountains need both nodes.
+similar rock.gully_carve: Cuts gullies on the slopes and puts the material down near them. It makes no river network.
+look: New valleys go down from the high ground, and the hollows have a flat floor.
+try iterations: 80
+try erosion: 3
+try deposition: 0
+<!-- /guide-page -->
+
 ## Thermal Erosion
 
 <!-- example: erosion.thermal_erosion -->
@@ -388,6 +440,41 @@ Tips:
 - Connect a mask to Area to erode one area only, for example steep ground from Slope.
 <!-- /guide-tips -->
 
+<!-- guide-page -->
+how: Rock that is steeper than the Talus angle breaks into loose rock. The loose rock slides down and stops where the slope is gentle enough. The node repeats this many times. No rock is lost, except where the Removal mask is white.
+effect iterations: More steps move the rock further down, so more slopes reach the Talus angle. The first steps change the ground most. More steps take more time.
+effect talus: A lower value makes the slopes gentler and the ground smoother. A higher value lets less rock slide, so the steep slopes stay.
+effect talus_detail: Only when the view or the build is finer than Simulation resolution. More steps also make the small steep places stable. 0 leaves the small steep places as they are.
+effect mode: Talus breaks the rock in small parts. Collapse breaks all of the too steep rock at once. You see a difference only with few Iterations or a low Weathering.
+effect erode_bedrock: On breaks the steep rock. Off keeps the rock and moves only the loose rock of the Debris input. Off without a wire on Debris changes nothing.
+effect weathering: Only when Mode is Talus. A lower value breaks less rock in the same number of steps. 0 breaks no rock. Values above 0.5 change almost nothing.
+effect rate: A higher value moves the loose rock faster, so the slopes become stable in fewer steps. A low value leaves more steep ground.
+effect anisotropy: A higher value moves more rock toward the Direction and less rock the other way. It also moves less rock in total. 0 treats all directions the same.
+effect direction: Only when Anisotropy is more than 0. It sets the side to which more rock falls. 0 is north and 90 is east.
+effect removal_rate: Only when Removal has a wire. A higher value takes the loose rock away faster. Even a low value lowers the ground much after many steps.
+effect mask_depth: A lower value makes the Wear and Soil flow masks whiter. It does not change the ground.
+effect sim_res: A higher value takes more time and moves less rock in the same number of steps. A lower value is faster and changes larger shapes. 0 uses the setting of the build.
+port height: The ground whose steep slopes break.
+port debris: The depth of the loose rock at the start, in metres. It is a part of the ground, so the ground does not become higher. Without a wire there is none.
+port area: Rock breaks and slides only where the mask is white. Rock from a white area can still come down on black ground.
+port removal: White takes the loose rock away. The ground then becomes lower. Flow of Hydraulic Erosion is a good mask for it.
+port masks: A mask set from an earlier node. The node adds its own masks to it.
+port height: The ground with stable slopes.
+port debris: The depth of the loose rock at the end, in metres.
+port wear: White where the rock broke.
+port soil_flow: White where much loose rock moved.
+port masks: The mask set with the loose rock as a mask and as a depth.
+when: Use it after Hydraulic Erosion or Cut Deepen, to make the valley sides stable. Use it to put loose rock at the foot of steep slopes.
+not: Do not use it when you want to keep high cliffs. Do not use it to cut valleys, because it has no water.
+similar erosion.talus_apron: Breaks only the rock above a second angle, the Cliff angle. The slopes below that angle do not change.
+similar erosion.debris_settle: Moves only the loose material, and water moves it. The rock does not break.
+similar surface.deposit_smooth: Makes the gentle ground smooth. It does not move rock down.
+look: The steep slopes are now smooth and even, and loose rock fills the ground below them.
+try talus: 25
+try iterations: 300
+try weathering: 0.05
+<!-- /guide-page -->
+
 ## Talus Apron
 
 <!-- example: erosion.talus_apron -->
@@ -411,6 +498,31 @@ Tips:
 - Cliff angle sets which slopes shed debris.
 - Use the Debris output to color the scree.
 <!-- /guide-tips -->
+
+<!-- guide-page -->
+how: Rock that is steeper than the Cliff angle breaks into loose rock. The loose rock falls and makes piles below the cliff. The slope of the piles is near the Talus angle. The total quantity of rock stays the same.
+effect iterations: More steps let more rock fall, so the piles become larger. The first steps change the ground most. More steps take more time.
+effect cliff_angle: A lower value breaks more slopes and makes larger piles. A higher value breaks only the steepest cliffs. Nothing changes when no slope is steeper than this value.
+effect talus: A lower value makes flatter piles that go further from the cliff. A higher value makes short, steep piles. When it is above the Cliff angle, it also replaces the Cliff angle.
+effect talus_detail: Only when the view or the build is finer than Simulation resolution. More steps make the cliffs and the piles smoother. 0 leaves the small steep places as they are.
+effect weathering: A lower value breaks less rock in the same number of steps. 0 breaks no rock. Values above 0.5 change almost nothing.
+effect mask_depth: A lower value makes the debris mask in the Masks output whiter. It does not change the ground or the Debris output.
+effect sim_res: A higher value takes more time and moves less rock in the same number of steps. A lower value is faster and makes larger piles. 0 uses the setting of the build.
+port height: The ground with cliffs.
+port area: The rock breaks only where the mask is white. The loose rock can still fall on black ground.
+port masks: A mask set from an earlier node. The node adds its own masks to it.
+port height: The cliffs with loose rock below them.
+port debris: The depth of the loose rock, in metres. Connect it to Loose of Debris Settle.
+port masks: The mask set with the loose rock as a mask and as a depth.
+when: Use it after a node that makes cliffs, such as Cliff Boost, Rock Layers or Cut Deepen. Use it when the slopes that are not cliffs must keep their shape.
+not: Do not use it on soft hills, because no slope is steep enough. Do not use it to make all slopes stable, because Thermal Erosion does that.
+similar erosion.thermal_erosion: Breaks all rock above the Talus angle. The full mountain becomes gentler.
+similar erosion.debris_settle: Moves loose material that is already there. It makes no new loose rock.
+look: An even slope of loose rock goes down from each cliff, and the cliff is less high.
+try cliff_angle: 45
+try talus: 20
+try iterations: 500
+<!-- /guide-page -->
 
 ## Debris Settle
 
@@ -441,6 +553,32 @@ Tips:
 - Use Soil flow to color the paths of the loose material.
 <!-- /guide-tips -->
 
+<!-- guide-page -->
+how: Many small drops of water run down the ground. Each drop takes loose material and leaves it where the drop becomes slow. The rock below the loose material does not change. The node works on small shapes, so its result depends on the size of the pixels.
+effect depth: Only when Loose has no wire. A higher value gives the water more material to move, so the hollows fill more. Above some depth nothing more changes, because the water cannot carry more. 0 changes nothing.
+effect spacing: A lower value starts more drops, so more material moves. The node then takes more time. A higher value moves less material.
+effect steps: More steps let each drop run further, so the material goes further down. The distance is in pixels, so a finer view gives shorter paths.
+effect rounds: More rounds move more material and fill the hollows more. More rounds take more time.
+effect pickup: A higher value lets each drop take more material, so the hollows fill more. 0 moves nothing. Values above 0.3 change less.
+effect drop: A higher value leaves the material earlier, so the thickest piles become less thick. The change is small.
+effect inertia: 0 follows each small bump and puts the material in a few thick piles. A higher value makes the drops run straight and spreads the material more.
+effect seed: Starts the drops at other points. The small piles change, but the quantity of moved material stays almost the same.
+port height: The ground with the loose material on it.
+port loose: The depth of the loose material, in metres. It replaces Loose depth. Connect Debris of Talus Apron or Thermal Erosion.
+port height: The ground after the water moved the loose material.
+port debris: The depth of the loose material at the end, in metres.
+port soil_flow: White where many drops ran. It is also white where there was no loose material.
+when: Use it after Thermal Erosion or Talus Apron, to move the loose rock into the hollows. Use it when the rock must keep its shape.
+not: Do not use it to cut valleys, because Hydraulic Erosion does that. Do not use it when one pixel is larger than 64 m, because it then changes nothing.
+similar erosion.hydraulic_erosion: Also cuts the rock and makes valleys.
+similar erosion.rill_lines: Also uses drops of water, but it cuts the ground and drops nothing.
+similar surface.deposit_smooth: Makes the gentle ground smooth without water. It is much faster.
+look: The small hollows and valley floors are fuller, and the slopes above them lose some loose rock.
+try spacing: 1.5
+try rounds: 3
+try pickup: 0.05
+<!-- /guide-page -->
+
 ## Cut Deepen
 
 <!-- example: erosion.cut_deepen -->
@@ -465,6 +603,36 @@ Tips:
 - Wall angle sets the steepest angle of the canyon walls.
 <!-- /guide-tips -->
 
+<!-- guide-page -->
+how: The node finds the way that water takes down the ground. The water cuts the ground and takes all material away. Walls that are steeper than the Wall angle fall down.
+effect iterations: More steps make deeper valleys. More steps take more time.
+effect erosion: A higher value cuts deeper in each step. More Iterations give a similar result.
+effect wall_angle: A lower value makes wide valleys with gentle sides. A higher value keeps steep, narrow walls. Above 55 degrees the change is small on most ground.
+effect channel_area: Only when the view or the build is finer than Simulation resolution. A lower value starts the channels nearer to the tops. The change is small.
+effect incision: Only when the view or the build is finer than Simulation resolution. A higher value cuts the ground deeper and makes it smoother. 0 adds no fine cuts.
+effect mask_depth: A lower value makes the Wear mask whiter. It does not change the ground or the Flow mask.
+effect seed: Gives other small valleys. The depth stays almost the same.
+effect sim_res: A lower value is faster and cuts deeper, wider valleys. A higher value is slower and makes narrower valleys. 0 uses the setting of the build.
+port height: The ground that the water cuts.
+port hardness: White ground is hard rock. The water cuts it much more slowly.
+port rain: White ground gets full rain and black ground gets none. Water from other places can still cut the black ground.
+port area: The water cuts only where the mask is white. Black ground keeps its shape.
+port masks: A mask set from an earlier node. The node adds its own masks to it.
+port height: The ground with deep valleys.
+port wear: White where the ground became lower.
+port flow: White where much water flows.
+port masks: The mask set with Wear and Flow.
+when: Use it to make canyons and gorges. Use it after Hydraulic Erosion, to make some of the valleys deeper. Connect a mask to Area when you want this in one place only.
+not: Do not use it to make flat valley floors, because it fills nothing. Do not use it to cut one river in an exact place, because River Channel does that.
+similar erosion.hydraulic_erosion: Also drops the material in the low places.
+similar rock.gully_carve: Cuts gullies on the slopes. You set their distance and depth.
+similar water.river_channel: Makes one river with bends.
+look: The valleys are deeper and sharper, and the ground between them stays high.
+try iterations: 60
+try erosion: 5
+try wall_angle: 35
+<!-- /guide-page -->
+
 ## Rill Lines
 
 <!-- example: erosion.rill_lines -->
@@ -486,6 +654,29 @@ Tips:
 - Use it after Hydraulic Erosion for fine detail.
 - Use the Rill mask to color the rills.
 <!-- /guide-tips -->
+
+<!-- guide-page -->
+how: Many small drops of water run down the ground. Each drop cuts a thin line. The node drops no material, so the ground can only become lower. The lines are some pixels wide, so a finer view gives thinner and less deep lines.
+effect strength: A higher value cuts deeper. 0 cuts nothing. On gentle ground, values above 1 change almost nothing. On steep ground, higher values still cut deeper.
+effect spacing: A lower value starts more drops, so more lines cut the ground and the ground becomes lower. A higher value gives a few separate lines. A low value takes more time.
+effect steps: More steps make longer lines and cut more ground. The length is in pixels, so a finer view gives shorter lines.
+effect rounds: More rounds cut deeper and make the lines clearer. More rounds take more time.
+effect inertia: 0 makes lines that follow each bump and join like branches. A higher value makes straighter lines that cover more ground.
+effect seed: Starts the drops at other points, so the lines move. The mean depth stays almost the same.
+port height: The ground that gets the lines.
+port height: The ground with the thin water lines.
+port mask: White where many drops ran. Use it for the color of the lines.
+port flow_dir: The mean direction of the drops at each point.
+when: Use it on smooth slopes, to add thin water lines. Use it after Hydraulic Erosion, as the last small detail.
+not: Do not use it to make large valleys. Do not use it when one pixel is larger than 64 m, because it then changes nothing. Pixels of nearly 64 m make deep, wide cuts, not thin lines.
+similar erosion.hydraulic_erosion: Makes large valleys. Its Droplets setting also adds small water lines.
+similar rock.gully_carve: Makes larger gullies with a depth in metres.
+similar rock.branching_gullies: Makes gullies with side branches.
+look: The slopes have thin lines that go down, and the ground is a little lower.
+try strength: 0.3
+try spacing: 6
+try rounds: 3
+<!-- /guide-page -->
 
 ## Droplets
 

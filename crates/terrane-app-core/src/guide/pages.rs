@@ -6,29 +6,32 @@
 //! so the guide and the docs cannot go out of step. In a docs page, the section of a node is
 //! found from its example marker `<!-- example: <type id> -->`: it runs from the last `#` or
 //! `##` heading before the marker to the next `##` heading. Its tips are the `- ` lines between
-//! [`TIPS_START`] and [`TIPS_END`] in that section (one ASD-STE100 sentence each).
+//! [`TIPS_START`] and [`TIPS_END`] in that section (one ASD-STE100 sentence each). Its long
+//! texts are the `guide-page` block of the section ([`super::page_text`]).
 //!
 //! The pure functions here ([`page`], [`search`], [`kind_word`], [`kind_sentence`]) are drawn
-//! by the Help window of the shell panel crate.
+//! by the page widget of the sidebar panel crate (Node guide and tour).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use terrane_core::data::PortKind;
-use terrane_core::params::{Params, UiHint};
+use terrane_core::params::{ParamSpec, Params, UiHint};
 use terrane_core::registry::Registry;
 use terrane_core::spec::NodeSpec;
+use terrane_core::spec::framework::FX_MASK;
 
 use super::chains::{ChainLink, Chains};
+use super::page_text::{PageText, TryValue};
 use crate::tutorial::lesson::{MAX_SENTENCE_WORDS, SENTENCES};
 
 /// Marker before the tips of a node in its docs section.
 pub const TIPS_START: &str = "<!-- guide-tips -->";
 /// Marker after the tips of a node in its docs section.
 pub const TIPS_END: &str = "<!-- /guide-tips -->";
-/// How many parameters the page shows under "Main settings"; the rest are under "All settings".
-pub const MAIN_SETTINGS: usize = 6;
+/// How many settings the page shows open ("Main settings"); the rest are under "All settings".
+pub const MAIN_SETTINGS: usize = 3;
 
 /// The docs pages of the node packs: (pack, file content). The pack is the part of a type id
 /// before the dot.
@@ -69,6 +72,8 @@ pub struct DocSection {
     pub tips: Vec<String>,
     /// The caption of the example picture ("Ridged noise: sharp crests, 3.5 km apart.").
     pub example: Option<String>,
+    /// The long texts, when the section has them.
+    pub text: Option<PageText>,
 }
 
 /// The sections of the docs pages, by node type id.
@@ -120,6 +125,7 @@ fn parse_page(text: &str) -> Vec<(String, DocSection)> {
             DocSection {
                 tips: tips_of(section),
                 example: lines.get(at + 1..end).and_then(example_caption),
+                text: PageText::find(section, type_id),
             },
         ));
     }
@@ -221,6 +227,8 @@ pub struct PortLine {
     pub required: bool,
     /// An input that takes many wires (always false for an output).
     pub many: bool,
+    /// What comes in or goes out here (`None`: not described yet).
+    pub text: Option<String>,
 }
 
 impl PortLine {
@@ -252,10 +260,22 @@ impl PortLine {
 }
 
 /// One setting (parameter) on a page.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct SettingLine {
-    pub label: &'static str,
-    pub help: &'static str,
+    pub spec: &'static ParamSpec,
+    /// What the setting changes (`None`: not described yet).
+    pub effect: Option<String>,
+    /// The values of its try buttons.
+    pub tries: Vec<TryValue>,
+}
+
+/// A node that is like the node of a page.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SimilarNode {
+    pub type_id: String,
+    pub label: String,
+    /// What this other node does.
+    pub text: String,
 }
 
 /// One common link to or from the node of a page: the other node and the two ports.
@@ -281,7 +301,7 @@ impl ChainStep {
 }
 
 /// The node guide page of one node type.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct GuidePage {
     pub type_id: &'static str,
     pub label: &'static str,
@@ -292,7 +312,8 @@ pub struct GuidePage {
     pub what: &'static str,
     pub inputs: Vec<PortLine>,
     pub outputs: Vec<PortLine>,
-    /// The first [`MAIN_SETTINGS`] parameters that the inspector shows for the defaults.
+    /// At most [`MAIN_SETTINGS`]: the settings with a try value, then the first settings that the
+    /// inspector shows for the defaults.
     pub main_settings: Vec<SettingLine>,
     /// The other parameters ("All settings").
     pub more_settings: Vec<SettingLine>,
@@ -304,6 +325,12 @@ pub struct GuidePage {
     pub tips: Vec<String>,
     /// The caption of the example picture of the docs page.
     pub example: Option<String>,
+    /// What to look for in the view.
+    pub look: Option<String>,
+    pub how: Option<String>,
+    pub when: Option<String>,
+    pub not: Option<String>,
+    pub similar: Vec<SimilarNode>,
 }
 
 /// The tooltip of a control that opens the Node guide on a node (the link "Open in Node Guide"):
@@ -324,7 +351,10 @@ pub fn page(
     chains: &Chains,
     docs: &NodeDocs,
 ) -> GuidePage {
-    let inputs = spec
+    let section = docs.section(spec.type_id).cloned().unwrap_or_default();
+    let text = section.text.unwrap_or_default();
+    let port = |id: &str, input: bool| text.port(id, input).map(str::to_string);
+    let mut inputs: Vec<PortLine> = spec
         .inputs
         .iter()
         .map(|i| PortLine {
@@ -333,8 +363,20 @@ pub fn page(
             kind: i.kind,
             required: i.required,
             many: i.variadic,
+            text: port(i.id, true),
         })
         .collect();
+    if spec.maskable {
+        // the input that the program adds to a node with a mask; the graph calls it Mask
+        inputs.push(PortLine {
+            id: FX_MASK,
+            label: "Mask",
+            kind: PortKind::Mask,
+            required: false,
+            many: false,
+            text: port(FX_MASK, true),
+        });
+    }
     let outputs = spec
         .outputs
         .iter()
@@ -344,10 +386,17 @@ pub fn page(
             kind: o.kind,
             required: false,
             many: false,
+            text: port(o.id, false),
         })
         .collect();
-    let (main_settings, more_settings) = settings(spec);
-    let section = docs.section(spec.type_id).cloned().unwrap_or_default();
+    let (main_settings, more_settings) = settings(spec, &text);
+    let similar = text.similar.iter().filter_map(|(id, what)| {
+        Some(SimilarNode {
+            type_id: id.clone(),
+            label: reg.spec(id)?.label.to_string(),
+            text: what.clone(),
+        })
+    });
     GuidePage {
         type_id: spec.type_id,
         label: spec.label,
@@ -362,28 +411,44 @@ pub fn page(
         before: chain_steps(reg, chains, spec.type_id, Toward::After),
         tips: section.tips,
         example: section.example,
+        similar: similar.collect(),
+        look: text.look,
+        how: text.how,
+        when: text.when,
+        not: text.not,
     }
 }
 
-/// The main settings (visible for the defaults, at most [`MAIN_SETTINGS`]) and the others.
-/// Hidden parameters are left out of both.
-fn settings(spec: &NodeSpec) -> (Vec<SettingLine>, Vec<SettingLine>) {
+/// The main settings (see [`GuidePage::main_settings`]) and the others. Hidden parameters are
+/// left out of both.
+fn settings(spec: &'static NodeSpec, text: &PageText) -> (Vec<SettingLine>, Vec<SettingLine>) {
     let defaults = Params::defaults(spec.params);
+    let mut lines: Vec<SettingLine> = (spec.params.iter())
+        .filter(|p| p.ui != UiHint::Hidden)
+        .map(|p| SettingLine {
+            spec: p,
+            effect: text.effect(p.id).map(str::to_string),
+            tries: (text.tries.iter())
+                .filter(|t| t.setting == p.id)
+                .filter_map(|t| TryValue::read(spec, t).ok())
+                .collect(),
+        })
+        .collect();
     let mut main = Vec::new();
-    let mut more = Vec::new();
-    for p in spec.params.iter().filter(|p| p.ui != UiHint::Hidden) {
-        let line = SettingLine {
-            label: p.label,
-            help: p.help,
-        };
-        let shown = p.visible_when.is_none_or(|c| c.eval(&defaults));
-        if shown && main.len() < MAIN_SETTINGS {
-            main.push(line);
-        } else {
-            more.push(line);
+    let mut take = |wanted: &dyn Fn(&SettingLine) -> bool| {
+        if main.len() < MAIN_SETTINGS
+            && let Some(at) = lines.iter().position(wanted)
+        {
+            main.push(lines.remove(at));
         }
+    };
+    for t in &text.tries {
+        take(&|l| l.spec.id == t.setting);
     }
-    (main, more)
+    for _ in 0..MAIN_SETTINGS {
+        take(&|l| l.spec.visible_when.is_none_or(|c| c.eval(&defaults)));
+    }
+    (main, lines)
 }
 
 /// Which side of the node the chain steps are on.
@@ -585,6 +650,42 @@ Text.
         assert_eq!(DOCS.len(), 21);
     }
 
+    /// A new node type needs a page before a release: this test names each one without.
+    #[test]
+    fn every_registered_node_has_a_complete_guide_page() {
+        let reg = registry();
+        let mut errors = Vec::new();
+        for n in reg.iter() {
+            let s = n.spec();
+            let file = format!("docs/nodes/{}.md", pack_of(s.type_id));
+            match NodeDocs::builtin().section(s.type_id).map(|d| &d.text) {
+                Some(Some(text)) => {
+                    let problems = text.check(s, |id| reg.spec(id).is_some());
+                    errors.extend(problems.iter().map(|p| format!("{}: {p}", s.type_id)));
+                }
+                _ => errors.push(format!(
+                    "{}: this node type has no guide-page block in {file}",
+                    s.type_id
+                )),
+            }
+        }
+        assert!(errors.is_empty(), "{}", errors.join("\n"));
+    }
+
+    #[test]
+    fn the_settings_with_a_try_value_are_the_main_settings() {
+        let reg = registry();
+        for n in reg.iter() {
+            let s = n.spec();
+            let p = page(s, &reg, Chains::builtin(), NodeDocs::builtin());
+            let shown = s.params.iter().filter(|p| p.ui != UiHint::Hidden).count();
+            assert_eq!(p.main_settings.len() + p.more_settings.len(), shown);
+            for l in &p.more_settings {
+                assert!(l.tries.is_empty(), "{} {}", s.type_id, l.spec.id);
+            }
+        }
+    }
+
     #[test]
     fn every_page_builds_with_what_it_does_and_its_ports() {
         let reg = registry();
@@ -592,7 +693,7 @@ Text.
             let s = n.spec();
             let p = page(s, &reg, Chains::builtin(), NodeDocs::builtin());
             assert!(!p.what.trim().is_empty(), "{}: no help text", s.type_id);
-            assert_eq!(p.inputs.len(), s.inputs.len());
+            assert_eq!(p.inputs.len(), s.inputs.len() + usize::from(s.maskable));
             assert_eq!(p.outputs.len(), s.outputs.len());
             assert!(p.main_settings.len() <= MAIN_SETTINGS);
             assert!(!p.tips.is_empty(), "{}: no tips", s.type_id);
@@ -646,7 +747,8 @@ Text.
         assert_eq!(p.inputs[0].summary(true), "Height, required, one wire");
         assert_eq!(p.outputs[0].summary(false), "Height");
         assert_eq!(p.main_settings.len(), MAIN_SETTINGS);
-        assert_eq!(p.main_settings[0].label, "Iterations");
+        assert_eq!(p.main_settings[0].spec.label, "Iterations");
+        assert_eq!(p.main_settings[0].tries[0].label, "80");
         assert!(!p.more_settings.is_empty());
     }
 
