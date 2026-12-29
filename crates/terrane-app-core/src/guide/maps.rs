@@ -108,7 +108,7 @@ pub struct MapNode {
 }
 
 impl MapNode {
-    /// The word under the card of the node: Optional, or Other choice for a node that another
+    /// The word above the card of the node: Optional, or Other choice for a node that another
     /// one can replace. A node that is needed as it is has none.
     pub fn caption(&self) -> Option<&'static str> {
         match self.role {

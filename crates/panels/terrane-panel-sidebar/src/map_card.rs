@@ -204,17 +204,16 @@ impl Rows<'_> {
                     ui.memory_mut(|m| m.request_focus(name));
                 }
             }
-            if n.without.is_none() || id.is_none() {
+            // nothing to change: the node has no switch, or the user deleted a part of the graph
+            let Some(ops) = self.g.toggle(n) else {
                 return;
-            }
+            };
             let word = if self.g.is_out(n) {
                 USE_AGAIN
             } else {
                 TRY_WITHOUT
             };
-            if self.button(ui, word, &n.type_id).clicked()
-                && let Some(ops) = self.g.toggle(n)
-            {
+            if self.button(ui, word, &n.type_id).clicked() {
                 let tx = Transaction::new(word).with(Edit::Graph(GraphPatch { ops }));
                 self.ask = Some(Ask::Apply(tx));
             }
