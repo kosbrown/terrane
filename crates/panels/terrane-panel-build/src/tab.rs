@@ -1,9 +1,9 @@
 //! The inspector's Build tab (plan 5 "Build tab"): the profile editor, the estimate and the
 //! notices, and while a build runs its progress, tile grid, Cancel, Show log and Open folder.
 //!
-//! Layout, top to bottom: the running or last build (when there is one), Profile, Area,
-//! Image size, Resolution, Output, Compute, Memory, Estimate, Notices and the Build button. Labels sit in
-//! a fixed column so the controls line up; numbers use the monospace role through the kit's
+//! Layout, top to bottom: the running or last build (when there is one), Profile, Area, Image
+//! size, Resolution, Output, Compute, Memory, Estimate, Notices and the Build button. Labels sit
+//! in a fixed column so the controls line up; numbers use the monospace role through the kit's
 //! widgets. Every control is registered in the `HitRegistry` under its label for scripts.
 
 use egui::{Color32, CornerRadius, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};

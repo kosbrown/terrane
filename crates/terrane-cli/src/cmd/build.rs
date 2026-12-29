@@ -294,7 +294,8 @@ pub fn load_project(path: &Path) -> Result<Project, CliError> {
 }
 
 /// The profile of a build: `--profile-json`, a saved profile, a built-in profile or
-/// [`DEFAULT_PROFILE`] at the image size of the project, with the overrides of `pargs` applied and checked.
+/// [`DEFAULT_PROFILE`] at the image size of the project, with the overrides of `pargs` applied
+/// and checked.
 pub fn resolve_profile(project: &Project, pargs: &ProfileArgs) -> Result<BuildProfile, CliError> {
     let mut p = match (&pargs.profile_json, &pargs.profile) {
         (Some(file), _) => profile_from_file(file)?,

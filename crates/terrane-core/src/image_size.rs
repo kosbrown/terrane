@@ -67,7 +67,7 @@ pub fn stored_width(settings: &Map<String, Value>) -> Option<u32> {
 }
 
 /// How many metres of the world one pixel of an image of `width` pixels covers, as a number for a
-/// text: at least two decimals below 100 and three digits below 1, without zeros at the end.
+/// text: at most two decimals, or three digits when it is below 1, without zeros at the end.
 pub fn metres_per_pixel_text(world: &WorldInfo, width: u32) -> String {
     let m = world.px_for_res(width);
     let mut decimals = 2;
