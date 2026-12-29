@@ -675,16 +675,14 @@ impl Scene {
                         for (d, s) in fld.data_mut().iter_mut().zip(rgba.iter()) {
                             *d = f32::from(*s);
                         }
-                        match box_down(&fld, f) {
-                            Ok(c) => (
-                                c.data()
-                                    .iter()
-                                    .map(|v| v.round().clamp(0.0, 255.0) as u8)
-                                    .collect(),
-                                c.region,
-                            ),
-                            Err(_) => continue,
-                        }
+                        let c = reduce(&fld, f);
+                        (
+                            c.data()
+                                .iter()
+                                .map(|v| v.round().clamp(0.0, 255.0) as u8)
+                                .collect(),
+                            c.region,
+                        )
                     }
                 }
                 (ColorSource::Output, _, _) => continue,
@@ -715,6 +713,41 @@ pub fn prepare_scene_for(
     exaggeration: f64,
 ) -> Result<Scene, String> {
     prepare_scene_draped(shown, port, None, caps, exaggeration)
+}
+
+/// `f` on the grid of a coarser level: `factor` pixels become one ([`box_down`]). A strip that is
+/// narrower than one block of `factor` pixels gets the mean of the pixels that exist, like the
+/// height levels ([`TerrainLevels::build`]).
+fn reduce(f: &Field, factor: u32) -> Field {
+    if let Ok(c) = box_down(f, factor) {
+        return c;
+    }
+    let r = f.region;
+    let coarse = Region {
+        origin: r.origin,
+        px: r.px * f64::from(factor),
+        w: r.w.div_ceil(factor),
+        h: r.h.div_ceil(factor),
+    };
+    let mut out = Field::with_channels(f.kind, coarse, f.channels);
+    let ch = f.channels.max(1) as usize;
+    let block = |i: usize, len: u32| {
+        let at = i as u32 * factor;
+        at..(at + factor).min(len)
+    };
+    for (i, d) in out.data_mut().iter_mut().enumerate() {
+        let (px, c) = (i / ch, (i % ch) as u8);
+        let (x, y) = (px % coarse.w as usize, px / coarse.w as usize);
+        let (mut sum, mut n) = (0.0f64, 0u32);
+        for yy in block(y, r.h) {
+            for xx in block(x, r.w) {
+                sum += f64::from(f.get_clamped(i64::from(xx), i64::from(yy), c));
+                n += 1;
+            }
+        }
+        *d = (sum / f64::from(n.max(1))) as f32;
+    }
+    out
 }
 
 /// The colour `color` on the grid of `region` (the drape on the shown heights): as is on the
@@ -766,7 +799,7 @@ pub fn prepare_scene_draped(
             let c = if c.region.same_grid(&target) {
                 (*c).clone()
             } else {
-                box_down(&c, 1 << layout.min_level).map_err(|e| e.to_string())?
+                reduce(&c, 1 << layout.min_level)
             };
             let rgba = if drape.is_some() {
                 output_colors(&c)
@@ -777,7 +810,8 @@ pub fn prepare_scene_draped(
         }
         None => (None, None),
     };
-    let picker = Picker::new(finest).ok();
+    // the finest GPU level of a very narrow strip can be one pixel wide: pick on the full grid
+    let picker = Picker::new(finest).or_else(|_| Picker::new(&height)).ok();
     Ok(Scene {
         layout,
         levels,
@@ -827,13 +861,8 @@ impl Mirror {
             let lf = if f == 1 {
                 &self.field
             } else {
-                match box_down(&self.field, f) {
-                    Ok(c) => {
-                        coarse = c;
-                        &coarse
-                    }
-                    Err(_) => continue,
-                }
+                coarse = reduce(&self.field, f);
+                &coarse
             };
             for id in self.layout.pages_of_level(l) {
                 if let Ok(p) = self.layout.height_page(id, lf) {
@@ -848,10 +877,7 @@ impl Mirror {
     /// GPU level it touches (coarser levels wait for the assembled rung).
     pub fn add_tile(&mut self, tile: &Field) -> Vec<(PageId, Vec<f32>)> {
         let f = 1u32 << self.layout.min_level;
-        let block = match box_down(tile, f) {
-            Ok(b) => b,
-            Err(_) => return Vec::new(),
-        };
+        let block = reduce(tile, f);
         let _ = self.field.paste(&block);
         let l = self.layout.min_level;
         let mut out = Vec::new();
@@ -1640,7 +1666,7 @@ impl RenderBridge {
             tiles.retain(|t| overlay_of(&t.target.port, &t.data, &view).is_none());
         }
         let world = app.doc.project.world.clone();
-        self.feed_tiles(tiles, |res| world.grid_region(res));
+        self.feed_tiles(tiles, |res| world.preview_region(res));
     }
 
     /// Tiles of a tiled rung (`region_of(res)`: the terrain region of a rung): the first tile
@@ -2878,6 +2904,40 @@ mod tests {
         );
         assert_eq!(flat.range, (0.0, 0.0));
         assert!(prepare_scene(&Shown::Nothing("x".into()), &caps, 1.0).is_err());
+    }
+
+    /// The previews of the narrowest worlds: 2 pixels across and more pixels than a texture holds
+    /// along the other side.
+    #[test]
+    fn the_narrowest_strips_are_prepared_with_their_colour() {
+        let caps = Caps::software(None).with_page_px(64);
+        for (w, h) in [(2, 11_916), (11_916, 2)] {
+            let r = Region::on_grid(8.0, 0, 0, w, h);
+            let height = Arc::new(Field::filled(FieldKind::Height, r, 100.0));
+            let mut color = Field::with_channels(FieldKind::Color, r, 3);
+            color.data_mut().fill(0.5);
+            let shown = Shown::Height(height);
+            let s = prepare_scene_draped(&shown, "height", Some(&color), &caps, 1.0).unwrap();
+            assert!(s.layout.min_level >= 2, "a level narrower than one block");
+            let all = s.layout.page_ids().len();
+            assert_eq!(s.height_pages().len(), all);
+            assert_eq!(s.color_pages(ColorSource::Output).len(), all);
+            let c = srgb_byte(0.5);
+            let rgba = s.output_rgba.as_ref().unwrap();
+            assert!(rgba.chunks(4).all(|p| p == [c, c, c, 255]));
+            assert_eq!(s.range, (100.0, 100.0));
+            assert!(s.picker.is_some());
+            // the tiles of a large preview reach the finest level
+            let mut mirror = Mirror::new(s.layout, None);
+            let tile = Region::on_grid(8.0, 0, 0, w.min(256), h.min(256));
+            assert!(
+                !mirror
+                    .add_tile(&Field::filled(FieldKind::Height, tile, 50.0))
+                    .is_empty()
+            );
+            assert_eq!(mirror.field.data()[0], 50.0);
+            assert_eq!(mirror.all_pages().len(), all);
+        }
     }
 
     #[test]

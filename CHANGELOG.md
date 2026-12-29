@@ -29,6 +29,8 @@ All notable changes to Terrane are in this file. The format follows
   are removed from it in the same way.
 - **Rill depth** in Rill Lines: By pixel cuts deeper on large pixels, as before. In metres keeps the
   depth much more alike in the preview and in the build. Old projects stay on By pixel.
+- **A notice for a stretched image.** When the world has another shape than an imported image, the
+  Import node says so, and "Fit inside world" keeps the shape of the image in one undo step.
 
 ### Fixed
 
@@ -50,6 +52,7 @@ All notable changes to Terrane are in this file. The format follows
   leaves Selected empty. Before, it stopped with an error. A build with such a Key does not start.
 - The new Path node of "Assist route" is connected to Route, so the road follows it at once. The
   wire of the old path goes; the old Path node stays. All of it is one undo step.
+- A very narrow world, for example 262,144 x 16 px, shows in the 3D view.
 
 ## 1.1.3 - 2026-12-29
 

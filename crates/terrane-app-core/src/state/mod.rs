@@ -31,7 +31,7 @@ use crate::ctx::GpuHandles;
 use crate::debug::DebugState;
 use crate::debug::private::{self, SharedPrivate};
 use crate::dispatch::Outcome;
-use crate::edits::{EditError, Transaction};
+use crate::edits::{Edit, EditError, Transaction};
 use crate::engine_bridge::{
     EngineBridge, NodeState, NodeStatusInfo, PreviewResult, default_target, output_of,
 };
@@ -666,6 +666,15 @@ impl AppState {
             }
             FixAction::Select(n) => self.queue(Action::Select(vec![n])),
             FixAction::Retry => self.schedule_preview(false),
+            FixAction::FitInside => {
+                let fit = Edit::SetParam {
+                    node: id,
+                    param: "fit".into(),
+                    value: Some(terrane_core::params::ParamValue::Enum("contain".into())),
+                };
+                self.history.seal();
+                self.queue(Action::Apply(Transaction::single(fit)));
+            }
         }
     }
 

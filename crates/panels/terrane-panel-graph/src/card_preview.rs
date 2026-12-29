@@ -521,7 +521,7 @@ impl JobWork {
 /// The region of a preview of `res` pixels. A very long world has fewer pixels, as in the main
 /// preview, because its depth would need the memory of a very large image.
 fn preview_region(world: &WorldInfo, res: u32) -> Region {
-    world.grid_region(world.preview_res(res))
+    world.preview_region(world.preview_res(res))
 }
 
 /// The preview's options for a job: one low-priority thread, and the largest job of the

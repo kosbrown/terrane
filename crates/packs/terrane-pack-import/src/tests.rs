@@ -3,7 +3,7 @@
 
 #![allow(clippy::unwrap_used)]
 
-use crate::import::{Import, SPEC, eval_file, svg_paths};
+use crate::import::{Import, SPEC, STRETCHED_NOTICE, eval_file, svg_paths};
 use crate::register;
 use glam::DVec2;
 use std::path::{Path, PathBuf};
@@ -855,4 +855,25 @@ fn the_range_of_a_file_with_metres_keeps_its_marks() {
             mark.is_nan()
         );
     }
+}
+
+/// The notice comes when the world has another shape than the image, and Fit inside world ends it.
+#[test]
+fn an_image_that_the_world_stretches_has_a_notice() {
+    let dir = tempfile::tempdir().unwrap();
+    let png = dir.path().join("wide.png");
+    write_png_gray8(std::fs::File::create(&png).unwrap(), 8, 4, &[128; 32]).unwrap();
+    let notice = |world: [f64; 2], fit: &str| {
+        let w = WorldInfo {
+            rect: DRect::new(DVec2::ZERO, DVec2::from(world)),
+            ..WorldInfo::default()
+        };
+        let out = run(&params(&png, &[("fit", e(fit))]), &w, w.grid_region(16)).unwrap();
+        out.warnings.iter().any(|m| m == STRETCHED_NOTICE)
+    };
+    assert!(!notice([800.0, 400.0], "stretch"));
+    assert!(notice([800.0, 800.0], "stretch"));
+    assert!(notice([800.0, 100.0], "stretch"));
+    assert!(!notice([800.0, 800.0], "contain"));
+    assert!(!notice([800.0, 800.0], "size"));
 }

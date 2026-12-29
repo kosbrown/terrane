@@ -617,7 +617,7 @@ pub fn banner_for(
     issues.first().map(|i| BannerInfo {
         status: Status::Warning,
         text: failure::issue_summary(g, reg, i),
-        fix: None,
+        fix: failure::notice_action(i),
         failure: None,
     })
 }

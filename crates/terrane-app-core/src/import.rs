@@ -24,7 +24,7 @@ use terrane_core::project::resources::write_atomic;
 use terrane_core::registry::Registry;
 use terrane_core::world::WorldInfo;
 
-pub use terrane_pack_import::import::{EIGHT_BIT_NOTICE, FileKind};
+pub use terrane_pack_import::import::{EIGHT_BIT_NOTICE, FileKind, STRETCHED_NOTICE};
 pub use terrane_pack_import::probe::{
     FileFacts, IMAGE_EXTENSIONS, MESH_EXTENSIONS, SidecarWorld, is_importable,
 };
