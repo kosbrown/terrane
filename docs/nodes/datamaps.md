@@ -559,7 +559,7 @@ not: Do not use it when you need only one type. Feature Select or Curvature is e
 similar datamaps.terrain_metrics: Gives a number for high and low ground, not a type.
 similar datamaps.feature_select: Finds one kind of shape as a mask.
 similar datamaps.map_clusters: Makes groups from two or three maps, without names.
-look: Each gray level is one type. The ridges and the valleys are thin lines.
+look: Each color is one type. The ridges and the valleys are thin lines.
 try flatness: 5
 try radius: 300
 <!-- /guide-page -->
@@ -764,7 +764,7 @@ not: Do not use it when you know the limits. Band Select is easier. Do not use a
 similar datamaps.landform_classes: Has ten fixed types with names.
 similar color.lookup_map: Colors the terrain from two maps without groups.
 similar basic.band_select: Selects one area with limits that you set.
-look: Each gray level is one group. Ground of the same kind has the same level at many places.
+look: Each color is one group. Ground of the same kind has the same color at many places.
 try clusters: 8
 <!-- /guide-page -->
 
