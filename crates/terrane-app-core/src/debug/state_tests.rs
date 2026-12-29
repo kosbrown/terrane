@@ -145,6 +145,11 @@ fn an_error_is_one_entry_and_stays_after_the_repair() {
     assert_eq!(first.len(), 1, "{first:?}");
     assert_eq!(first[0].status, Status::Error);
     assert_eq!(first[0].node, Some(NodeId(0)));
+    // the window has the names of the user, the text for the log and the report has not
+    let shown = &first[0].shown;
+    assert!(shown.starts_with("Omas Garten: "), "{shown}");
+    assert!(shown.contains("burg.png"), "{shown}");
+    assert_clean(&first[0].text);
     // the same failure again
     s.schedule_preview(false);
     assert!(s.run_until_idle(WAIT));
@@ -259,4 +264,34 @@ fn the_clock_is_the_local_one() {
         let text = String::from_utf8_lossy(&out.stdout);
         assert!(text.contains(&format!("clock={want}")), "{zone}: {text}");
     }
+}
+
+/// Copy details goes into a problem report too; the pop-up on the screen keeps the names.
+#[test]
+fn copy_details_has_no_personal_data_and_the_screen_has_the_names() {
+    let d = tempfile::tempdir().expect("a folder");
+    let s = failed(d.path());
+    let id = *s.doc.project.graph.nodes.keys().next().expect("a node");
+    let failure = s.failure_of(id).expect("a failure");
+    let rows = failure.rows();
+    let screen: Vec<_> = rows.iter().map(|(l, t)| format!("{l}: {t}")).collect();
+    let screen = screen.join("\n");
+    assert!(
+        screen.contains("Omas Garten") && screen.contains("burg.png"),
+        "{screen}"
+    );
+    let text = s.failure_details(id).expect("details");
+    assert_clean(&text);
+    for part in [
+        "What: ",
+        "Why: ",
+        "How to fix: ",
+        "UTC)",
+        "<path>.png",
+        "node 0",
+    ] {
+        assert!(text.contains(part), "{part} in {text}");
+    }
+    assert!(text.contains(&import_type(&s)), "{text}");
+    assert!(text.contains(env!("CARGO_PKG_VERSION")), "{text}");
 }

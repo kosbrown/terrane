@@ -201,12 +201,15 @@ pub fn issue_summary(g: &GraphDoc, reg: &Registry, issue: &Issue) -> String {
     }
 }
 
-/// The text of "Copy details": the rows, with the UTC time, and a line for a problem report.
-pub fn details(
+/// The text of "Copy details": the rows, with the UTC time, and a line for a problem report. `clean`
+/// removes private names from the values; the labels are ours, also when a project has the name
+/// "Why".
+pub(crate) fn details(
     g: &GraphDoc,
     reg: &Registry,
     statuses: &BTreeMap<NodeId, NodeStatusInfo>,
     id: NodeId,
+    clean: impl Fn(&str) -> String,
 ) -> Option<String> {
     let e = explain(g, reg, statuses, id)?;
     // A blocked node has no failure of its own: the report is about the first node that failed.
@@ -217,7 +220,7 @@ pub fn details(
     let failure = statuses.get(&from).and_then(|s| s.failure.as_ref());
     let mut out = String::new();
     for (label, text) in e.rows() {
-        out += &format!("{label}: {text}");
+        out += &format!("{label}: {}", clean(text));
         if label == "When"
             && let Some(f) = failure
         {
@@ -225,14 +228,16 @@ pub fn details(
         }
         out.push('\n');
     }
-    let type_id = g.nodes.get(&from).map_or("", |n| n.type_id.as_str());
+    // an unknown type comes from a file and can be any text
+    let known = g.nodes.get(&from).and_then(|n| reg.spec(&n.type_id));
+    let type_id = known.map_or("unknown type", |s| s.type_id);
     out += &format!(
         "Terrane {}, {type_id}, node {}",
         env!("CARGO_PKG_VERSION"),
         from.0
     );
     if let Some(f) = failure {
-        let raw = plain(g, reg, &f.error.to_string());
+        let raw = clean(&plain(g, reg, &f.error.to_string()));
         out += &format!(", {}: {raw}", f.backend.label());
     }
     out.push('\n');
