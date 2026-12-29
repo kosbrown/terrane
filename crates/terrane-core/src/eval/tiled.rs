@@ -56,7 +56,7 @@ use crate::graph::{GraphSnapshot, NodeId, PortRef};
 use crate::maskset::MaskSet;
 use crate::region::{PX_RATIO_EPS, Region};
 use crate::spec::{Locality, Upsample};
-use std::borrow::{Borrow, Cow};
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Instant;
@@ -285,15 +285,14 @@ impl StoredData {
 }
 
 /// Paste the stored fields onto one field on `region`. Errors when they do not cover it or
-/// disagree in kind or channels. Parts that are given by value are freed one by one.
-fn assemble_fields<S: Borrow<StoredField>>(
-    parts: impl Iterator<Item = S>,
+/// disagree in kind or channels.
+fn assemble_fields<'a>(
+    parts: impl Iterator<Item = &'a StoredField>,
     region: Region,
 ) -> Result<Field, NodeError> {
     let mut out: Option<Field> = None;
     let mut covered = 0u64;
     for p in parts {
-        let p = p.borrow();
         if p.region().intersect(&region).is_none() {
             continue;
         }
@@ -416,23 +415,6 @@ impl TiledResult {
         assemble(self.tiles.iter().map(|(_, d)| d), self.region)
     }
 
-    /// [`TiledResult::assemble`] that frees each tile after its copy, so that the values of a
-    /// large result do not exist two times.
-    pub fn into_assembled(self) -> Result<Data, NodeError> {
-        if !self
-            .tiles
-            .iter()
-            .all(|(_, d)| matches!(d, StoredData::Field(_)))
-        {
-            return self.assemble();
-        }
-        let parts = self.tiles.into_iter().filter_map(|(_, d)| match d {
-            StoredData::Field(f) => Some(f),
-            StoredData::Masks(_) => None,
-        });
-        Ok(Data::from(assemble_fields(parts, self.region)?))
-    }
-
     /// The data of tile `i` (f32).
     pub fn tile_data(&self, i: usize) -> Option<Data> {
         self.tiles.get(i).map(|(_, d)| d.data())
@@ -525,7 +507,7 @@ pub fn evaluate(
     }
     let out = evaluate_tiled(exec, g, target, region, opts, topts, cancel);
     let result = out.result.and_then(|t| {
-        t.into_assembled().map_err(|error| EvalError::Node {
+        t.assemble().map_err(|error| EvalError::Node {
             node: target.node,
             error,
         })
@@ -2361,18 +2343,6 @@ mod tests {
         let t0 = tr.tile_data(0).unwrap();
         assert_eq!(field(&t0).region, tr.tiles[0].0.region);
         assert!(tr.tile_data(99).is_none());
-        // by value: the same field, and a gap is an error too
-        let mut gap = tr.clone();
-        gap.tiles.pop();
-        assert!(gap.into_assembled().is_err());
-        assert!(field(&tr.into_assembled().unwrap()).bits_eq(&whole));
-        let masks = TiledResult {
-            region: r,
-            port: "masks".into(),
-            tiles: tile_grid(&r, 4).into_iter().zip(masks).collect(),
-        };
-        let m = masks.into_assembled().unwrap();
-        assert!(m.as_masks().unwrap().maps["a"].bits_eq(&whole));
     }
 
     #[test]
