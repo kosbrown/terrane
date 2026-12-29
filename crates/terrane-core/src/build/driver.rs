@@ -187,19 +187,21 @@ pub fn run_build(
 ) -> Result<BuildReport, BuildError> {
     let _limit = EngineLimit::set(
         exec.engine().budget(),
-        engine_limit(&plan.estimate, block_copies(plan)),
+        engine_limit(&plan.estimate, block_bytes(plan)),
     );
     let mut run = Run::start(exec, graph, plan, opts, cancel)?;
     let outcome = run.sweep()?;
     run.finish(outcome)
 }
 
-/// Memory inside the nodes that the engine does not count (450 MiB measured with 4 workers).
-const SHORT_LIVED_BYTES: u64 = 768 << 20;
+/// The part of the budget for memory that the engine does not count: short-lived memory inside
+/// the nodes and free memory that the allocator keeps. A larger part does not lower the short
+/// peaks of a large build, but it makes the build slower, because fewer results stay in memory.
+const UNCOUNTED_SHARE: u64 = 8;
 
-/// Bytes of the two copies of one block at the end of its request: the tiles and the field that
-/// is put together from them. The driver holds them while the engine still holds its results.
-fn block_copies(plan: &BuildPlan) -> u64 {
+/// Bytes of the largest block. At the end of its request the driver holds it as one field, while
+/// the engine still holds its results.
+fn block_bytes(plan: &BuildPlan) -> u64 {
     let px = plan
         .blocks
         .iter()
@@ -212,18 +214,18 @@ fn block_copies(plan: &BuildPlan) -> u64 {
         .max()
         .unwrap_or(0);
     let channels = plan.layers().map(|(_, l)| l.kind.channels()).max();
-    2 * px * 4 * u64::from(channels.unwrap_or(0))
+    px * 4 * u64::from(channels.unwrap_or(0))
 }
 
 /// The bytes that the engine may use in a build. It does not count the tiles that the tile store
-/// keeps in memory, the copies of a block, and the short-lived memory inside the nodes, so these
-/// parts are taken from the budget. The prepare states and one worker always fit, as in the plan.
-fn engine_limit(e: &Estimate, block_copies: u64) -> u64 {
+/// keeps in memory, the finished block, and the memory of [`UNCOUNTED_SHARE`], so these parts are
+/// taken from the budget. The prepare states and one worker always fit, as in the plan.
+fn engine_limit(e: &Estimate, block: u64) -> u64 {
     let store = e.tile_cache_bytes.min(e.scratch_bytes);
+    let uncounted = e.budget / UNCOUNTED_SHARE;
     let least = e.prepare_bytes.saturating_add(e.peak_worker_bytes);
-    let short_lived = (e.budget / 8).min(SHORT_LIVED_BYTES);
     e.budget
-        .saturating_sub(store + short_lived + block_copies)
+        .saturating_sub(store + uncounted + block)
         .max(least.min(e.budget))
 }
 
@@ -1475,13 +1477,13 @@ mod tests {
             peak_worker_bytes: mib(900),
             ..Estimate::default()
         };
-        assert_eq!(engine_limit(&e, mib(500)), mib(5732));
+        assert_eq!(engine_limit(&e, mib(200)), mib(5800));
         // a small build fills only a part of the store
         let small = Estimate {
             scratch_bytes: mib(100),
             ..e.clone()
         };
-        assert_eq!(engine_limit(&small, 0), mib(7132));
+        assert_eq!(engine_limit(&small, mib(10)), mib(6890));
         // one worker always fits, but never more than the budget
         let wide = Estimate {
             peak_worker_bytes: mib(7200),

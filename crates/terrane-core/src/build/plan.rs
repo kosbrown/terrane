@@ -888,7 +888,7 @@ fn estimate_build(
     let refine = refine_bytes(nodes, &input.world, region_share(input, region));
     let peak_worker = peak_worker_bytes(nodes, tile_area);
     let budget = input.profile.mem_budget.unwrap_or(input.budget);
-    let tile_cache = tile_cache_bytes(budget);
+    let tile_cache = tile_cache_bytes(budget, tile_row_bytes(region, tile_px, outputs));
     let workers = estimate::workers(input.threads, budget, tile_cache, prepare, peak_worker);
     Estimate {
         seconds,
@@ -914,9 +914,27 @@ fn estimate_build(
     }
 }
 
-/// The RAM cache of the scratch store: 2 GiB, at most an eighth of the budget.
-pub fn tile_cache_bytes(budget: u64) -> u64 {
-    TILE_CACHE_BYTES.min(budget / 8)
+/// The RAM cache of the scratch store: two rows of tiles, because an export reads the image row
+/// by row and a band of rows can lie on two rows of tiles. More would only take memory from the
+/// evaluation. At most 2 GiB and an eighth of the budget.
+pub fn tile_cache_bytes(budget: u64, tile_row_bytes: u64) -> u64 {
+    TILE_CACHE_BYTES.min(budget / 8).min(2 * tile_row_bytes)
+}
+
+/// Bytes of one row of store tiles of the output with the most channels. A splat export reads
+/// all its layers together.
+fn tile_row_bytes(region: &Region, tile_px: u32, outputs: &[PlannedOutput]) -> u64 {
+    let px = u64::from(region.w) * u64::from(tile_px.min(region.h));
+    let channels = outputs
+        .iter()
+        .map(|o| {
+            o.layers
+                .iter()
+                .map(|l| u64::from(l.kind.channels()))
+                .sum::<u64>()
+        })
+        .max();
+    px * 4 * channels.unwrap_or(0)
 }
 
 /// Bytes of all results of a build. The engine keeps them while its budget has room, so that
@@ -1143,7 +1161,12 @@ mod tests {
 
     #[test]
     fn tile_cache_is_capped() {
-        assert_eq!(tile_cache_bytes(64 << 30), TILE_CACHE_BYTES);
-        assert_eq!(tile_cache_bytes(8 << 30), 1 << 30);
+        assert_eq!(tile_cache_bytes(64 << 30, 1 << 40), TILE_CACHE_BYTES);
+        assert_eq!(tile_cache_bytes(8 << 30, 1 << 40), 1 << 30);
+        assert_eq!(
+            tile_cache_bytes(8 << 30, 1 << 28),
+            1 << 29,
+            "two rows of tiles"
+        );
     }
 }
