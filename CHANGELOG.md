@@ -4,6 +4,17 @@ All notable changes to Terrane are in this file. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The version numbers follow the rule in
 [docs/dev/versions.md](docs/dev/versions.md).
 
+## Unreleased
+
+### Added
+
+- **A notice for a stretched image.** When the world has another shape than an imported image, the
+  Import node says so, and "Fit inside world" keeps the shape of the image in one undo step.
+
+### Fixed
+
+- A very narrow world, for example 262,144 x 16 px, shows in the 3D view.
+
 ## 1.1.3 - 2026-12-29
 
 ### Added

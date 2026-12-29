@@ -1,0 +1,122 @@
+# The shape of the world: an imported image that the world stretches has a notice with the button
+# "Fit inside world", also after Undo; and the narrowest worlds show in the 3D view without an error.
+# Run: tests/ui/_harness/run.sh --tier a tests/ui/world_shape.jsonl
+{"caption": "A square image in a square world: no notice", "seconds": 1}
+{"action": "file.import_path", "args": {"path": "${fixtures}/../../assets/templates/imported-heightmap.files/heightmap.png", "into": "new"}}
+{"wait": {"until": {"state": "/panels/import/last/outcome", "eq": "new"}}, "timeout": 60}
+{"wait": {"until": {"state": "/panels/inspector/import_settings/facts/bits", "eq": 16}}, "timeout": 60}
+{"wait": {"idle": true}, "timeout": 600}
+{"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 300}
+{"assert": {"all": [{"state": "/panels/statusbar/issues", "eq": 0}, {"not": {"label": "Fit inside world", "role": "button", "pane": "inspector"}}]}}
+{"caption": "The world gets half the depth: the notice, with one step that ends it", "seconds": 1}
+{"click": {"label": "World depth", "role": "number_field", "pane": "inspector"}}
+{"wait": {"frames": 2}}
+{"key": "Ctrl+A"}
+{"type": "2048"}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/inspector/import_settings/world", "eq": [4096.0, 2048.0]}}, "timeout": 10}
+{"wait": {"until": {"state": "/panels/inspector/banner", "eq": "The world has another shape than this image, so the image is stretched."}}, "timeout": 120}
+{"wait": {"idle": true}, "timeout": 600}
+{"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 300}
+{"assert": {"all": [{"state": "/panels/inspector/fix", "eq": "Fit inside world"}, {"state": "/panels/statusbar/issues", "eq": 1}]}}
+{"wait": {"seconds": 2.5}}
+{"screenshot": "stretched_dark.png"}
+{"action": "view.theme"}
+{"wait": {"seconds": 1}}
+{"screenshot": "stretched_light.png"}
+{"action": "view.theme"}
+{"caption": "The image keeps its shape", "seconds": 1}
+{"click": {"label": "Fit inside world", "role": "button", "pane": "inspector"}}
+{"wait": {"until": {"state": "/panels/statusbar/issues", "eq": 0}}, "timeout": 120}
+{"wait": {"idle": true}, "timeout": 600}
+{"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 300}
+{"assert": {"all": [{"state": "/history/len", "eq": 2}, {"not": {"label": "Fit inside world", "role": "button", "pane": "inspector"}}]}}
+{"wait": {"seconds": 2.5}}
+{"screenshot": "fit_inside_dark.png"}
+{"caption": "Undo brings the notice back, and a second undo the square world", "seconds": 1}
+{"action": "edit.undo"}
+{"wait": {"until": {"state": "/panels/inspector/banner", "eq": "The world has another shape than this image, so the image is stretched."}}, "timeout": 120}
+{"action": "edit.undo"}
+{"wait": {"until": {"state": "/panels/statusbar/issues", "eq": 0}}, "timeout": 120}
+{"assert": {"state": "/panels/inspector/import_settings/world", "eq": [4096.0, 4096.0]}}
+{"caption": "An 8-bit image of another shape in the same world: the notice comes before the one about 8 bits", "seconds": 1}
+{"action": "file.import_path", "args": {"path": "${fixtures}/m4/import/terraces8.png", "into": "add"}}
+{"wait": {"until": {"state": "/panels/import/last/outcome", "eq": "added"}}, "timeout": 60}
+{"wait": {"until": {"state": "/panels/inspector/import_settings/eight_bit", "eq": true}}, "timeout": 60}
+{"wait": {"until": {"state": "/panels/statusbar/issues", "ge": 1}}, "timeout": 120}
+{"assert": {"state": "/panels/inspector/banner", "contains": "has another shape"}}
+{"wait": {"idle": true}, "timeout": 600}
+{"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 300}
+{"caption": "Very narrow worlds show in the 3D view", "seconds": 1}
+{"action": "file.open_path", "args": {"path": "${fixtures}/../../assets/templates/dune-field.terrane"}}
+{"wait": {"until": {"label": "Discard changes", "role": "button"}}, "timeout": 10}
+{"click": {"label": "Discard changes", "role": "button"}}
+{"wait": {"until": {"state": "/doc/nodes", "eq": 5}}, "timeout": 60}
+{"action": "graph.select", "args": {"nodes": []}}
+{"wait": {"until": {"state": "/panels/inspector/mode", "eq": "document"}}, "timeout": 10}
+{"wait": {"idle": true}, "timeout": 600}
+{"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 300}
+{"click": {"label": "Width, px", "role": "number_field", "pane": "inspector"}}
+{"wait": {"frames": 2}}
+{"key": "Ctrl+A"}
+{"type": "250"}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/inspector/image_size/0", "eq": 250}}, "timeout": 5}
+{"click": {"label": "Height, px", "role": "number_field", "pane": "inspector"}}
+{"wait": {"frames": 2}}
+{"key": "Ctrl+A"}
+{"type": "4000"}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/inspector/image_size", "eq": [250, 4000]}}, "timeout": 5}
+{"wait": {"idle": true}, "timeout": 600}
+{"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 300}
+{"action": "view.top"}
+{"action": "view.frame"}
+{"wait": {"seconds": 2.5}}
+{"assert": {"all": [{"state": "/panels/viewport/backend/error", "eq": null}, {"state": "/panels/viewport/height_range/1", "ge": 1}]}}
+{"screenshot": "narrow_250x4000.png"}
+{"click": {"label": "Height, px", "role": "number_field", "pane": "inspector"}}
+{"wait": {"frames": 2}}
+{"key": "Ctrl+A"}
+{"type": "16"}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/inspector/image_size", "eq": [250, 16]}}, "timeout": 5}
+{"click": {"label": "Width, px", "role": "number_field", "pane": "inspector"}}
+{"wait": {"frames": 2}}
+{"key": "Ctrl+A"}
+{"type": "262144"}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/inspector/image_size", "eq": [262144, 16]}}, "timeout": 5}
+{"wait": {"idle": true}, "timeout": 600}
+{"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 300}
+{"action": "view.camera_preset", "args": {"preset": 0}}
+{"action": "view.frame"}
+{"wait": {"seconds": 2.5}}
+{"assert": {"all": [{"state": "/panels/viewport/backend/error", "eq": null}, {"state": "/panels/viewport/height_range/1", "ge": 1}]}}
+{"caption": "In full it is thinner than a pixel; a closer view shows the ribbon", "seconds": 1}
+{"scroll": {"at": {"pane": "viewport", "uv": [0.5, 0.5]}, "delta": [0, 1500]}}
+{"wait": {"seconds": 2.5}}
+{"screenshot": "widest.png"}
+{"click": {"label": "Height, px", "role": "number_field", "pane": "inspector"}}
+{"wait": {"frames": 2}}
+{"key": "Ctrl+A"}
+{"type": "262144"}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/inspector/image_size", "eq": [262144, 262144]}}, "timeout": 5}
+{"click": {"label": "Width, px", "role": "number_field", "pane": "inspector"}}
+{"wait": {"frames": 2}}
+{"key": "Ctrl+A"}
+{"type": "16"}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/inspector/image_size", "eq": [22, 262144]}}, "timeout": 5}
+{"wait": {"idle": true}, "timeout": 600}
+{"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 300}
+{"action": "view.camera_preset", "args": {"preset": 0}}
+{"action": "view.frame"}
+{"wait": {"seconds": 2.5}}
+{"assert": {"all": [{"state": "/panels/viewport/backend/error", "eq": null}, {"state": "/panels/viewport/height_range/1", "ge": 1}]}}
+{"scroll": {"at": {"pane": "viewport", "uv": [0.5, 0.5]}, "delta": [0, 1500]}}
+{"wait": {"seconds": 2.5}}
+{"scroll": {"at": {"pane": "viewport", "uv": [0.5, 0.5]}, "delta": [0, 1500]}}
+{"wait": {"seconds": 2.5}}
+{"screenshot": "longest.png"}
