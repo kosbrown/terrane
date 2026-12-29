@@ -1,0 +1,197 @@
+{
+ "task": "debug",
+ "today": "Read-only review. I built and ran nothing.\n\n**What exists**\n- **Log lines**: crates/terrane-app/src/log.rs:67-85 writes info, warn and error lines to stderr only. `--log-json` (cli.rs:96) makes them JSON. There is no log file and no debug level. The module is private to the terrane-app binary, so terrane-app-core and the panels cannot log. No crate uses `log` or `tracing`.\n- **What gets logged**: start-up facts (main.rs:64), GPU self-test (gpu.rs:251-261), script lines and reference overlay errors. A user who starts the app from a desktop icon sees none of it. Toasts, node errors, GPU fallbacks and action results are never logged.\n- **Panics**: there is no `panic::set_hook` in the workspace. Release uses `panic = \"unwind\"` (Cargo.toml:251-254). Node panics are caught and become \"node panicked: ...\" (terrane-core/src/error.rs:30, 53-63). A UI thread panic leaves only the default stderr text.\n- **Node times**: `NodeStatusInfo` has time_ms, time_res, runs, errors, backend, cpu_reason and fallback (terrane-app-core/src/engine_bridge.rs:121-141). `apply_timings` (from about 1108) fills it all the time. `EngineBridge::statuses()` is at 1180 and `short_time` at 143.\n- **Preview, cache, issues**: `preview_ms()` 1322, `cache_bytes()` 1327, `issues()` 1338. The engine cache has fuller `CacheStats`: entries, hits, misses, evictions (terrane-core/src/eval/cache.rs:122, 353).\n- **GPU**: `RendererInfo` (adapter, backend, software; app-core/src/ctx.rs:51-61), `GpuCaps` (driver, driver_info, heap; terrane-core/src/gpu/types.rs:282-305) and `GpuStatus` (jobs_run, device_losses, pool_bytes, budget_bytes; :536-548). `terrane gpu info` and `terrane gpu bench` exist in the CLI. Settings > Performance has Run self-test and Run benchmark, and the benchmark report goes to $XDG_DATA_HOME/terrane/gpu-report (terrane-panel-shell/src/gpu_tools.rs:69).\n- **Frame time**: the graph canvas has a private `FrameTimer` for its own time (terrane-panel-graph/src/perf.rs, canvas.rs:206). `--measure-frame-time` is hidden and one-shot. `RendererInfo.frame_ms` is set only when the driver scene is redrawn (gpu.rs:871-873), so it is not a live frame time.\n- **UI state for scripts**: `HitRegistry`, `--dump-ui` (core.rs:336), `ScriptProbes`, and failure.png plus failure.json when a script fails (automation/mod.rs:8). The dump holds the document title and the autosave path, so it is not safe to send.\n- **Action history**: `ActionLog` keeps the last 64 action ids with ok/not ok (state/mod.rs:43-88). Ids are fixed strings with no arguments, so they hold no personal data.\n- **UI**: the status bar shows state, preview time, cache size, the compute chip and Issues N (terrane-panel-sidebar/src/statusbar.rs:181-218). The Issues popover is terrane-panel-shell/src/issues.rs. About Terrane shows only the version (help.rs:544).\n- **Pattern to copy**: Help > Graph hints is a check-mark item with a saved pref (menus.rs:160-175 and 226, dispatch.rs:477, prefs.rs:77).\n- **TERRANE_* variables**: they cover tests, threads, compute, GPU choice and packaging. None is a debug switch.",
+ "gap": "The owner asked to \"add a debug mode to terrane\". Most of the numbers already exist, but a normal user cannot reach or send them.\n\n**Missing**\n1. One switch: a menu item, a flag and an environment variable.\n2. A log file at a known place.\n3. A crash record. A UI thread crash of a desktop-started app leaves nothing.\n4. One place that shows frame time, node times, cache, memory, GPU and last errors together.\n5. A report that is safe to send. Every current dump contains paths or the document name.\n6. A live frame time for the whole window.\n7. Toasts, node errors, GPU fallbacks and actions in the log.\n\n**Reading chosen**: a mode for the user to find and report problems in the app. The task text says this, and items 1 to 7 support it. The other reading is a graph debugger that shows the values on each wire. That is a separate feature, and part of it exists already (histogram and card preview modes).",
+ "design": "**VERSION 1**\n\n**1. The switch**\n- New action `help.debug_mode`, label \"Debug mode\": a check-mark item in Help after Graph hints, and in the command palette. It works by keyboard through the menu and palette. No default shortcut, because Ctrl+Shift+D is the theme key.\n- New pref `ui.debug_mode`, default false. An old prefs file reads as false.\n- New flag `--debug` and variable `TERRANE_DEBUG=1`. They turn the mode on for this run and never write the pref. The menu item can still turn it off in that run.\n- State is `AppState.debug: Option<Box<DebugState>>`. `None` is off. On creates it, off drops it and closes the log file.\n\n**2. Log file** (new crates/terrane-app-core/src/debug/log.rs)\n- Location: `$XDG_STATE_HOME/terrane/logs/terrane.log`, else `$HOME/.local/state/terrane/logs/terrane.log`. This is next to the existing autosave folder. Mode 0600.\n- Size: 2 MiB per file. The previous file is kept as `terrane.1.log`.\n- Format: the JSON line of terrane-app/src/log.rs, plus a `debug` level. The level in debug mode is `debug`. There is no level menu in version 1.\n- Move the sink and `Level` to app-core. terrane-app/src/log.rs keeps its functions and its stderr output exactly as now, and also calls the sink. The harness log stays the same.\n- Logged when on: start-up facts, each action id with ok or not, each toast (at `AppState::drain_toasts_into` and `AppCtx.toasts`), each new issue, each preview request with resolution, total time and cache hits, each node that ran with type id and ms, GPU notices, device loss, and any frame over 100 ms.\n- Writes go to a bounded channel with one writer thread, which starts only when the mode is on. If the channel is full, lines are dropped and counted, so the UI never waits for the disk.\n- Text is cleaned (section 5) before it goes to the file, so the log file is also safe to send.\n\n**3. Crashes**\n- Install one panic hook in `main`, always. It runs only during a panic.\n- UI thread panic: write `crash.log` in the same folder, with version, panic text, source location, thread name and backtrace, all cleaned. Do this also with debug mode off, because a crash cannot be repeated on request. Then call the previous hook, so stderr does not change.\n- Panic on another thread: write to the log only when debug mode is on. Node panics are already caught and shown as node errors.\n- The hook uses `try_lock` and writes directly, not through the channel, so it cannot deadlock.\n\n**4. The Debug window** (new crates/panels/terrane-panel-shell/src/debug.rs)\n- A floating `DialogWindow`, pane `debug`. It does not block the app. It is about 360 pt wide, scrolls, and can be moved.\n- Escape must not close it, because the user works in the graph while it is open. Add `close_on_escape: bool` to `DialogWindow` (frame.rs) and set it to false here. Close hides only the window. The mode stays on, and a \"Debug\" button in the status bar opens it again. That button also shows that the mode is on.\n- Sections, as label and value rows:\n  - **Frame**: UI time of the last frame, median and slowest 10 % of the last 120 frames. Move `FrameTimer` from terrane-panel-graph/src/perf.rs to terrane-ui-kit and re-export it from the graph crate. Time `AppCore::ui` only when `debug` is Some. Do not show frames per second: egui draws only on change, so the number would mislead. The window never asks for a repaint of its own.\n  - **Nodes**: last preview time, then the 10 slowest nodes from `bridge.statuses()` with name, `short_time`, resolution and CPU or GPU. A click on a row runs `Action::Select`.\n  - **Cache**: size, entries, hits, misses and evictions from `engine().cache().stats()`.\n  - **Memory**: VmRSS and VmHWM from `/proc/self/status`, plus the evaluation budget used and its limit. Read at most once per second, on a frame that is drawn anyway.\n  - **GPU**: renderer adapter and backend, compute adapter, driver, pool size and budget, jobs run, device losses.\n  - **Last errors**: the last 20 warnings and errors with their time. They stay after the preview succeeds, unlike the Issues list.\n- Buttons at the bottom, outside the scroll area: Copy report, Save report..., Show log folder (`xdg-open`, as in presets_menu.rs:264).\n- Script probe `/panels/debug`: `{open, on, log_path_set, errors, slowest_node_type}`.\n\n**5. The report** (new crates/terrane-app-core/src/debug/report.rs)\n- `fn debug_report(app, gpu, host) -> String`: one plain text file, `terrane-debug-report.txt`. Copy report puts the same text on the clipboard.\n- Contents: Terrane version, debug or release build, OS and architecture, cores and threads; UI scale, theme and window size; both GPU adapters with driver; compute policy; memory and cache; frame times; graph facts (node count, wire count, world size, preview resolution); one row per node with number, type id, state, ms, resolution, backend and CPU reason; issues; last errors; last 64 action ids; last 200 log lines; crash.log if there is one.\n- Left out by design: document name, node names given by the user, notes, parameter values, file names, recent files, environment variables, host name, IP addresses and the live link token.\n- `fn clean(text, &Private) -> String` runs on all free text:\n  - any absolute path, `~/` path or `file://` address becomes `<path>` plus the file extension, for example `<path>.png`;\n  - the home folder, `$USER`, `$LOGNAME`, the host name, the document name, resource and recent file names, user node names and the live link token become `<removed>`;\n  - names under 3 characters are replaced only as whole words.\n- Save report... uses the same file dialog path as the other save commands, so it gets the native dialog when that task is done. Nothing is sent over the network.\n\n**6. Cost when off**\n- One `Option` check per frame and per log site. No file, no thread, no `/proc` read, no timer. Text is formatted only when on (closure argument: `debug::log(|| ...)`).\n- Node times and cache counters are collected today anyway, so nothing is added there.\n\n**NOT IN VERSION 1**\n- Sending a report from the app, or any telemetry.\n- A log level menu, or log filters by module.\n- Per-pass GPU timings, flame graphs, wgpu validation layers, RenderDoc.\n- CLI debug mode. `terrane` keeps its stderr output and `terrane gpu info`.\n- Values on wires, or step-by-step graph evaluation.\n- Adding the document or a screenshot to the report, because both can hold personal data.\n- A note at the next start that the app crashed. This is a good version 2, together with autosave recovery.\n\n**Order of work**: (a) log sink, cleaner and crash hook; (b) switch, pref, flag; (c) window; (d) report, scripts and docs. Share the error record with the \"explain the failed info\" task: that task writes the what, where, when and why, and this one stores and prints it.",
+ "files": [
+  "crates/terrane-app-core/src/debug/mod.rs (new: DebugState, error ring, memory reader)",
+  "crates/terrane-app-core/src/debug/log.rs (new: sink, Level, writer thread, file rotation)",
+  "crates/terrane-app-core/src/debug/report.rs (new: debug_report, clean)",
+  "crates/terrane-app-core/src/lib.rs",
+  "crates/terrane-app-core/src/action.rs (help.debug_mode, help.debug_report_to)",
+  "crates/terrane-app-core/src/dispatch.rs",
+  "crates/terrane-app-core/src/menus.rs",
+  "crates/terrane-app-core/src/state/mod.rs (debug field, toast and action hooks)",
+  "crates/terrane-app-core/src/state/prefs.rs (ui.debug_mode)",
+  "crates/terrane-app-core/src/core.rs (frame timer, issue and toast hooks)",
+  "crates/terrane-app-core/src/engine_bridge.rs (cache_stats and budget getters, preview log line)",
+  "crates/terrane-app/src/log.rs (forward to the sink)",
+  "crates/terrane-app/src/main.rs (panic hook, TERRANE_DEBUG)",
+  "crates/terrane-app/src/cli.rs (--debug)",
+  "crates/terrane-app/src/record.rs (app_state: session switch)",
+  "crates/panels/terrane-panel-shell/src/debug.rs (new: Debug window)",
+  "crates/panels/terrane-panel-shell/src/lib.rs",
+  "crates/panels/terrane-panel-shell/src/frame.rs (close_on_escape)",
+  "crates/panels/terrane-panel-sidebar/src/statusbar.rs (Debug button)",
+  "crates/panels/terrane-panel-graph/src/perf.rs (FrameTimer moves to terrane-ui-kit, re-export)",
+  "crates/terrane-ui-kit/src/lib.rs",
+  "tests/ui/debug_mode.jsonl (new)",
+  "docs/names.md",
+  "README.md (flag, variable, log location)",
+  "CHANGELOG.md"
+ ],
+ "newWords": [
+  {
+   "text": "Debug mode",
+   "where": "Help menu item with a check mark; command palette; action id `help.debug_mode`, pref `ui.debug_mode`"
+  },
+  {
+   "text": "Show times, memory and errors, and write a log file.",
+   "where": "Help text of Debug mode in the command palette"
+  },
+  {
+   "text": "Debug",
+   "where": "Title of the window (pane and panel id `debug`) and accessible name of the status bar button"
+  },
+  {
+   "text": "Open the Debug window.",
+   "where": "Tooltip of the status bar button"
+  },
+  {
+   "text": "Frame",
+   "where": "Section header in the Debug window"
+  },
+  {
+   "text": "Last frame",
+   "where": "Row in Frame"
+  },
+  {
+   "text": "Median",
+   "where": "Row in Frame"
+  },
+  {
+   "text": "Slowest 10 %",
+   "where": "Row in Frame"
+  },
+  {
+   "text": "Slowest nodes",
+   "where": "Section header in the Debug window"
+  },
+  {
+   "text": "Last preview",
+   "where": "Row in Slowest nodes"
+  },
+  {
+   "text": "No node has run yet.",
+   "where": "Slowest nodes with no data"
+  },
+  {
+   "text": "Cache",
+   "where": "Section header; the status bar shows the same quantity"
+  },
+  {
+   "text": "Size, Entries, Hits, Misses, Removed",
+   "where": "Rows in Cache (Size is a reused word)"
+  },
+  {
+   "text": "Memory",
+   "where": "Section header in the Debug window"
+  },
+  {
+   "text": "Used now, Highest, Limit for nodes",
+   "where": "Rows in Memory"
+  },
+  {
+   "text": "GPU",
+   "where": "Section header (existing word)"
+  },
+  {
+   "text": "Display adapter, Compute adapter, Driver, GPU memory, Jobs, Device losses",
+   "where": "Rows in GPU"
+  },
+  {
+   "text": "Last errors",
+   "where": "Section header in the Debug window"
+  },
+  {
+   "text": "No errors.",
+   "where": "Last errors when empty"
+  },
+  {
+   "text": "Copy report",
+   "where": "Button in the Debug window"
+  },
+  {
+   "text": "Save report...",
+   "where": "Button in the Debug window"
+  },
+  {
+   "text": "Save report",
+   "where": "Title of the save dialog; the confirm button reuses Save"
+  },
+  {
+   "text": "Text files",
+   "where": "File filter of the save dialog"
+  },
+  {
+   "text": "Show log folder",
+   "where": "Button in the Debug window (Show folder is approved for presets)"
+  },
+  {
+   "text": "The report has no file names, folders, user names or project names.",
+   "where": "Caption above the buttons"
+  },
+  {
+   "text": "Report copied.",
+   "where": "Toast after Copy report"
+  },
+  {
+   "text": "Saved <file>.",
+   "where": "Toast after Save report...; reused, approved in the Generated heightmap row"
+  },
+  {
+   "text": "Cannot save the report: <reason>",
+   "where": "Toast"
+  },
+  {
+   "text": "Cannot write the log file: <reason>",
+   "where": "Toast, shown once per run; the mode stays on without a file"
+  },
+  {
+   "text": "Turn debug mode on for this run.",
+   "where": "Help text of the flag `--debug`; variable TERRANE_DEBUG"
+  },
+  {
+   "text": "<path>, <removed>",
+   "where": "Replacement marks in the report and the log file"
+  },
+  {
+   "text": "terrane.log, terrane.1.log, crash.log, terrane-debug-report.txt",
+   "where": "File names"
+  }
+ ],
+ "tests": [
+  "Unit (prefs): `debug_mode` is off by default and off in an old prefs file.",
+  "Unit (dispatch): `help.debug_mode` toggles the pref and the menu check mark; on creates DebugState, off drops it.",
+  "Unit (cli and record): `--debug` and TERRANE_DEBUG=1 turn the mode on and do not write the pref.",
+  "Unit (off costs nothing): with the mode off, 100 frames and one failed node create no log folder and no writer thread, and the format closure of `debug::log` is never called.",
+  "Unit (log): lines are valid JSON, the file rotates at the limit and keeps one old file, the mode is 0600, and a full channel drops and counts lines without waiting.",
+  "Unit (log folder): an XDG_STATE_HOME that cannot be written gives one toast and no crash.",
+  "Unit (clean): table of paths with spaces and non-ASCII letters, `~/`, `file://`, the home folder, user name, host name, document name, resource names, node names and the live link token. A two-letter user name does not damage other words.",
+  "Property test (clean): no private string from a random set is in the output.",
+  "Unit (report): build a report from a document with a known home path, project name, custom node name and missing import file. None of those strings is in the text; each node type id, the adapter and the error reason are.",
+  "Unit (crash hook, child process): a UI thread panic writes crash.log with the mode off, stderr still has the default text, and the exit code does not change. A caught node panic writes no crash.log.",
+  "Unit (terrane-app log): existing test `plain_and_json_lines` still passes, so stderr is unchanged.",
+  "tests/ui/debug_mode.jsonl: open the Help menu by keyboard, turn on Debug mode, check `/panels/debug/open`; open a fixture and wait for idle; check the section labels and the buttons by accessible name; press Escape and check that the window stays; Close, then reopen from the status bar; Copy report; turn the mode off and check that the window and the status bar button are gone. Dark and light screenshots with the changing numbers masked.",
+  "tests/ui/debug_mode.jsonl second part: open a document with a missing file, check that Last errors has the entry, fix the node and check that the entry stays.",
+  "Existing keyboard_only.jsonl and the golden scripts must not change with the mode off."
+ ],
+ "risks": [
+  "Personal data in free text is the main risk. Error messages from decoders and the OS can hold names in forms the cleaner does not know. The report is therefore built from a fixed list of fields, only messages are cleaned, and the user can read the plain text before sending it.",
+  "Removing all file names can hide the cause, for example a special letter in a path. The error reason and the extension stay. The user can add details by hand.",
+  "A panic hook that locks or allocates can hang the app. Use `try_lock`, write directly, and call the previous hook last.",
+  "Panics in caught node code also call the hook. It must check the thread first, or a broken node would write a crash file on every preview.",
+  "Release builds may have no line numbers in backtraces, because [profile.release] sets no `debug`. The panic location is always there. Adding `debug = \"line-tables-only\"` would make the binary larger and needs its own decision.",
+  "The Debug window adds its own time to the frame time. Measure the panels without this window, or show its time apart.",
+  "The window needs a change to DialogWindow for Escape. Settings, Node guide and About must keep the current behaviour.",
+  "Some code can add toasts straight to `AppCtx.toasts` and skip `AppState::toast`. Hook the shared `Toasts` queue in core.rs, not only the state.",
+  "If the mode stays on for months, the log is still limited to about 4 MiB.",
+  "The memory rows read /proc and work only on Linux. On another system the section must hide its rows, not show zero.",
+  "Several other tasks in this list touch the same files (menus.rs, action.rs, core.rs, issues.rs). Merge the failed-node task first, because this one prints its error record."
+ ],
+ "ownerDecisions": [
+  "Approve the new words listed above before the code is merged. The key ones are Debug mode, Debug, Slowest nodes, Last errors, Copy report, Save report..., Show log folder and the caption about personal data.",
+  "Should a crash write `crash.log` on this computer also when debug mode is off? Recommended: yes. It is only a local file, it is written only at a crash, its text is cleaned, and without it the first crash leaves no trace. If the answer is no, the hook runs only in debug mode."
+ ],
+ "size": "L"
+}

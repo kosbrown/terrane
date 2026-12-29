@@ -1,0 +1,91 @@
+{
+ "task": "ports",
+ "today": "Paths below without a folder are in crates/panels/terrane-panel-graph/src.\n\nHOVER ONLY\n- The \"Connect to:\" / \"Connect from:\" line exists only in the port tooltip. hints.rs:135 port_tooltip builds it and canvas.rs:1190 tooltip shows it.\n- It lists node TYPES from assets/guide/chains.json (53 entries), at most 3 (hints.rs:49). It does not look at the nodes that are in the graph, and it cannot be clicked.\n- The tooltip is off during any gesture (canvas.rs:1192).\n\nDURING A WIRE DRAG\n- Fitting ports are NOT highlighted and unfit ones are NOT dimmed. paint_card draws every port the same way for every gesture (canvas.rs, port loop from about line 2262).\n- Feedback exists only when the pointer is already within PORT_HIT of a port (canvas.rs:1935 wire_feedback). The held wire turns ok, warn (\"Adds a Convert node\") or error (for example the loop message).\n- The card under the held wire opens and shows all its ports (canvas.rs:721 and 1880). The view pans at the edges (canvas.rs:845).\n- A drop on a card body is refused with \"Drop the wire on a port.\" (canvas.rs:1118).\n- A drop on empty canvas opens quick-add with the common chains first (canvas.rs:1132, hints.rs:257 suggested_types).\n\nVISIBLE WITHOUT HOVER\n- Only the \"Add next:\" chips under a single selected card are visible (hints.rs:191 next_chips, canvas.rs:1254 hints_ui), and the same entries in the card menu (canvas.rs:2661).\n- They add NEW nodes. They read only the first output, and only while it has no wire. Nothing suggests an existing port.\n\nKEYBOARD\n- There is no user-level way to make a wire between two existing nodes. `graph.connect` is a script-only entry (crates/terrane-app-core/src/action.rs:389).\n- Ports have HitRegistry entries but no AccessKit node; only cards have one (canvas.rs, paint_card).\n- Shift+F10 or the Menu key opens the selected card's menu (canvas.rs:1395).\n\nPARTS THAT CAN BE REUSED\n- ops::plan_connect (ops.rs:151): checks loops and kinds, gives one undo step.\n- ops::link (ops.rs:115), model::direct (model.rs:189).\n- hints::hint_button and chip_anchor, Shape::dashed_line, Geometry::fold_rect.",
+ "gap": "The owner wants the graph itself to show where an output or input can connect. Missing today:\n1. No visible suggestion between ports of nodes that are already in the graph.\n2. No fit or unfit marking of ports while a wire is dragged.\n3. No one-click or one-key way to accept a suggestion.\n4. No keyboard way to wire two existing nodes.\n5. The chains table names node types only. About half of the 103 node types have no entry, so existing-port suggestions also need a rule-based ranking.\n\nREADING CHOSEN: \"suggestion where to connect\" means EXISTING ports in the current graph. Adding a new node is the owner's separate task \"suggestions for next steps\", and wiring at add time is the separate task \"auto connect all inputs\". The three must share one ranking function and one chip area, so that they never disagree or overlap.",
+ "design": "A. ONE RANKING FUNCTION (new file suggest.rs, pure, no egui)\n\n`port_suggestions(g, reg, chains, anchor: &PortRef, side) -> Vec<PortSuggestion { from, to, label_node, label_port, why: Option<&str>, tier }>`\n\nA candidate is valid only if all of these are true:\n- The kinds are Direct or Implicit (model::direct). A Convert pair is never suggested.\n- The wire makes no loop. Compute `g.upstream(from)` once for an output anchor. For an input anchor, compute the set downstream of its node once.\n- The two ports are not connected already.\n- The target input has no wire, or it takes many wires. A suggestion never replaces a wire.\n- The input is not the framework mask `fx.mask`, unless a chains entry names it.\n\nOrder: (1) an entry in chains.json, in file order; (2) required input without a wire, same kind; (3) primary input or output, same kind; (4) the rest. Ties: the other card on the correct side first (source left of target), then the shorter port distance, then the node id.\n\n`node_suggestions(node)` serves the selected node:\n- Unwired outputs, and unwired inputs with required ones first.\n- Tiers 1 to 3 only, so weak guesses are not shown.\n- Without repeats, at most 3 in total (MAX_SUGGESTIONS).\n\nCache the result by (document revision, node or port), so nothing is recomputed on each frame.\n\nB. SELECTED NODE, NO HOVER NEEDED (Graph hints on, one node selected, zoom shows text, no gesture)\n1. Ghost wires: a dotted curve in the port-kind colour at about 60 % from port to port, for each suggestion, under the cards. Use a dot pattern of 2 on, 5 off. This must look different from the 6/4 dash of hidden Send links (canvas.rs:94).\n2. A ring in the accent colour, 2 px wide, around both ports. Shape and line pattern carry the meaning, not colour alone.\n3. If a suggested port is folded away, the ghost ends on the card's fold row and the ring is on that row. Do not open the card: a selection must not change card heights.\n4. A chip row under the card, in the approved Add next style: \"Connect to:\" [Hydraulic Erosion, Height], then \"Connect from:\" [Noise, Height].\n   - One click makes the wire, as one undo step with the existing label \"Connect\".\n   - Hover or focus on a chip makes its ghost solid and thick and outlines the other card. This tells two nodes with the same name apart.\n   - The chip tooltip is the approved `why` sentence of the chain, when there is one.\n   - After the click the node stays selected, so the next suggestion appears.\n5. The Connect row is first and the \"Add next:\" row is below it, in one Area. chip_anchor and reveal_card take the total height (44 pt for each row). If both rows do not fit, keep the Connect row. If none fits, the ghosts, the menu and the key still work.\n\nC. HOVERED PORT (no drag)\n- Show the ghosts and rings of that port only, at most 3, on any card. A wired output is allowed, because an output can feed many inputs. The tooltip does not change.\n- A click on a port continues to select its card, which then shows the chips. Do not make a port click connect: it would be ambiguous when several ports fit.\n\nD. DRAGGED WIRE\n- At drag start, compute the fit of every port once (Fits, NeedsConvert, Unfit) and store it in Gesture::Wire. Recompute only if the document revision changes.\n- Fits: normal colour plus the ring. The best one gets a thicker ring and, with hints on, a ghost wire until the held wire is near another port.\n- NeedsConvert: normal colour, no ring. The approved \"Adds a Convert node\" message stays on hover.\n- Unfit (wrong kind, wrong side, loop): port and port label at 35 % opacity. A card with no fitting port is dimmed too; the source card never is.\n- A folded card that hides a fitting port gets the ring on its fold row.\n- An occupied single input that fits stays normal without a ring, because a drop there replaces its wire, as now.\n- For a wire picked up from an input, leave that wire out of the graph before the test, as drop_wire does, so its old port counts as free.\n- Fit marks are direct feedback, so they are on also when Graph hints is off. Only the ghosts and the \"best\" mark follow the pref.\n\nE. ONE KEY AND THE KEYBOARD\n- C (free today; plain key, active only when the graph pane has the keys) runs the new action `graph.connect_suggested`. It makes the first suggestion of the selected node. Press it again for the next one. Ctrl+Z removes the wire.\n- Graph menu: \"Connect suggestion\" with C, disabled unless one node is selected.\n- With no suggestion, the graph message says \"No suggestion for this node.\"\n- Card menu (Shift+F10): submenus \"Connect to\" and \"Connect from\" before \"Add next\", with the same entries as the chips.\n- The chips are real buttons with a focus ring. Accessible name: \"Connect to: Hydraulic Erosion, Height\".\n\nF. PROBES\nAdd to /panels/graph/hints: `connect` (list of \"3:out:height>5:in:height\"), `connect_chips`, `ghosts`. Add /panels/graph/wire_fit {fits, convert, unfit, best} during a drag.\n\nLEFT OUT: drop on a card body to connect to its best port. It would be useful, but it changes an approved refusal and can wire the wrong port.",
+ "files": [
+  "crates/panels/terrane-panel-graph/src/suggest.rs (new: ranking, drag fit map, unit tests)",
+  "crates/panels/terrane-panel-graph/src/lib.rs (module)",
+  "crates/panels/terrane-panel-graph/src/hints.rs (Connect chip row, shared two-row Area, chip_anchor height)",
+  "crates/panels/terrane-panel-graph/src/canvas.rs (Gesture::Wire fit map, ghosts, rings, dimming in paint/paint_card, hints_ui, take_forwarded, menu_state/node_menu/run_menu_item, reveal_card, publish)",
+  "crates/terrane-app-core/src/action.rs (graph.connect_suggested)",
+  "crates/terrane-app-core/src/dispatch.rs (forward to the graph panel, as Tidy at line 84)",
+  "crates/terrane-app-core/src/keymap.rs (C, scope Pane(\"editor\"))",
+  "crates/terrane-app-core/src/menus.rs (Graph menu item and enabled state)",
+  "crates/panels/terrane-panel-graph/tests/graph_hints.rs",
+  "crates/panels/terrane-panel-graph/tests/perf.rs",
+  "tests/ui/graph_connect_suggest.jsonl (new)",
+  "docs/names.md (one row)",
+  "docs/PLAN.md (graph section and key list)"
+ ],
+ "newWords": [
+  {
+   "text": "Connect to: (REUSED, approved in names.md:369 as tooltip words; new place)",
+   "where": "Caption of the chip row under the selected card"
+  },
+  {
+   "text": "Connect from: (REUSED, approved in names.md:369 as tooltip words; new place)",
+   "where": "Caption of the chip row under the selected card"
+  },
+  {
+   "text": "<node>, <port> (for example \"Hydraulic Erosion, Height\"; approved labels, new format)",
+   "where": "Chip text and submenu entry text"
+  },
+  {
+   "text": "Connect to: <node>, <port>",
+   "where": "Accessible name of a chip and of a submenu entry"
+  },
+  {
+   "text": "Connect from: <node>, <port>",
+   "where": "Accessible name of a chip and of a submenu entry"
+  },
+  {
+   "text": "Connect to",
+   "where": "Card menu submenu (no colon, as Add next)"
+  },
+  {
+   "text": "Connect from",
+   "where": "Card menu submenu (no colon, as Add next)"
+  },
+  {
+   "text": "Connect suggestion",
+   "where": "Graph menu item and command palette; action id graph.connect_suggested; key C"
+  },
+  {
+   "text": "Connect the selected node to the port that fits best.",
+   "where": "Help text of the action Connect suggestion"
+  },
+  {
+   "text": "No suggestion for this node.",
+   "where": "Graph message when C is pressed and nothing fits"
+  }
+ ],
+ "tests": [
+  "Unit (suggest.rs): chains entries come before required inputs, then primary ports, then the rest; ties go by side, distance, node id; the result is the same on each run",
+  "Unit: never suggests a loop, an existing wire, an occupied single input, a Convert pair, or fx.mask without a chains entry; an input that takes many wires can be suggested",
+  "Unit: every returned suggestion makes ops::plan_connect return Ok with converted = None and no Disconnect op (sweep over all node type pairs in the full registry)",
+  "Unit: the drag fit map agrees with ops::plan_connect for every port of a test graph, for both sides and for a picked-up wire",
+  "Headless (tests/graph_hints.rs): one selected node shows the Connect chips; a click adds exactly one edge in one undo step; Ctrl+Z removes it; the node stays selected",
+  "Headless: a suggestion to a folded port ends on the fold row, and card sizes do not change on selection",
+  "Headless: two rows fit, one row fits, no row fits; chips never cover another card; hints off shows no ghosts or chips but a drag still marks fit and unfit",
+  "Headless keyboard: C connects, C again takes the next suggestion, C with none shows the message, C in a text field types a letter; Shift+F10 opens the menu and the Connect to submenu makes the wire",
+  "UI script tests/ui/graph_connect_suggest.jsonl: two unwired nodes, select, assert /panels/graph/hints/connect, screenshot, click the chip, undo, C, drag with a screenshot in the middle of the drag, dark and light",
+  "Run again: tests/ui/graph_hints.jsonl, quick_add_drop.jsonl, graph_edit_undo.jsonl and the tutorial_lesson scripts, because new chips can move the Add next row",
+  "Perf (tests/perf.rs, 301 nodes): selected-node ghosts and a held wire stay in the present frame budget",
+  "Contrast: the ring and the 35 % ports in both themes; no meaning by colour alone"
+ ],
+ "risks": [
+  "The next-step suggestions task and the auto-connect task edit the same chip row, hints_ui and ranking. Build suggest.rs first, and let one package own the row layout.",
+  "Too much on screen: ghosts, rings, two chip rows and the port tooltip together. The limits are 3 suggestions, tiers 1 to 3 only, and one selected node.",
+  "Dotted ghosts can be mistaken for the dashed hidden Send links. Compare both in screenshots.",
+  "Kind matching can suggest a wire that is valid but not useful, for example any Height into any Height. Only tiers 1 to 3 are shown at rest; more chains.json entries improve this, and undo is one step.",
+  "Chip rows become wide with \"<node>, <port>\" and then do not fit beside near cards; the menu and C remain as a way in.",
+  "Fit checks per port per frame would be slow in big graphs, because would_create_cycle walks the graph. The one-time map at drag start is necessary.",
+  "plan_connect checks only drawn wires, not the hidden Send and Receive links. A suggestion could pass that test and still close a loop through a hidden link; test against links::resolved_edges in suggest.rs.",
+  "Tab in the graph pane opens quick-add when no widget has focus, so Tab alone does not reach the chips from the canvas. The key C and the card menu are the dependable keyboard paths."
+ ],
+ "ownerDecisions": [
+  "Approve the new words above, and the key C for Connect suggestion."
+ ],
+ "size": "M"
+}

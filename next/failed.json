@@ -1,0 +1,218 @@
+{
+ "task": "failed",
+ "today": "**Card**\n- The header shows the word \"Error\" (red) or \"Blocked\" (amber): canvas.rs:2429-2434. Below the zoom that shows titles it is only a coloured dot (canvas.rs, status dot in the card painter).\n- The footer shows a time badge plus \"N failed\" in red: card_timing.rs:59-61 and 110-119. N is `NodeStatusInfo.errors`, a count for the whole session (engine_bridge.rs:138-139, 164-166). It never goes down, so a repaired node keeps a red \"3 failed\". This is most likely the \"failed info\" the owner means.\n- The tooltip shows the raw error text, then \"Last run ... 3 errors in this session\" (canvas.rs:1211-1220). A Blocked node gets no reason in its tooltip, because only `NodeState::Error` is read (canvas.rs:1214-1217).\n- The AccessKit value of the card is only the status word (canvas.rs, `set_value(status_word)`).\n\n**Inspector**\n- `banner_for` (inspector model.rs:602-650) shows one sentence and one button. An error gives the raw text and \"Try again\". An upstream failure gives \"<name> failed, so this node has no result.\" and \"Select <name>\".\n- \"Try again\" is hidden by searching the text for \"missing input\" (model.rs:629).\n- A timing row shows the resolution and the run and error counts (node_tab.rs:806-830).\n\n**Issues popover**\n- Each row has a status tag, the raw text and Select (shell issues.rs:119-139). The node is not named. Blocked nodes are not listed.\n\n**Copy**\n- No failure text can be copied anywhere.\n\n**NodeError variants** (terrane-core/src/error.rs:10-38)\n- Contract(String), MissingInput(port id), BadParam{id,msg}, Cancelled, OutOfBudget{bytes}, Io(String), Panic(String), Failed(String).\n- Pack texts are mixed. Some are clear, such as \"Import: cannot open `f`: ...\" and \"no output folder chosen\". Some are internal, such as \"streams: receiver cycle\".\n\n**What reaches the UI**\n- The type is lost early: `NodeStatus::Error(e.to_string())` in engine.rs:2093 and exec.rs:438.\n- `NodeStatus::Blocked(NodeId)` already names the origin of the failure, not only the direct parent (engine.rs:1997-2000).\n- `PreviewEvent::Failed` carries `res`, `error` and `report` (preview.rs:86-91), but `apply_report` keeps `res` only for the timing data.\n- The step region is known where the error is made (`st.region`), then dropped.\n- No time of failure is stored.",
+ "gap": "**Measured against the owner's words**\n- **What:** raw engine text such as \"missing input `height`\", with internal ids instead of labels.\n- **Where:** the node is not named in Issues. The port or setting appears only as an id inside a string. Resolution and tile are never shown with the error.\n- **When:** not recorded at all.\n- **Why:** no plain cause and no fix hint on the card. A blocked card does not say which node blocks it.\n- **Copy:** not possible.\n\n**Bugs found on the way, which the design must fix**\n1. \"N failed\" stays red after the node is repaired.\n2. If a request fails with an error that is not in the report (Cycle, BadRegion, Threads, strict GPU, or a tiled `EvalError::Node`), the `PreviewEvent::Failed` handler (engine_bridge.rs:965-974) only sends a toast. That toast contains Rust debug text (\"node NodeId(3) failed\"). Nodes set to Computing also stay Computing, because only `Finished` resets them (engine_bridge.rs:977-985).\n3. One missing input can make two Issues for the same node: a Warning from `refresh_issues` and an Error from the run (engine_bridge.rs:872-883 and 1041-1045). `push_issue` only removes exact duplicates.",
+ "design": "**Reading chosen:** the failed card says briefly why it failed, and one click or key opens the full What / Where / When / Why / How to fix. A 5-line block printed on every failed card would change card heights and disturb the layout.\n\n**1. Core: keep the typed failure (additive)**\n- In eval/request.rs add `NodeFailure { error: NodeError, region: Region, planned: bool }` and `EvalReport.failures: BTreeMap<NodeId, NodeFailure>`. The first failure per node wins.\n- `planned` is true for `StepKind::Invalid`, which means the node never started.\n- Fill it at engine.rs:2093 and in `merge_records` (exec.rs:1275). `UnitRecord` already keeps `error`, and `shared.step(u).region` gives the region. Carry it through the two report merges (exec.rs:1396, tiled.rs:812).\n- `NodeStatus::Error(String)` stays, so the CLI output does not change.\n\n**2. Bridge**\n- Add `NodeStatusInfo.failure: Option<FailureInfo>` with `error, region, planned, res, backend, at: SystemTime, since: Instant`.\n- Set it in `apply_report(r, res)`. Clear it when the node becomes Done or Cached. Keep it while the node is Computing, so an open popover does not flicker.\n- If the same error comes back, update `at` and `since`.\n- In the `Failed` handler: when `EvalError::Node` or `EvalError::Gpu` names a node that has no error in the report, set the failure on that node. Then set every leftover Computing node to Idle.\n- For request errors with no node, keep the toast but use plain text without debug ids.\n- In `issues()`, hide the graph-check warning for a node that already has an Error.\n\n**3. One text builder: new terrane-app-core/src/failure.rs (pure, no egui)**\n- `explain(graph, registry, statuses, node) -> Option<Explanation { short, what, place, when, why, fix, fix_action, detail }>`.\n- `fix_action` is an enum: `Retry`, `ResetParams`, `SelectNode(id)`, `SelectInput{node,port}`, `ShowSetting{node,param}`.\n- `Explanation::to_text()` makes the text for Copy.\n- Port and setting ids become labels through `NodeSpec`. The card, tooltip, inspector, Issues, AccessKit and Copy all use this builder.\n\n**4. Text by cause**\n\n| Cause | Card line | Why | How to fix |\n|---|---|---|---|\n| MissingInput | No <Port> input | The input <Port> has no wire. | Connect a <kind> output to <Port>. |\n| BadParam | Check <Setting> | The setting <Setting> is not valid: <msg>. | Change <Setting>, or reset the parameters. |\n| OutOfBudget | Not enough memory | The node needs <n> GB. The memory limit is lower. | Use a lower preview resolution, or set a larger memory limit in Settings. |\n| Io | File problem | <msg> | Check that the file exists and that you can open it. |\n| Failed | Cannot compute | <msg> | Change the settings or the inputs, then try again. |\n| Contract, Panic | Error in the node | The node has a fault. This is not your mistake. | Try again. If it fails again, copy the details and report the problem. |\n| Unknown type | Unknown | existing sentence (model.rs:613) | none |\n| Blocked | <Name> failed | <Name> failed, so this node has no result. (existing) Then the Why text of <Name>. | Repair <Name> first. |\n\n- If the MissingInput string is not a port of the node (engine.rs:1381 and the \"Mask\" cases), show the raw text.\n- For Contract and Panic, the raw text is a separate small line \"Message:\" and is always in the copied text.\n\n**5. The five rows**\n- **What:** \"<Node> could not compute.\" or \"<Node> was not computed.\"\n- **Where:** \"Node <Name>, input <Port>\" or \"Node <Name>, setting <Setting>\". For a tiled rung (above 4096 px) add \"tile at x <x>, y <y>, <w> x <h> pixels\". For Blocked: \"Node <Origin>, <k> nodes before this one\", with the shortest wire path.\n- **When:** \"<n> s ago, in the <res> px preview, before it started\" or \"... while it computed\". The workspace has no date library, so the popover shows elapsed time and the copied text has the UTC time.\n- **Why** and **How to fix:** from the table.\n\n**6. Card (canvas.rs, card_timing.rs)**\n- Card height does not change. While the node is Error or Blocked, the footer shows the short line instead of the category word, in the status colour with an error or warning icon, cut with an ellipsis.\n- The \"N failed\" badge is removed from the card. The session count stays in the inspector timing row. This repairs bug 1.\n- The footer line and the header word are one button target of at least `MIN_TARGET` height, named \"Why it failed\". Add `Hit::Failure(NodeId)`. A click selects the node and opens the popover.\n- The tooltip shows What and Why, also for Blocked cards. At low zoom the dot stays and the tooltip gives the reason.\n- The AccessKit value becomes \"Error: No Height input\".\n\n**7. Popover (new panels/terrane-panel-graph/src/failure_popover.rs)**\n- It is an `egui::Area` beside the card, kept inside the canvas, 320 pt wide. Title \"Why it failed\", then the five labelled rows as selectable text.\n- Buttons: the fix (Try again, Reset parameters, or \"Select <name>\", all in use today) and \"Copy details\".\n- Escape or a click outside closes it. Focus goes to the first button, and Tab moves between buttons.\n- It closes by itself when the node computes. While it is open, repaint once a second for the elapsed time. It is not a modal sheet.\n\n**8. Keyboard and actions**\n- New action `graph.failure`, optional argument `node`, default the selected node. It is in the command palette.\n- The card menu has \"Why it failed\" only on failed or blocked cards. The menu key and Shift+F10 already open that menu for the selected node (canvas.rs, `context_menu`).\n\n**9. Inspector and Issues**\n- The inspector is the permanent place for the full text. The banner shows Why and How to fix, with the fix button. Under it, a closed disclosure \"Details\" holds What, Where, When and Copy details. The fix choice uses the typed error, not a text search.\n- Each Issues row starts with the node name, then the Why sentence. Select stays. Blocked nodes are not listed, so one cause gives one row.\n\n**10. Copy**\n- \"Copy details\" uses `ctx.copy_text`, not `app.clipboard`, which holds copied nodes. A toast confirms it.\n- The text holds the five rows, the raw error, node type and id, backend, app version and UTC time. It holds no project path of its own, but an Io message can contain a file path, which the user can see before copying.",
+ "files": [
+  "crates/terrane-core/src/eval/request.rs",
+  "crates/terrane-core/src/eval/engine.rs",
+  "crates/terrane-core/src/eval/exec.rs",
+  "crates/terrane-core/src/eval/tiled.rs",
+  "crates/terrane-app-core/src/failure.rs (new)",
+  "crates/terrane-app-core/src/lib.rs",
+  "crates/terrane-app-core/src/engine_bridge.rs",
+  "crates/terrane-app-core/src/action.rs",
+  "crates/terrane-app-core/src/dispatch.rs",
+  "crates/panels/terrane-panel-graph/src/canvas.rs",
+  "crates/panels/terrane-panel-graph/src/card_timing.rs",
+  "crates/panels/terrane-panel-graph/src/failure_popover.rs (new)",
+  "crates/panels/terrane-panel-graph/src/lib.rs",
+  "crates/panels/terrane-panel-inspector/src/model.rs",
+  "crates/panels/terrane-panel-inspector/src/model/tests.rs",
+  "crates/panels/terrane-panel-inspector/src/node_tab.rs",
+  "crates/panels/terrane-panel-shell/src/issues.rs",
+  "tests/ui/node_failure.jsonl (new)",
+  "tests/ui/inspector_params.jsonl",
+  "tests/ui/error_missing_file.jsonl",
+  "docs/names.md",
+  "docs/PLAN.md"
+ ],
+ "newWords": [
+  {
+   "text": "Why it failed",
+   "where": "Popover title, card menu item, accessible name of the failure button on the card, label of action graph.failure"
+  },
+  {
+   "text": "Explain why the selected node has no result.",
+   "where": "Command palette help text of graph.failure"
+  },
+  {
+   "text": "What",
+   "where": "Row label in the popover, the inspector Details and the copied text"
+  },
+  {
+   "text": "Where",
+   "where": "Row label, same places"
+  },
+  {
+   "text": "When",
+   "where": "Row label, same places"
+  },
+  {
+   "text": "Why",
+   "where": "Row label, same places"
+  },
+  {
+   "text": "How to fix",
+   "where": "Row label, same places"
+  },
+  {
+   "text": "Message:",
+   "where": "Small line with the raw error text (node faults)"
+  },
+  {
+   "text": "Details",
+   "where": "Disclosure under the inspector banner"
+  },
+  {
+   "text": "Copy details",
+   "where": "Button in the popover and in the inspector Details"
+  },
+  {
+   "text": "Failure details copied.",
+   "where": "Toast after Copy details"
+  },
+  {
+   "text": "No <Port> input",
+   "where": "Card line, missing input"
+  },
+  {
+   "text": "Check <Setting>",
+   "where": "Card line, setting not valid"
+  },
+  {
+   "text": "Not enough memory",
+   "where": "Card line, memory limit"
+  },
+  {
+   "text": "File problem",
+   "where": "Card line, file error"
+  },
+  {
+   "text": "Cannot compute",
+   "where": "Card line, other failure"
+  },
+  {
+   "text": "Error in the node",
+   "where": "Card line, node fault"
+  },
+  {
+   "text": "<Name> failed",
+   "where": "Card line of a blocked node"
+  },
+  {
+   "text": "<Node> could not compute.",
+   "where": "What row, node that failed"
+  },
+  {
+   "text": "<Node> was not computed.",
+   "where": "What row, blocked node"
+  },
+  {
+   "text": "Node <Name>",
+   "where": "Where row"
+  },
+  {
+   "text": "Node <Name>, input <Port>",
+   "where": "Where row"
+  },
+  {
+   "text": "Node <Name>, setting <Setting>",
+   "where": "Where row"
+  },
+  {
+   "text": "tile at x <x>, y <y>, <w> x <h> pixels",
+   "where": "Where row, only for tiled previews above 4096 px"
+  },
+  {
+   "text": "Node <Name>, 1 node before this one / Node <Name>, <k> nodes before this one",
+   "where": "Where row, blocked node"
+  },
+  {
+   "text": "<n> s ago, in the <res> px preview, before it started",
+   "where": "When row (also: <n> min ago, <n> h ago)"
+  },
+  {
+   "text": "<n> s ago, in the <res> px preview, while it computed",
+   "where": "When row (also: <n> min ago, <n> h ago)"
+  },
+  {
+   "text": "The input <Port> has no wire.",
+   "where": "Why row, inspector banner, Issues"
+  },
+  {
+   "text": "The setting <Setting> is not valid: <msg>.",
+   "where": "Why row, inspector banner, Issues"
+  },
+  {
+   "text": "The node needs <n> GB. The memory limit is lower.",
+   "where": "Why row, inspector banner, Issues"
+  },
+  {
+   "text": "The node has a fault. This is not your mistake.",
+   "where": "Why row, inspector banner, Issues"
+  },
+  {
+   "text": "Connect a <kind> output to <Port>.",
+   "where": "How to fix row, inspector banner"
+  },
+  {
+   "text": "Change <Setting>, or reset the parameters.",
+   "where": "How to fix row, inspector banner"
+  },
+  {
+   "text": "Use a lower preview resolution, or set a larger memory limit in Settings.",
+   "where": "How to fix row, inspector banner"
+  },
+  {
+   "text": "Check that the file exists and that you can open it.",
+   "where": "How to fix row, inspector banner"
+  },
+  {
+   "text": "Change the settings or the inputs, then try again.",
+   "where": "How to fix row, inspector banner"
+  },
+  {
+   "text": "Try again. If it fails again, copy the details and report the problem.",
+   "where": "How to fix row, inspector banner"
+  },
+  {
+   "text": "Repair <Name> first.",
+   "where": "How to fix row, blocked node"
+  },
+  {
+   "text": "The preview could not run: <reason>.",
+   "where": "Toast for a request error that names no node (replaces 'The preview failed: <debug text>')"
+  },
+  {
+   "text": "Try again; Reset parameters; Select <name>; <Name> failed, so this node has no result.",
+   "where": "In the app today but I found no row for them in docs/names.md. Reused here; add them to the row so they are recorded."
+  }
+ ],
+ "tests": [
+  "Core unit tests: EvalReport.failures keeps error, region and planned for a node that returns an error, one that panics, one with a missing input and one over the memory limit, with the reference executor, the parallel executor and tiled evaluation. The first failure per node wins after a merge. Status strings stay the same.",
+  "failure.rs unit tests: one case per NodeError variant; ids become labels; an unknown port id falls back to the raw text; a blocked node 1 and 3 wires away names the origin and the right distance; to_text() holds all five rows and the raw message.",
+  "engine_bridge tests: failure is set with res and time, is kept while Computing, and is cleared on Done and Cached; a request error that is not in the report leaves no node in Computing; one missing input gives one Issue.",
+  "card_timing tests: change a_failed_node_shows_its_error_count, because the card no longer shows the session count.",
+  "inspector model/tests.rs: update the banner tests at lines 262-304 for the typed error and the new sentences.",
+  "New tests/ui/node_failure.jsonl, tiers A and B, dark and light: open m2/N09.terrane and set a missing file on node 0 (as error_missing_file.jsonl does); check the card line and its accessible name; click it and check the popover rows through probe /panels/graph/failure; press Copy details and check the toast; close with Escape; view a node after it and check that it is Blocked and names Import, then use Select; undo and check that the popover closes and the card shows no failure text.",
+  "Keyboard part of the same script: select the node, press Shift+F10, choose Why it failed, move with Tab, activate Copy details with Enter, close with Escape; also run action graph.failure.",
+  "Update inspector_params.jsonl:51, which waits for a banner that contains 'Missing input'.",
+  "terrane-nodes names test: check that it still passes with the new docs/names.md rows."
+ ],
+ "risks": [
+  "The core change touches three evaluation paths (reference, parallel, tiled). A missed merge would lose the details only for large previews, so the tiled test is needed.",
+  "Many node messages in the packs are developer text, for example 'streams: receiver cycle'. The new frame shows them but does not make them clear. Rewriting them is separate work, pack by pack.",
+  "NodeError::MissingInput sometimes carries text or a port that is not a declared input (engine.rs:1381), so the fallback to raw text is required.",
+  "The footer is narrow. Long port or node names are cut; the tooltip and the popover have the full text.",
+  "The planned Add next chips and input suggestions, and the existing node note, use the space below the card. The popover must open beside the card and not cover them.",
+  "The memory hint must name a setting that exists. Check the label of the memory limit in Settings, Performance before the text is final.",
+  "Failures in the build child process do not go through EvalReport, so this covers the preview only. The Build tab keeps its own message.",
+  "The debug mode task may want the same data. FailureInfo and to_text() should be its source, so there is no second format."
+ ],
+ "ownerDecisions": [
+  "Approve the new words in newWords (rows for docs/names.md, status proposed until then).",
+  "The red 'N failed' count leaves the card, because it stays after the node is repaired. The card shows the reason of the present failure, and the inspector keeps the session count. Is that correct?"
+ ],
+ "size": "M"
+}

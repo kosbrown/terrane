@@ -1,0 +1,439 @@
+{
+ "errors": [
+  "ports, risk 7 is wrong. It says that plan_connect checks only drawn wires. GraphDoc::would_create_cycle calls upstream(), which uses edges_with_links() (crates/terrane-core/src/graph.rs:157, 198-218), so hidden Send and Receive links are already in the loop check. No test against links::resolved_edges is needed.",
+  "tidy, part B4 has an unnecessary branch ('If that makes a loop, ignore the hidden links'). topo_order() already counts hidden links and fails on a loop (graph.rs:228), and connect() refuses such loops. Tidy only has to use edges_with_links() for the column calculation. The present fallback to id order stays for a damaged document.",
+  "next: chains.json has 53 entries, not 54 (ports is right). 22 node types have an entry. 21 of them can give chips today, because Plant Cover has its entry on Points, which is not its first output. The figure '82 of 103 have none' agrees with this. I did not count the 103 types myself.",
+  "next, section D: the action window.build_tab only opens the Build tab, but its label is 'Build' (action.rs:488), the same word as the button that starts a build. A chip named 'Build' that starts nothing would mislead the user. The chip must say 'Open Build tab'.",
+  "failed: the hint 'set a larger memory limit in Settings' names a setting that does not exist. OutOfBudget comes from the engine budget, which is fixed at 50 % of RAM (engine_bridge.rs:484-487). Settings > Performance has only 'GPU memory budget', which is a different limit. Remove that part of the hint.",
+  "failed: the report says that nodes stay in Computing only after request errors. The Failed handler never resets Computing for any failure (engine_bridge.rs:965-974); only Finished does (977-985). Fix it for every failure.",
+  "failed: the 'Reset parameters' banner comes from Params::normalize before any run (inspector model.rs:617-625), not from NodeError::BadParam. The text builder must read this case too, because a node can have it with no recorded failure. The status Cancelled is missing from the cause table; it must show nothing as a failure.",
+  "autowire: the route list is not complete. Other code adds and wires nodes by its own plan: refine.rs (the Refine section, lesson import-and-refine), map_style/mod.rs, generate.rs, and Add Camera View in render_sheet.rs. Put them on the 'does not change' list, because they already make complete, deliberate chains.",
+  "autowire: '8 optional controls' on Hydraulic Erosion is correct (hydraulic.rs:412-421). The count includes the Masks bundle, which rule 5 also blocks. No change is needed.",
+  "dialogs: the claims about rfd are correct. I checked rfd 0.18.0 in the cargo registry: default features xdg-portal and wayland, dlopen at ffi.rs:220, zenity as fallback, empty filter lists dropped (portal/file_dialog.rs:49), a second LICENSE in window_identifier. zbus 5.19.0 is in Cargo.lock and THIRD-PARTY.md. eframe::Frame has both handle traits. The ldd result is still not proved, because there is no release terrane-app binary in target/ now.",
+  "debug: correct in the points I checked. There is no panic hook in the workspace, the log goes only to stderr, frame_ms is set only at scene redraw, and DialogWindow closes on Escape. 'debug = line-tables-only' at Cargo.toml:168 is not in the release profile, so release backtraces can have no line numbers, as the design says.",
+  "The tidy figures (6 of 13 templates, 32 % of random wires) come from a Python copy, not from the app. The cause is confirmed in the code: wire_points gets no card data (view.rs:203), wires are painted before cards (canvas.rs:1730-1786), and tidy uses folded card heights (tidy.rs:99). The Rust property test must confirm the numbers."
+ ],
+ "conflicts": [
+  "ONE RULE MODULE. ports puts its ranking in the graph panel (suggest.rs), autowire puts its rules in terrane-app-core (autowire.rs), and next adds Chains::next. The sidebar, the Stack panel and dispatch.rs cannot use graph panel code. Resolution: one pure module, terrane-app-core/src/wiring.rs, with first_input(), sources_for() (ranked), extra_wires() and next_types(). ports, next, autowire and quick-add all call it. Chains::next stays in chains.rs and is called from there.",
+  "RANKING IS DIFFERENT. ports orders by chains entry, required, primary, distance on the canvas. autowire orders by chains entry, same label, height rule, number of wires. Water Bodies 'Water depth' to 'Water Depth' would be a strong match in one and a weak match in the other. Resolution, one order for both: (1) chains.json entry, (2) same label and fitting kind, (3) required input, (4) primary port. Ties: fewest wires away, then canvas distance, then node id. autowire makes a wire only when the best result has no tie. ports shows the best three.",
+  "WHAT AUTOWIRE LEAVES OPEN IS WHAT PORTS SHOWS. After an add, the free inputs are the ambiguous ones, the controls, and required inputs with no source. The Connect from row must show these in this order: required first, then controls that have a chains entry (for example Area). It must not offer other controls (Hardness, Rain), or it gives advice that autowire refuses.",
+  "MASK BLEND B. autowire leaves B empty, because the same source for A and B does nothing. ports would then offer exactly that source for B. Rule for the shared module: do not suggest an output that already feeds another input of the same kind on that node.",
+  "TWO CHIP ROWS IN ONE PLACE. ports wants a Connect row above Add next, and next wants Add next as a row or a column below the card. Both change chip_anchor, chip_row, hints_ui and reveal_card. Resolution: one 'suggestions' area under the card, built in one pull request. The order in it is: a required input without a wire, then Add next, then other Connect suggestions. Maximum 3 chips for each caption. In a small space, drop the last group first. ports drops Add next first; that is wrong, because Add next is the task with the picture.",
+  "GHOST WIRES AND THE ROUTER. ports draws ghosts with the present curve, and tidy replaces that curve with a router. Ghosts must use the same router (one function for one pair of ports), or a ghost passes under cards while real wires do not. So tidy goes first.",
+  "DRAGGED CARD AND DRAGGED WIRE. tidy leaves the dragged loose card and the card that opens under a held wire out of the route cache. ports adds a fit map for a held wire. Both change Gesture handling and the wire paint loop in canvas.rs. Do them one after the other, not in parallel.",
+  "CARD FOOTER AND MENU. failed changes the status word, the footer and the card menu in canvas.rs. ports and next change the same menu. The failure pop-up must open beside the card, because the suggestions are below it.",
+  "FAILED AND AUTOWIRE. A new node with an empty required input fails at once. The toast 'Not connected: B.', the card line 'No B input' and the Connect from chip must use the same port label. Get the label from NodeSpec in one place. The fix action SelectInput must select the node, so the chip appears.",
+  "LESSONS. next keeps the old reveal while a lesson step holds ports, but autowire changes steps 7, 16 and 18 of lesson 4. Those steps teach how to connect by hand. Resolution: while a lesson runs, an add makes only its first wire and Tab ignores the selection. Lesson 4 and its script then need no text change and no new words. The present flag app.ui.graph_ports is set only for steps with a port target, so add a clear 'lesson is running' value to the app state.",
+  "DEBUG AND FAILED. Both describe a failure record. FailureInfo and its text builder from failed are the only source; debug stores the last 20 of them. debug must also remove personal data from the raw message; Copy details does not do this, because the user sees that text first.",
+  "DEBUG AND DIALOGS. 'Save report...' must use AppCtx::open_file_browser. It then gets the native dialog with no more work, in any merge order.",
+  "DOCUMENTS. Every pull request adds rows to docs/names.md and lines to docs/PLAN.md, action.rs and menus.rs. Add the approved words in one small first commit, so parallel branches do not conflict in names.md."
+ ],
+ "missed": [
+  "ports: input suggestions fail in the most common beginner case. With one lone node, for example Hydraulic Erosion, no existing port fits, so nothing visible says what to connect to Height. If the graph has no source for a required input, Connect from must show node types from the chains table (Chains::to), as the port tooltip does today. A click adds that node and its wire. This needs no new words.",
+  "next: a node added by a wire dragged from an input, or inserted on a wire, already has its first output connected. next_chips then returns nothing (hints.rs:187-193), so the new node shows no suggestion at all. The owner asked for suggestions when a new node opens. For a node that was just added, show the Connect from suggestions, and Add next for its next free output.",
+  "next: no chips appear below 50 % zoom. Large graphs are often at that zoom when a node is added. Either zoom in to 50 % for the reveal after an add, or say in the pull request that this limit stays.",
+  "failed: the owner wants what, where, when and why on the card. The design puts only What and Why in the tooltip, and the rest needs a click. The tooltip must show all four lines. The builder has the text already, so this is almost free.",
+  "failed: the present error says when it happened only as elapsed time. Store it as the preview resolution and time, as designed, but keep the row short. The 'before it started' or 'while it computed' part adds a core field and two strings and helps few users. Leave it out.",
+  "autowire: 'auto connect all inputs' is read as 'all inputs with one sensible source'. That is a sound reading, but it is not the literal request, so the owner must confirm it (see decisions).",
+  "tidy: the free gap below a card is also the place of the note line. Lanes must stay clear of a note too, or the wire crosses the note text. Count the note line as part of the card obstacle.",
+  "tidy: the guarantee does not cover frames or port labels. That is acceptable, because the owner named only the node card.",
+  "dialogs: all ten places and the Build output folder are covered, so the owner's words are met. A manual test on a real desktop is still required, because scripts never open the native dialog.",
+  "debug: the words do not say what debug mode must do. A user-facing mode for errors, times and a report is the best reading, but the task is large (L), so one short check with the owner is worth it.",
+  "All designs: scope can be smaller. The C key, the Graph menu item 'Connect suggestion' and the flag --file-dialogs were not asked for. The card menu (Shift+F10) and the focusable chips already give full keyboard access. For support, an environment variable TERRANE_FILE_DIALOGS=builtin is enough and follows the present TERRANE_* pattern."
+ ],
+ "prs": [
+  {
+   "title": "PR 1: Route wires around cards after Tidy",
+   "tasks": [
+    "tidy"
+   ],
+   "scope": "route.rs, slots and real card heights in tidy.rs, route cache in canvas.rs for painting, clicks and dropped nodes, property test over the 13 templates and 500 random graphs, graph_tidy_wires.jsonl. The router also gives one route for one pair of ports, for later ghost wires. Notes count as part of a card. No new words. Lane A (graph).",
+   "after": "None. Start at once, in parallel with PR 2."
+  },
+  {
+   "title": "PR 2: Use the file dialogs of the desktop",
+   "tasks": [
+    "dialogs"
+   ],
+   "scope": "Host request and answer in terrane-app-core, native_dialog.rs in terrane-app with the portal check and the fallback, New from Image on the shared path, Choose folder... in the Build tab, licences and package check. TERRANE_FILE_DIALOGS=builtin in place of the flag. It does not touch the graph panel. Lane B.",
+   "after": "None. In parallel with PR 1."
+  },
+  {
+   "title": "PR 3: Connect the inputs of a new node",
+   "tasks": [
+    "autowire"
+   ],
+   "scope": "New terrane-app-core/src/wiring.rs with the single ranking and the first-wire rule; used by quick-add, chips, the node library, the Stack panel and connect_types. Toast for connected and not connected inputs. No extra wires while a lesson runs. Changes quick_add_sweep.rs; new autowire.jsonl. Lane A.",
+   "after": "PR 1 (longer wires need the router; both touch the graph panel)."
+  },
+  {
+   "title": "PR 4: Keep and explain the reason of a failed node",
+   "tasks": [
+    "failed"
+   ],
+   "scope": "EvalReport.failures in the three evaluation paths, FailureInfo in the bridge, failure.rs text builder, inspector banner, Issues rows, fix for nodes that stay in Computing, one Issue for one cause. No change to canvas.rs. Lane B.",
+   "after": "PR 2 (same lane, both touch terrane-app-core). In parallel with PR 3."
+  },
+  {
+   "title": "PR 5: Suggestions under the selected node",
+   "tasks": [
+    "next",
+    "ports"
+   ],
+   "scope": "One suggestions area under the card: Connect from, Add next, Connect to. Never above the card; row or column; room for it after every kind of add. Chain defaults for all node types, the Output chip, card menu submenus, ghost wires on the selected node and on a hovered port. One owner for hints.rs. Lane A.",
+   "after": "PR 3 (it needs the shared ranking)."
+  },
+  {
+   "title": "PR 6: Show where a dragged wire fits",
+   "tasks": [
+    "ports"
+   ],
+   "scope": "Fit map at drag start, ring on ports that fit, dimmed ports and cards that do not fit, ring on a folded row, performance test. No new words. Lane A.",
+   "after": "PR 5 (same paint code in canvas.rs)."
+  },
+  {
+   "title": "PR 7: Show the failure on the node card",
+   "tasks": [
+    "failed"
+   ],
+   "scope": "Reason line in the card footer in place of 'N failed', tooltip with all four answers, the pop-up Why it failed, Copy details, card menu item, node_failure.jsonl. Lane A.",
+   "after": "PR 4 and PR 6."
+  },
+  {
+   "title": "PR 8: Add debug mode",
+   "tasks": [
+    "debug"
+   ],
+   "scope": "Two commits. First: log file, removal of personal data, crash record. Second: Help menu switch, --debug and TERRANE_DEBUG, Debug window, report. It touches canvas code only for the move of FrameTimer; do that at the end. Lane B.",
+   "after": "PR 4 (failure record). In parallel with PR 5 and PR 6. Merge the FrameTimer move after PR 7, or leave FrameTimer in place and copy nothing."
+  },
+  {
+   "title": "Build and disk rules for all pull requests",
+   "tasks": [
+    "tidy",
+    "dialogs",
+    "autowire",
+    "failed",
+    "next",
+    "ports",
+    "debug"
+   ],
+   "scope": "Not a code change. Two lanes with one worktree and one target folder each, never more than two builds, 2 jobs for each build (4 cores). There are 23 GB free: use the dev profile, run only the affected crates and scripts in each lane, and delete a target folder before the next one grows. Run the full UI script set and the package check with one lane stopped. PR 2 needs a manual check by the owner on a real desktop.",
+   "after": "Applies from PR 1."
+  }
+ ],
+ "words": [
+  {
+   "task": "ports",
+   "text": "Connect to: / Connect from: (approved, new place)",
+   "where": "Captions of the chips under the selected card"
+  },
+  {
+   "task": "ports",
+   "text": "Connect to / Connect from (approved words without the colon)",
+   "where": "Submenus of the card menu, before Add next"
+  },
+  {
+   "task": "ports",
+   "text": "<node>, <port> (approved labels, new format; example: Hydraulic Erosion, Height)",
+   "where": "Chip and submenu entry. Accessible name: Connect to: <node>, <port> or Connect from: <node>, <port>"
+  },
+  {
+   "task": "next",
+   "text": "Add next: (approved, no change)",
+   "where": "Caption of the chips for new nodes"
+  },
+  {
+   "task": "next",
+   "text": "Open Build tab",
+   "where": "Chip under an Output card that has a wire, and its card menu entry; also its accessible name. It has no caption, so 'Next:' is not needed"
+  },
+  {
+   "task": "autowire",
+   "text": "Connected: <inputs>.",
+   "where": "Toast and graph message when an add connects more than one input"
+  },
+  {
+   "task": "autowire",
+   "text": "Not connected: <inputs>.",
+   "where": "Same toast, when a required input has no source"
+  },
+  {
+   "task": "failed",
+   "text": "Why it failed",
+   "where": "Pop-up title, card menu item, accessible name of the reason on the card, disclosure in the inspector (in place of Details), label of the action graph.failure"
+  },
+  {
+   "task": "failed",
+   "text": "Explain why the selected node has no result.",
+   "where": "Help text of the action in the command palette"
+  },
+  {
+   "task": "failed",
+   "text": "What / Where / When / Why / How to fix",
+   "where": "Row labels in the tooltip, the pop-up, the inspector and the copied text (the tooltip leaves out How to fix)"
+  },
+  {
+   "task": "failed",
+   "text": "No <port> input",
+   "where": "Card line: a required input has no wire"
+  },
+  {
+   "task": "failed",
+   "text": "Check <setting>",
+   "where": "Card line: a setting is not valid"
+  },
+  {
+   "task": "failed",
+   "text": "Not enough memory",
+   "where": "Card line: memory limit"
+  },
+  {
+   "task": "failed",
+   "text": "File problem",
+   "where": "Card line: file error"
+  },
+  {
+   "task": "failed",
+   "text": "Cannot compute",
+   "where": "Card line: other failure"
+  },
+  {
+   "task": "failed",
+   "text": "Node fault",
+   "where": "Card line: the node itself has a fault"
+  },
+  {
+   "task": "failed",
+   "text": "<node> failed",
+   "where": "Card line of a blocked node; names the first node that failed"
+  },
+  {
+   "task": "failed",
+   "text": "<node> has no result.",
+   "where": "What row, for failed and blocked nodes (one text in place of two)"
+  },
+  {
+   "task": "failed",
+   "text": "<node>, input <port> / <node>, setting <setting> / <node>, before this node",
+   "where": "Where row. For large previews add: tile at x <x>, y <y>"
+  },
+  {
+   "task": "failed",
+   "text": "<n> s ago, in the <res> px preview (also min, h)",
+   "where": "When row"
+  },
+  {
+   "task": "failed",
+   "text": "The input <port> has no wire.",
+   "where": "Why row, inspector banner, Issues"
+  },
+  {
+   "task": "failed",
+   "text": "The setting <setting> is not valid: <reason>.",
+   "where": "Why row, inspector banner, Issues"
+  },
+  {
+   "task": "failed",
+   "text": "The node needs <n> GB, which is more than the free memory.",
+   "where": "Why row, inspector banner, Issues"
+  },
+  {
+   "task": "failed",
+   "text": "The node has a fault: <message>.",
+   "where": "Why row, inspector banner, Issues (in place of a separate Message line)"
+  },
+  {
+   "task": "failed",
+   "text": "<node> failed, so this node has no result. (in the app today, no row in names.md)",
+   "where": "Why row and banner of a blocked node"
+  },
+  {
+   "task": "failed",
+   "text": "Connect a <kind> output to <port>.",
+   "where": "How to fix"
+  },
+  {
+   "task": "failed",
+   "text": "Change <setting>, or reset the parameters.",
+   "where": "How to fix"
+  },
+  {
+   "task": "failed",
+   "text": "Use a lower preview resolution.",
+   "where": "How to fix (memory)"
+  },
+  {
+   "task": "failed",
+   "text": "Make sure that the file exists and that you can open it.",
+   "where": "How to fix (file)"
+  },
+  {
+   "task": "failed",
+   "text": "Change the settings or the inputs, then try again.",
+   "where": "How to fix (other failure)"
+  },
+  {
+   "task": "failed",
+   "text": "Try again. If it fails again, copy the details and report the problem.",
+   "where": "How to fix (node fault)"
+  },
+  {
+   "task": "failed",
+   "text": "Repair <node> first.",
+   "where": "How to fix (blocked node)"
+  },
+  {
+   "task": "failed",
+   "text": "Try again / Reset parameters / Select <node> (in the app today)",
+   "where": "Buttons in the pop-up and the inspector; record them in names.md"
+  },
+  {
+   "task": "failed",
+   "text": "Copy details",
+   "where": "Button in the pop-up and in the inspector"
+  },
+  {
+   "task": "failed",
+   "text": "Details copied.",
+   "where": "Toast"
+  },
+  {
+   "task": "failed",
+   "text": "The preview could not run: <reason>.",
+   "where": "Toast for an error that names no node; replaces 'The preview failed: <debug text>'"
+  },
+  {
+   "task": "dialogs",
+   "text": "The file dialog is open.",
+   "where": "Small sheet in the app while the desktop dialog is open; its button is the present Cancel"
+  },
+  {
+   "task": "dialogs",
+   "text": "Choose folder... (approved, new place)",
+   "where": "Button at Output folder in the Build tab"
+  },
+  {
+   "task": "dialogs",
+   "text": "Choose the folder for the build files.",
+   "where": "Hover text of that button"
+  },
+  {
+   "task": "dialogs",
+   "text": "Build: choose a folder",
+   "where": "Title of its dialog (same pattern as Render and Live link)"
+  },
+  {
+   "task": "debug",
+   "text": "Debug mode",
+   "where": "Help menu item with a check mark, command palette; action help.debug_mode, pref ui.debug_mode"
+  },
+  {
+   "task": "debug",
+   "text": "Show times, memory and errors, and write a log file.",
+   "where": "Help text of Debug mode"
+  },
+  {
+   "task": "debug",
+   "text": "Debug",
+   "where": "Window title and status bar button"
+  },
+  {
+   "task": "debug",
+   "text": "Open the Debug window.",
+   "where": "Hover text of the status bar button"
+  },
+  {
+   "task": "debug",
+   "text": "Frame time: Last, Median, Slowest 10 %",
+   "where": "Section and rows. 'Frame' alone is already the name of the group box in the graph"
+  },
+  {
+   "task": "debug",
+   "text": "Slowest nodes; Last preview; No node has run yet.",
+   "where": "Section, row, empty text"
+  },
+  {
+   "task": "debug",
+   "text": "Cache: Size, Entries, Hits, Misses, Removed",
+   "where": "Section and rows"
+  },
+  {
+   "task": "debug",
+   "text": "Memory: Now, Highest, Limit for nodes",
+   "where": "Section and rows"
+  },
+  {
+   "task": "debug",
+   "text": "GPU: Display adapter, Compute adapter, Driver, GPU memory, Jobs, Device losses",
+   "where": "Section (existing word) and rows"
+  },
+  {
+   "task": "debug",
+   "text": "Last errors; No errors.",
+   "where": "Section and empty text"
+  },
+  {
+   "task": "debug",
+   "text": "Copy report / Save report... / Show log folder",
+   "where": "Buttons in the Debug window"
+  },
+  {
+   "task": "debug",
+   "text": "The report has no file names, folders, user names or project names.",
+   "where": "Caption above the buttons"
+  },
+  {
+   "task": "debug",
+   "text": "Report copied.",
+   "where": "Toast"
+  },
+  {
+   "task": "debug",
+   "text": "Save report; Text files; Save (approved); Saved <file>. (approved)",
+   "where": "Dialog title, file filter, confirm button, toast"
+  },
+  {
+   "task": "debug",
+   "text": "Cannot save the report: <reason>",
+   "where": "Toast"
+  },
+  {
+   "task": "debug",
+   "text": "Cannot write the log file: <reason>",
+   "where": "Toast, once for each run"
+  },
+  {
+   "task": "debug",
+   "text": "Turn debug mode on for this run.",
+   "where": "Help text of the flag --debug"
+  },
+  {
+   "task": "tidy",
+   "text": "(no new words)",
+   "where": "None"
+  }
+ ],
+ "decisions": [
+  {
+   "question": "Approve the list of new words above?",
+   "recommendation": "Yes. The project rule needs this approval before the code is merged. Most words belong to the failed-node text and the Debug window. The tidy and dragged-wire work has no new words, so it can start now."
+  },
+  {
+   "question": "Auto connect: connect every input, or only inputs that have one clear source and do not change the terrain by surprise? For example, Hardness, Rain and Area on Hydraulic Erosion would stay empty and appear as suggestions, or not at all.",
+   "recommendation": "Only the clear ones. If controls such as Hardness connect by themselves, adding a node changes the ground in a way that you did not ask for. Required inputs and data inputs (Flow, Water Depth, Water) connect automatically."
+  },
+  {
+   "question": "When a node is selected and you press Tab to add a node, should the new node connect to the selected node? Today it stays loose, but Enter in the node library already connects.",
+   "recommendation": "Yes, so that every way to add a node works the same. Click an empty place first to add a loose node. The lessons keep the present behaviour."
+  },
+  {
+   "question": "Is debug mode meant for finding and reporting problems in the app (times, memory, errors, a log file and a report that you can send)?",
+   "recommendation": "Yes, build that. The other reading, a tool that shows the values on each wire, is a separate feature. This is the largest task, so a wrong guess would cost the most."
+  },
+  {
+   "question": "May the app write a small local crash file also when debug mode is off?",
+   "recommendation": "Yes. It is written only at a crash, stays on the computer, and has personal data removed. Without it, the first crash of an app started from the desktop leaves no trace."
+  }
+ ]
+}
