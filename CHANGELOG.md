@@ -21,11 +21,29 @@ All notable changes to Terrane are in this file. The format follows
 - **Debug mode** (Help > Debug mode, or `--debug` for one run). A window shows the frame time, the
   slowest nodes, the cache, the memory, the GPU and the last errors, also after you repaired them.
   Terrane also writes a log file. Copy report and Save report... make a text that you can read and
-  then send with a problem report. Names, folders and file names are removed from the report and
-  the log. Terrane sends nothing by itself.
+  then send with a problem report. The names, folders and file names that Terrane
+  knows or can recognise are removed from the report and the log. Another private name can stay in
+  an error text, so read the report before you send it. Terrane sends nothing by itself.
 - **A crash leaves a record.** When Terrane stops because of a mistake in the program, it writes
-  `crash.log` in `~/.local/state/terrane/logs/`. The file stays on your computer. It has no
-  names, folders or file names.
+  `crash.log` in `~/.local/state/terrane/logs/`. The file stays on your computer. Names
+  are removed from it in the same way.
+
+### Fixed
+
+- **High mountains no longer get far too much rain** in Climate and Weather State. The air now
+  climbs a mountain only as far as its wind can lift it, and the rest goes around. A mountain of
+  2,500 m on the equator gets 4,200 mm in a year at its wettest place, not 18,400 mm, and a steep
+  coast no longer has a bright ring. Projects with one of these nodes give another result where the
+  ground is higher than about 500 m: less rain, less snow and drier rain and snowfall masks. Low
+  ground stays about the same. A build of such a project that an older version started must start
+  again.
+- The Canopy height of Plant Cover stays at 0 or above when the node has a resolution of its own.
+  Before, it went a little below 0 beside the trees. A build of such a project that an older
+  version started must start again.
+- Mask Split gives a notice for a Key that is not a mask name, for example while you type it, and
+  leaves Selected empty. Before, it stopped with an error. A build with such a Key does not start.
+- The new Path node of "Assist route" is connected to Route, so the road follows it at once. The
+  wire of the old path goes; the old Path node stays. All of it is one undo step.
 
 ## 1.1.3 - 2026-12-29
 

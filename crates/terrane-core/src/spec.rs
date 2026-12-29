@@ -117,6 +117,9 @@ impl InputSpec {
 pub enum Upsample {
     /// Catmull-Rom bicubic up, area average down.
     Smooth,
+    /// `Smooth`, but never below 0: for a height, depth or amount that cannot be negative. The
+    /// smooth filter goes a little below 0 beside a hard edge.
+    SmoothFromZero,
     /// Residual transfer: `out_hi = in_hi + up(out_lo - down(in_hi))` with the named input.
     DeltaOf(&'static str),
     /// Nearest neighbour (id maps).

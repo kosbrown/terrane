@@ -141,6 +141,7 @@ pub fn model_setup(p: &Params, pl: &Placement) -> Result<(Settings, Geometry), N
         wind,
         prevailing_strength: p.float("wind_strength")?.clamp(0.3, 1.8),
         seed: (seed ^ (seed >> 32)) as u32,
+        ..Settings::default()
     };
     let geo = Geometry::new(
         pl.n,

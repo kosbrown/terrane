@@ -4,7 +4,9 @@
 
 mod common;
 
-use terrane_climate::{ClimateError, Geometry, Model, Season, Settings, Wind, World, run_year};
+use terrane_climate::{
+    ClimateError, Geometry, Model, Season, Settings, Surface, Wind, World, run_year,
+};
 use terrane_core::eval::threads::EvalPool;
 
 /// A short run: the default world, box-sampled to 100 cells.
@@ -189,4 +191,45 @@ fn the_largest_grid_runs() {
 fn seasons_come_in_model_order_with_english_names() {
     let names: Vec<&str> = Season::ALL.iter().map(|s| s.name()).collect();
     assert_eq!(names, ["Spring", "Summer", "Autumn", "Winter"]);
+}
+
+/// Yearly precipitation, mm, on one round mountain in the sea: a map of 200 km at `lat`, the
+/// mountain 120 km wide and `height_m` high.
+fn mountain_year(height_m: f64, lat: f64) -> Vec<f64> {
+    let n = 100;
+    let (mut surface, mut elevation) = (Vec::new(), Vec::new());
+    for i in 0..n * n {
+        let x = ((i % n) as f64 + 0.5) / n as f64 - 0.5;
+        let y = ((i / n) as f64 + 0.5) / n as f64 - 0.5;
+        let t = (1.0 - (x * x + y * y).sqrt() / 0.3).max(0.0);
+        surface.push(if t > 0.0 { Surface::Land } else { Surface::Sea });
+        elevation.push((height_m * t * t * (3.0 - 2.0 * t)) as f32);
+    }
+    let per_cell = |land: f32, sea: f32| -> Vec<f32> {
+        let of = |s: &Surface| if *s == Surface::Land { land } else { sea };
+        surface.iter().map(of).collect()
+    };
+    let (depth, plants) = (per_cell(0.0, 0.5), per_cell(0.6, 0.0));
+    let world = World::from_parts(n, surface, elevation, depth, plants).unwrap();
+    let geo = Geometry::new(n, 200.0, lat).unwrap();
+    let year = run_year(&world, geo, Settings::default(), &|| false).unwrap();
+    (0..n * n)
+        .map(|i| {
+            let of = |s: &terrane_climate::SeasonMeans| f64::from(s.fields.precipitation_mm[i]);
+            year.seasons.iter().map(of).sum()
+        })
+        .collect()
+}
+
+/// The wettest places of the Earth get about 11,000 to 12,000 mm in a year. Without the limit of
+/// the climb, the mountain of 2,500 m got 18,400 mm here and the one of 5,000 m got 42,600 mm.
+#[test]
+fn high_mountains_get_a_believable_amount_of_rain() {
+    let wettest = |height_m| mountain_year(height_m, 0.0).into_iter().fold(0.0, f64::max);
+    let (low, middle, high) = (wettest(500.0), wettest(2500.0), wettest(5000.0));
+    println!("wettest: {low:.0} mm at 500 m, {middle:.0} mm at 2500 m, {high:.0} mm at 5000 m");
+    // a mountain still gets more rain than a hill
+    assert!(middle > 1.5 * low, "{low} {middle}");
+    assert!((3000.0..8000.0).contains(&middle), "{middle}");
+    assert!(high < 8000.0, "{high}");
 }

@@ -115,6 +115,8 @@ const fn params() -> [ParamSpec; 10] {
 static PARAMS: [ParamSpec; 10] = params();
 
 pub static SPEC: NodeSpec = NodeSpec {
+    // 2: the air goes around high mountains, so they get less rain
+    impl_version: 2,
     help: "The weather of one moment on the terrain: temperature, rain or snow, wind, humidity, \
            clouds and pressure at a day and time of a season. The seed changes the lows and highs \
            that cross the map. A worldbuilding model on a coarse grid, after the Tempestarium \

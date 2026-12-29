@@ -10,7 +10,7 @@
 //! |---|---|
 //! | `ParamEdits` | `SetParam` edits on the node |
 //! | `GraphEdits` | `Edit::Graph` (new node ids made fresh, new nodes placed left of the node) |
-//! | `Paths` | the node's first Paths parameter; if it has none, a new node with a Paths parameter that feeds nothing yet |
+//! | `Paths` | the node's first Paths parameter; if it has none, a new node with a Paths parameter, wired to the Path input of the node when there is exactly one (the wire that was there goes) |
 //! | `Palette` | `PutPalette` (user palettes) |
 //! | `ResourceEdit` | `SetResource` |
 //! | `FileWritten` | no edit; a toast with the path |
@@ -22,13 +22,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use crossbeam_channel::{Receiver, TryRecvError, bounded};
 use terrane_core::ctx::{MemBackend, Quality, ViewInfo};
+use terrane_core::data::PortKind;
 use terrane_core::eval::engine::Engine;
 use terrane_core::eval::request::{CancelToken, EvalOpts};
 use terrane_core::field::Field;
-use terrane_core::graph::{GraphOp, GraphPatch, GraphSnapshot, NodeDoc, NodeId};
+use terrane_core::graph::{Edge, GraphOp, GraphPatch, GraphSnapshot, NodeDoc, NodeId, PortRef};
 use terrane_core::node::ActionResult;
 use terrane_core::params::{ParamKind, ParamValue};
 use terrane_core::registry::Registry;
+use terrane_core::spec::InputSpec;
 use terrane_core::world::WorldInfo;
 
 use crate::edits::{Edit, EditError, Transaction};
@@ -261,9 +263,9 @@ pub fn apply_result(
                     n.pos = [nd.pos[0] + NEW_NODE_OFFSET[0], nd.pos[1] + 120.0];
                     let id = NodeId(doc.project.graph.next_id);
                     select.push(id);
-                    tx.push(Edit::Graph(GraphPatch {
-                        ops: vec![GraphOp::AddNode { id, node: n }],
-                    }));
+                    let mut ops = vec![GraphOp::AddNode { id, node: n }];
+                    ops.extend(paths_wire(doc, registry, (id, type_id), node));
+                    tx.push(Edit::Graph(GraphPatch { ops }));
                 }
             }
         }
@@ -287,6 +289,48 @@ pub fn apply_result(
         ActionResult::Image(f) => return Ok(Applied::Image(f)),
     }
     Ok(Applied::Edits { tx, select })
+}
+
+/// The edits that connect the new paths node `source` (id and type) to the Path input of `node`,
+/// so that the result of the action has an effect at once. The node that was wired there keeps
+/// its paths, but loses this wire. Empty when the node has no Path input, or more than one: then
+/// it is not clear where the paths belong.
+fn paths_wire(
+    doc: &Document,
+    registry: &Registry,
+    source: (NodeId, &str),
+    node: NodeId,
+) -> Vec<GraphOp> {
+    let graph = &doc.project.graph;
+    let spec_of = |type_id: &str| registry.spec(type_id);
+    let output =
+        spec_of(source.1).and_then(|s| s.outputs.iter().find(|o| o.kind == PortKind::Path));
+    let inputs: Vec<&InputSpec> = (graph.nodes.get(&node))
+        .and_then(|n| spec_of(&n.type_id))
+        .map(|s| {
+            s.inputs
+                .iter()
+                .filter(|i| i.kind == PortKind::Path)
+                .collect()
+        })
+        .unwrap_or_default();
+    let (Some(output), [input]) = (output, inputs.as_slice()) else {
+        return Vec::new();
+    };
+    if input.variadic {
+        return Vec::new();
+    }
+    let to = PortRef::new(node, input.id);
+    let mut ops: Vec<GraphOp> = (graph.edges.iter())
+        .filter(|e| e.to == to)
+        .map(|e| GraphOp::Disconnect(e.clone()))
+        .collect();
+    ops.push(GraphOp::Connect(Edge {
+        from: PortRef::new(source.0, output.id),
+        to,
+        slot: 0,
+    }));
+    ops
 }
 
 /// A node type that holds paths: a Vector node with a Paths parameter and no required input
@@ -432,9 +476,71 @@ mod tests {
         assert_eq!(paths_source(&empty), None);
     }
 
+    /// A node like Route Grade: it reads its route from a wire.
+    struct Road;
+    static ROAD: terrane_core::spec::NodeSpec = terrane_core::spec::NodeSpec {
+        inputs: &[
+            InputSpec::new("height", "Height", PortKind::Height),
+            InputSpec::new("route", "Route", PortKind::Path),
+        ],
+        outputs: &[terrane_core::spec::OutputSpec::new(
+            "height",
+            "Height",
+            PortKind::Height,
+        )],
+        ..terrane_core::spec::NodeSpec::new("test.road", "Road", "test")
+    };
+    impl terrane_core::node::Node for Road {
+        fn spec(&self) -> &'static terrane_core::spec::NodeSpec {
+            &ROAD
+        }
+        fn eval(
+            &self,
+            _: &mut terrane_core::ctx::EvalCtx,
+        ) -> Result<(), terrane_core::error::NodeError> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn new_paths_take_the_wire_of_the_only_path_input() {
+        let mut r = Registry::new();
+        terrane_pack_trial::register(&mut r);
+        r.add(Road);
+        assert!(r.spec("test.road").is_some(), "the stub is not valid");
+        for wired in [false, true] {
+            let mut d = Document::new("t");
+            let g = &mut d.project.graph;
+            let old = g.add_node(NodeDoc::new("trial.path"));
+            let road = g.add_node(NodeDoc::new("test.road"));
+            let e = |a: NodeId| Edge {
+                from: PortRef::new(a, "paths"),
+                to: PortRef::new(road, "route"),
+                slot: 0,
+            };
+            if wired {
+                g.connect(e(old)).expect("wire");
+            }
+            let before = g.clone();
+            let paths = ActionResult::Paths(PathSet::default());
+            let Applied::Edits { tx, select } =
+                apply_result(&d, &r, road, "Assist route", paths).expect("apply")
+            else {
+                panic!("not edits");
+            };
+            assert_eq!(tx.edits.len(), 1, "one undo step");
+            let inverse = apply_all(&tx.edits, &mut d).expect("commit");
+            let g = &d.project.graph;
+            assert_eq!(g.edges, vec![e(select[0])], "wired: {wired}");
+            assert!(g.nodes.contains_key(&old), "the old paths stay");
+            apply_all(&inverse, &mut d).expect("undo");
+            assert_eq!(d.project.graph.edges, before.edges);
+            assert_eq!(d.project.graph.nodes, before.nodes);
+        }
+    }
+
     #[test]
     fn expand_replaces_the_node_and_rewires_it() {
-        use terrane_core::graph::{Edge, PortRef};
         let mut r = Registry::new();
         terrane_pack_trial::register(&mut r);
         terrane_pack_surface::register(&mut r);

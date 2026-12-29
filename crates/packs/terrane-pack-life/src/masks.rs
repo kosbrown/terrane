@@ -15,7 +15,7 @@ use terrane_core::ctx::EvalCtx;
 use terrane_core::data::PortKind;
 use terrane_core::error::NodeError;
 use terrane_core::field::{Field, FieldKind, Unit};
-use terrane_core::maskset::{FIXED_KEYS, MaskSet, is_valid_key};
+use terrane_core::maskset::{FIXED_KEYS, MaskSet, key_problem};
 use terrane_core::node::Node;
 use terrane_core::ops::par;
 use terrane_core::params::{ParamKind, ParamSpec};
@@ -180,11 +180,10 @@ impl Node for MaskSplit {
         ctx.cancelled()?;
         let r = ctx.region();
         let key = ctx.p().text("key")?.trim().to_string();
-        if !key.is_empty() && !is_valid_key(&key) {
-            return Err(NodeError::bad_param(
-                "key",
-                format!("`{key}` is not a mask key (a fixed key or user.<name>)"),
-            ));
+        if let Some(problem) = key_problem(&key).filter(|_| !key.is_empty()) {
+            // A name that is only half typed is no reason to stop the graph: no mask has it, so
+            // Selected is empty. A build does not come here: its plan refuses the key.
+            ctx.warn(problem);
         }
         let empty = MaskSet::default();
         let set = Arc::new(ctx.masks("masks").cloned().unwrap_or(empty));
