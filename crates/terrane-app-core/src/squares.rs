@@ -1,5 +1,6 @@
 //! The squares of a running preview: which progress they show, when they come and go, and where
-//! they are drawn (the bar with the Graph and Stack tabs, else over the 3D view).
+//! they are drawn (the bar with the Graph and Stack tabs or the status bar, as
+//! [`ProgressPlace`] says, else over the 3D view).
 //!
 //! The evaluator counts ([`NodeProgress`]); [`PreviewSquares`] decides what is calm to show:
 //!
@@ -26,6 +27,8 @@ use terrane_ui_kit::hit::{HitEntry, HitRegistry, HitRole};
 use terrane_ui_kit::theme::tokens;
 use terrane_ui_kit::tokens::{Category, Tokens};
 use terrane_ui_kit::widgets::node_squares::{self, Square, SquaresLayout};
+
+use crate::state::prefs::ProgressPlace;
 
 /// A running request, and each rung after the first shown one, has its squares after this time.
 pub const SHOW_AFTER: Duration = Duration::from_millis(250);
@@ -136,10 +139,12 @@ impl PreviewSquares {
 /// One node of the squares: its state and the category string of its type.
 pub type NodeSquare = (NodeRun, &'static str);
 
-/// The squares of this frame. Whoever draws them takes them out: the bar first, then the 3D
-/// view, so they are never in both places.
+/// The squares of this frame and the bar that the user chose for them. Whoever draws them takes
+/// them out: that bar first, then the 3D view, so they are never in two places. While the graph
+/// is maximised there is no 3D view: the graph bar takes what the status bar has no space for,
+/// and what neither has space for is over the graph.
 #[derive(Debug, Default)]
-pub struct FrameSquares(pub Option<Vec<NodeSquare>>);
+pub struct FrameSquares(pub Option<Vec<NodeSquare>>, pub ProgressPlace);
 
 /// The colour of a node's category, as on its card.
 pub fn category_color(t: &Tokens, cat: &str) -> egui::Color32 {
@@ -155,11 +160,40 @@ fn square(t: &Tokens, (run, cat): NodeSquare) -> Square {
     }
 }
 
-/// Draw the squares in the `free` part of the bar with the Graph and Stack tabs. With too little
-/// space they stay in `frame` for the 3D view.
-pub fn draw_in_bar(ui: &Ui, frame: &mut FrameSquares, free: Rect, now: Option<f64>) {
+/// Draw the squares in the `free` part of the bar with the Graph and Stack tabs, if they belong
+/// there or the 3D view does not show (`view`). With too little space they stay in `frame` for
+/// the 3D view.
+pub fn draw_in_bar(ui: &Ui, frame: &mut FrameSquares, free: Rect, view: bool, now: Option<f64>) {
+    if view && frame.1 != ProgressPlace::GraphBar {
+        return;
+    }
     draw(ui, frame, now, "editor", |n, words, ppp| {
         node_squares::in_bar(free, n, words, ppp)
+    });
+}
+
+/// The squares in the status bar begin at a multiple of this, so they hold still while the
+/// numbers of the texts before them get wider or narrower.
+const STATUS_STEP: f32 = 24.0;
+
+/// As [`draw_in_bar`], for the status bar.
+pub fn draw_in_status(ui: &Ui, frame: &mut FrameSquares, mut free: Rect, now: Option<f64>) {
+    if frame.1 != ProgressPlace::StatusBar {
+        return;
+    }
+    free.min.x = (free.min.x / STATUS_STEP).ceil() * STATUS_STEP;
+    draw(ui, frame, now, "statusbar", |n, words, ppp| {
+        node_squares::in_status(free, n, words, ppp)
+    });
+}
+
+/// The plate over the graph ends above the names of the ports at the bottom of the graph.
+const GRAPH_BOTTOM: f32 = 32.0;
+
+/// As [`draw_over_view`], over the maximised graph `graph`, which hides the 3D view.
+pub fn draw_over_graph(ui: &Ui, frame: &mut FrameSquares, graph: Rect, now: Option<f64>) {
+    draw(ui, frame, now, "editor", |n, words, ppp| {
+        node_squares::over_view(graph, graph.bottom() - GRAPH_BOTTOM, &[], n, words, ppp)
     });
 }
 

@@ -7,7 +7,7 @@
 //! because dark red is too near the finished Color nodes. The words beside the squares say how many nodes are finished, so
 //! colour is not the only signal.
 //!
-//! The place is a pure function of the free space ([`in_bar`], [`over_view`]). Every edge is on
+//! The place is a pure function of the free space ([`in_bar`], [`in_status`], [`over_view`]). Every edge is on
 //! a whole pixel and the squares are one mesh without smoothing, so they stay crisp at every
 //! scale factor. Drawing only: nothing here takes pointer or key input.
 
@@ -22,6 +22,37 @@ const LINE: f32 = 1.0;
 pub const BAR_ROWS: usize = 3;
 /// The smallest square: the line stays visible around its fill.
 pub const MIN_SIDE: f32 = 5.0;
+/// The smallest square in the status bar, which is lower than the bar of the graph.
+pub const STATUS_MIN_SIDE: f32 = 4.0;
+/// The squares of a bar, the best first: for at most so many nodes, the side and the rows.
+type Sizes = &'static [(usize, f32, usize)];
+const BAR_SIZES: Sizes = &[
+    (16, 12.0, 1),
+    (16, 11.0, 1),
+    (16, 10.0, 1),
+    (16, 9.0, 1),
+    (16, 8.0, 1),
+    (48, 9.0, 2),
+    (48, 8.0, 2),
+    (48, 7.0, 2),
+    (usize::MAX, 7.0, BAR_ROWS),
+    (usize::MAX, 6.0, BAR_ROWS),
+    (usize::MAX, MIN_SIDE, BAR_ROWS),
+];
+/// Two rows of 5 pt come after three: at some scale factors only two fit in the height.
+const STATUS_SIZES: Sizes = &[
+    (16, 12.0, 1),
+    (16, 11.0, 1),
+    (16, 10.0, 1),
+    (16, 9.0, 1),
+    (16, 8.0, 1),
+    (48, 8.0, 2),
+    (48, 7.0, 2),
+    (usize::MAX, 6.0, 2),
+    (usize::MAX, 5.0, BAR_ROWS),
+    (usize::MAX, 5.0, 2),
+    (usize::MAX, STATUS_MIN_SIDE, BAR_ROWS),
+];
 /// Free space at both ends of the bar's free part.
 pub const BAR_PAD: f32 = 12.0;
 /// Between the squares and the words.
@@ -176,27 +207,37 @@ fn snap(p: Pos2, ppp: f32) -> Pos2 {
 /// squares get smaller, then each stands for several nodes. `None` when that says nothing
 /// useful.
 pub fn in_bar(free: Rect, nodes: usize, words: Vec2, ppp: f32) -> Option<SquaresLayout> {
+    in_row(free, nodes, words, ppp, BAR_SIZES, MIN_SIDE)
+}
+
+/// As [`in_bar`], with the smaller squares of the status bar.
+pub fn in_status(free: Rect, nodes: usize, words: Vec2, ppp: f32) -> Option<SquaresLayout> {
+    in_row(free, nodes, words, ppp, STATUS_SIZES, STATUS_MIN_SIDE)
+}
+
+fn in_row(
+    free: Rect,
+    nodes: usize,
+    words: Vec2,
+    ppp: f32,
+    sizes: Sizes,
+    min_side: f32,
+) -> Option<SquaresLayout> {
     let room = free.width() - 2.0 * BAR_PAD - TEXT_GAP - words.x;
     if nodes == 0 || room <= 0.0 || free.height() < words.y {
         return None;
     }
-    // (side, rows), the best first
-    let small = (nodes <= 16).then_some([(12.0, 1), (11.0, 1), (10.0, 1), (9.0, 1), (8.0, 1)]);
-    let middle = (nodes <= 48).then_some([(9.0, 2), (8.0, 2), (7.0, 2)]);
-    let large = [(7.0, BAR_ROWS), (6.0, BAR_ROWS), (MIN_SIDE, BAR_ROWS)];
-    let fit = small
+    let fit = sizes
         .iter()
-        .flatten()
-        .chain(middle.iter().flatten())
-        .chain(&large)
-        .map(|(side, rows)| (cell(*side, ppp), *rows))
+        .filter(|(most, _, _)| nodes <= *most)
+        .map(|(_, side, rows)| (cell(*side, ppp), *rows))
         .find(|((side, gap), rows)| {
             fits(free.height(), *side, *gap) >= *rows && fits(room, *side, *gap) * rows >= nodes
         });
     let ((side, gap), rows, per) = match fit {
         Some((c, rows)) => (c, rows, 1),
         None => {
-            let (side, gap) = cell(MIN_SIDE, ppp);
+            let (side, gap) = cell(min_side, ppp);
             let rows = fits(free.height(), side, gap).min(BAR_ROWS);
             let most = fits(room, side, gap) * rows;
             if most < MIN_COUNT || nodes <= MIN_COUNT {
@@ -422,6 +463,25 @@ mod tests {
                     );
                     assert!(l.side >= MIN_SIDE - 0.01 && l.rows <= BAR_ROWS);
                     assert_eq!(l.plate, None);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_status_bar_holds_every_graph_in_its_height() {
+        for ppp in SCALES {
+            for nodes in 1..=200 {
+                for w in [180.0, 300.0, 460.0, 700.0, 1400.0] {
+                    let free = Rect::from_min_size(pos2(456.0, 978.0), vec2(w, 18.0));
+                    let Some(l) = in_status(free, nodes, WORDS, ppp) else {
+                        assert!(w <= 300.0, "{nodes} nodes need a place in {w}");
+                        continue;
+                    };
+                    check(&l, nodes, ppp);
+                    assert!(free.contains_rect(l.rect()), "{nodes} in {w}, {ppp}: {l:?}");
+                    assert!(l.side >= STATUS_MIN_SIDE - 0.01);
+                    assert!(l.per == 1 || w < 700.0, "{nodes} in {w} at {ppp}: {l:?}");
                 }
             }
         }

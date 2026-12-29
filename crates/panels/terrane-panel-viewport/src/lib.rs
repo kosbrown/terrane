@@ -1279,8 +1279,8 @@ impl ViewportPanel {
 
 /// The progress line at the bottom edge of the viewport while a build runs: the done part when
 /// it is known, else a moving part (a still line when animations are off). While a preview runs:
-/// its squares, when the bar with the Graph and Stack tabs has no place for them (the graph area
-/// is closed or narrow). They are above the captions and above the place of the tool's bar, and
+/// its squares, when the bar that the user chose has no place for them (the graph area is closed,
+/// or the bar is narrow). They are above the captions and above the place of the tool's bar, and
 /// beside `others` (the gizmo, the cards of the tools).
 fn progress_ui(ui: &Ui, cx: &mut AppCtx<'_>, f: &FrameInfo, others: &[Rect]) {
     if !cx.app.bridge.build_running() {

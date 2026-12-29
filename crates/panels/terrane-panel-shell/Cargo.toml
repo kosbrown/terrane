@@ -20,6 +20,9 @@ terrane-panel-build.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+# the squares of a preview in the real layout
+terrane-panel-graph.workspace = true
+terrane-panel-viewport.workspace = true
 terrane-nodes.workspace = true
 tempfile.workspace = true
 # Screenshots of the Node guide through kittest's renderer trait with K1's CPU renderer.

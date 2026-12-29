@@ -276,6 +276,29 @@ pub fn key_hint(ui: &mut Ui, keys: &str, what: &str) {
     }
 }
 
+/// The width of a [`key_hint`] with `gap` between its pieces, without drawing it.
+pub fn key_hint_width(ui: &Ui, keys: &str, what: &str, gap: f32) -> f32 {
+    let parts = key_hint_parts(keys, what);
+    let gaps = gap * (parts.len() - 1) as f32;
+    let width = |(cap, s): &(bool, &str)| {
+        let role = if *cap {
+            TextRole::Key
+        } else {
+            TextRole::Caption
+        };
+        let text = (*s).to_owned();
+        let g = ui
+            .painter()
+            .layout_no_wrap(text, role.font(), Color32::WHITE);
+        if *cap {
+            (g.size().x + 8.0).max(16.0)
+        } else {
+            g.size().x
+        }
+    };
+    parts.iter().map(width).sum::<f32>() + gaps
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -4458,7 +4458,9 @@ dependencies = [
  "terrane-core",
  "terrane-nodes",
  "terrane-panel-build",
+ "terrane-panel-graph",
  "terrane-panel-sidebar",
+ "terrane-panel-viewport",
  "terrane-ui-kit",
 ]
 

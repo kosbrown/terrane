@@ -1,11 +1,13 @@
 //! Settings > Appearance (plan 4 "Theme"): Theme (Dark, Light, Match system), Accent (the six
 //! presets of the kit), UI scale (80-200 %), Reduce motion and Increase contrast. The values
-//! live in `Prefs.ui`; the app core turns them into the kit's `ThemeSettings` every frame. Below
-//! them, Add missing nodes (Ask, Always, Never) in the section Graph, and Check for updates at
+//! live in `Prefs.ui`; the app core turns them into the kit's `ThemeSettings` every frame. The
+//! place of the calculation progress is in the same section. Below them, Add missing nodes (Ask, Always, Never) in the section Graph, and Check for updates at
 //! start (`Prefs.update`).
 
 use egui::Ui;
-use terrane_app_core::state::prefs::{MissingNodes, UI_SCALE_RANGE, UiPrefs, UpdatePrefs};
+use terrane_app_core::state::prefs::{
+    MissingNodes, ProgressPlace, UI_SCALE_RANGE, UiPrefs, UpdatePrefs,
+};
 use terrane_ui_kit::fonts::TextRole;
 use terrane_ui_kit::theme::controls::{checkbox, section_header};
 use terrane_ui_kit::theme::{ThemeMode, tokens};
@@ -25,6 +27,7 @@ pub fn ui(ui: &mut Ui, prefs: &mut UiPrefs) {
     theme_row(ui, prefs);
     accent_row(ui, prefs);
     scale_row(ui, prefs);
+    progress_row(ui, prefs);
     ui.add_space(4.0);
     section_header(ui, "Accessibility");
     checkbox(ui, &mut prefs.reduce_motion, "Reduce motion");
@@ -34,6 +37,19 @@ pub fn ui(ui: &mut Ui, prefs: &mut UiPrefs) {
     ui.add_space(4.0);
     section_header(ui, "Graph");
     missing_row(ui, prefs);
+}
+
+/// Where the squares of a running preview are.
+fn progress_row(ui: &mut Ui, prefs: &mut UiPrefs) {
+    let places = ProgressPlace::ALL;
+    let current = places.iter().position(|p| *p == prefs.progress_place);
+    let mut index = current.unwrap_or(0);
+    let labels = places.map(ProgressPlace::label);
+    row(ui, ProgressPlace::TITLE, |ui| {
+        ui.add(Segmented::new(ProgressPlace::TITLE, &mut index, &labels));
+    });
+    note(ui, ProgressPlace::NOTE);
+    prefs.progress_place = places.get(index).copied().unwrap_or_default();
 }
 
 /// What happens when a new node needs other nodes.

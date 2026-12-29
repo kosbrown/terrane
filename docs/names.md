@@ -616,6 +616,13 @@ approved with the final sketch of the squares:
 | Text | Where | Status |
 |---|---|---|
 | "`<n>` of `<m>` nodes" (always "nodes") | Beside the squares while a preview calculates: finished nodes and all nodes that this preview runs | approved |
+| Calculation progress | Setting in Settings > Appearance: the place of the squares | approved |
+| Graph bar / Status bar | Choices of Calculation progress; Graph bar is the default | approved |
+| "Where the squares of the nodes show while a preview calculates." | Note under the setting | approved |
+
+The words of the setting are constants of `ProgressPlace` in
+`crates/terrane-app-core/src/state/prefs.rs`. The probe `/panels/settings` has `progress_place`
+(`graph_bar` or `status_bar`).
 
 ## Missing nodes
 
