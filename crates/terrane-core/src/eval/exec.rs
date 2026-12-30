@@ -179,9 +179,10 @@ pub struct MemoryGate {
 }
 
 impl MemoryGate {
-    /// A gate with the limit of the cache's budget and no headroom.
+    /// A gate with the set limit of the cache's budget and no headroom. The cap counts at each
+    /// reservation, so a cap that is low now does not hold for the whole run.
     pub fn new(cache: Arc<Cache>) -> Self {
-        Self::with_limit(cache.budget().limit(), cache)
+        Self::with_limit(cache.budget().set_limit_value(), cache)
     }
 
     /// A gate with its own limit and no headroom.
@@ -223,9 +224,11 @@ impl MemoryGate {
 impl Reserve for MemoryGate {
     type Guard = crate::eval::sched::BudgetGuard;
     fn try_reserve(&self, bytes: u64) -> Option<Self::Guard> {
-        let reserved = self.gate.used().saturating_add(bytes.max(self.headroom));
         // The memory watch can lower its cap while a run is on: fewer jobs then run at a time.
-        if reserved > self.gate.limit().min(self.cache.budget().cap()) {
+        // The headroom is at most the cap, else no job could reserve while the cap is low.
+        let allowed = self.gate.limit().min(self.cache.budget().cap());
+        let wanted = bytes.max(self.headroom.min(allowed));
+        if self.gate.used().saturating_add(wanted) > allowed {
             return None;
         }
         let g = self.gate.try_take(bytes)?;
@@ -592,8 +595,9 @@ impl Shared {
         match r {
             Ok(value) => {
                 let cache = self.engine.cache();
-                let inserted = unit.store && self.use_cache && cache.insert(st.key, value.clone());
-                let held = if inserted && cache.pin(&st.key) {
+                let inserted =
+                    unit.store && self.use_cache && cache.insert_pinned(st.key, value.clone());
+                let held = if inserted {
                     Held {
                         value,
                         pin: Some((cache.clone(), st.key)),

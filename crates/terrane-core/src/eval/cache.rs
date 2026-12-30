@@ -7,6 +7,10 @@
 //! (consumer reference count). [`Cache::make_room`] evicts the least recently used unpinned
 //! entries until a charge fits; [`Cache::shrink_to`] is the "shrink call" the app makes before it
 //! starts a build child.
+//!
+//! Low free memory (the cap of the budget) empties the cache, it does not refuse a value that a
+//! running step must have: [`Cache::charge_needed`] and [`Cache::insert`] evict every unpinned
+//! entry first and then go above the cap, up to the set limit.
 
 use crate::data::Data;
 use crate::eval::budget::Budget;
@@ -127,6 +131,8 @@ pub struct CacheStats {
     pub inserts: u64,
     pub evictions: u64,
     pub pinned: usize,
+    /// Charges that went above the cap, because a running step needed them.
+    pub over_cap: u64,
 }
 
 struct Entry {
@@ -147,6 +153,7 @@ struct Inner {
     misses: u64,
     inserts: u64,
     evictions: u64,
+    over_cap: u64,
 }
 
 impl Inner {
@@ -178,6 +185,22 @@ impl Inner {
         let e = self.remove(&key, budget)?;
         self.evictions += 1;
         Some(e.bytes())
+    }
+
+    /// Charge `bytes`: under the present limit if evictions make room, else above the cap. False
+    /// (nothing charged) if they do not fit the set limit with every unpinned entry gone.
+    fn charge_needed(&mut self, budget: &Budget, bytes: u64) -> bool {
+        loop {
+            if budget.try_charge(bytes) {
+                return true;
+            }
+            if self.evict_one(budget).is_none() {
+                break;
+            }
+        }
+        let charged = budget.try_charge_needed(bytes);
+        self.over_cap += u64::from(charged);
+        charged
     }
 }
 
@@ -232,8 +255,19 @@ impl Cache {
     }
 
     /// Store a value. Evicts unpinned entries until its bytes fit the budget; returns false
-    /// (nothing stored) if they never fit. Replacing a key keeps its pins.
+    /// (nothing stored) if they do not fit the set limit. Above the cap the value is stored all
+    /// the same: its step holds it anyway, and the memory watch drops it when it is not pinned.
+    /// Replacing a key keeps its pins.
     pub fn insert(&self, key: CacheKey, value: CacheValue) -> bool {
+        self.store(key, value, 0)
+    }
+
+    /// [`Cache::insert`] and [`Cache::pin`] in one step: no eviction can come between them.
+    pub fn insert_pinned(&self, key: CacheKey, value: CacheValue) -> bool {
+        self.store(key, value, 1)
+    }
+
+    fn store(&self, key: CacheKey, value: CacheValue, new_pins: u32) -> bool {
         let bytes = value.bytes();
         let mut g = self.lock();
         let pins = g.map.get(&key).map_or(0, |e| e.pins);
@@ -244,13 +278,8 @@ impl Cache {
             }
         }
         g.remove(&key, &self.budget);
-        loop {
-            if self.budget.try_charge(bytes) {
-                break;
-            }
-            if g.evict_one(&self.budget).is_none() {
-                return false;
-            }
+        if !g.charge_needed(&self.budget, bytes) {
+            return false;
         }
         g.tick += 1;
         let tick = g.tick;
@@ -260,7 +289,7 @@ impl Cache {
                 value,
                 bytes,
                 tick,
-                pins,
+                pins: pins + new_pins,
             },
         );
         g.order.insert(tick, key);
@@ -307,6 +336,13 @@ impl Cache {
                 return false;
             }
         }
+    }
+
+    /// Charge `bytes` that a running step must have. As [`Cache::charge_evicting`], but low free
+    /// memory alone does not refuse them: when every unpinned entry is gone and only the cap is
+    /// in the way, the charge goes above the cap. False if they do not fit the set limit.
+    pub fn charge_needed(&self, bytes: u64) -> bool {
+        self.lock().charge_needed(&self.budget, bytes)
     }
 
     /// Evict unpinned entries until the cache holds at most `bytes`. Returns the bytes freed.
@@ -374,6 +410,7 @@ impl Cache {
             inserts: g.inserts,
             evictions: g.evictions,
             pinned: g.map.values().filter(|e| e.pins > 0).count(),
+            over_cap: g.over_cap,
         }
     }
 }

@@ -1171,7 +1171,7 @@ impl CtxBackend for StepBackend<'_> {
     }
     fn try_alloc(&self, kind: FieldKind, region: Region, channels: u8) -> Result<Field, NodeError> {
         let bytes = region.pixel_count() * channels as u64 * BYTES_PER_SAMPLE;
-        if self.cache.charge_evicting(bytes) {
+        if self.cache.charge_needed(bytes) {
             self.charged.set(self.charged.get() + bytes);
             Ok(Field::with_channels(kind, region, channels))
         } else {
@@ -1850,7 +1850,7 @@ impl Engine {
             by_key: HashMap::new(),
             visiting: Vec::new(),
             notices: Vec::new(),
-            budget_limit: self.budget().limit(),
+            budget_limit: self.budget().set_limit_value(),
             target_nodes: Vec::new(),
             planning_companions: false,
             view: Region::on_grid(1.0, 0, 0, 0, 0),
@@ -2287,11 +2287,7 @@ impl Engine {
                 _guard: None,
             };
         }
-        if st.store
-            && use_cache
-            && self.cache.insert(st.key, value.clone())
-            && self.cache.pin(&st.key)
-        {
+        if st.store && use_cache && self.cache.insert_pinned(st.key, value.clone()) {
             return Slot {
                 value,
                 pinned: Some((self.cache.as_ref(), st.key)),

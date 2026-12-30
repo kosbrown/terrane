@@ -107,7 +107,16 @@ impl Budget {
 
     /// Charge `bytes` if they fit under the limit; false (and nothing charged) otherwise.
     pub fn try_charge(&self, bytes: u64) -> bool {
-        let limit = self.limit();
+        self.charge_under(self.limit(), bytes)
+    }
+
+    /// Charge `bytes` that a running step must have: only the set limit can refuse them, not the
+    /// cap. Evict first ([`crate::eval::cache::Cache::charge_needed`]).
+    pub fn try_charge_needed(&self, bytes: u64) -> bool {
+        self.charge_under(self.set_limit_value(), bytes)
+    }
+
+    fn charge_under(&self, limit: u64, bytes: u64) -> bool {
         let r = self
             .inner
             .used
