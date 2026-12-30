@@ -50,7 +50,10 @@ Turns values into colours. Connect a height (or any map) to Value.
   high to low.
 - **Range**, **Low**, **High**: which values reach the ends of the ramp. Auto uses the lowest and
   highest value of the whole world, World heights uses the world's height range, Manual uses
-  Low and High.
+  Low and High. Land heights (Palette Map only) starts at the sea level and spreads the colours
+  over the heights that the land has: half of the inland ground is in the lower half of the ramp,
+  and 88 % of it is below 78 % of the ramp. So a high plain stays green and the snow stays on the
+  peaks. The range is at least 500 m high; a low land then has no snow.
 - Natural mode settings (the range sets what "low" and "high" mean):
   - **Snow Line**, **Tree Line**, **Beach**: parts of the range (0 bottom, 1 top). Snow lies
     above the snow line, plants below the tree line, sand below the beach line.
@@ -84,7 +87,7 @@ effect mode: Gradient shows one row of colors from low to high. A new node goes 
 effect palette: Gives other colors to all of the terrain. Gradient mode uses the row of colors of the palette. Natural mode uses its rock, plant, sand and snow colors. With None, Gradient mode uses Colors.
 effect colors: Only when Mode is Gradient and Palette is None. The left color goes on the lowest values, the right color on the highest values.
 effect reverse: Only when Mode is Gradient. On turns the row of colors around. Low ground then gets the color of high ground.
-effect range: Auto uses the lowest and highest value of this terrain, so all colors show. World heights uses the height range of the world. A low terrain then shows only the low colors. Manual uses Low and High.
+effect range: Auto uses the lowest and highest value of this terrain, so all colors show. World heights uses the height range of the world. A low terrain then shows only the low colors. Land heights starts at the sea level, so green plains and white peaks show on most maps. Manual uses Low and High.
 effect low: Only when Range is Manual. All ground below this value gets the lowest color. A higher value makes more ground sand in Natural mode.
 effect high: Only when Range is Manual. A higher value moves the colors up. The top of a low mountain then loses its snow. A lower value gives more snow.
 effect snow_line: Only when Mode is Natural mode. A lower value brings the snow farther down. A value near 1 leaves almost no snow.
