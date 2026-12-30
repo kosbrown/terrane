@@ -287,9 +287,12 @@ pub fn key_hint_width(ui: &Ui, keys: &str, what: &str, gap: f32) -> f32 {
             TextRole::Caption
         };
         let text = (*s).to_owned();
-        let g = ui
-            .painter()
-            .layout_no_wrap(text, role.font(), Color32::WHITE);
+        let mut job = egui::text::LayoutJob::simple_singleline(text, role.font(), Color32::WHITE);
+        if !*cap {
+            // The status bar draws the hints right to left, so egui aligns their texts to the right.
+            job.halign = egui::Align::RIGHT;
+        }
+        let g = ui.painter().layout_job(job);
         if *cap {
             (g.size().x + 8.0).max(16.0)
         } else {
