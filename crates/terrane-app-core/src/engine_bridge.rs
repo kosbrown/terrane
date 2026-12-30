@@ -36,7 +36,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use terrane_core::data::{Data, PortKind, ResourceId};
 use terrane_core::error::NodeError;
-use terrane_core::eval::backend::{BackendSnapshot, JobSize, NodeQuery};
+use terrane_core::eval::backend::{BackendSnapshot, GpuNotice, JobSize, NodeQuery};
 use terrane_core::eval::budget::{Budget, default_limit};
 use terrane_core::eval::engine::Engine;
 use terrane_core::eval::memory::MemoryWatch;
@@ -397,6 +397,43 @@ fn warning_key(signature: u64, world: &WorldInfo) -> u64 {
     h.finish()
 }
 
+/// The warnings of each run of a node ([`warning_key`], texts), oldest first.
+type WarningRuns = BTreeMap<NodeId, Vec<(u64, Vec<String>)>>;
+
+/// Remember the warnings of the nodes that ran in `r`, a report of a request with these
+/// signatures and this world.
+fn keep_warnings(
+    kept: &mut WarningRuns,
+    r: &EvalReport,
+    signatures: &BTreeMap<NodeId, u64>,
+    world: &WorldInfo,
+) {
+    for (id, st) in &r.status {
+        let (NodeStatus::Done, Some(sig)) = (st, signatures.get(id)) else {
+            continue;
+        };
+        let key = warning_key(*sig, world);
+        let of_node = r.warnings.iter().filter(|(n, _)| n == id);
+        let ws: Vec<String> = of_node.map(|(_, w)| w.clone()).collect();
+        let runs = kept.entry(*id).or_default();
+        runs.retain(|(k, _)| *k != key);
+        if !ws.is_empty() {
+            runs.push((key, ws));
+            let old = runs.len().saturating_sub(WARNING_RUNS);
+            runs.drain(..old);
+        }
+    }
+}
+
+/// A request of the present drag, for a picture that comes when a newer request waits.
+struct DragRequest {
+    /// In the session's own count.
+    generation: u64,
+    revision: u64,
+    signatures: BTreeMap<NodeId, u64>,
+    world: WorldInfo,
+}
+
 /// Port id of a water depth output (plan 2.2, standard output names).
 pub const WATER_DEPTH_PORT: &str = "water_depth";
 
@@ -486,7 +523,7 @@ pub struct EngineBridge {
     /// [`warning_key`] they belong to: a cached result does not run the node again, so its
     /// warnings come from here. Undo can bring back an older result, so there is more than one
     /// run (at most [`WARNING_RUNS`]); runs without a warning are not kept.
-    node_warnings: BTreeMap<NodeId, Vec<(u64, Vec<String>)>>,
+    node_warnings: WarningRuns,
     latest: Option<PreviewResult>,
     /// View > Water is on (HA1).
     water_wanted: bool,
@@ -498,6 +535,10 @@ pub struct EngineBridge {
     color_from: Option<NodeId>,
     /// What the current request was asked for: the viewed output and its pair.
     request_view: Option<(PortRef, Option<ViewPair>)>,
+    /// The requests of the present drag that show the same outputs, oldest first. The session can
+    /// still send the first rung of one of them; it is a picture and says nothing about the
+    /// nodes as they are now.
+    drag: Vec<DragRequest>,
     tiles: Vec<PreviewTile>,
     toasts: Vec<(Status, String)>,
     /// [`node_signature`] of each blocked node when it was blocked (a node that failed itself
@@ -554,6 +595,7 @@ impl EngineBridge {
             build_running: false,
             build_fraction: None,
             in_flight: None,
+            drag: Vec::new(),
             gen_base: 0,
             gen_issued: 0,
             started: None,
@@ -750,6 +792,7 @@ impl EngineBridge {
         self.engine_threads = t;
         self.engine_builds += 1;
         self.in_flight = None;
+        self.drag.clear();
         self.squares.cancel();
     }
 
@@ -780,6 +823,7 @@ impl EngineBridge {
             return true;
         }
         retire(self.session.take(), None);
+        self.drag.clear();
         let config = PreviewConfig {
             cap,
             debounce: DEBOUNCE,
@@ -858,6 +902,14 @@ impl EngineBridge {
             self.status.entry(id).or_default().state = NodeState::Computing;
         }
         let session = self.session.as_ref()?;
+        let view = Some((viewed, pair));
+        let same_picture = dragging
+            && self.request_view == view
+            && self.request_also == also
+            && self.request_world.rect == opts.world.rect;
+        if !same_picture {
+            self.drag.clear();
+        }
         self.request_graph = doc.snapshot();
         self.request_world = opts.world.clone();
         let generation = session.request(PreviewRequest {
@@ -869,8 +921,16 @@ impl EngineBridge {
             companions,
         });
         self.request_also = also;
-        self.request_view = Some((viewed, pair));
+        self.request_view = view;
         self.in_flight = Some(generation);
+        if dragging {
+            self.drag.push(DragRequest {
+                generation,
+                revision: doc.revision(),
+                signatures: self.signatures.clone(),
+                world: self.request_world.clone(),
+            });
+        }
         let generation = self.gen_base + generation;
         self.gen_issued = self.gen_issued.max(generation);
         let now = Instant::now();
@@ -993,7 +1053,7 @@ impl EngineBridge {
     }
 
     /// Handle every event that arrived; never waits. Returns how many events of the current
-    /// request were handled.
+    /// request, and pictures of the present drag, were handled.
     pub fn poll(&mut self) -> usize {
         let Some(session) = &self.session else {
             return 0;
@@ -1001,13 +1061,49 @@ impl EngineBridge {
         let events: Vec<PreviewEvent> = session.events().try_iter().collect();
         let mut n = 0;
         for ev in events {
-            if Some(ev.generation()) != self.in_flight {
-                continue;
-            }
-            n += 1;
-            self.handle(ev);
+            n += usize::from(self.take_event(ev));
         }
         n
+    }
+
+    /// Handle an event of the current request, or show a picture of an earlier request of the
+    /// same drag. False for any other event.
+    fn take_event(&mut self, ev: PreviewEvent) -> bool {
+        if Some(ev.generation()) == self.in_flight {
+            self.handle(ev);
+            return true;
+        }
+        let of_event = |d: &DragRequest| d.generation == ev.generation();
+        let Some(at) = self.drag.iter().position(of_event) else {
+            return false;
+        };
+        let PreviewEvent::Rung {
+            generation,
+            res,
+            target,
+            data,
+            report,
+            also,
+            companions,
+        } = ev
+        else {
+            return false;
+        };
+        let Some(asked) = self.drag.drain(..=at).next_back() else {
+            return false;
+        };
+        // What is true for the value of the picture, whenever that value comes back, and for the
+        // graphics card.
+        keep_warnings(
+            &mut self.node_warnings,
+            &report,
+            &asked.signatures,
+            &asked.world,
+        );
+        self.take_gpu_notices(&report.gpu_notices);
+        let of = (self.gen_base + generation, asked.revision);
+        self.take_rung(of, res, target, data, also, companions);
+        true
     }
 
     /// Wait until the current request finished or failed, or `timeout` passed (tests, the
@@ -1023,10 +1119,8 @@ impl EngineBridge {
                 self.in_flight = None;
                 break;
             };
-            if let Some(ev) = session.recv_timeout((end - now).min(Duration::from_millis(50)))
-                && Some(ev.generation()) == self.in_flight
-            {
-                self.handle(ev);
+            if let Some(ev) = session.recv_timeout((end - now).min(Duration::from_millis(50))) {
+                self.take_event(ev);
             }
         }
         true
@@ -1046,8 +1140,8 @@ impl EngineBridge {
             } => {
                 self.apply_report(&report, res);
                 self.preview_ms = self.started.map(|s| s.elapsed().as_secs_f64() * 1e3);
-                let generation = base + generation;
-                self.take_rung(generation, res, target, data, also, companions);
+                let of = (base + generation, self.request_revision);
+                self.take_rung(of, res, target, data, also, companions);
             }
             PreviewEvent::Tile {
                 generation,
@@ -1093,6 +1187,7 @@ impl EngineBridge {
     /// The request ended, with or without a failure: no node computes any more.
     fn settle(&mut self) {
         self.in_flight = None;
+        self.drag.clear();
         self.squares.end(Instant::now());
         // Upstream nodes the plan did not need (a skipped Wire Point, Send or Receive, an
         // input a Switch does not pick; HL14) never report, and a request that failed as a
@@ -1208,7 +1303,7 @@ impl EngineBridge {
     /// at 4096 anyway).
     fn take_rung(
         &mut self,
-        generation: u64,
+        (generation, revision): (u64, u64),
         res: u32,
         target: PortRef,
         data: Data,
@@ -1236,7 +1331,7 @@ impl EngineBridge {
             res,
             target,
             data,
-            revision: self.request_revision,
+            revision,
             also,
             viewed,
             pair,
@@ -1268,38 +1363,32 @@ impl EngineBridge {
         // A node that ran keeps its warnings for later cache hits; a cached node shows the
         // warnings of the run that made its result (an Output with nothing connected keeps
         // its warning when it is viewed again or the document is reopened in this session).
+        keep_warnings(
+            &mut self.node_warnings,
+            r,
+            &self.signatures,
+            &self.request_world,
+        );
         for (id, st) in &r.status {
-            let Some(sig) = self.signatures.get(id).copied() else {
+            let (NodeStatus::Cached, Some(sig)) = (st, self.signatures.get(id)) else {
                 continue;
             };
-            let key = warning_key(sig, &self.request_world);
-            match st {
-                NodeStatus::Done => {
-                    let ws: Vec<String> = r
-                        .warnings
-                        .iter()
-                        .filter(|(n, _)| n == id)
-                        .map(|(_, w)| w.clone())
-                        .collect();
-                    let runs = self.node_warnings.entry(*id).or_default();
-                    runs.retain(|(k, _)| *k != key);
-                    if !ws.is_empty() {
-                        runs.push((key, ws));
-                        let old = runs.len().saturating_sub(WARNING_RUNS);
-                        runs.drain(..old);
-                    }
-                }
-                NodeStatus::Cached => {
-                    let runs = self.node_warnings.get(id);
-                    let run = runs.and_then(|r| r.iter().find(|(k, _)| *k == key));
-                    for w in run.map(|(_, ws)| ws.clone()).unwrap_or_default() {
-                        self.push_issue(Some(*id), Status::Warning, w, false);
-                    }
-                }
-                _ => {}
+            let key = warning_key(*sig, &self.request_world);
+            let runs = self.node_warnings.get(id);
+            let run = runs.and_then(|r| r.iter().find(|(k, _)| *k == key));
+            for w in run.map(|(_, ws)| ws.clone()).unwrap_or_default() {
+                self.push_issue(Some(*id), Status::Warning, w, false);
             }
         }
-        for notice in &r.gpu_notices {
+        self.take_gpu_notices(&r.gpu_notices);
+        // Last: the failure keeps the backend after a GPU fallback.
+        for (id, f) in &r.failures {
+            self.set_failure(*id, &f.error, Some(f.region), res);
+        }
+    }
+
+    fn take_gpu_notices(&mut self, notices: &[GpuNotice]) {
+        for notice in notices {
             let ids: Vec<NodeId> = self
                 .status
                 .keys()
@@ -1320,10 +1409,6 @@ impl EngineBridge {
                 self.toasts.push((Status::Warning, text.clone()));
                 self.push_issue(ids.first().copied(), Status::Warning, text, true);
             }
-        }
-        // Last: the failure keeps the backend after a GPU fallback.
-        for (id, f) in &r.failures {
-            self.set_failure(*id, &f.error, Some(f.region), res);
         }
     }
 
@@ -1634,6 +1719,7 @@ impl EngineBridge {
             s.cancel();
         }
         self.in_flight = None;
+        self.drag.clear();
         self.squares.cancel();
         // The cancelled request's nodes will not report: they are no longer computing.
         for s in self.status.values_mut() {

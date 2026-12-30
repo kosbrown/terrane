@@ -10,6 +10,12 @@
 //! [`PreviewEvent`] per rung. During a drag the ladder stops at 512; the release request
 //! refines it. "Lock preview to node" is [`PreviewSession::pin`].
 //!
+//! A constant drag sends requests faster than most nodes work. So a drag request does not cancel
+//! the first rung of the drag request before it when both show the same outputs: that rung comes
+//! as a picture (with its own, older generation), then the newest request runs. Its failure is
+//! not sent. A drag request also waits for the debounce time only once, from the first request
+//! that waits. Every other request cancels at once, and so does the end of a drag.
+//!
 //! Rungs above 4096 run tiled (plan 2.4) through E1c's `tiled.rs`: every finished tile of such a
 //! rung is sent at once as a [`PreviewEvent::Tile`] (so the viewport fills page by page), then the
 //! assembled result as the rung (added by A7).
@@ -23,13 +29,13 @@ use crate::eval::progress::{NodeProgress, ProgressHook};
 use crate::eval::request::{CancelToken, DIRECT_MAX_PX, EvalError, EvalOpts, EvalReport};
 use crate::eval::tiled::{self, TileReady, TiledOpts};
 use crate::graph::{GraphSnapshot, PortRef};
-use crate::region::Region;
+use crate::region::{DRect, Region};
 use crate::world::WorldInfo;
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, unbounded};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// The full ladder (plan 2.4).
 pub const LADDER: [u32; 6] = [256, 512, 1024, 2048, 4096, 8192];
@@ -182,14 +188,52 @@ impl EventSender {
 }
 
 enum Cmd {
-    Request(Box<PreviewRequest>, u64),
-    Pin(u64),
+    Request(Box<PreviewRequest>, u64, Instant),
+    Pin(u64, Instant),
     Stop,
 }
 
+/// The ladder that runs.
+#[derive(Default)]
+struct Running {
+    token: CancelToken,
+    /// What the ladder shows, while it is one of a drag and its first rung is not ready.
+    first_of_drag: Option<Shown>,
+}
+
+impl Running {
+    fn cancel(&mut self) {
+        self.token.cancel();
+        self.first_of_drag = None;
+    }
+}
+
+/// What the pictures of a request show. Those of two requests that show the same can follow one
+/// another in the viewport.
+#[derive(PartialEq)]
+struct Shown {
+    target: PortRef,
+    also: Vec<String>,
+    companions: Vec<PortRef>,
+    rect: DRect,
+}
+
+impl Shown {
+    /// `None` for a request that is not part of a drag.
+    fn of_drag(r: &PreviewRequest) -> Option<Self> {
+        r.dragging.then(|| Self {
+            target: r.target.clone(),
+            also: r.also.clone(),
+            companions: r.companions.clone(),
+            rect: r.opts.world.rect,
+        })
+    }
+}
+
 struct Shared {
+    /// Changes only under the lock of `running`.
     latest: AtomicU64,
-    token: Mutex<CancelToken>,
+    running: Mutex<Running>,
     pinned: Mutex<Option<PortRef>>,
     last_good: Mutex<Option<(u32, PortRef, Data)>>,
 }
@@ -230,7 +274,7 @@ impl PreviewSession {
         let etx = EventSender { tx: etx, wake };
         let shared = Arc::new(Shared {
             latest: AtomicU64::new(0),
-            token: Mutex::new(CancelToken::new()),
+            running: Mutex::default(),
             pinned: Mutex::new(None),
             last_good: Mutex::new(None),
         });
@@ -247,25 +291,29 @@ impl PreviewSession {
         })
     }
 
-    fn next_generation(&self) -> u64 {
-        let g = self.shared.latest.fetch_add(1, Ordering::AcqRel) + 1;
-        // Latest wins: stop the running ladder now.
-        lock_unpoisoned(&self.shared.token).cancel();
-        g
+    /// The next generation. Latest wins: the running ladder stops now, unless it makes the first
+    /// picture of a drag that shows the same as `drag`.
+    fn next_generation(&self, drag: Option<Shown>) -> u64 {
+        let mut running = lock_unpoisoned(&self.shared.running);
+        if drag.is_none() || drag != running.first_of_drag {
+            running.cancel();
+        }
+        self.shared.latest.fetch_add(1, Ordering::AcqRel) + 1
     }
 
-    /// Ask for a new preview; returns its generation. Cancels the running one.
+    /// Ask for a new preview; returns its generation. Cancels the running one, except for the
+    /// first rung of a drag (see the module text).
     pub fn request(&self, r: PreviewRequest) -> u64 {
-        let g = self.next_generation();
-        let _ = self.tx.send(Cmd::Request(Box::new(r), g));
+        let g = self.next_generation(Shown::of_drag(&r));
+        let _ = self.tx.send(Cmd::Request(Box::new(r), g, Instant::now()));
         g
     }
 
     /// Lock the preview to an output (`None` unlocks) and evaluate the last request again.
     pub fn pin(&self, target: Option<PortRef>) -> u64 {
         *lock_unpoisoned(&self.shared.pinned) = target;
-        let g = self.next_generation();
-        let _ = self.tx.send(Cmd::Pin(g));
+        let g = self.next_generation(None);
+        let _ = self.tx.send(Cmd::Pin(g, Instant::now()));
         g
     }
 
@@ -275,8 +323,7 @@ impl PreviewSession {
 
     /// Cancel the running ladder (no new request).
     pub fn cancel(&self) {
-        self.shared.latest.fetch_add(1, Ordering::AcqRel);
-        lock_unpoisoned(&self.shared.token).cancel();
+        self.next_generation(None);
     }
 
     /// The event channel.
@@ -300,7 +347,7 @@ impl PreviewSession {
     }
 
     fn shutdown(&mut self) {
-        lock_unpoisoned(&self.shared.token).cancel();
+        lock_unpoisoned(&self.shared.running).cancel();
         let _ = self.tx.send(Cmd::Stop);
         if let Some(h) = self.handle.take() {
             let _ = h.join();
@@ -328,20 +375,27 @@ fn coordinator(
     tx: EventSender,
     sh: Arc<Shared>,
 ) {
-    let mut pending: Option<(PreviewRequest, u64)> = None;
+    let mut pending: Option<Pending> = None;
     let mut last: Option<PreviewRequest> = None;
     loop {
         if !wait_for_request(&rx, &mut pending, &last, cfg.debounce) {
             return;
         }
-        let Some((req, generation)) = pending.take() else {
+        let Some(Pending {
+            req, generation, ..
+        }) = pending.take()
+        else {
             continue;
         };
         last = Some(req.clone());
         let token = CancelToken::new();
-        *lock_unpoisoned(&sh.token) = token.clone();
-        if sh.latest.load(Ordering::Acquire) != generation {
-            continue; // a newer request is on its way
+        {
+            let mut running = lock_unpoisoned(&sh.running);
+            if sh.latest.load(Ordering::Acquire) != generation {
+                continue; // a newer request is on its way
+            }
+            running.token = token.clone();
+            running.first_of_drag = Shown::of_drag(&req);
         }
         let target = lock_unpoisoned(&sh.pinned)
             .clone()
@@ -372,7 +426,14 @@ fn coordinator(
                 break;
             }
             let out = job.evaluate(res);
-            if is_stale(&token, &sh, generation) {
+            // Under the lock, so that a request from now on cancels the next rungs.
+            let (cancelled, newer) = {
+                let mut running = lock_unpoisoned(&sh.running);
+                running.first_of_drag = None;
+                let newer = sh.latest.load(Ordering::Acquire) != generation;
+                (token.is_cancelled(), newer)
+            };
+            if cancelled || (newer && out.result.is_err()) {
                 complete = false;
                 break;
             }
@@ -411,7 +472,7 @@ fn coordinator(
 /// no command came for `debounce`. False on `Stop` or when the channel is closed.
 fn wait_for_request(
     rx: &Receiver<Cmd>,
-    pending: &mut Option<(PreviewRequest, u64)>,
+    pending: &mut Option<Pending>,
     last: &Option<PreviewRequest>,
     debounce: Duration,
 ) -> bool {
@@ -426,7 +487,12 @@ fn wait_for_request(
         }
     }
     loop {
-        match rx.recv_timeout(debounce) {
+        // The requests of a drag can come faster than the debounce time for as long as it takes.
+        let wait = match pending {
+            Some(p) if p.req.dragging => debounce.saturating_sub(p.since.elapsed()),
+            _ => debounce,
+        };
+        match rx.recv_timeout(wait) {
             Ok(c) => {
                 if !take_command(c, pending, last) {
                     return false;
@@ -438,22 +504,31 @@ fn wait_for_request(
     }
 }
 
+/// The newest request, which waits for its turn.
+struct Pending {
+    req: PreviewRequest,
+    generation: u64,
+    /// When the first request came that waits since the last ladder.
+    since: Instant,
+}
+
 /// Apply one command to `pending`: a request replaces it, a pin repeats the last request with
 /// the new generation. False on `Stop`.
-fn take_command(
-    c: Cmd,
-    pending: &mut Option<(PreviewRequest, u64)>,
-    last: &Option<PreviewRequest>,
-) -> bool {
-    match c {
-        Cmd::Request(r, g) => *pending = Some((*r, g)),
-        Cmd::Pin(g) => {
-            if let Some(l) = last {
-                *pending = Some((l.clone(), g));
-            }
-        }
+fn take_command(c: Cmd, pending: &mut Option<Pending>, last: &Option<PreviewRequest>) -> bool {
+    let (req, generation, at) = match c {
+        Cmd::Request(r, g, at) => (*r, g, at),
+        Cmd::Pin(g, at) => match last {
+            Some(l) => (l.clone(), g, at),
+            None => return true,
+        },
         Cmd::Stop => return false,
-    }
+    };
+    let since = pending.as_ref().map_or(at, |p| p.since);
+    *pending = Some(Pending {
+        req,
+        generation,
+        since,
+    });
     true
 }
 
@@ -572,7 +647,6 @@ mod tests {
     use crate::params::{ParamKind, ParamSpec, ParamValue};
     use crate::registry::Registry;
     use crate::spec::{NodeSpec, OutputSpec};
-    use std::time::Instant;
 
     static P: &[ParamSpec] = &[
         ParamSpec::float("v", "Value", -1e6, 1e6, 0.0),
@@ -816,6 +890,75 @@ mod tests {
         assert!(s
             .recv_timeout(Duration::from_millis(400))
             .is_none_or(|e| e.generation() == gc && !matches!(e, PreviewEvent::Finished { .. })));
+    }
+
+    fn first_picture(s: &PreviewSession) -> (u64, u32, f32) {
+        let end = Instant::now() + Duration::from_secs(20);
+        while Instant::now() < end {
+            if let Some(PreviewEvent::Rung {
+                generation,
+                res,
+                data,
+                ..
+            }) = s.recv_timeout(Duration::from_millis(50))
+            {
+                let v = data.as_field().and_then(|f| f.get(0, 0, 0));
+                return (generation, res, v.expect("a value"));
+            }
+        }
+        panic!("no picture");
+    }
+
+    /// The first rung of a drag comes also when a newer edit of the drag waits; then the newest
+    /// runs, and the edits between are left out.
+    #[test]
+    fn a_drag_finishes_its_first_picture_and_then_takes_the_newest_edit() {
+        let s = session(1024);
+        let ga = s.request(request(1.0, 200, true).0);
+        std::thread::sleep(Duration::from_millis(100)); // it runs
+        s.request(request(2.0, 200, true).0);
+        let gc = s.request(request(3.0, 200, true).0);
+        assert_eq!(first_picture(&s), (ga, 256, 1.0));
+        let ev = collect(&s, gc);
+        assert_eq!(rungs(&ev, gc), [256, 512]);
+        assert!(ev.iter().all(|e| e.generation() == gc), "{ev:?}");
+    }
+
+    /// The end of a drag, a pin, a cancel, and a drag that shows something else stop the first
+    /// rung at once.
+    #[test]
+    fn only_the_same_drag_keeps_a_first_picture() {
+        let slow = |s: &PreviewSession| {
+            s.request(request(1.0, 5_000, true).0);
+            std::thread::sleep(Duration::from_millis(100));
+        };
+        let other = |change: &dyn Fn(&mut PreviewRequest)| {
+            let s = session(256);
+            slow(&s);
+            let mut r = request(2.0, 0, true).0;
+            change(&mut r);
+            let t = Instant::now();
+            let g = s.request(r);
+            assert_eq!(first_picture(&s), (g, 256, 2.0));
+            assert!(t.elapsed() < Duration::from_secs(3), "{:?}", t.elapsed());
+        };
+        other(&|r| r.dragging = false);
+        other(&|r| r.also = vec!["other".into()]);
+        other(&|r| r.companions = vec![PortRef::new(r.target.node, "other")]);
+        other(&|r| r.opts.world.rect = DRect::new(glam::DVec2::ZERO, glam::DVec2::splat(4096.0)));
+        for stop in [
+            |s: &PreviewSession| s.cancel(),
+            |s: &PreviewSession| {
+                s.pin(None);
+            },
+        ] {
+            let s = session(256);
+            slow(&s);
+            let token = lock_unpoisoned(&s.shared.running).token.clone();
+            assert!(!token.is_cancelled());
+            stop(&s);
+            assert!(token.is_cancelled());
+        }
     }
 
     #[test]
