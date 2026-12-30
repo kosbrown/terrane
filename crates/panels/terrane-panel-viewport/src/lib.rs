@@ -30,6 +30,7 @@ use egui::{Color32, Key, Pos2, Rect, Sense, Ui};
 use serde_json::{Value, json};
 use terrane_app_core::action::{self, Action, Tool, ViewLayer};
 use terrane_app_core::automation::probes::ScriptProbes;
+use terrane_app_core::debug::report::ViewData;
 use terrane_app_core::dispatch::Forwarded;
 use terrane_app_core::engine_bridge::NodeState;
 use terrane_app_core::keymap::Keymap;
@@ -1217,6 +1218,12 @@ impl ViewportPanel {
         let mut info = layers_info(cx.app, &self.view);
         info.globe_relief = self.status.globe.map(|g| g.relief);
         cx.ext.insert(info);
+        if slot.is_some() {
+            cx.ext.insert(ViewData {
+                sent_bytes: self.status.sent_bytes,
+                texture_bytes: self.status.texture_bytes,
+            });
+        }
         self.shared = Some(shared);
         let mut probe = self.probes(cx.app);
         let (tool_probe, variations_probe) = self.tools.probe(cx.app);

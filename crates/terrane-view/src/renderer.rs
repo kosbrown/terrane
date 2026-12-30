@@ -44,6 +44,7 @@ use crate::modes::{DisplayMode, DisplaySettings, FeaturePasses, FlatView, Pipeli
 use crate::overlay::{MASK_CAP, MaskImage};
 use crate::points::{PointLayer, PreparedPoints};
 use crate::reference::ReferenceImage;
+use crate::uploads::{GpuTexture, UploadKind, UploadStats, Uploader};
 use crate::water::{WATER_CAP, WaterInput, WaterMap};
 
 /// Triangle budget on hardware adapters (plan 2.7).
@@ -515,7 +516,7 @@ const SKY_WGSL: &str = include_str!("../shaders/sky.wgsl");
 
 /// Light map on the GPU.
 struct GpuLightMap {
-    view: wgpu::TextureView,
+    texture: GpuTexture,
     rect: terrane_core::region::DRect,
     present: bool,
 }
@@ -546,11 +547,12 @@ pub struct ViewRenderer {
     instance_cap: u64,
     globals_ub: wgpu::Buffer,
     sky_ub: wgpu::Buffer,
-    heights: wgpu::Texture,
-    colors: Option<wgpu::Texture>,
-    colors_placeholder: wgpu::Texture,
-    page_table: wgpu::Texture,
-    sky_table: wgpu::Texture,
+    uploader: Uploader,
+    heights: GpuTexture,
+    colors: Option<GpuTexture>,
+    colors_placeholder: GpuTexture,
+    page_table: GpuTexture,
+    sky_table: GpuTexture,
     ao: GpuLightMap,
     lit: GpuLightMap,
     terrain_bg: Option<wgpu::BindGroup>,
@@ -607,78 +609,18 @@ pub(crate) fn uniform_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
     }
 }
 
-fn texture(
-    device: &wgpu::Device,
-    label: &str,
-    format: wgpu::TextureFormat,
-    size: [u32; 3],
-) -> wgpu::Texture {
-    device.create_texture(&wgpu::TextureDescriptor {
-        label: Some(label),
-        size: wgpu::Extent3d {
-            width: size[0].max(1),
-            height: size[1].max(1),
-            depth_or_array_layers: size[2].max(1),
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        view_formats: &[],
-    })
-}
-
-fn write_layer(
-    queue: &wgpu::Queue,
-    t: &wgpu::Texture,
-    layer: u32,
-    size: [u32; 2],
-    bpp: u32,
-    data: &[u8],
-) {
-    queue.write_texture(
-        wgpu::TexelCopyTextureInfo {
-            texture: t,
-            mip_level: 0,
-            origin: wgpu::Origin3d {
-                x: 0,
-                y: 0,
-                z: layer,
-            },
-            aspect: wgpu::TextureAspect::All,
-        },
-        data,
-        wgpu::TexelCopyBufferLayout {
-            offset: 0,
-            bytes_per_row: Some(size[0] * bpp),
-            rows_per_image: Some(size[1]),
-        },
-        wgpu::Extent3d {
-            width: size[0],
-            height: size[1],
-            depth_or_array_layers: 1,
-        },
-    );
-}
-
-fn array_view(t: &wgpu::Texture) -> wgpu::TextureView {
-    t.create_view(&wgpu::TextureViewDescriptor {
-        dimension: Some(wgpu::TextureViewDimension::D2Array),
-        ..Default::default()
-    })
-}
-
-fn white_map(device: &wgpu::Device, queue: &wgpu::Queue) -> GpuLightMap {
-    let t = texture(
-        device,
+/// The light map of a terrain without one: everything lit.
+fn white_map(up: &Uploader) -> GpuLightMap {
+    let format = wgpu::TextureFormat::R8Unorm;
+    let texture = up.texture_2d(
+        UploadKind::Light,
         "terrane-light-map",
-        wgpu::TextureFormat::R8Unorm,
-        [1, 1, 1],
+        format,
+        [1, 1],
+        &[255],
     );
-    write_layer(queue, &t, 0, [1, 1], 1, &[255]);
     GpuLightMap {
-        view: t.create_view(&wgpu::TextureViewDescriptor::default()),
+        texture,
         rect: terrane_core::region::DRect::new(DVec2::ZERO, DVec2::ONE),
         present: false,
     }
@@ -932,75 +874,59 @@ fn uniform_buffer<T>(device: &wgpu::Device, label: &str) -> wgpu::Buffer {
 /// The 1 x 1 textures bound until the terrain is set: heights, colour pages and a page table
 /// whose only entry means "no page".
 struct Placeholders {
-    heights: wgpu::Texture,
-    colors: wgpu::Texture,
-    page_table: wgpu::Texture,
+    heights: GpuTexture,
+    colors: GpuTexture,
+    page_table: GpuTexture,
 }
 
 impl Placeholders {
-    fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
-        let heights = texture(
-            device,
-            "terrane-heights",
-            wgpu::TextureFormat::R32Float,
-            [1, 1, 1],
-        );
-        let colors = texture(
-            device,
-            "terrane-colors",
-            wgpu::TextureFormat::Rgba8UnormSrgb,
-            [1, 1, 1],
-        );
-        let page_table = texture(
-            device,
-            "terrane-page-table",
-            wgpu::TextureFormat::Rg32Sint,
-            [1, 1, 1],
-        );
-        write_layer(
-            queue,
-            &page_table,
-            0,
-            [1, 1],
-            8,
-            bytemuck::cast_slice(&[[-1i32, -1i32]]),
-        );
+    fn new(up: &Uploader) -> Self {
+        let page_table = page_table_texture(up, [1, 1]);
+        up.write_layer(&page_table, 0, bytemuck::cast_slice(&[[-1i32, -1i32]]));
         Placeholders {
-            heights,
-            colors,
+            heights: height_texture(up, 1, 1),
+            colors: color_texture(up, 1, 1),
             page_table,
         }
     }
 }
 
+/// The height pages: `layers` of `texels` squared.
+fn height_texture(up: &Uploader, texels: u32, layers: u32) -> GpuTexture {
+    let size = [texels, texels, layers];
+    let format = wgpu::TextureFormat::R32Float;
+    up.texture(UploadKind::Height, "terrane-heights", format, size)
+}
+
+/// The colour pages: `layers` of `texels` squared.
+fn color_texture(up: &Uploader, texels: u32, layers: u32) -> GpuTexture {
+    let size = [texels, texels, layers];
+    let format = wgpu::TextureFormat::Rgba8UnormSrgb;
+    up.texture(UploadKind::Color, "terrane-colors", format, size)
+}
+
+fn page_table_texture(up: &Uploader, size: [u32; 2]) -> GpuTexture {
+    let size = [size[0], size[1], 1];
+    let format = wgpu::TextureFormat::Rg32Sint;
+    up.texture(UploadKind::Table, "terrane-page-table", format, size)
+}
+
 /// The sky table texture filled from `lighting`.
-fn sky_table_texture(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    lighting: &SkyLighting,
-) -> wgpu::Texture {
-    let sky_table = texture(
-        device,
+fn sky_table_texture(up: &Uploader, lighting: &SkyLighting) -> GpuTexture {
+    up.texture_2d(
+        UploadKind::Light,
         "terrane-sky-table",
         wgpu::TextureFormat::Rgba32Float,
-        [SKY_AZ as u32, SKY_EL as u32, 1],
-    );
-    write_layer(
-        queue,
-        &sky_table,
-        0,
         [SKY_AZ as u32, SKY_EL as u32],
-        16,
         bytemuck::cast_slice(&lighting.sky_texels),
-    );
-    sky_table
+    )
 }
 
 fn sky_bind_group(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
     sky_ub: &wgpu::Buffer,
-    sky_table: &wgpu::Texture,
+    sky_table: &GpuTexture,
 ) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("terrane-sky"),
@@ -1012,9 +938,7 @@ fn sky_bind_group(
             },
             wgpu::BindGroupEntry {
                 binding: 1,
-                resource: wgpu::BindingResource::TextureView(
-                    &sky_table.create_view(&wgpu::TextureViewDescriptor::default()),
-                ),
+                resource: wgpu::BindingResource::TextureView(&sky_table.view()),
             },
         ],
     })
@@ -1068,9 +992,10 @@ impl ViewRenderer {
         let instance_vb = instance_buffer(device, instance_cap);
         let globals_ub = uniform_buffer::<Globals>(device, "terrane-globals");
         let sky_ub = uniform_buffer::<SkyUniform>(device, "terrane-sky");
-        let placeholders = Placeholders::new(device, queue);
+        let uploader = Uploader::new(device, queue);
+        let placeholders = Placeholders::new(&uploader);
         let lighting = SkyLighting::default();
-        let sky_table = sky_table_texture(device, queue, &lighting);
+        let sky_table = sky_table_texture(&uploader, &lighting);
         let sky_bg = sky_bind_group(device, &sky_bgl, &sky_ub, &sky_table);
         let env = PipelineEnv {
             device,
@@ -1079,7 +1004,7 @@ impl ViewRenderer {
             format,
             msaa: caps.msaa,
         };
-        let features = FeaturePasses::new(device, queue, feature_bgl, &env);
+        let features = FeaturePasses::new(device, &uploader, feature_bgl, &env);
         let globe_sea = crate::globe_sea::GlobeSeaPass::new(device, &env);
         ViewRenderer {
             device: device.clone(),
@@ -1103,8 +1028,9 @@ impl ViewRenderer {
             colors_placeholder: placeholders.colors,
             page_table: placeholders.page_table,
             sky_table,
-            ao: white_map(device, queue),
-            lit: white_map(device, queue),
+            ao: white_map(&uploader),
+            lit: white_map(&uploader),
+            uploader,
             terrain_bg: None,
             sky_bg,
             layout: None,
@@ -1142,6 +1068,11 @@ impl ViewRenderer {
         self.stats
     }
 
+    /// What was sent to the GPU for textures, and how much is there now.
+    pub fn upload_stats(&self) -> UploadStats {
+        self.uploader.stats()
+    }
+
     /// A counter that grows with every change of content (pages, light maps, lighting); hosts
     /// in "repaint on change" mode repaint when it or the camera changed.
     pub fn generation(&self) -> u64 {
@@ -1167,20 +1098,10 @@ impl ViewRenderer {
         if layout.max_level() >= MAX_LEVELS {
             return Err(ViewError::Limits("too many page levels".into()));
         }
-        self.heights = texture(
-            &self.device,
-            "terrane-heights",
-            wgpu::TextureFormat::R32Float,
-            [t, t, n],
-        );
+        self.heights = height_texture(&self.uploader, t, n);
         self.colors = None;
         let [tw, th] = layout.table_size();
-        self.page_table = texture(
-            &self.device,
-            "terrane-page-table",
-            wgpu::TextureFormat::Rg32Sint,
-            [tw, th, 1],
-        );
+        self.page_table = page_table_texture(&self.uploader, [tw, th]);
         self.table = vec![[-1, -1]; (tw * th) as usize];
         self.table_dirty = true;
         self.ranges = Some(NodeRanges::new(&layout));
@@ -1251,15 +1172,8 @@ impl ViewRenderer {
         texels: &[f32],
     ) -> Result<(), ViewError> {
         let layer = layout.layer_of(page).ok_or(PageError::NoSuchPage(page))?;
-        let t = layout.texels();
-        write_layer(
-            &self.queue,
-            &self.heights,
-            layer,
-            [t, t],
-            4,
-            bytemuck::cast_slice(texels),
-        );
+        self.uploader
+            .write_layer(&self.heights, layer, bytemuck::cast_slice(texels));
         if let Some(r) = self.ranges.as_mut() {
             r.update(page, texels);
         }
@@ -1318,16 +1232,11 @@ impl ViewRenderer {
             .into());
         }
         if self.colors.is_none() {
-            self.colors = Some(texture(
-                &self.device,
-                "terrane-colors",
-                wgpu::TextureFormat::Rgba8UnormSrgb,
-                [t, t, layout.page_count()],
-            ));
+            self.colors = Some(color_texture(&self.uploader, t, layout.page_count()));
             self.terrain_bg = None;
         }
         if let Some(c) = &self.colors {
-            write_layer(&self.queue, c, layer, [t, t], 4, rgba8);
+            self.uploader.write_layer(c, layer, rgba8);
         }
         let i = self.table_index(&layout, page);
         if let Some(e) = self.table.get_mut(i) {
@@ -1361,34 +1270,25 @@ impl ViewRenderer {
     fn light_map(&self, f: Option<&Field>) -> GpuLightMap {
         let cap = LIGHT_MAP_CAP.min(self.caps.max_texture_px);
         match f.and_then(|f| LightMap::from_field(f, cap)) {
-            Some(m) => {
-                let t = texture(
-                    &self.device,
+            Some(m) => GpuLightMap {
+                texture: self.uploader.texture_2d(
+                    UploadKind::Light,
                     "terrane-light-map",
                     wgpu::TextureFormat::R8Unorm,
-                    [m.w, m.h, 1],
-                );
-                write_layer(&self.queue, &t, 0, [m.w, m.h], 1, &m.texels);
-                GpuLightMap {
-                    view: t.create_view(&wgpu::TextureViewDescriptor::default()),
-                    rect: m.rect,
-                    present: true,
-                }
-            }
-            None => white_map(&self.device, &self.queue),
+                    [m.w, m.h],
+                    &m.texels,
+                ),
+                rect: m.rect,
+                present: true,
+            },
+            None => white_map(&self.uploader),
         }
     }
 
     /// Sets the sun and sky (build the [`SkyLighting`] off the UI thread).
     pub fn set_lighting(&mut self, l: SkyLighting) {
-        write_layer(
-            &self.queue,
-            &self.sky_table,
-            0,
-            [SKY_AZ as u32, SKY_EL as u32],
-            16,
-            bytemuck::cast_slice(&l.sky_texels),
-        );
+        self.uploader
+            .write_layer(&self.sky_table, 0, bytemuck::cast_slice(&l.sky_texels));
         self.lighting = l;
         self.generation += 1;
     }
@@ -1410,7 +1310,7 @@ impl ViewRenderer {
 
     /// Sets a prepared water surface image (`None` removes the water).
     pub fn set_water_map(&mut self, m: Option<WaterMap>) {
-        self.features.water.set(&self.device, &self.queue, m);
+        self.features.water.set(&self.uploader, m);
         self.features.invalidate();
         self.generation += 1;
     }
@@ -1425,7 +1325,7 @@ impl ViewRenderer {
 
     /// Sets a prepared overlay mask (`None` removes it).
     pub fn set_overlay_mask_image(&mut self, m: Option<&MaskImage>) {
-        self.features.mask.set(&self.device, &self.queue, m);
+        self.features.mask.set(&self.uploader, m);
         self.features.invalidate();
         self.generation += 1;
     }
@@ -1457,9 +1357,7 @@ impl ViewRenderer {
             .caps
             .max_texture_px
             .min(self.device.limits().max_texture_dimension_2d);
-        self.features
-            .reference
-            .set(&self.device, &self.queue, r.as_ref(), cap);
+        self.features.reference.set(&self.uploader, r.as_ref(), cap);
         self.features.invalidate();
         self.generation += 1;
     }
@@ -1614,14 +1512,9 @@ impl ViewRenderer {
         if self.terrain_bg.is_some() {
             return;
         }
-        let hv = array_view(&self.heights);
-        let cv = array_view(self.colors.as_ref().unwrap_or(&self.colors_placeholder));
-        let tv = self
-            .page_table
-            .create_view(&wgpu::TextureViewDescriptor::default());
-        let sv = self
-            .sky_table
-            .create_view(&wgpu::TextureViewDescriptor::default());
+        let colors = self.colors.as_ref().unwrap_or(&self.colors_placeholder);
+        let (hv, cv) = (self.heights.array_view(), colors.array_view());
+        let (tv, sv) = (self.page_table.view(), self.sky_table.view());
         self.terrain_bg = Some(self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("terrane-terrain"),
             layout: &self.terrain_bgl,
@@ -1648,11 +1541,11 @@ impl ViewRenderer {
                 },
                 wgpu::BindGroupEntry {
                     binding: 5,
-                    resource: wgpu::BindingResource::TextureView(&self.ao.view),
+                    resource: wgpu::BindingResource::TextureView(&self.ao.texture.view()),
                 },
                 wgpu::BindGroupEntry {
                     binding: 6,
-                    resource: wgpu::BindingResource::TextureView(&self.lit.view),
+                    resource: wgpu::BindingResource::TextureView(&self.lit.texture.view()),
                 },
                 wgpu::BindGroupEntry {
                     binding: 7,
@@ -1781,15 +1674,8 @@ impl ViewRenderer {
                 }),
             };
             if self.table_dirty {
-                let [tw, th] = layout.table_size();
-                write_layer(
-                    &self.queue,
-                    &self.page_table,
-                    0,
-                    [tw, th],
-                    8,
-                    bytemuck::cast_slice(&self.table),
-                );
+                self.uploader
+                    .write_layer(&self.page_table, 0, bytemuck::cast_slice(&self.table));
                 self.table_dirty = false;
             }
             let lod = LodParams {

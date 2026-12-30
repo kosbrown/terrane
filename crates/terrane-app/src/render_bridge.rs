@@ -82,6 +82,7 @@ use terrane_view::pages::{PageId, TerrainLayout, TerrainLevels};
 use terrane_view::points::{PointLayer, PreparedPoints};
 use terrane_view::reference::ReferenceImage;
 use terrane_view::renderer::{Caps, OffscreenTarget, ViewRenderer, ViewSettings};
+use terrane_view::uploads::UploadStats;
 use terrane_view::water::{WATER_CAP, WaterInput, WaterMap};
 
 /// Format of the offscreen image (sRGB is encoded in the shader: egui-wgpu samples native
@@ -1133,6 +1134,13 @@ impl RenderBridge {
     /// starting budget, or hardware mode).
     pub fn measured_ms(&self) -> Option<f64> {
         self.measured_ms
+    }
+
+    /// What was sent to the GPU for the 3D view, and how much is there now.
+    pub fn upload_stats(&self) -> UploadStats {
+        self.renderer
+            .as_ref()
+            .map_or(UploadStats::default(), |r| r.upload_stats())
     }
 
     /// A bridge with given caps (tests use small pages).
@@ -2292,6 +2300,7 @@ impl ViewportBackend for RenderBridge {
     }
 
     fn status(&self) -> BackendStatus {
+        let sent = self.upload_stats();
         let total = self
             .renderer
             .as_ref()
@@ -2315,6 +2324,8 @@ impl ViewportBackend for RenderBridge {
             light_maps: self.light,
             jobs: self.jobs + self.uploads.len() + self.color_uploads.len(),
             uploads: self.uploads.len() + self.color_uploads.len(),
+            sent_bytes: sent.sent_bytes(),
+            texture_bytes: sent.live_bytes,
             message: self.message.clone(),
             triangles: self.triangles,
             render_size: self.render_size,
@@ -3830,6 +3841,125 @@ mod tests {
             d < 0.05,
             "light maps of the seed terrain kept (mean diff {d})"
         );
+    }
+
+    /// What one edit costs: every step of the preview up to `cap`, height and colour.
+    struct EditCost {
+        height_bytes: u64,
+        color_bytes: u64,
+        writes: u64,
+        /// Bytes of the page textures of the last step.
+        page_bytes: u64,
+        /// Frames that sent pages.
+        frames: usize,
+        /// The slowest frame and all frames, milliseconds.
+        slowest_ms: f64,
+        all_ms: f64,
+    }
+
+    impl EditCost {
+        fn mb(&self) -> f64 {
+            (self.height_bytes + self.color_bytes) as f64 / 1e6
+        }
+    }
+
+    fn edit_cost(b: &mut RenderBridge, cap: u32) -> EditCost {
+        // light maps are not counted here
+        let mut view = b.view;
+        (view.ao, view.shadows) = (false, false);
+        b.set_view(&view);
+        let before = b.upload_stats();
+        let (mut frames, mut slowest_ms, mut all_ms) = (0, 0.0f64, 0.0);
+        let steps = std::iter::successors(Some(256), |r| (r * 2 <= cap).then_some(r * 2));
+        for (i, res) in steps.enumerate() {
+            let height = terrain(res);
+            let color = Field::with_channels(FieldKind::Color, height.region, 4);
+            b.set_drape(Some(&Data::Field(Arc::new(color))));
+            b.show_rung(i as u64 + 1, res, &Data::Field(Arc::new(height)));
+            loop {
+                // a pump in its parts: without a pool the jobs run in it, and only the uploads
+                // are timed
+                let sent = b.upload_stats().writes;
+                while let Ok(d) = b.rx.try_recv() {
+                    b.apply_done(d);
+                }
+                let start = std::time::Instant::now();
+                b.upload_some();
+                let ms = start.elapsed().as_secs_f64() * 1e3;
+                if b.upload_stats().writes > sent {
+                    frames += 1;
+                    slowest_ms = slowest_ms.max(ms);
+                    all_ms += ms;
+                }
+                if b.uploads.is_empty() {
+                    b.want_colors();
+                }
+                if b.jobs == 0 && b.uploads.is_empty() && b.color_uploads.is_empty() {
+                    break;
+                }
+            }
+            assert_eq!(
+                b.status().color_res,
+                Some(res),
+                "the colour is on the terrain"
+            );
+        }
+        let after = b.upload_stats();
+        let layout = *b
+            .renderer
+            .as_ref()
+            .and_then(|r| r.layout())
+            .expect("layout");
+        let texels = u64::from(layout.texels()).pow(2) * u64::from(layout.page_count());
+        EditCost {
+            height_bytes: after.height_bytes - before.height_bytes,
+            color_bytes: after.color_bytes - before.color_bytes,
+            writes: after.writes - before.writes,
+            page_bytes: texels * 8,
+            frames,
+            slowest_ms,
+            all_ms,
+        }
+    }
+
+    #[test]
+    fn gpu_uploads_of_an_edit_are_counted() {
+        let page = 2052u64 * 2052 * 4;
+        for (cap, pages) in [(512, 1 + 2), (1024, 1 + 2 + 3)] {
+            let Some(mut b) = bridge_with(Some(Caps::hardware())) else {
+                return;
+            };
+            let cost = edit_cost(&mut b, cap);
+            assert_eq!(cost.height_bytes, pages * page, "{cap}");
+            assert_eq!(cost.color_bytes, pages * page, "{cap}");
+            // the textures of the steps before are gone
+            let live = b.upload_stats().live_bytes;
+            let small = 1 << 20; // the page table and other small textures
+            assert!(live >= cost.page_bytes && live < cost.page_bytes + small);
+            assert_eq!(b.status().texture_bytes, live);
+            assert_eq!(b.status().sent_bytes, b.upload_stats().sent_bytes());
+        }
+    }
+
+    /// The table of the plan for 1.1.7. Needs about 2 GB; run alone, with `--ignored --nocapture`.
+    #[test]
+    #[ignore = "a measurement"]
+    fn gpu_measure_the_uploads_of_an_edit() {
+        for cap in [512, 1024, 2048, 4096] {
+            let Some(mut b) = bridge_with(Some(Caps::hardware())) else {
+                return;
+            };
+            let cost = edit_cost(&mut b, cap);
+            println!(
+                "{cap}: {:.1} MB in {} writes and {} frames; upload calls {:.1} ms, slowest \
+                 frame {:.1} ms",
+                cost.mb(),
+                cost.writes,
+                cost.frames,
+                cost.all_ms,
+                cost.slowest_ms
+            );
+        }
     }
 
     #[test]
