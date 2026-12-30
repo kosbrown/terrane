@@ -63,6 +63,12 @@ impl Budget {
         self.inner.limit.load(Ordering::Acquire).min(self.cap())
     }
 
+    /// The set limit in bytes, without the cap: what the user allows, also while the free memory
+    /// of the computer permits less.
+    pub fn set_limit_value(&self) -> u64 {
+        self.inner.limit.load(Ordering::Acquire)
+    }
+
     /// What the free memory of the computer permits now (`u64::MAX`: no memory watch).
     pub fn cap(&self) -> u64 {
         self.inner.cap.load(Ordering::Acquire)
@@ -242,6 +248,11 @@ mod tests {
         b.set_limit(200);
         assert_eq!(b.limit(), 200);
         assert_eq!(b.available(), 50);
+        // the cap lowers the limit, not the set limit
+        b.set_cap(120);
+        assert_eq!((b.limit(), b.set_limit_value()), (120, 200));
+        b.set_cap(u64::MAX);
+        assert_eq!((b.limit(), b.set_limit_value()), (200, 200));
     }
 
     #[test]

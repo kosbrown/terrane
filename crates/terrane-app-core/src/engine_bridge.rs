@@ -31,7 +31,7 @@
 //!   them in [`PreviewResult::companions`].
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use terrane_core::data::{Data, PortKind, ResourceId};
@@ -41,7 +41,7 @@ use terrane_core::eval::budget::{Budget, default_limit};
 use terrane_core::eval::engine::Engine;
 use terrane_core::eval::memory::MemoryWatch;
 use terrane_core::eval::preview::{
-    DEBOUNCE, PreviewConfig, PreviewEvent, PreviewRequest, PreviewSession,
+    DEBOUNCE, PreviewConfig, PreviewEvent, PreviewRequest, PreviewSession, Wake,
 };
 use terrane_core::eval::request::{
     DIRECT_MAX_PX, EvalError, EvalOpts, EvalReport, NodeStatus, ResourceTable,
@@ -451,6 +451,9 @@ pub struct EngineBridge {
     engine_threads: u32,
     session: Option<PreviewSession>,
     session_cap: u32,
+    /// Draws the window when a preview has a result ([`EngineBridge::set_wake`]). The session
+    /// reads it at each result, so it can come after the session.
+    wake: Arc<Mutex<Option<Wake>>>,
     perf: PerfPrefs,
     preview: PreviewPrefs,
     overrides: ThreadOverrides,
@@ -540,6 +543,7 @@ impl EngineBridge {
             engine_threads: 0,
             session: None,
             session_cap: 0,
+            wake: Arc::default(),
             perf: PerfPrefs::default(),
             preview: PreviewPrefs::default(),
             overrides: ThreadOverrides::default(),
@@ -758,19 +762,36 @@ impl EngineBridge {
         self.memory = MemoryWatch::start(self.engine.cache());
     }
 
+    /// Call `wake` from the preview's thread after each result, so that the window is drawn and
+    /// [`EngineBridge::poll`] takes it.
+    pub fn set_wake(&mut self, wake: Wake) {
+        *self.wake.lock().unwrap_or_else(|p| p.into_inner()) = Some(wake);
+    }
+
+    /// [`EngineBridge::set_wake`] was called.
+    pub fn has_wake(&self) -> bool {
+        let wake = self.wake.lock().unwrap_or_else(|p| p.into_inner());
+        wake.is_some()
+    }
+
     fn ensure_session(&mut self) -> bool {
         let cap = self.preview.res_cap;
         if self.session.is_some() && self.session_cap == cap {
             return true;
         }
         retire(self.session.take(), None);
-        match PreviewSession::start(
-            self.engine.clone(),
-            PreviewConfig {
-                cap,
-                debounce: DEBOUNCE,
-            },
-        ) {
+        let config = PreviewConfig {
+            cap,
+            debounce: DEBOUNCE,
+        };
+        let slot = self.wake.clone();
+        let wake: Wake = Arc::new(move || {
+            let wake = slot.lock().unwrap_or_else(|p| p.into_inner()).clone();
+            if let Some(wake) = wake {
+                wake();
+            }
+        });
+        match PreviewSession::start_with_wake(self.engine.clone(), config, Some(wake)) {
             Ok(s) => {
                 self.session = Some(s);
                 self.session_cap = cap;
@@ -1572,6 +1593,11 @@ impl EngineBridge {
     /// Toasts to show, taken once.
     pub fn take_toasts(&mut self) -> Vec<(Status, String)> {
         std::mem::take(&mut self.toasts)
+    }
+
+    /// The memory budget of the cache and the nodes; the clone shares its count and its limit.
+    pub fn budget(&self) -> Budget {
+        self.budget.clone()
     }
 
     /// The most memory that nodes and the cache may use, bytes.

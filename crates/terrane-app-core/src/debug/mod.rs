@@ -94,6 +94,8 @@ struct Seen {
     warnings: Vec<(Option<NodeId>, String)>,
     runs: BTreeMap<NodeId, u32>,
     generation: u64,
+    /// Frames since the frame that asked for the last preview.
+    frames: u32,
     /// The last preview whose end is in the log.
     ready: u64,
     device_lost: bool,
@@ -212,8 +214,10 @@ impl DebugState {
 
     fn preview(&mut self, app: &AppState) {
         let b = &app.bridge;
+        self.seen.frames = self.seen.frames.saturating_add(1);
         if b.generation_issued() != self.seen.generation {
             self.seen.generation = b.generation_issued();
+            self.seen.frames = 0;
             let res = app.doc.project.world.preview_res(app.prefs.preview.res_cap);
             self.line(Level::Debug, &format!("preview asked, up to {res} px"));
         }
@@ -234,8 +238,9 @@ impl DebugState {
             let done = b.latest().filter(|l| l.generation == self.seen.ready);
             let text = match (done, b.preview_ms()) {
                 (Some(l), Some(ms)) => format!(
-                    "preview ready: {} px, {ms:.0} ms, {cached} nodes from the cache",
-                    l.res
+                    "preview ready: {} px, {ms:.0} ms, {cached} nodes from the cache, \
+                     {} frames",
+                    l.res, self.seen.frames
                 ),
                 _ => "preview ended without a result".into(),
             };

@@ -1455,9 +1455,6 @@ impl Panel for StackPanel {
     fn ui(&mut self, ui: &mut Ui, cx: &mut AppCtx<'_>) {
         self.stack_ui(ui, cx.app);
         self.publish(cx);
-        if self.drag.is_some() || self.picker.is_some() {
-            cx.requests.repaint = true;
-        }
     }
 }
 

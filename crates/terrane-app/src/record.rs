@@ -732,7 +732,7 @@ mod tests {
                 kind: HostKind::Kittest,
                 ..HostInfo::default()
             };
-            let mut h = match KittestHost::for_args(&args, host, None) {
+            let mut h = match KittestHost::for_args(&args, host, |_| None) {
                 Ok(h) => h,
                 Err(e) => {
                     eprintln!("{e}: skipped");

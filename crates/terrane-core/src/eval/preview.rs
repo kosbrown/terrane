@@ -157,6 +157,30 @@ impl Default for PreviewConfig {
     }
 }
 
+/// Tells the thread that takes the events that there is one.
+pub type Wake = Arc<dyn Fn() + Send + Sync>;
+
+/// The way of the events out of the session.
+#[derive(Clone)]
+struct EventSender {
+    tx: Sender<PreviewEvent>,
+    wake: Option<Wake>,
+}
+
+impl EventSender {
+    /// Send, then wake: whoever wakes finds the event. The progress of the nodes wakes nobody, it
+    /// comes many times and the squares are drawn in their own time.
+    fn send(&self, ev: PreviewEvent) {
+        let wakes = !matches!(ev, PreviewEvent::Progress { .. });
+        if self.tx.send(ev).is_ok()
+            && wakes
+            && let Some(wake) = &self.wake
+        {
+            wake();
+        }
+    }
+}
+
 enum Cmd {
     Request(Box<PreviewRequest>, u64),
     Pin(u64),
@@ -191,8 +215,19 @@ impl std::fmt::Debug for PreviewSession {
 impl PreviewSession {
     /// Start the coordinator thread.
     pub fn start(engine: Arc<Engine>, cfg: PreviewConfig) -> Result<Self, EvalError> {
+        Self::start_with_wake(engine, cfg, None)
+    }
+
+    /// [`PreviewSession::start`]; `wake` is called after each event except
+    /// [`PreviewEvent::Progress`], on the thread that sent it.
+    pub fn start_with_wake(
+        engine: Arc<Engine>,
+        cfg: PreviewConfig,
+        wake: Option<Wake>,
+    ) -> Result<Self, EvalError> {
         let (tx, rx) = unbounded();
         let (etx, events) = unbounded();
+        let etx = EventSender { tx: etx, wake };
         let shared = Arc::new(Shared {
             latest: AtomicU64::new(0),
             token: Mutex::new(CancelToken::new()),
@@ -290,7 +325,7 @@ fn coordinator(
     engine: Arc<Engine>,
     cfg: PreviewConfig,
     rx: Receiver<Cmd>,
-    tx: Sender<PreviewEvent>,
+    tx: EventSender,
     sh: Arc<Shared>,
 ) {
     let mut pending: Option<(PreviewRequest, u64)> = None;
@@ -344,7 +379,7 @@ fn coordinator(
             match out.result {
                 Ok(data) => {
                     *lock_unpoisoned(&sh.last_good) = Some((res, target.clone(), data.clone()));
-                    let _ = tx.send(PreviewEvent::Rung {
+                    tx.send(PreviewEvent::Rung {
                         generation,
                         res,
                         target: target.clone(),
@@ -356,7 +391,7 @@ fn coordinator(
                 }
                 Err(error) => {
                     complete = false;
-                    let _ = tx.send(PreviewEvent::Failed {
+                    tx.send(PreviewEvent::Failed {
                         generation,
                         res,
                         error,
@@ -367,7 +402,7 @@ fn coordinator(
             }
         }
         if complete {
-            let _ = tx.send(PreviewEvent::Finished { generation });
+            tx.send(PreviewEvent::Finished { generation });
         }
     }
 }
@@ -449,7 +484,7 @@ struct RungJob<'a> {
     companions: &'a [PortRef],
     opts: EvalOpts,
     token: &'a CancelToken,
-    tx: &'a Sender<PreviewEvent>,
+    tx: &'a EventSender,
     generation: u64,
 }
 
@@ -461,7 +496,7 @@ impl RungJob<'_> {
         let (ptx, generation) = (self.tx.clone(), self.generation);
         let opts = EvalOpts {
             progress: Some(ProgressHook::new(move |progress| {
-                let _ = ptx.send(PreviewEvent::Progress {
+                ptx.send(PreviewEvent::Progress {
                     generation,
                     res,
                     progress,
@@ -493,7 +528,7 @@ impl RungJob<'_> {
         let (ttx, tt) = (self.tx.clone(), self.target.clone());
         let topts = TiledOpts {
             on_tile: Some(Arc::new(move |t: &TileReady| {
-                let _ = ttx.send(PreviewEvent::Tile {
+                ttx.send(PreviewEvent::Tile {
                     generation,
                     res,
                     target: tt.clone(),
@@ -581,14 +616,14 @@ mod tests {
         let mut reg = Registry::new();
         reg.add(Src);
         let engine = Arc::new(Engine::new(Arc::new(reg), Budget::new(1 << 30)));
-        PreviewSession::start(
-            engine,
-            PreviewConfig {
-                cap,
-                debounce: DEBOUNCE,
-            },
-        )
-        .unwrap()
+        PreviewSession::start(engine, config(cap)).unwrap()
+    }
+
+    fn config(cap: u32) -> PreviewConfig {
+        PreviewConfig {
+            cap,
+            debounce: DEBOUNCE,
+        }
     }
 
     fn request(v: f64, ms: i64, dragging: bool) -> (PreviewRequest, NodeId) {
@@ -635,6 +670,41 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    /// A wake after each rung and after the end, when the event can be taken; none for the
+    /// progress of the nodes.
+    #[test]
+    fn a_wake_comes_after_each_result() {
+        let mut reg = Registry::new();
+        reg.add(Src);
+        let engine = Arc::new(Engine::new(Arc::new(reg), Budget::new(1 << 30)));
+        let (tx, wakes) = unbounded();
+        let wake: Wake = Arc::new(move || {
+            let _ = tx.send(());
+        });
+        let s = PreviewSession::start_with_wake(engine, config(512), Some(wake)).unwrap();
+        let (r, _) = request(1.0, 0, false);
+        let g = s.request(r);
+        let mut got = Vec::new();
+        let mut progress = 0;
+        while !matches!(got.last(), Some(PreviewEvent::Finished { generation }) if *generation == g)
+        {
+            wakes
+                .recv_timeout(Duration::from_secs(20))
+                .expect("a wake for each result");
+            let before = got.len();
+            while got.len() == before {
+                match s.events().try_recv().expect("the event is there first") {
+                    PreviewEvent::Progress { .. } => progress += 1,
+                    ev => got.push(ev),
+                }
+            }
+        }
+        assert_eq!(rungs(&got, g), [256, 512]);
+        assert_eq!(got.len(), 3);
+        assert!(progress > 0);
+        assert!(wakes.try_recv().is_err(), "no wake without a result");
     }
 
     /// HA1: further outputs of the target node come with each rung from the same evaluation

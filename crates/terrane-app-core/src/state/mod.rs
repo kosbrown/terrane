@@ -685,6 +685,11 @@ impl AppState {
         self.preview_pending.is_some() || !self.bridge.is_idle() || !self.jobs.is_empty()
     }
 
+    /// A preview, a node action or a file job runs: its result is taken in a later frame.
+    pub(crate) fn waits_for_work(&self) -> bool {
+        !self.bridge.is_idle() || !self.jobs.is_empty() || !self.io_jobs.is_empty()
+    }
+
     /// An action of a node runs (a render, an export).
     pub fn runs_node_action(&self) -> bool {
         !self.jobs.is_empty()

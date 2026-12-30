@@ -935,7 +935,6 @@ impl ViewportPanel {
         }
         if self.ctrl.tick(f.now) {
             ui.ctx().request_repaint();
-            cx.requests.repaint = true;
         }
     }
 
@@ -967,7 +966,6 @@ impl ViewportPanel {
         }
         if self.globe.tick(f.now) {
             ui.ctx().request_repaint();
-            cx.requests.repaint = true;
         }
     }
 
@@ -1209,7 +1207,6 @@ impl ViewportPanel {
             || computing_text(cx.app).is_some()
         {
             ui.ctx().request_repaint();
-            cx.requests.repaint = true;
         }
         self.save_to_document(cx.app);
         let shared = ViewState {

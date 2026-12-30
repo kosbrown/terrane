@@ -648,7 +648,7 @@ fn apply_fault(exec: &WgpuExecutor, dev: &GpuDevice, kind: FaultKind) -> Result<
             exec.cancel_current();
             Ok(())
         }
-        FaultKind::Corrupt => Ok(()),
+        FaultKind::Corrupt | FaultKind::PanicInPoll => Ok(()),
     }
 }
 
