@@ -40,7 +40,9 @@
 //!   as Hardness, Rain and Area. A wire there would change the terrain without a request.
 //!   A control in the list `only` of the chains table is not in this rule: it takes a wire from
 //!   an entry of the table, such as the Crater of Volcano for the Vents of Lava Flow, and the
-//!   Lava of Lava Flow for the Lava of Water Bodies.
+//!   Lava of Lava Flow for the Lava of Water Bodies. The mask must fit the ground that the node
+//!   works on: its node makes that ground, no node after it puts the ground in another place
+//!   (`moves` in the table), and it is not muted.
 //! - The framework mask input, inputs of kind Masks, and inputs that take many wires.
 //!   A selected node may connect to one of the last two: a bundle goes to Mask Split.
 //! - An input with two equal sources: the same match, as many wires away, and neither of them
@@ -512,6 +514,44 @@ impl<'a> Wiring<'a> {
         line
     }
 
+    /// True for an output that a muted node leaves empty: a muted node hands on only the ground
+    /// of its primary input.
+    fn is_muted(&self, p: &PortRef) -> bool {
+        let handed_on = self.spec(p.node).and_then(|s| s.primary);
+        self.graph.nodes.get(&p.node).is_some_and(|n| n.bypass)
+            && handed_on.is_none_or(|(_, out)| out != p.port)
+    }
+
+    /// The nodes that make the ground which the primary input of `node` reads, as far as that
+    /// ground is still in its place: a mask from one of them fits it. The search stops at an
+    /// input that moves the ground ([`Chains::moves`]), and it does not go through masks.
+    fn ground_makers(&self, node: NodeId) -> BTreeSet<NodeId> {
+        let is_height = |k: PortKind| matches!(k, PortKind::Height | PortKind::Scalar);
+        let edges = links::resolved_edges(self.graph);
+        let mut makers = BTreeSet::new();
+        let mut todo = vec![node];
+        while let Some(at) = todo.pop() {
+            let (Some(doc), Some(spec)) = (self.graph.nodes.get(&at), self.spec(at)) else {
+                continue;
+            };
+            let first_only = at == node || doc.bypass;
+            for e in edges.iter().filter(|e| e.to.node == at) {
+                let primary = spec.primary.is_some_and(|(i, _)| i == e.to.port);
+                let good = match first_only {
+                    true => primary,
+                    false => !self.chains.moves(doc, &e.to.port),
+                };
+                let out = self.spec(e.from.node).and_then(|s| s.output(&e.from.port));
+                let kinds = spec.input(&e.to.port).is_some_and(|i| is_height(i.kind))
+                    && out.is_some_and(|o| is_height(o.kind));
+                if good && kinds && makers.insert(e.from.node) {
+                    todo.push(e.from.node);
+                }
+            }
+        }
+        makers
+    }
+
     /// The one clear source of `input` of `node`, or `None`.
     ///
     /// The best source upstream wins, when it is from the chains table or has the same label. The
@@ -523,6 +563,9 @@ impl<'a> Wiring<'a> {
     ///
     /// Two keys of the table make this stricter for an input: `only` ([`Chains::is_only`]), and
     /// `follow` ([`Chains::follows`]), which leaves the mask of a blend open until B has a wire.
+    ///
+    /// An empty output of a muted node gives way to one with data. A control ([`is_control`])
+    /// takes only a mask of the ground that the node works on ([`Wiring::ground_makers`]).
     fn clear_source(&self, node: NodeId, input: &InputSpec, start: &[NodeId]) -> Option<PortRef> {
         let spec = self.spec(node)?;
         let takes_ground = matches!(input.kind, PortKind::Height | PortKind::Scalar)
@@ -548,6 +591,15 @@ impl<'a> Wiring<'a> {
             list.retain(|s| s.rank <= Match::Label);
         }
         let named = |s: &&Source| s.rank <= Match::Label;
+        if is_control(spec, input) {
+            let makers = self.ground_makers(node);
+            list.retain(|s| makers.contains(&s.from.node) && !self.is_muted(&s.from));
+        } else if list
+            .iter()
+            .any(|s| s.upstream && named(&s) && !self.is_muted(&s.from))
+        {
+            list.retain(|s| !self.is_muted(&s.from));
+        }
         let above = || list.iter().filter(|s| s.upstream);
         if takes_ground {
             let ground: Vec<&Source> = above().filter(|s| is_ground(&s.from)).collect();

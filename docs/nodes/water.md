@@ -176,7 +176,14 @@ Inputs:
   more are inside).
 - **Lava** (optional mask, for example Lava of Lava Flow): values of 0.5 and more are lava. The
   Height must already have the lava on it. A new Water Bodies after a Lava Flow connects this input
-  by itself, and so does the Water Bodies node that a map style adds.
+  by itself, and so does the Water Bodies node that a map style adds. A muted Lava Flow does not
+  count.
+  - This input takes one mask, and the automatic wire takes only the nearest Lava Flow. When there
+    is more than one, join their Lava outputs with Combine Masks and connect the result here. Lava
+    Flow nodes on two branches that join get no automatic wire.
+  - The mask must lie where the lava lies in Height. A node that moves the ground, such as a moved
+    Placement or a Seamless Tile, gets no automatic wire. Lead the lava through its Mask input, and
+    connect its Mask output here.
   - No lake and no stream lies on lava.
   - A hollow with lava at its deepest point or on half of its area stays dry: a crater with a lava
     lake gets no ring of water around the lava, no water on it, and no stream over the rim. This
