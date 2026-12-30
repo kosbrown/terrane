@@ -57,6 +57,8 @@ fn water(c: &mut Criterion) {
         turbidity: 0.1,
         shore: 1.0,
         foam: 0.3,
+        depth_shading: 1.0,
+        full_depth: 500.0,
     };
     c.bench_function("water_tint_512", |b| {
         b.iter(|| {

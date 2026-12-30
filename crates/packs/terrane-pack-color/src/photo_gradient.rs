@@ -17,8 +17,8 @@
 //! Image file.
 
 use crate::common::{
-    FRESH_WATER, RANGE_OPTIONS, RangeMode, SALT_WATER, color_field, fresh_water_color, input_on,
-    manual, number, paint_water, salt_water_color, unit_of,
+    FRESH_WATER, RANGE_OPTIONS, RangeMode, SALT_WATER, WATER_DEPTH, color_field, fresh_water_color,
+    full_depth, input_on, manual, number, paint_water, salt_water_color, unit_of,
 };
 use crate::image::{Image, load};
 use crate::lookup_map::{IMAGE_FILTERS, TABLE};
@@ -91,6 +91,9 @@ static PARAMS: &[ParamSpec] = &[
         .visible_when(manual("range")),
     salt_water_color(),
     fresh_water_color(),
+    full_depth("Full depth").group("Water").help(
+        "At this depth the water has its darkest color. It works when Water depth has a wire.",
+    ),
 ];
 
 const INPUTS_512: ActionNeeds = ActionNeeds {
@@ -130,6 +133,9 @@ pub static SPEC: NodeSpec = NodeSpec {
             .combine(Combine::Choose),
         InputSpec::new(SALT_WATER, "Salt water", PortKind::Mask).optional(),
         InputSpec::new(FRESH_WATER, "Fresh water", PortKind::Mask).optional(),
+        InputSpec::new(WATER_DEPTH, "Water depth", PortKind::Scalar)
+            .optional()
+            .combine(Combine::Max),
     ],
     outputs: &[OutputSpec::new("color", "Color", PortKind::Color)],
     locality: Locality::Pointwise,

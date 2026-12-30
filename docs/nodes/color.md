@@ -63,6 +63,8 @@ Turns values into colours. Connect a height (or any map) to Value.
 - Inputs **Salt water** and **Fresh water** (optional masks, from Water Bodies): water in its own
   color over the ramp or the natural colors. The settings **Salt water** and **Fresh water** hold the
   two colors.
+- Input **Water depth** (optional, metres): the water is lighter than its color in shallow water and
+  darker in deep water, darkest from **Full depth** metres. The scale is logarithmic.
 - Action **Make palette**: saves the colours in use as a new palette (the ramp, or the eight
   role swatches in Natural mode).
 
@@ -99,10 +101,12 @@ effect softness: Only when Mode is Natural mode. With 0 the colors have sharp bo
 effect ramp: Only when Mode is Natural mode. A higher value makes low ground darker and high ground lighter. The snow does not change.
 effect salt_water: Only when the input Salt water has a wire. The color of the sea and the salt lakes.
 effect fresh_water: Only when the input Fresh water has a wire. The color of the lakes and rivers.
+effect full_depth: Only when the input Water depth has a wire. At this depth the water has its darkest color. A lower value makes small lakes darker.
 port value: The numbers that become colors. This is usually the final height. A mask or a slope also works in Gradient mode.
 port flow: White where water runs. Natural mode paints stream lines there. Connect Flow of Hydraulic Erosion.
 port salt_water: White on the sea and the salt lakes. They get the color Salt water. Connect Salt water of Water Bodies.
 port fresh_water: White on lakes and rivers. They get the color Fresh water. Connect Fresh water of Water Bodies.
+port water_depth: The depth of the water, in metres. Shallow water gets lighter and deep water gets darker. Connect Water depth of Water Bodies.
 port color: One color for each point. The height does not change.
 when: Use it as the first color node after the height is ready. Use Natural mode for real ground. Use Gradient for a height map or to show any other value.
 not: Do not use it when two values must decide the color. Lookup Map does that. Do not use Natural mode on a mask, because it needs a real height for the slopes.
@@ -228,7 +232,8 @@ Takes the main colours of a photo or bitmap, from dark to light, and colours a m
   equal bands from dark to light.
 - **Colors**: how many colours (2 to 16). **Seed**: another start for Clusters.
 - **Range**, **Low**, **High**: as in Palette Map.
-- Inputs and settings **Salt water** and **Fresh water**: as in Palette Map.
+- Inputs and settings **Salt water** and **Fresh water**, input **Water depth**, setting **Full
+  depth**: as in Palette Map.
 - Actions: **Make palette** saves the colours as a palette; **Make lookup** writes the image as
   `photo-lookup.png` (256 x 256) into a folder you choose, for Lookup Map's Image file.
 
@@ -254,10 +259,12 @@ effect low: Only when Range is Manual. All ground below this value gets the dark
 effect high: Only when Range is Manual. A lower value brings the light colors farther down. A higher value makes most of the terrain dark.
 effect salt_water: Only when the input Salt water has a wire. The color of the sea and the salt lakes.
 effect fresh_water: Only when the input Fresh water has a wire. The color of the lakes and rivers.
+effect full_depth: Only when the input Water depth has a wire. At this depth the water has its darkest color. A lower value makes small lakes darker.
 port value: The numbers that become colors. Usually this is the final height.
 port image: A color map as the picture. It is used instead of the file.
 port salt_water: White on the sea and the salt lakes. They get the color Salt water. Connect Salt water of Water Bodies.
 port fresh_water: White on lakes and rivers. They get the color Fresh water. Connect Fresh water of Water Bodies.
+port water_depth: The depth of the water, in metres. Shallow water gets lighter and deep water gets darker. Connect Water depth of Water Bodies.
 port color: One color for each point.
 when: Use it when you have a photo with the colors that you want. A photo with a few clear colors works best.
 not: Do not use it to put the photo itself on the ground. The Color output of Import does that. Do not use it when each color needs its own height. Palette Map does that.
@@ -289,6 +296,9 @@ Tints rivers, lakes and the sea over a colour map in one pass.
 - **Water Type**: the kind of all water when the Water Type input is not connected.
 - **Clarity**: higher values let you see deeper. **Turbidity**: mud and silt, browner water.
 - **Shore Band**, **Foam**: water shallower than Shore Band metres turns lighter towards foam.
+- **Depth Shading**, **Full Depth**: the deep-water colour is lighter in shallow water and darker in
+  deep water, darkest from Full Depth metres. The scale is logarithmic: a pond and an ocean both
+  show their depth.
 
 How it is computed: per colour channel, light is absorbed on the way down and back up
 (Beer-Lambert): `T = exp(-2 d (a + 3 turbidity) / clarity)` and `out = base T + deep (1 - T)`,
@@ -314,6 +324,8 @@ effect clarity: A higher value lets you see the ground through deeper water. You
 effect turbidity: A higher value makes all water brown, as after much rain. With 0 the water has a clean, dark color.
 effect shore: Makes the water light where it is less deep than this value. A higher value gives a wider light band along the shore. With 0 there is no band. The normal value is hard to see on a large map.
 effect foam: A higher value makes the shore band whiter. With 0 there is no band. It needs a Shore Band above 0.
+effect depth_shading: Shallow water gets lighter and deep water gets darker. With 0 deep water has one color. Night Sea does not change, because it shows the depth itself.
+effect full_depth: At this depth the water has its darkest color. A lower value makes small lakes darker.
 port color: The color map of the land.
 port water_depth: The depth of the water, in metres. Connect Water depth of Water Bodies. Do not connect Water surface.
 port water_type: Which kind of water is at each point. Connect Water type of Water Bodies. Without a wire, the sea, lakes and rivers all have the same color.

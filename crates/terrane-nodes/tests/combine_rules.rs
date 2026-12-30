@@ -49,6 +49,8 @@ fn the_named_rules_are_the_approved_ones() {
         (Add, "erosion.debris_settle", "loose"),
         (Add, "erosion.hydraulic_erosion", "loose"),
         (Add, "erosion.thermal_erosion", "debris"),
+        (Max, "color.palette_map", "water_depth"),
+        (Max, "color.photo_gradient", "water_depth"),
         (Max, "color.water_tint", "water_depth"),
         (Max, "compose.point_stamp", "shape"),
         (Max, "erosion.hydraulic_erosion", "bedrock"),

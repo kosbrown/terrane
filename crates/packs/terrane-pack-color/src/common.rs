@@ -9,7 +9,7 @@ use terrane_color::{Gradient, Palette};
 use terrane_core::ctx::EvalCtx;
 use terrane_core::error::NodeError;
 use terrane_core::field::{Field, FieldKind, Unit};
-use terrane_core::ops::par;
+use terrane_core::ops::{fmath, par};
 use terrane_core::params::{Cond, CondValue, ParamKind, ParamSpec, Params};
 use terrane_core::region::Region;
 use terrane_core::world::WorldInfo;
@@ -205,21 +205,66 @@ const fn water_color(id: &'static str, label: &'static str, default: [f32; 4]) -
     ParamSpec::new(id, label, ParamKind::Color { default }).group("Water")
 }
 
+/// The input of the water depth and the setting of the deepest colour.
+pub const WATER_DEPTH: &str = "water_depth";
+pub const FULL_DEPTH: &str = "full_depth";
+
+/// The setting Full depth of a node that shades water by its depth.
+pub const fn full_depth(label: &'static str) -> ParamSpec {
+    number(
+        FULL_DEPTH,
+        label,
+        (1.0, 12_000.0),
+        (10.0, 5000.0),
+        500.0,
+        Unit::Metres,
+    )
+}
+
+/// Depth (metres) where the shading starts to grow slowly: shallow water has the largest steps.
+const SHADE_START_M: f32 = 2.0;
+
+/// The colour of water of depth `d` metres: lighter than `color` in shallow water, `color` in the
+/// middle and darker in deep water, darkest from `full` metres. The scale is logarithmic, so a
+/// pond and an ocean both show their depth.
+#[inline]
+pub fn depth_shade(color: [f32; 3], d: f32, full: f32) -> [f32; 3] {
+    let scale = |v: f32| fmath::ln(1.0 + v / SHADE_START_M);
+    let d = if d > 0.0 { d.min(full) } else { 0.0 };
+    let t = (scale(d) / scale(full)).clamp(0.0, 1.0);
+    color.map(|c| {
+        let (light, dark) = ((2.4 * c + 0.025).min(1.0), 0.3 * c);
+        if t < 0.5 {
+            light + (c - light) * 2.0 * t
+        } else {
+            c + (dark - c) * (2.0 * t - 1.0)
+        }
+    })
+}
+
 /// Paint the water of the Salt water and Fresh water inputs over `out` (on `r`); alpha is kept.
-/// Without a wire nothing changes.
+/// With a wire on Water depth the colours follow the depth ([`depth_shade`]). Without a wire on
+/// the two masks nothing changes.
 pub fn paint_water(ctx: &EvalCtx, r: &Region, out: &mut Field) -> Result<(), NodeError> {
     let w = r.w as usize;
+    let depth = opt_input_on(ctx, WATER_DEPTH, r)?;
+    let depth = depth.as_ref().map(|f| (f.data(), f.channels as usize));
+    let full = ctx.p().float32(FULL_DEPTH)?.max(1.0);
     for id in [FRESH_WATER, SALT_WATER] {
         let Some(mask) = opt_input_on(ctx, id, r)? else {
             continue;
         };
-        let color = ctx.p().color(id)?;
+        let [cr, cg, cb, _] = ctx.p().color(id)?;
         let (m, ch) = (mask.data(), mask.channels as usize);
         par::for_rows_mut(out, |rows, band| {
             let start = rows.start as usize * w;
             for (k, px) in band.chunks_exact_mut(4).enumerate() {
                 let cover = unit01(m[(start + k) * ch]);
                 if cover > 0.0 {
+                    let color = match depth {
+                        Some((d, ch)) => depth_shade([cr, cg, cb], d[(start + k) * ch], full),
+                        None => [cr, cg, cb],
+                    };
                     for c in 0..3 {
                         px[c] += (color[c] - px[c]) * cover;
                     }

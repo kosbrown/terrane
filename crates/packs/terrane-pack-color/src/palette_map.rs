@@ -17,9 +17,9 @@
 //! Gradient mode; the eight role swatches and a gradient through them in Natural mode.
 
 use crate::common::{
-    DEFAULT_NATURAL_PALETTE, FRESH_WATER, RANGE_OPTIONS, RangeMode, SALT_WATER, builtin_palette,
-    color_field, fresh_water_color, gradient_param, input_on, manual, number, opt_input_on,
-    paint_water, palette_param, ratio, salt_water_color, unit_of, unit01,
+    DEFAULT_NATURAL_PALETTE, FRESH_WATER, RANGE_OPTIONS, RangeMode, SALT_WATER, WATER_DEPTH,
+    builtin_palette, color_field, fresh_water_color, full_depth, gradient_param, input_on, manual,
+    number, opt_input_on, paint_water, palette_param, ratio, salt_water_color, unit_of, unit01,
 };
 use crate::lut::ColorLut;
 use crate::natural::{ClassColors, NaturalSettings};
@@ -118,6 +118,9 @@ static PARAMS: &[ParamSpec] = &[
         .visible_when(NATURAL),
     salt_water_color(),
     fresh_water_color(),
+    full_depth("Full depth").group("Water").help(
+        "At this depth the water has its darkest color. It works when Water depth has a wire.",
+    ),
 ];
 
 static ACTIONS: &[ActionSpec] = &[ActionSpec {
@@ -138,6 +141,9 @@ pub static SPEC: NodeSpec = NodeSpec {
         InputSpec::new("flow", "Flow", PortKind::Mask).optional(),
         InputSpec::new(SALT_WATER, "Salt water", PortKind::Mask).optional(),
         InputSpec::new(FRESH_WATER, "Fresh water", PortKind::Mask).optional(),
+        InputSpec::new(WATER_DEPTH, "Water depth", PortKind::Scalar)
+            .optional()
+            .combine(Combine::Max),
     ],
     outputs: &[OutputSpec::new("color", "Color", PortKind::Color)],
     locality: Locality::Halo,
@@ -372,6 +378,29 @@ mod tests {
             assert!((o.data()[8 + c] - half).abs() < 1e-6);
         }
         assert_eq!(o.data()[12..16], q.data()[12..16]);
+    }
+
+    /// With a depth, shallow water is lighter than the set colour and deep water is darker.
+    #[test]
+    fn the_depth_shades_the_water() {
+        let r = Region::on_grid(1.0, 0, 0, 4, 1);
+        let p = Params::defaults(PARAMS);
+        let depth = [1.0, 30.0, 150.0, 900.0];
+        let mut b = MemBackend::new(&SPEC, r)
+            .with_params(&p)
+            .unwrap()
+            .input("value", Field::filled(FieldKind::Scalar, r, 5.0))
+            .input(FRESH_WATER, Field::filled(FieldKind::Mask, r, 1.0))
+            .input(
+                WATER_DEPTH,
+                Field::from_fn(FieldKind::Scalar, r, move |x, _, _| depth[x as usize]),
+            );
+        b.run(&PaletteMap).unwrap();
+        let o = b.output_field("color").unwrap();
+        let green: Vec<f32> = o.data().chunks_exact(4).map(|px| px[1]).collect();
+        assert!(green.windows(2).all(|w| w[1] < w[0]), "{green:?}");
+        let set = p.color(FRESH_WATER).unwrap()[1];
+        assert!(green[0] > set && green[3] < 0.5 * set, "{green:?} {set}");
     }
 
     fn run(p: &Params, value: Field, coarse: Option<Field>, flow: Option<Field>) -> MemBackend {

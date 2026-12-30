@@ -632,7 +632,10 @@ The words of the setting are constants of `ProgressPlace` in
 | Fresh water (new use) | input and color setting of Palette Map and Photo Gradient; the output of Water Bodies has it already | approved |
 | Rainfall, Snowfall, Temperature (new use) | inputs of Water Bodies, as the outputs of Climate | proposed |
 | Salt lakes, Salt lake (new) | setting of Water Tint; choice of its setting Water Type | proposed |
-| Water (new use) | group of the two color settings | proposed |
+| Water (new use) | group of the water settings of Palette Map and Photo Gradient | proposed |
+| Water depth (new use) | input of Palette Map and Photo Gradient, as the output of Water Bodies | proposed |
+| Full depth (new) | setting of Palette Map and Photo Gradient; "Full Depth" in Water Tint | proposed |
+| Depth Shading (new) | setting of Water Tint | proposed |
 
 ## Missing nodes
 
