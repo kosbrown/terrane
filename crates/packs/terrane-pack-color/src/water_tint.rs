@@ -1,7 +1,7 @@
 //! `color.water_tint`: tints all water bodies in one pass (plan 3.17). Pointwise, maskable.
 //!
 //! Per pixel with depth `d > 0` and a water type (the `water_type` input: 0 none, 1 river,
-//! 2 lake, 3 sea, rounded; without it the Water Type setting), each channel follows
+//! 2 lake, 3 sea, 4 salt lake, rounded; without it the Water Type setting), each channel follows
 //! Beer-Lambert absorption on the way down and back up:
 //!
 //! `T = exp(-2 d (a + 3 turbidity) / clarity)`, `out = base T + W (1 - T)`,
@@ -142,14 +142,20 @@ const fn preset(id: &'static str, label: &'static str, default: &'static str) ->
 }
 
 static PARAMS: &[ParamSpec] = &[
-    preset("river", "Rivers", "clear").help("The look of river water."),
-    preset("lake", "Lakes", "alpine").help("The look of lake water."),
+    preset("river", "Rivers", "bright_lake").help("The look of river water."),
+    preset("lake", "Lakes", "bright_lake").help("The look of lake water."),
     preset("sea", "Sea", "ocean").help("The look of sea water."),
+    preset("salt_lake", "Salt lakes", "tropical").help("The look of salt lake water."),
     ParamSpec::new(
         "water_type",
         "Water Type",
         ParamKind::Enum {
-            options: &[("river", "River"), ("lake", "Lake"), ("sea", "Sea")],
+            options: &[
+                ("river", "River"),
+                ("lake", "Lake"),
+                ("sea", "Sea"),
+                ("salt_lake", "Salt lake"),
+            ],
             default: "lake",
         },
     )
@@ -213,9 +219,9 @@ pub fn preset_of(id: &str) -> Result<Preset, NodeError> {
 /// The settings of a Water Tint node.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TintSettings {
-    /// River, lake, sea.
-    pub presets: [Preset; 3],
-    /// 1 river, 2 lake, 3 sea when no type input is connected.
+    /// River, lake, sea, salt lake.
+    pub presets: [Preset; 4],
+    /// 1 river, 2 lake, 3 sea, 4 salt lake when no type input is connected.
     pub default_type: u8,
     pub clarity: f32,
     pub turbidity: f32,
@@ -230,10 +236,12 @@ impl TintSettings {
                 preset_of(p.choice("river")?)?,
                 preset_of(p.choice("lake")?)?,
                 preset_of(p.choice("sea")?)?,
+                preset_of(p.choice("salt_lake")?)?,
             ],
             default_type: match p.choice("water_type")? {
                 "river" => 1,
                 "sea" => 3,
+                "salt_lake" => 4,
                 _ => 2,
             },
             clarity: p.float32("clarity")?.max(0.05),
@@ -243,11 +251,11 @@ impl TintSettings {
         })
     }
 
-    /// The water type of a `water_type` value (0 none, 1..3), rounded.
+    /// The water type of a `water_type` value (0 none, 1..4), rounded.
     #[inline]
     pub fn type_of(v: f32) -> u8 {
         if v.is_finite() {
-            v.round().clamp(0.0, 3.0) as u8
+            v.round().clamp(0.0, 4.0) as u8
         } else {
             0
         }
@@ -337,6 +345,7 @@ mod tests {
     #[test]
     fn beer_lambert_by_depth() {
         let s = TintSettings {
+            presets: ["clear", "alpine", "ocean", "tropical"].map(|p| preset_of(p).unwrap()),
             turbidity: 0.0,
             shore: 0.0,
             ..settings()
@@ -377,6 +386,19 @@ mod tests {
         assert!((b[0] - base[0]).abs() < (a[0] - base[0]).abs());
     }
 
+    /// At first, fresh water (streams, lakes) is clearly lighter than salt water (sea, salt lakes).
+    #[test]
+    fn fresh_water_is_lighter_than_the_sea() {
+        let deep = |kind| {
+            let mut px = [0.5, 0.4, 0.3, 1.0];
+            settings().tint(&mut px, 300.0, kind);
+            px
+        };
+        for (fresh, salt) in [(1, 3), (2, 3), (1, 4), (2, 4)] {
+            assert!(deep(fresh)[2] > 1.5 * deep(salt)[2], "{fresh} {salt}");
+        }
+    }
+
     #[test]
     fn turbidity_and_shore_band() {
         let s = TintSettings {
@@ -413,7 +435,7 @@ mod tests {
         .tint(&mut plain, 2.5, 2);
         assert_eq!(deep, plain);
         assert_eq!(TintSettings::type_of(2.4), 2);
-        assert_eq!(TintSettings::type_of(9.0), 3);
+        assert_eq!(TintSettings::type_of(9.0), 4);
         assert_eq!(TintSettings::type_of(f32::NAN), 0);
         assert!(preset_of("x").is_err());
         assert_eq!(PRESETS.len(), PRESET_OPTIONS.len());
@@ -428,7 +450,7 @@ mod tests {
         let sea = preset_of("night_sea").unwrap();
         let lake = preset_of("bright_lake").unwrap();
         let s = TintSettings {
-            presets: [preset_of("clear").unwrap(), lake, sea],
+            presets: [preset_of("clear").unwrap(), lake, sea, sea],
             turbidity: 0.0,
             shore: 0.0,
             ..settings()

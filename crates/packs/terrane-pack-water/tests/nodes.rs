@@ -82,6 +82,8 @@ struct Run {
     dam: Option<Arc<Terrain>>,
     shapes: Option<PathSet>,
     flood_mask: Option<Arc<Terrain>>,
+    /// Rain (mm in a year) and mean temperature (degrees C), the same everywhere.
+    climate: Option<(f32, f32)>,
     s: u32,
 }
 
@@ -94,6 +96,7 @@ impl Run {
             dam: None,
             shapes: None,
             flood_mask: None,
+            climate: None,
             s,
         }
     }
@@ -123,6 +126,11 @@ impl Run {
                 m(c.x, c.y) as f32
             });
             b = b.input("flood_mask", mask);
+        }
+        if let Some((rain, warmth)) = self.climate {
+            b = b
+                .input("rainfall", Field::filled(FieldKind::Scalar, r, rain))
+                .input("temperature", Field::filled(FieldKind::Scalar, r, warmth));
         }
         b
     }
@@ -222,6 +230,57 @@ fn lake_levels_equal_the_spill_levels_of_synthetic_basins() {
         let e = run.eval(&g, r);
         let ws = out(&e, "water_surface").data()[8 * 16 + 8];
         assert!((ws - spill).abs() < 0.5, "surface {ws} != spill {spill}");
+    }
+}
+
+/// A dry climate makes the lakes salt, a wet one or none keeps them fresh, and no
+/// stream leaves a salt lake. The lakes themselves stay.
+#[test]
+fn lakes_of_a_dry_climate_are_salt() {
+    let run = |climate| {
+        let mut run = Run::new(256, two_basins).with(&[
+            ("sea", ParamValue::Enum("custom".into())),
+            ("sea_level", ParamValue::Float(60.0)),
+        ]);
+        run.climate = climate;
+        let g = run.prepare();
+        let r = Region::on_grid(64.0, 0, 0, 256, 256);
+        run.eval(&g, r)
+    };
+    let (none, wet, dry) = (
+        run(None),
+        run(Some((1500.0, 8.0))),
+        run(Some((150.0, 22.0))),
+    );
+    let count = |b: &MemBackend, kind: f32| {
+        let t = out(b, "water_type");
+        t.data().iter().filter(|v| **v == kind).count()
+    };
+    assert!(count(&none, 2.0) > 100 && count(&none, 3.0) > 100);
+    assert_eq!(count(&none, 4.0), 0);
+    assert_eq!((count(&dry, 2.0), count(&dry, 4.0)), (0, count(&none, 2.0)));
+    for id in [
+        "height",
+        "lakes",
+        "sea",
+        "flow",
+        "lake_id",
+        "shore_distance",
+    ] {
+        assert_eq!(out(&none, id).data(), out(&dry, id).data(), "{id}");
+    }
+    // no stream leaves a salt lake
+    assert!(count(&dry, 1.0) < count(&none, 1.0));
+    for id in ["fresh_water", "salt_water", "water_type", "streams"] {
+        assert_eq!(out(&none, id).data(), out(&wet, id).data(), "{id}");
+    }
+    // without salt lakes the salt water is the sea; every water is salt or fresh
+    assert_eq!(out(&none, "salt_water").data(), out(&none, "sea").data());
+    for b in [&none, &dry] {
+        let (salt, fresh, water) = (out(b, "salt_water"), out(b, "fresh_water"), out(b, "water"));
+        for ((s, f), w) in salt.data().iter().zip(fresh.data()).zip(water.data()) {
+            assert_eq!(s.max(*f), *w);
+        }
     }
 }
 

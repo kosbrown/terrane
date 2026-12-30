@@ -82,6 +82,9 @@ fn the_named_rules_are_the_approved_ones() {
         (Choose, "datamaps.map_clusters", "b"),
         (Choose, "datamaps.map_clusters", "c"),
         (Choose, "water.river_channel", "reference"),
+        (Choose, "water.water_bodies", "rainfall"),
+        (Choose, "water.water_bodies", "snowfall"),
+        (Choose, "water.water_bodies", "temperature"),
         (One, "color.water_tint", "water_type"),
         (One, "datamaps.direction_hue", "vector"),
     ]

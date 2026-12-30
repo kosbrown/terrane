@@ -624,6 +624,16 @@ The words of the setting are constants of `ProgressPlace` in
 `crates/terrane-app-core/src/state/prefs.rs`. The probe `/panels/settings` has `progress_place`
 (`graph_bar` or `status_bar`).
 
+## Salt water and fresh water
+
+| Name | Where | Status |
+|---|---|---|
+| Salt water (new) | output of Water Bodies; input and color setting of Palette Map and Photo Gradient | approved |
+| Fresh water (new use) | input and color setting of Palette Map and Photo Gradient; the output of Water Bodies has it already | approved |
+| Rainfall, Snowfall, Temperature (new use) | inputs of Water Bodies, as the outputs of Climate | proposed |
+| Salt lakes, Salt lake (new) | setting of Water Tint; choice of its setting Water Type | proposed |
+| Water (new use) | group of the two color settings | proposed |
+
 ## Missing nodes
 
 The user approved these words on 2026-12-28 ("Approve all for v1.1.3"). The rules are in

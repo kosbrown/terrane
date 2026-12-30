@@ -15,6 +15,7 @@ pub const FIXED_KEYS: &[&str] = &[
     "water",
     "water_depth",
     "fresh_water",
+    "salt_water",
     "sea",
     "sand",
     "sand_depth",

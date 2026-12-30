@@ -4,6 +4,26 @@ All notable changes to Terrane are in this file. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The version numbers follow the rule in
 [docs/dev/versions.md](docs/dev/versions.md).
 
+## Unreleased
+
+### Added
+
+- **Salt water and fresh water are apart.** Water Bodies has a new output Salt water: the sea and
+  the salt lakes. Fresh water has the rivers and the other lakes.
+- **Salt lakes from the climate.** Connect Rainfall, Snowfall and Temperature of Climate to Water
+  Bodies. A lake becomes a salt lake when more water evaporates from it in a year than flows into
+  it. No river leaves a salt lake. Without these wires all lakes are fresh, as before.
+- **Palette Map and Photo Gradient color the water.** Connect Salt water and Fresh water: salt
+  water is dark blue, fresh water is light blue. You can change both colors.
+- Water Tint has the setting Salt lakes.
+
+### Changed
+
+- **The 3D view shows salt water dark blue and fresh water light blue.**
+- **Rivers and lakes of Water Tint are light blue at first** (Bright Lake; before: Clear and
+  Alpine), so that they look different from the sea. A project that did not change these settings
+  gets the new colors. Select Clear and Alpine to get the old look.
+
 ## 1.1.5 - 2026-12-30
 
 ### Changed

@@ -185,6 +185,51 @@ pub fn color_field(r: Region) -> Field {
     Field::with_channels(FieldKind::Color, r, 4)
 }
 
+/// The inputs of a palette node that paint water, with the settings of the same ids.
+pub const SALT_WATER: &str = "salt_water";
+pub const FRESH_WATER: &str = "fresh_water";
+
+/// The colour setting of the salt water (linear RGB of sRGB 18, 58, 112).
+pub const fn salt_water_color() -> ParamSpec {
+    water_color(SALT_WATER, "Salt water", [0.0060, 0.0423, 0.1620, 1.0])
+        .help("The color of the sea and the salt lakes. It works when Salt water has a wire.")
+}
+
+/// The colour setting of the fresh water (linear RGB of sRGB 70, 160, 216).
+pub const fn fresh_water_color() -> ParamSpec {
+    water_color(FRESH_WATER, "Fresh water", [0.0612, 0.3515, 0.6867, 1.0])
+        .help("The color of the lakes and rivers. It works when Fresh water has a wire.")
+}
+
+const fn water_color(id: &'static str, label: &'static str, default: [f32; 4]) -> ParamSpec {
+    ParamSpec::new(id, label, ParamKind::Color { default }).group("Water")
+}
+
+/// Paint the water of the Salt water and Fresh water inputs over `out` (on `r`); alpha is kept.
+/// Without a wire nothing changes.
+pub fn paint_water(ctx: &EvalCtx, r: &Region, out: &mut Field) -> Result<(), NodeError> {
+    let w = r.w as usize;
+    for id in [FRESH_WATER, SALT_WATER] {
+        let Some(mask) = opt_input_on(ctx, id, r)? else {
+            continue;
+        };
+        let color = ctx.p().color(id)?;
+        let (m, ch) = (mask.data(), mask.channels as usize);
+        par::for_rows_mut(out, |rows, band| {
+            let start = rows.start as usize * w;
+            for (k, px) in band.chunks_exact_mut(4).enumerate() {
+                let cover = unit01(m[(start + k) * ch]);
+                if cover > 0.0 {
+                    for c in 0..3 {
+                        px[c] += (color[c] - px[c]) * cover;
+                    }
+                }
+            }
+        });
+    }
+    Ok(())
+}
+
 /// Channel `c` of a pixel of a field with `ch` channels, or `d` when it has fewer.
 #[inline]
 pub fn chan(px: &[f32], c: usize, d: f32) -> f32 {

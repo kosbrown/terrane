@@ -36,6 +36,8 @@
     {"from": {"type": "water.water_bodies", "port": "height"}, "to": {"type": "basic.output", "port": "height"}, "why": "Output writes the height when you build."},
     {"from": {"type": "water.water_bodies", "port": "water_depth"}, "to": {"type": "color.water_tint", "port": "water_depth"}, "why": "Water Tint makes deep water darker."},
     {"from": {"type": "water.water_bodies", "port": "water_type"}, "to": {"type": "color.water_tint", "port": "water_type"}, "why": "Water Tint gives rivers, lakes and the sea their own colors."},
+    {"from": {"type": "water.water_bodies", "port": "salt_water"}, "to": {"type": "color.palette_map", "port": "salt_water"}, "why": "Palette Map gives the sea and the salt lakes their own color."},
+    {"from": {"type": "water.water_bodies", "port": "fresh_water"}, "to": {"type": "color.palette_map", "port": "fresh_water"}, "why": "Palette Map gives the lakes and rivers their own color."},
     {"from": {"type": "aeolian.wind_sand", "port": "height"}, "to": {"type": "color.palette_map", "port": "value"}, "why": "Palette Map turns the heights into colors."},
     {"from": {"type": "aeolian.wind_sand", "port": "height"}, "to": {"type": "basic.output", "port": "height"}, "why": "Output writes the height when you build."},
     {"from": {"type": "aeolian.snow_cover", "port": "height"}, "to": {"type": "color.palette_map", "port": "value"}, "why": "Palette Map turns the heights into colors."},

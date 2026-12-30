@@ -32,6 +32,11 @@
 //!   water where that surface is above the ground. This smooths lakes over rough ground, for
 //!   example a painted lake on a noisy plain.
 //!
+//! **Salt water** is the sea and the salt lakes. With Rainfall and Temperature connected (a year
+//! of Climate), a lake that loses more water to the air than flows into it is a salt lake
+//! ([`crate::salt`]). Without them every lake is fresh. Drawn lakes and the lakes of Below level
+//! and Smooth over mask are always fresh.
+//!
 //! Reduced (plan): static fill, no time-stepped flow.
 
 use crate::common::{
@@ -39,6 +44,7 @@ use crate::common::{
     on_region, par_pixels, sim_res_param,
 };
 use crate::flood::{self, Body, BodyKind, CANDS, Cands, Coarse, DILATE};
+use crate::salt::{drainage_without_salt_lakes, salt_lakes};
 use glam::DVec2;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
@@ -76,6 +82,7 @@ pub const STREAM_Q_MAX: f64 = 256.0;
 pub const TYPE_RIVER: f32 = 1.0;
 pub const TYPE_LAKE: f32 = 2.0;
 pub const TYPE_SEA: f32 = 3.0;
+pub const TYPE_SALT_LAKE: f32 = 4.0;
 /// Default flood point: the centre of the default 16,384 m world.
 pub const DEFAULT_FLOOD_POINT_M: [f64; 2] = [8192.0, 8192.0];
 /// Largest error of the Laplace water surface (metres); finer than the f32 steps of heights of
@@ -254,7 +261,8 @@ static FLOW_ACCUMULATIONS: &[(&str, &str)] = &[("routed", "Routed"), ("stochasti
 
 pub static SPEC: NodeSpec = NodeSpec {
     // 2: HR8, adaptive MFD exponent of the `flow` output by default.
-    impl_version: 2,
+    // 3: salt lakes, the `salt_water` output and mask.
+    impl_version: 3,
     help: "Fills hollows with lakes, low ground by the edge with sea, and draws streams where \
            water collects. Lakes end at their real shore and fill only up to their lowest \
            pass. A dam raises a lake, and its overflow runs on as a stream. Closed lake shapes \
@@ -269,6 +277,15 @@ pub static SPEC: NodeSpec = NodeSpec {
         InputSpec::new("rain", "Rain", PortKind::Mask).optional(),
         InputSpec::new("lake_shapes", "Lake shapes", PortKind::Path).optional(),
         InputSpec::new("flood_mask", "Flood mask", PortKind::Mask).optional(),
+        InputSpec::new("rainfall", "Rainfall", PortKind::Scalar)
+            .optional()
+            .combine(Combine::Choose),
+        InputSpec::new("snowfall", "Snowfall", PortKind::Scalar)
+            .optional()
+            .combine(Combine::Choose),
+        InputSpec::new("temperature", "Temperature", PortKind::Scalar)
+            .optional()
+            .combine(Combine::Choose),
         InputSpec::new("masks", "Masks", PortKind::Masks).optional(),
     ],
     outputs: &[
@@ -280,6 +297,7 @@ pub static SPEC: NodeSpec = NodeSpec {
         OutputSpec::new("sea", "Sea", PortKind::Mask),
         OutputSpec::new("streams", "Streams", PortKind::Mask),
         OutputSpec::new("fresh_water", "Fresh water", PortKind::Mask),
+        OutputSpec::new("salt_water", "Salt water", PortKind::Mask),
         OutputSpec::new("water_type", "Water type", PortKind::Scalar).upsample(Upsample::Nearest),
         OutputSpec::new("flow", "Flow", PortKind::Mask),
         OutputSpec::new("shore_distance", "Shore distance", PortKind::Scalar),
@@ -396,6 +414,8 @@ pub struct ShapeLake {
 pub struct WaterState {
     pub coarse: Coarse,
     pub shapes: Vec<ShapeLake>,
+    /// Which bodies of `coarse` are salt lakes.
+    pub salt: Vec<bool>,
     /// Streams and dam overflows, attribute = drainage area in thresholds.
     pub streams: Option<SegmentGrid>,
     /// Flow map at S (0..1).
@@ -571,7 +591,14 @@ fn prepare_impl(ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError> {
     let factor = (res / ROUTING_BASE_RES).max(1);
     let key = HashKey::for_region(ctx.seed(), &pr, factor);
     let (recv, _) = route(&fl.filled, grid, &outlets, &Router::Rho8(key))?;
-    let acc = recv.accumulate(&recv.stack()?, rain.as_deref())?;
+    let stack = recv.stack()?;
+    let salt = salt_bodies(ctx, &table, &recv, &stack, pr);
+    let acc = if salt.contains(&true) {
+        drainage_without_salt_lakes(&table.label, &salt, &recv.recv, &stack, rain.as_deref())
+    } else {
+        recv.accumulate(&stack, rain.as_deref())?
+    };
+    ctx.stat("salt_lakes", salt.iter().filter(|v| **v).count() as f64);
     let thr = (s.stream_area_m2 / (pr.px * pr.px)).max(MIN_STREAM_CELLS) as f32;
     let streams = extract(&recv, &acc, thr, &pr)?;
     ctx.cancelled()?;
@@ -629,6 +656,7 @@ fn prepare_impl(ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError> {
             bodies: Arc::new(bodies),
         },
         shapes,
+        salt,
         streams: stream_grid,
         flow: Arc::new(Field::from_vec(FieldKind::Mask, pr, 1, &flow)?),
         lakes,
@@ -636,6 +664,32 @@ fn prepare_impl(ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError> {
         overflows: overflows.into_iter().map(|o| o.points).collect(),
         flood_surface,
     }))
+}
+
+/// Which bodies of `table` are salt lakes ([`crate::salt`]): none without Rainfall and
+/// Temperature.
+fn salt_bodies(
+    ctx: &PrepareCtx,
+    table: &Table,
+    recv: &Receivers,
+    stack: &[u32],
+    pr: Region,
+) -> Vec<bool> {
+    let read = |id: &str| ctx.field(id).map(|f| on_region(f, pr, false));
+    let (Some(rain), Some(warmth)) = (read("rainfall"), read("temperature")) else {
+        return vec![false; table.bodies.len()];
+    };
+    let snow = read("snowfall");
+    let finite = |v: f32| if v.is_finite() { v as f64 } else { 0.0 };
+    let is_lake: Vec<bool> = table
+        .bodies
+        .iter()
+        .map(|b| b.kind == BodyKind::Lake)
+        .collect();
+    salt_lakes(&table.label, &is_lake, &recv.recv, stack, |i| {
+        let snow = snow.as_ref().map_or(0.0, |s| finite(s[i]));
+        (finite(rain[i]) + snow, finite(warmth[i]))
+    })
 }
 
 /// Carve the forced lakes of `shapes` into `h` (on region `pr` of grid `grid`). Returns the
@@ -1153,6 +1207,7 @@ struct Px {
     depth: f32,
     lake: f32,
     sea: f32,
+    salt: f32,
     stream: f32,
     kind: f32,
     id: f32,
@@ -1166,6 +1221,7 @@ const PREVIEW_ZERO_OUTPUTS: &[(&str, FieldKind)] = &[
     ("sea", FieldKind::Mask),
     ("streams", FieldKind::Mask),
     ("fresh_water", FieldKind::Mask),
+    ("salt_water", FieldKind::Mask),
     ("flow", FieldKind::Mask),
     ("water_type", FieldKind::Scalar),
     ("shore_distance", FieldKind::Scalar),
@@ -1251,10 +1307,13 @@ fn eval_impl(ctx: &mut EvalCtx) -> Result<(), NodeError> {
             v.depth = (level - b).max(0.0);
             if bodies[(l - 1) as usize].kind == BodyKind::Sea {
                 v.sea = 1.0;
+                v.salt = 1.0;
                 v.kind = TYPE_SEA;
             } else {
+                let salt = st.salt[(l - 1) as usize];
                 v.lake = 1.0;
-                v.kind = TYPE_LAKE;
+                v.salt = if salt { 1.0 } else { 0.0 };
+                v.kind = if salt { TYPE_SALT_LAKE } else { TYPE_LAKE };
                 v.id = l as f32;
             }
         } else if let Some(z) = flood_at(ai) {
@@ -1291,7 +1350,12 @@ fn eval_impl(ctx: &mut EvalCtx) -> Result<(), NodeError> {
         col(&|q| q.lake.max(q.sea).max(q.stream)),
     )?;
     let depth = field_of(FieldKind::Height, r, col(&|q| q.depth))?;
-    let fresh = field_of(FieldKind::Mask, r, col(&|q| q.lake.max(q.stream)))?;
+    let fresh = field_of(
+        FieldKind::Mask,
+        r,
+        col(&|q| (q.lake - q.salt).max(q.stream)),
+    )?;
+    let salt = field_of(FieldKind::Mask, r, col(&|q| q.salt))?;
     let sea = field_of(FieldKind::Mask, r, col(&|q| q.sea))?;
     let flow = field_of(FieldKind::Mask, r, on_region(&st.flow, r, false))?;
     let masks = mask_set(
@@ -1301,6 +1365,7 @@ fn eval_impl(ctx: &mut EvalCtx) -> Result<(), NodeError> {
             ("water", water.clone()),
             ("water_depth", depth.clone()),
             ("fresh_water", fresh.clone()),
+            ("salt_water", salt.clone()),
             ("sea", sea.clone()),
             ("flow", flow.clone()),
         ],
@@ -1319,6 +1384,7 @@ fn eval_impl(ctx: &mut EvalCtx) -> Result<(), NodeError> {
     ctx.set("sea", sea);
     ctx.set("streams", field_of(FieldKind::Mask, r, col(&|q| q.stream))?);
     ctx.set("fresh_water", fresh);
+    ctx.set("salt_water", salt);
     ctx.set(
         "water_type",
         field_of(FieldKind::Scalar, r, col(&|q| q.kind))?,
@@ -1412,7 +1478,7 @@ mod tests {
         let p = Params::normalize(PARAMS, &raw).unwrap();
         let s = Settings::from_params(&p, 0.0).unwrap();
         assert_eq!(s.flow_spread, MfdExponent::Fixed(MFD_EXPONENT));
-        assert_eq!(SPEC.impl_version, 2);
+        assert_eq!(SPEC.impl_version, 3);
     }
 
     /// HL6: Routed by default (the old Flow map bit for bit); Stochastic is read, and its Flow
