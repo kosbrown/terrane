@@ -16,12 +16,14 @@
 //!    recipe's colour into the colour Output (it adds one when the document has none).
 //!
 //! All of it is one undo step ([`UNDO_LABEL`]). The height chain, the world and the other
-//! Outputs do not change. [`export`] writes the colour Output as one image file.
+//! Outputs do not change. [`export`] writes the colour Output as one image file; [`relief`]
+//! shades the mountains of that image.
 
 pub mod export;
 pub mod inverse_grey;
 pub mod natural;
 pub mod old_map;
+pub mod relief;
 
 use std::collections::BTreeSet;
 

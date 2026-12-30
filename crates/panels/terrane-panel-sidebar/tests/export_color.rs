@@ -1,6 +1,7 @@
 //! "Export color image" (owner's request of 2026-12-24) in the real core with the real packs:
 //! File > Export... and File > Export color image... open the sheet in both themes with Size and
-//! Format; Escape closes it; the script action writes the colour Output as a PNG of the asked
+//! Format; "Show relief" is on at first and cannot be used, with its reason, for a finished look;
+//! Escape closes it; the script action writes the colour Output as a PNG of the asked
 //! size. In a document without a colour Output the command says why and opens nothing.
 
 mod common;
@@ -16,11 +17,11 @@ use terrane_app_core::core::AppCore;
 use terrane_app_core::ctx::HostInfo;
 use terrane_app_core::generate::{GenKind, GenSettings, starter};
 use terrane_app_core::map_style::MapStyleKind;
-use terrane_app_core::map_style::export::{ExportSettings, ImageFormat, TITLE};
+use terrane_app_core::map_style::export::{ExportSettings, TITLE};
 use terrane_app_core::state::AppState;
 use terrane_app_core::state::document::Document;
 use terrane_core::registry::Registry;
-use terrane_panel_sidebar::export_color::EXPORT_BUTTON;
+use terrane_panel_sidebar::export_color::{EXPORT_BUTTON, RELIEF_LABEL};
 use terrane_ui_kit::hit::{HitEntry, HitRegistry, HitRole};
 use terrane_ui_kit::tokens::metrics;
 
@@ -129,6 +130,7 @@ fn both_export_commands_open_the_sheet_in_both_themes() {
         let p = wait_for(&ctx, &mut c, |p| p["sheet"] == true);
         assert_eq!(p["size"], 2048, "{theme}");
         assert_eq!(p["format"], "png", "{theme}");
+        assert_eq!(p["relief"], true, "{theme}: on at first");
         for _ in 0..SETTLE_FRAMES {
             step(&ctx, &mut c, window());
         }
@@ -138,6 +140,7 @@ fn both_export_commands_open_the_sheet_in_both_themes() {
             ("8192 px", HitRole::Segment),
             ("PNG", HitRole::Segment),
             ("EXR", HitRole::Segment),
+            (RELIEF_LABEL, HitRole::Toggle),
             (EXPORT_BUTTON, HitRole::Button),
             ("Cancel", HitRole::Button),
         ] {
@@ -153,6 +156,56 @@ fn both_export_commands_open_the_sheet_in_both_themes() {
     }
 }
 
+/// Click the control `label` of the sheet.
+fn click(ctx: &Context, c: &mut AppCore, label: &str, role: HitRole) {
+    let e = find(ctx, label, role).unwrap_or_else(|| panic!("`{label}` is not there"));
+    let pos = e.rect.center();
+    for events in [
+        vec![Event::PointerMoved(pos)],
+        vec![pointer(pos, true)],
+        vec![pointer(pos, false)],
+        vec![],
+    ] {
+        let mut raw = window();
+        raw.events = events;
+        step(ctx, c, raw);
+    }
+}
+
+fn pointer(pos: egui::Pos2, pressed: bool) -> Event {
+    Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::default(),
+    }
+}
+
+#[test]
+fn the_relief_switch_is_on_and_says_why_it_is_not_available() {
+    let d = tempfile::tempdir().expect("tmp");
+    let ctx = Context::default();
+    let mut c = island_core(d.path(), &ctx);
+    c.app_mut().queue(Action::ExportColorImage);
+    let p = wait_for(&ctx, &mut c, |p| p["sheet"] == true);
+    assert_eq!(p["relief"], true);
+    for _ in 0..SETTLE_FRAMES {
+        step(&ctx, &mut c, window());
+    }
+    let switch = find(&ctx, RELIEF_LABEL, HitRole::Toggle).expect("the switch");
+    assert_eq!(switch.selected, Some(true));
+    click(&ctx, &mut c, RELIEF_LABEL, HitRole::Toggle);
+    wait_for(&ctx, &mut c, |p| p["relief"] == false);
+    key(&ctx, &mut c, Key::Escape);
+    wait_for(&ctx, &mut c, |p| p["sheet"] == false);
+
+    c.app_mut()
+        .queue(Action::ApplyMapStyle(MapStyleKind::Natural));
+    c.app_mut().queue(Action::ExportColorImage);
+    let p = wait_for(&ctx, &mut c, |p| p["sheet"] == true);
+    assert_eq!(p["relief"], Value::Null);
+}
+
 #[test]
 fn the_script_action_writes_the_colour_output_at_the_asked_size() {
     let d = tempfile::tempdir().expect("tmp");
@@ -165,7 +218,7 @@ fn the_script_action_writes_the_colour_output_at_the_asked_size() {
         path: path.clone(),
         settings: ExportSettings {
             size_px: 64,
-            format: ImageFormat::Png,
+            ..ExportSettings::default()
         },
     }));
     let p = wait_for(&ctx, &mut c, |p| p["last"]["outcome"] != Value::Null);
@@ -175,6 +228,8 @@ fn the_script_action_writes_the_colour_output_at_the_asked_size() {
     assert_eq!(p["last"]["path"], file.display().to_string());
     let bytes = std::fs::read(&file).expect("the image");
     assert_eq!(&bytes[1..4], b"PNG");
+    // the map style has its own look: no second shade
+    assert_eq!(p["last"]["relief"], false);
 }
 
 #[test]

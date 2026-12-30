@@ -4,6 +4,25 @@ All notable changes to Terrane are in this file. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The version numbers follow the rule in
 [docs/dev/versions.md](docs/dev/versions.md).
 
+## Unreleased
+
+### Added
+
+- **The color image shows the mountains.** Export color image has the switch Show relief. It is on at
+  first. It adds light and shade to the image, so that the mountains look high. Turn it off when
+  you use the image in a game engine or in Blender.
+- Palette Map has the range Land heights: green plains and white peaks on most maps.
+
+### Changed
+
+- The start templates with the colors of nature use the range Land heights.
+
+### Fixed
+
+- **Lakes have their true shape.** Hydraulic Erosion put the sand of a river in thin walls through
+  the lake. The walls made straight lines, dry holes and a rough shore. Now the sand covers the
+  bed of the lake. Lakes in your projects can change a little.
+
 ## 1.1.5 - 2026-12-30
 
 ### Changed

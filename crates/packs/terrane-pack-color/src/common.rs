@@ -411,7 +411,8 @@ mod tests {
     #[test]
     fn land_heights_give_a_high_plain_no_snow_and_keep_it_on_the_peaks() {
         // a mountain: little ground is high, the top of the range is the summit
-        let mountain = (0..1000).map(|i| 2000.0 * (i as f32 / 999.0).powi(4));
+        let mountain =
+            (0..1000).map(|i| 2000.0 * terrane_core::ops::fmath::powi(i as f32 / 999.0, 4));
         let (lo, hi) = land_range((-10.0, 2000.0), 0.0, mountain);
         assert_eq!((lo, hi), (0.0, 2000.0));
         // a plain at 900 m with a valley: most of the ground is high
