@@ -1,6 +1,6 @@
 {
   "format": "terrane.project",
-  "generator": "terrane-core 1.0.0",
+  "generator": "terrane-core 1.1.5",
   "graph": {
     "edges": [
       {
@@ -252,7 +252,7 @@
           },
           "range": {
             "t": "Enum",
-            "v": "world"
+            "v": "land"
           }
         },
         "pos": [
@@ -270,7 +270,7 @@
         "params": {},
         "pos": [
           912.0,
-          136.0
+          196.0
         ],
         "type": "color.water_tint"
       },
@@ -318,7 +318,7 @@
         },
         "pos": [
           1216.0,
-          196.0
+          216.0
         ],
         "type": "basic.output"
       }
@@ -365,7 +365,7 @@
           584.0,
           -52.0,
           816.0,
-          496.0
+          516.0
         ],
         "title": "Coast"
       },
@@ -379,7 +379,7 @@
           888.0,
           -52.0,
           1120.0,
-          296.0
+          356.0
         ],
         "title": "Colour"
       },
@@ -393,7 +393,7 @@
           1192.0,
           -52.0,
           1424.0,
-          376.0
+          416.0
         ],
         "title": "Outputs"
       }

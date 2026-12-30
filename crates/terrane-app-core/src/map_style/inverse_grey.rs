@@ -318,12 +318,20 @@ mod tests {
             let settings = ExportSettings {
                 size_px: size,
                 format: ImageFormat::Png,
+                relief: false,
             };
             let snap = GraphSnapshot::new(after.graph.clone(), 1);
             let t = std::time::Instant::now();
-            let job =
-                export_color_image(&engine, snap, source, opts, settings, &out.join(kind.id()))
-                    .expect("job");
+            let job = export_color_image(
+                &engine,
+                snap,
+                source,
+                None,
+                opts,
+                settings,
+                &out.join(kind.id()),
+            )
+            .expect("job");
             let done = job
                 .wait(Duration::from_secs(3600))
                 .expect("in time")

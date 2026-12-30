@@ -636,6 +636,9 @@ The words of the setting are constants of `ProgressPlace` in
 | Water depth (new use) | input of Palette Map and Photo Gradient, as the output of Water Bodies | proposed |
 | Full depth (new) | setting of Palette Map and Photo Gradient; "Full Depth" in Water Tint | proposed |
 | Depth Shading (new) | setting of Water Tint | proposed |
+| Land heights (new) | choice of the setting Range of Palette Map | proposed |
+| Show relief (new); "Shades the mountains. Turn it off for a game engine or Blender." | switch of the sheet Export color image and the line below it | proposed |
+| "These colors already have a finished look." (new) | the line below Show relief when the switch is not available | proposed |
 
 ## Missing nodes
 

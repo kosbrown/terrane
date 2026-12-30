@@ -5,7 +5,7 @@ world rect 0 0 16384 16384
 world height 0 2048
 world sea 0
 world seed 0
-settings {"graph.frames":[{"id":1,"title":"Ground","rect":[-24.0,-52.0,688.0,260.0],"nodes":[0,1,2]},{"id":2,"title":"Water","rect":[760.0,-52.0,992.0,340.0],"nodes":[3]},{"id":3,"title":"Map","rect":[1064.0,-52.0,1536.0,140.0],"nodes":[4,5]},{"id":4,"title":"Files","rect":[1608.0,-52.0,1840.0,416.0],"nodes":[6,7]}],"guide.graph":{"map":"topographic","nodes":{"hills":0,"range":1,"water":2,"lakes":3,"smooth":4,"sheet":5,"map_out":6,"height_out":7},"wires":[["hills.height","range.base",0],["range.height","water.height",0],["water.height","lakes.height",0],["lakes.water_surface","smooth.height",0],["smooth.height","sheet.height",0],["lakes.water","sheet.water",0],["sheet.color","map_out.color",0],["lakes.height","height_out.height",0]]}}
+settings {"graph.frames":[{"id":1,"title":"Ground","rect":[-24.0,-52.0,688.0,260.0],"nodes":[0,1,2]},{"id":2,"title":"Water","rect":[760.0,-52.0,992.0,360.0],"nodes":[3]},{"id":3,"title":"Map","rect":[1064.0,-52.0,1536.0,140.0],"nodes":[4,5]},{"id":4,"title":"Files","rect":[1608.0,-52.0,1840.0,416.0],"nodes":[6,7]}],"guide.graph":{"map":"topographic","nodes":{"hills":0,"range":1,"water":2,"lakes":3,"smooth":4,"sheet":5,"map_out":6,"height_out":7},"wires":[["hills.height","range.base",0],["range.height","water.height",0],["water.height","lakes.height",0],["lakes.water_surface","smooth.height",0],["smooth.height","sheet.height",0],["lakes.water","sheet.water",0],["sheet.color","map_out.color",0],["lakes.height","height_out.height",0]]}}
 
 hills: basic.noise
   seed = 14

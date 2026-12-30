@@ -1,6 +1,6 @@
 {
   "format": "terrane.project",
-  "generator": "terrane-core 1.0.0",
+  "generator": "terrane-core 1.1.5",
   "graph": {
     "edges": [
       {
@@ -209,12 +209,12 @@
           },
           "range": {
             "t": "Enum",
-            "v": "world"
+            "v": "land"
           }
         },
         "pos": [
           608.0,
-          356.0
+          376.0
         ],
         "type": "color.palette_map"
       },
@@ -227,7 +227,7 @@
         "params": {},
         "pos": [
           608.0,
-          492.0
+          572.0
         ],
         "type": "color.water_tint"
       },
@@ -275,7 +275,7 @@
         },
         "pos": [
           912.0,
-          196.0
+          216.0
         ],
         "type": "basic.output"
       }
@@ -323,7 +323,7 @@
           584.0,
           -52.0,
           816.0,
-          652.0
+          732.0
         ],
         "title": "Colour"
       },
@@ -337,7 +337,7 @@
           888.0,
           -52.0,
           1120.0,
-          376.0
+          416.0
         ],
         "title": "Outputs"
       }

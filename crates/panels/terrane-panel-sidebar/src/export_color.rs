@@ -7,6 +7,8 @@
 //! | Save the color output as one image, seen from the top.           |
 //! | Size    [ 1024 px | 2048 px | 4096 px | 8192 px ]                |
 //! | Format  [ PNG | WebP | EXR ]                                     |
+//! | [x] Show relief                                                  |
+//! | Shades the mountains. Turn it off for a game engine or Blender.  |
 //! | 2048 x 2048 pixels.                                              |
 //! |                                            [Cancel]  [Export...] |
 //! +------------------------------------------------------------------+
@@ -17,8 +19,8 @@
 //! worker thread ([`export_color_image`]). While it works a sheet says "Making the image..."
 //! with Cancel; a toast says "Saved <file>." at the end.
 //!
-//! Scripts read `/panels/export_color`: `sheet`, `size`, `format`, `browsing`, `busy` and
-//! `last` (`outcome`: saved, cancelled or failed; `path`, `size_px`, `format`, `message`).
+//! Scripts read `/panels/export_color`: `sheet`, `size`, `format`, `relief` (null when
+//! the colour cannot have it), `browsing`, `busy` and `last` (`outcome`: saved, cancelled or failed; `path`, `size_px`, `format`, `message`).
 
 use egui::Ui;
 use serde_json::{Value, json};
@@ -31,9 +33,11 @@ use terrane_app_core::map_style::export::{
     EXPORT_PANEL, ExportSettings, ExportedImage, ImageFormat, NO_COLOUR_OUTPUT, SIZES_PX, TITLE,
     colour_source, default_name, export_color_image,
 };
+use terrane_app_core::map_style::{applied, relief};
 use terrane_app_core::panel::{AppCtx, Panel, PanelId, Slot};
+use terrane_core::graph::PortRef;
 use terrane_ui_kit::fonts::TextRole;
-use terrane_ui_kit::theme::tokens;
+use terrane_ui_kit::theme::{controls, tokens};
 use terrane_ui_kit::tokens::Status;
 use terrane_ui_kit::widgets::segmented::Segmented;
 use terrane_ui_kit::widgets::sheet::{Sheet, SheetButtonRole};
@@ -47,6 +51,9 @@ pub const INTRO: &str = "Save the color output as one image, seen from the top."
 /// The labels of the segmented controls.
 pub const SIZE_LABEL: &str = "Size";
 pub const FORMAT_LABEL: &str = "Format";
+/// The switch of the relief shade, and the line under it.
+pub const RELIEF_LABEL: &str = "Show relief";
+pub const RELIEF_LINE: &str = "Shades the mountains. Turn it off for a game engine or Blender.";
 /// The sheet's confirm button (it opens the save browser).
 pub const EXPORT_BUTTON: &str = "Export...";
 /// The save browser's confirm button.
@@ -93,6 +100,17 @@ impl ExportColorPanel {
         }
     }
 
+    /// The colour of the export (of the selected colour Output, else of the first one) and the
+    /// height that can shade it, or why there is no relief.
+    fn sources(cx: &AppCtx<'_>) -> Option<(PortRef, Result<PortRef, &'static str>)> {
+        let project = &cx.app.doc.project;
+        let preferred = cx.app.selection.nodes().iter().next().copied();
+        let colour = colour_source(&project.graph, preferred)?;
+        let styled = applied(project).map_or_else(Vec::new, |r| r.nodes);
+        let height = relief::height_for(&project.graph, &colour, &styled);
+        Some((colour, height))
+    }
+
     fn open_sheet(&mut self, cx: &mut AppCtx<'_>) {
         if colour_source(&cx.app.doc.project.graph, None).is_none() {
             cx.app.toast(Status::Warning, NO_COLOUR_OUTPUT);
@@ -136,15 +154,15 @@ impl ExportColorPanel {
     /// Export to `args.path` on a worker thread (the colour of the selected colour Output,
     /// else of the first one).
     fn start(&mut self, cx: &mut AppCtx<'_>, args: ExportArgs) {
-        let preferred = cx.app.selection.nodes().iter().next().copied();
-        let Some(source) = colour_source(&cx.app.doc.project.graph, preferred) else {
+        let Some((source, height)) = Self::sources(cx) else {
             self.failed(cx, NO_COLOUR_OUTPUT.to_string());
             return;
         };
         let opts = cx.app.bridge.opts(&cx.app.doc);
         let engine = cx.app.bridge.engine().clone();
         let snap = cx.app.doc.snapshot();
-        match export_color_image(&engine, snap, source, opts, args.settings, &args.path) {
+        let (settings, path) = (args.settings, &args.path);
+        match export_color_image(&engine, snap, source, height.ok(), opts, settings, path) {
             Ok(job) => self.job = Some(job),
             Err(e) => self.failed(cx, e),
         }
@@ -196,7 +214,8 @@ impl ExportColorPanel {
             return;
         };
         let world = cx.app.doc.project.world.rect.size();
-        match settings_sheet(ctx, &mut settings, [world.x, world.y]) {
+        let no_relief = Self::sources(cx).and_then(|(_, height)| height.err());
+        match settings_sheet(ctx, &mut settings, no_relief, [world.x, world.y]) {
             SheetAnswer::Waiting => self.sheet = Some(settings),
             SheetAnswer::Cancel => {}
             SheetAnswer::Export => self.open_browser(cx, settings),
@@ -205,12 +224,16 @@ impl ExportColorPanel {
 
     fn probe(&self, cx: &mut AppCtx<'_>) {
         let shown = self.sheet.or(self.browsing);
+        let relief = shown
+            .filter(|_| Self::sources(cx).is_some_and(|(_, height)| height.is_ok()))
+            .map(|s| s.relief);
         let last = self.last.as_ref().map(|l| {
             json!({
                 "outcome": l.outcome,
                 "path": l.image.as_ref().map(|i| i.path.display().to_string()),
                 "size_px": l.image.as_ref().map(|i| i.size_px),
                 "format": l.image.as_ref().map(|i| i.format.id()),
+                "relief": l.image.as_ref().map(|i| i.relief),
                 "message": l.message,
             })
         });
@@ -220,6 +243,7 @@ impl ExportColorPanel {
                 "sheet": self.sheet.is_some(),
                 "size": shown.map(|s| s.size_px),
                 "format": shown.map(|s| s.format.id()),
+                "relief": relief,
                 "browsing": self.browsing.is_some(),
                 "busy": self.job.is_some(),
                 "last": last.unwrap_or(Value::Null),
@@ -262,6 +286,7 @@ enum SheetAnswer {
 fn settings_sheet(
     ctx: &egui::Context,
     settings: &mut ExportSettings,
+    no_relief: Option<&'static str>,
     world_m: [f64; 2],
 ) -> SheetAnswer {
     let r = Sheet::new("export-color-image", TITLE)
@@ -270,7 +295,7 @@ fn settings_sheet(
         .focus_default()
         .button("Cancel", SheetButtonRole::Cancel)
         .button(EXPORT_BUTTON, SheetButtonRole::Default)
-        .show(ctx, |ui| sheet_body(ui, settings, world_m));
+        .show(ctx, |ui| sheet_body(ui, settings, no_relief, world_m));
     if r.cancelled {
         SheetAnswer::Cancel
     } else if r.pressed == Some(1) {
@@ -280,7 +305,12 @@ fn settings_sheet(
     }
 }
 
-fn sheet_body(ui: &mut Ui, settings: &mut ExportSettings, world_m: [f64; 2]) {
+fn sheet_body(
+    ui: &mut Ui,
+    settings: &mut ExportSettings,
+    no_relief: Option<&'static str>,
+    world_m: [f64; 2],
+) {
     let t = tokens(ui.ctx());
     let size_labels: Vec<String> = SIZES_PX.iter().map(|s| format!("{s} px")).collect();
     let size_labels: Vec<&str> = size_labels.iter().map(String::as_str).collect();
@@ -310,8 +340,18 @@ fn sheet_body(ui: &mut Ui, settings: &mut ExportSettings, world_m: [f64; 2]) {
         });
     settings.size_px = SIZES_PX[size_index.min(SIZES_PX.len() - 1)];
     settings.format = ImageFormat::ALL[format_index.min(ImageFormat::ALL.len() - 1)];
-    let caption = pixels_caption(settings.size_px, world_m);
-    ui.add(egui::Label::new(TextRole::Caption.rich(&caption).color(t.text_secondary)).wrap());
+    let caption = |ui: &mut Ui, text: &str| {
+        ui.add(egui::Label::new(TextRole::Caption.rich(text).color(t.text_secondary)).wrap());
+    };
+    ui.add_enabled_ui(no_relief.is_none(), |ui| {
+        // the choice of the user stays while the switch is not available
+        let mut on = settings.relief && no_relief.is_none();
+        if controls::checkbox(ui, &mut on, RELIEF_LABEL).changed() {
+            settings.relief = on;
+        }
+    });
+    caption(ui, no_relief.unwrap_or(RELIEF_LINE));
+    caption(ui, &pixels_caption(settings.size_px, world_m));
 }
 
 /// "2048 x 1024 pixels." for an image `width_px` wide of a world of `world_m` metres.

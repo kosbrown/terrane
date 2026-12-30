@@ -286,11 +286,18 @@ fn river_beds_show_no_readded_noise_at_16x() {
         inp.as_field().unwrap().clone(),
     );
     let stream: Vec<bool> = flow.data().iter().map(|v| *v > 0.6).collect();
-    // slopes: the 30 % of pixels with the least flow (at S = 64 a cell already drains 6.5 ha)
+    // slopes: the 30 % of pixels with the least flow (at S = 64 a cell already drains 6.5 ha),
+    // without the ground under sediment: lakes have little flow too, but their beds are smooth
+    let deposit = eval(&engine, &snap, id, "deposit", res, 4096, &doc);
+    let deposit = deposit.as_field().unwrap();
     let mut sorted: Vec<f32> = flow.data().to_vec();
     sorted.sort_by(f32::total_cmp);
     let low = sorted[sorted.len() * 3 / 10];
-    let slope: Vec<bool> = flow.data().iter().map(|v| *v <= low).collect();
+    let slope: Vec<bool> = (flow.data().iter().zip(deposit.data()))
+        .map(|(v, d)| *v <= low && *d < 0.02)
+        .collect();
+    let n_slope = slope.iter().filter(|s| **s).count();
+    assert!(n_slope > 2000, "slope pixels {n_slope}");
     let n_stream = stream.iter().filter(|s| **s).count();
     assert!(n_stream > 2000, "stream pixels {n_stream}");
     let r_bed = roughness(&h, &stream);

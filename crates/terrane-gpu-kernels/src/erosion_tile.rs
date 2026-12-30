@@ -124,13 +124,13 @@ static CUT_OUTPUTS: &[GpuOutput] = &[
     out("masks", TolScale::One),
 ];
 
-/// The kernel spec of `erosion.hydraulic_erosion` (impl_version 2), kernel version 1. Six
+/// The kernel spec of `erosion.hydraulic_erosion` (impl_version 3), kernel version 1. Six
 /// scratch layers: two state buffers and three inputs (one of two channels).
 pub static HYDRO_KSPEC: GpuKernelSpec = GpuKernelSpec {
     outputs: HYDRO_OUTPUTS,
     min_px: MIN_PX_FILTER,
     scratch_layers: 6,
-    ..GpuKernelSpec::new("erosion.hydraulic_erosion", 2, 1)
+    ..GpuKernelSpec::new("erosion.hydraulic_erosion", 3, 1)
 };
 
 /// The kernel spec of `erosion.cut_deepen` (impl_version 2), kernel version 1.

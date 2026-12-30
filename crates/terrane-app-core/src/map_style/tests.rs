@@ -257,10 +257,12 @@ fn every_style_exports_a_colour_image_of_the_asked_size() {
         let settings = ExportSettings {
             size_px: 64,
             format: ImageFormat::Png,
+            relief: false,
         };
         let snap = GraphSnapshot::new(after.graph.clone(), 1);
         let path = dir.path().join(kind.id());
-        let job = export_color_image(&engine, snap, source, opts, settings, &path).expect("job");
+        let job =
+            export_color_image(&engine, snap, source, None, opts, settings, &path).expect("job");
         let done = job
             .wait(Duration::from_secs(300))
             .expect("in time")
@@ -456,4 +458,159 @@ fn undo_and_redo_of_each_style_keep_the_height_chain() {
         .filter(|f| MapStyleKind::ALL.iter().any(|k| f.title == k.frame_title()))
         .count();
     assert_eq!(style_frames, 1);
+}
+
+/// How much lighter the slopes to the light (north-west) are than the slopes away from it, in an
+/// exported island: 1 without shading.
+fn light_on_slopes(project: &Project, relief: bool, dir: &std::path::Path) -> f32 {
+    let engine = Arc::new(Engine::new(Arc::new(registry()), Budget::default()));
+    let source = colour_source(&project.graph, None).expect("colour source");
+    let height = relief::height_for(&project.graph, &source, &[]).expect("height");
+    let opts = EvalOpts {
+        world: project.world.clone(),
+        ..EvalOpts::default()
+    };
+    let settings = ExportSettings {
+        size_px: 128,
+        format: ImageFormat::Png,
+        relief,
+    };
+    let snap = GraphSnapshot::new(project.graph.clone(), 1);
+    let path = dir.join(format!("relief-{relief}"));
+    let done = export_color_image(
+        &engine,
+        snap.clone(),
+        source,
+        Some(height.clone()),
+        opts.clone(),
+        settings,
+        &path,
+    )
+    .expect("job")
+    .wait(Duration::from_secs(300))
+    .expect("in time")
+    .expect("exported");
+    assert_eq!(done.relief, relief);
+    let img = terrane_core::io::image_in::decode_png(&std::fs::read(done.path).expect("file"))
+        .expect("decode");
+    let (c, w) = (img.channels as usize, img.w as usize);
+    let luma: Vec<f32> = img
+        .data
+        .chunks(c)
+        .map(|p| (p[0] + p[1] + p[2]) / 3.0)
+        .collect();
+    let token = terrane_core::eval::request::CancelToken::new();
+    let h = crate::generate::evaluate_field(&engine, &snap, &height, 128, &opts, &token)
+        .expect("height");
+    let ground = h.data();
+    let mut sums = [(0.0_f32, 0.0_f32); 2];
+    for y in 1..w - 1 {
+        for x in 1..w - 1 {
+            let i = y * w + x;
+            // ground that rises to the south-east looks to the north-west
+            let rise = (ground[i + 1] - ground[i - 1]) + (ground[i + w] - ground[i - w]);
+            if ground[i] > 0.0 && rise.abs() > 40.0 {
+                let side = &mut sums[usize::from(rise < 0.0)];
+                *side = (side.0 + luma[i], side.1 + 1.0);
+            }
+        }
+    }
+    let [lit, dark] = sums.map(|(sum, n)| sum / n);
+    lit / dark
+}
+
+#[test]
+fn the_relief_makes_the_slopes_to_the_light_lighter_than_the_others() {
+    let project = generated(GenKind::Island);
+    let dir = tempfile::tempdir().expect("tmp");
+    let flat = light_on_slopes(&project, false, dir.path());
+    let shaded = light_on_slopes(&project, true, dir.path());
+    assert!(shaded > 1.25 * flat, "flat {flat}, shaded {shaded}");
+}
+
+#[test]
+fn the_relief_needs_a_height_and_a_colour_without_light() {
+    let project = generated(GenKind::Island);
+    let g = &project.graph;
+    let colour = colour_source(g, None).expect("colour source");
+    let height = relief::height_for(g, &colour, &[]).expect("height");
+    assert_eq!(Some(&height), height_end(g).as_ref());
+    for kind in MapStyleKind::ALL {
+        let (after, plan) = styled(&project, kind);
+        let colour = colour_source(&after.graph, None).expect("colour source");
+        assert_eq!(
+            relief::height_for(&after.graph, &colour, &plan.nodes),
+            Err(relief::FINISHED_LOOK),
+            "{kind:?}"
+        );
+    }
+    // the result has a relief shade, so a second one is refused
+    let mut lit = g.clone();
+    let out = relief::add_relief(&mut lit, &colour, &height, &project.world, 3.0).expect("added");
+    assert_eq!(
+        relief::height_for(&lit, &out, &[]),
+        Err(relief::FINISHED_LOOK)
+    );
+    let mut bare = g.clone();
+    bare.edges
+        .retain(|e| e.to.port != "height" || e.from != height);
+    assert_eq!(
+        relief::height_for(&bare, &colour, &[]),
+        Err(NO_HEIGHT_OUTPUT)
+    );
+}
+
+#[test]
+fn the_relief_uses_known_nodes_and_keeps_a_manual_range() {
+    let project = generated(GenKind::Island);
+    let reg = registry();
+    let palette = |g: &GraphDoc| {
+        g.nodes
+            .values()
+            .find(|n| n.type_id == PALETTE_MAP_TYPE)
+            .and_then(|n| n.params.get("range").cloned())
+    };
+    for (before, after) in [("auto", "land"), ("world", "land"), ("manual", "manual")] {
+        let mut g = project.graph.clone();
+        for n in g.nodes.values_mut() {
+            if n.type_id == PALETTE_MAP_TYPE {
+                n.params.set("range", ParamValue::Enum(before.into()));
+            }
+        }
+        let colour = colour_source(&g, None).expect("colour source");
+        let height = height_end(&g).expect("height");
+        relief::add_relief(&mut g, &colour, &height, &project.world, 3.0).expect("added");
+        assert_eq!(palette(&g), Some(ParamValue::Enum(after.into())));
+        let added = |id: &&NodeId| !project.graph.nodes.contains_key(id);
+        for n in g.nodes.keys().filter(added).map(|id| &g.nodes[id]) {
+            let spec = reg.spec(&n.type_id).expect("installed");
+            for (id, value) in n.params.iter() {
+                let p = spec.params.iter().find(|p| p.id == id).expect("parameter");
+                p.check(value)
+                    .unwrap_or_else(|e| panic!("{}: {id}: {e}", n.type_id));
+            }
+        }
+        for e in &g.edges {
+            let to = reg.spec(&g.nodes[&e.to.node].type_id).expect("installed");
+            assert!(to.inputs.iter().any(|i| i.id == e.to.port), "{:?}", e.to);
+        }
+    }
+}
+
+#[test]
+fn a_wide_low_world_gets_as_much_shade_as_a_steep_one() {
+    use terrane_core::field::{Field, FieldKind};
+    use terrane_core::region::Region;
+    let waves = |px: f64, height: f32| {
+        Field::from_fn(
+            FieldKind::Height,
+            Region::on_grid(px, 0, 0, 64, 64),
+            |x, _, _| height * (x as f32 * 0.4).sin(),
+        )
+    };
+    let steep = relief::exaggeration(&waves(30.0, 40.0), 0.0);
+    let wide = relief::exaggeration(&waves(90.0, 40.0), 0.0);
+    assert!((wide / steep - 3.0).abs() < 0.01, "{steep} {wide}");
+    // flat ground: no shade to make, no division by zero
+    assert_eq!(relief::exaggeration(&waves(30.0, 0.0), 0.0), 1.0);
 }

@@ -20,6 +20,10 @@ All notable changes to Terrane are in this file. The format follows
   Map and Photo Gradient have the input Water depth and the setting Full depth. Water Tint has Depth
   Shading and Full Depth.
 - Water Tint has the setting Salt lakes.
+- **The color image shows the mountains.** Export color image has the switch Show relief. It is on at
+  first. It adds light and shade to the image, so that the mountains look high. Turn it off when
+  you use the image in a game engine or in Blender.
+- Palette Map has the range Land heights: green plains and white peaks on most maps.
 
 ### Changed
 
@@ -28,6 +32,13 @@ All notable changes to Terrane are in this file. The format follows
   Alpine), so that they look different from the sea. A project that did not change these settings
   gets the new colors. Select Clear and Alpine, and set Depth Shading to 0, to get the old look.
 - **Terrane plans missing nodes faster** in a large graph.
+- The start templates with the colors of nature use the range Land heights.
+
+### Fixed
+
+- **Lakes have their true shape.** Hydraulic Erosion put the sand of a river in thin walls through
+  the lake. The walls made straight lines, dry holes and a rough shore. Now the sand covers the
+  bed of the lake. Lakes in your projects can change a little.
 
 ## 1.1.5 - 2026-12-30
 

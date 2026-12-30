@@ -22,6 +22,7 @@ pub mod export;
 pub mod inverse_grey;
 pub mod natural;
 pub mod old_map;
+pub mod relief;
 
 use std::collections::BTreeSet;
 

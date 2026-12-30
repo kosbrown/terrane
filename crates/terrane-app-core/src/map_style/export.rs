@@ -18,7 +18,8 @@ use terrane_core::graph::{GraphDoc, GraphSnapshot, NodeId, PortRef};
 use terrane_core::io::image_out::{ExrPrecision, FieldEncoding, encode_field};
 use terrane_core::project::resources::write_atomic;
 
-use crate::generate::{HeightJob, evaluate_height};
+use super::relief;
+use crate::generate::{HeightJob, evaluate_field, spawn_job};
 use crate::import::{OUTPUT_TYPE, writes};
 use crate::panel::PanelId;
 
@@ -103,6 +104,9 @@ pub struct ExportSettings {
     /// Pixels across the world's width (the depth follows the world's shape).
     pub size_px: u32,
     pub format: ImageFormat,
+    /// Shade the mountains ([`relief`]). A colour that already has a finished look stays as it
+    /// is.
+    pub relief: bool,
 }
 
 impl Default for ExportSettings {
@@ -110,6 +114,7 @@ impl Default for ExportSettings {
         Self {
             size_px: DEFAULT_SIZE_PX,
             format: ImageFormat::Png,
+            relief: true,
         }
     }
 }
@@ -130,6 +135,8 @@ pub struct ExportedImage {
     pub path: PathBuf,
     pub size_px: [u32; 2],
     pub format: ImageFormat,
+    /// The image has the relief shade.
+    pub relief: bool,
 }
 
 /// The colour that the export writes: what is wired into the colour Output `preferred` (when it
@@ -187,11 +194,12 @@ pub fn with_extension(path: &Path, format: ImageFormat) -> PathBuf {
 }
 
 /// Write the colour `source` of `snap` as an image at `path` on a worker thread, at the final
-/// quality.
+/// quality. `height` shades it when the settings ask for the relief ([`relief::height_for`]).
 pub fn export_color_image(
     engine: &Arc<Engine>,
     snap: GraphSnapshot,
     source: PortRef,
+    height: Option<PortRef>,
     mut opts: EvalOpts,
     settings: ExportSettings,
     path: &Path,
@@ -200,13 +208,26 @@ pub fn export_color_image(
     opts.quality = Quality::Final;
     opts.context_res = context_res_for(settings.size_px);
     let path = with_extension(path, settings.format);
-    evaluate_height(engine, snap, source, settings.size_px, opts, move |f| {
-        let bytes = encode_field(f, settings.format.encoding()).map_err(|e| e.to_string())?;
+    let height = height.filter(|_| settings.relief);
+    let engine = engine.clone();
+    spawn_job(move |token| {
+        let (mut snap, mut source) = (snap, source);
+        if let Some(height) = &height {
+            let px = relief::MEASURE_PX.min(settings.size_px);
+            let small = evaluate_field(&engine, &snap, height, px, &opts, token)?;
+            let k = relief::exaggeration(&small, opts.world.sea_level);
+            let mut g = snap.doc().clone();
+            source = relief::add_relief(&mut g, &source, height, &opts.world, k)?;
+            snap = GraphSnapshot::new(g, snap.revision());
+        }
+        let f = evaluate_field(&engine, &snap, &source, settings.size_px, &opts, token)?;
+        let bytes = encode_field(&f, settings.format.encoding()).map_err(|e| e.to_string())?;
         write_atomic(&path, &bytes).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
         Ok(ExportedImage {
             path,
             size_px: [f.w(), f.h()],
             format: settings.format,
+            relief: height.is_some(),
         })
     })
 }
@@ -262,7 +283,7 @@ mod tests {
     fn sizes_are_limited_to_the_offered_range() {
         let s = ExportSettings {
             size_px: 100_000,
-            format: ImageFormat::Png,
+            ..ExportSettings::default()
         };
         assert_eq!(s.clamped().size_px, 8192);
         assert_eq!(ExportSettings::default().size_px, DEFAULT_SIZE_PX);

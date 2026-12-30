@@ -20,7 +20,7 @@ use terrane_app_core::map_style::export::{ExportSettings, ImageFormat, TITLE};
 use terrane_app_core::state::AppState;
 use terrane_app_core::state::document::Document;
 use terrane_core::registry::Registry;
-use terrane_panel_sidebar::export_color::EXPORT_BUTTON;
+use terrane_panel_sidebar::export_color::{EXPORT_BUTTON, RELIEF_LABEL};
 use terrane_ui_kit::hit::{HitEntry, HitRegistry, HitRole};
 use terrane_ui_kit::tokens::metrics;
 
@@ -82,6 +82,23 @@ fn find(ctx: &Context, label: &str, role: HitRole) -> Option<HitEntry> {
         .rev()
         .find(|e| e.label == label && e.role == role)
         .cloned()
+}
+
+fn click(ctx: &Context, c: &mut AppCore, at: egui::Pos2) {
+    for pressed in [true, false] {
+        let mut raw: RawInput = window();
+        raw.events = vec![
+            Event::PointerMoved(at),
+            Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::default(),
+            },
+        ];
+        step(ctx, c, raw);
+    }
+    step(ctx, c, window());
 }
 
 fn key(ctx: &Context, c: &mut AppCore, key: Key) {
@@ -166,6 +183,7 @@ fn the_script_action_writes_the_colour_output_at_the_asked_size() {
         settings: ExportSettings {
             size_px: 64,
             format: ImageFormat::Png,
+            relief: true,
         },
     }));
     let p = wait_for(&ctx, &mut c, |p| p["last"]["outcome"] != Value::Null);
@@ -175,6 +193,33 @@ fn the_script_action_writes_the_colour_output_at_the_asked_size() {
     assert_eq!(p["last"]["path"], file.display().to_string());
     let bytes = std::fs::read(&file).expect("the image");
     assert_eq!(&bytes[1..4], b"PNG");
+    // the map style has its own look: no second shade
+    assert_eq!(p["last"]["relief"], false);
+}
+
+#[test]
+fn the_relief_switch_is_on_and_says_why_it_is_not_available() {
+    let d = tempfile::tempdir().expect("tmp");
+    let ctx = Context::default();
+    let mut c = island_core(d.path(), &ctx);
+    c.app_mut().queue(Action::ExportColorImage);
+    let p = wait_for(&ctx, &mut c, |p| p["sheet"] == true);
+    assert_eq!(p["relief"], true);
+    for _ in 0..SETTLE_FRAMES {
+        step(&ctx, &mut c, window());
+    }
+    let switch = find(&ctx, RELIEF_LABEL, HitRole::Toggle).expect("the switch");
+    assert_eq!(switch.selected, Some(true));
+    click(&ctx, &mut c, switch.rect.center());
+    wait_for(&ctx, &mut c, |p| p["relief"] == false);
+    key(&ctx, &mut c, Key::Escape);
+    wait_for(&ctx, &mut c, |p| p["sheet"] == false);
+
+    c.app_mut()
+        .queue(Action::ApplyMapStyle(MapStyleKind::Natural));
+    c.app_mut().queue(Action::ExportColorImage);
+    let p = wait_for(&ctx, &mut c, |p| p["sheet"] == true);
+    assert_eq!(p["relief"], Value::Null);
 }
 
 #[test]

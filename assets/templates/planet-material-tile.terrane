@@ -1,6 +1,6 @@
 {
   "format": "terrane.project",
-  "generator": "terrane-core 1.0.0",
+  "generator": "terrane-core 1.1.5",
   "graph": {
     "edges": [
       {
@@ -312,7 +312,7 @@
         },
         "pos": [
           608.0,
-          196.0
+          216.0
         ],
         "type": "basic.output"
       },
@@ -334,7 +334,7 @@
         },
         "pos": [
           608.0,
-          392.0
+          432.0
         ],
         "type": "basic.output"
       }
@@ -354,7 +354,7 @@
           -24.0,
           -52.0,
           208.0,
-          256.0
+          316.0
         ],
         "title": "Planet"
       },
@@ -384,7 +384,7 @@
           584.0,
           -52.0,
           816.0,
-          572.0
+          632.0
         ],
         "title": "Outputs"
       }
