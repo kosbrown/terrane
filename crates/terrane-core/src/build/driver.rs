@@ -1119,6 +1119,24 @@ mod tests {
         }
     }
 
+    static WATER: NodeSpec = NodeSpec {
+        inputs: &[InputSpec::new("height", "Height", PortKind::Height)],
+        outputs: &[OutputSpec::new("height", "Height", PortKind::Height)],
+        ..NodeSpec::new("erosion.hydraulic_erosion", "Hydraulic Erosion", "t")
+    };
+    /// Stands for the Hydraulic Erosion node, by its type id only.
+    struct Water;
+    impl Node for Water {
+        fn spec(&self) -> &'static NodeSpec {
+            &WATER
+        }
+        fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError> {
+            let r = ctx.region();
+            ctx.set("height", Field::new(FieldKind::Height, r));
+            Ok(())
+        }
+    }
+
     static FILE: NodeSpec = NodeSpec {
         params: &[ParamSpec::new(
             "filter",
@@ -1417,6 +1435,7 @@ mod tests {
         reg.add(Out);
         reg.add(Sim);
         reg.add(Weather);
+        reg.add(Water);
         reg.add(FromFile);
         assert!(reg.problems().is_empty(), "{:?}", reg.problems());
         ParallelExecutor::new(Arc::new(Engine::new(Arc::new(reg), Budget::new(GB))))
@@ -1884,6 +1903,46 @@ mod tests {
             let key = |climate| {
                 let marks = KeyMarks {
                     climate,
+                    ..KeyMarks::default()
+                };
+                build_key(&input, &world, &plan.region, marks)
+            };
+            assert_ne!(key(false), key(true));
+            assert_eq!(plan.key, key(used), "used: {used}");
+        }
+    }
+
+    /// Up to version 1.1.5 the sediment of a lake stood as walls in the water. A build with a
+    /// Hydraulic Erosion node that such a version started must not go on here.
+    #[test]
+    fn only_a_build_that_uses_hydraulic_erosion_gets_a_new_key() {
+        let ex = executor();
+        for used in [false, true] {
+            let mut g = GraphDoc::new();
+            let k = g.add_node(NodeDoc::new("t.konst"));
+            let c = g.add_node(NodeDoc::new("erosion.hydraulic_erosion"));
+            let o = output(&mut g, "land", &[]);
+            wire(&mut g, k, "height", c, "height");
+            wire(&mut g, if used { c } else { k }, "height", o, "height");
+            let g = GraphSnapshot::new(g, 1);
+            let profile = profile(64, 32);
+            let input = BuildInput {
+                engine: ex.engine(),
+                graph: &g,
+                world: WorldInfo::default(),
+                resources: Arc::new(ResourceTable::new()),
+                profile: &profile,
+                threads: 1,
+                compute: None,
+                budget: GB,
+                variant: 0,
+            };
+            let plan = BuildPlan::new(&input).unwrap();
+            let mut world = WorldInfo::default();
+            world.seed = profile.effective_seed(world.seed, 0);
+            let key = |lake_deposits| {
+                let marks = KeyMarks {
+                    lake_deposits,
                     ..KeyMarks::default()
                 };
                 build_key(&input, &world, &plan.region, marks)

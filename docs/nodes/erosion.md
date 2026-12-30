@@ -39,8 +39,9 @@ the foot of slopes. Use it after the large landforms and before surface detail.
 - **Iterations** (Solve): erosion steps at S. More steps cut deeper valleys.
 - **Erosion** (Solve): how fast water cuts (`K dt` = 0.015 x Erosion per step).
 - **Deposition** (Solve): how much of the arriving sediment settles. 0 carries everything
-  out of the map. Lakes always fill with what reaches them. The sediment covers the whole bed
-  of a lake: each place gets the same share of its water depth.
+  out of the map. With any other value, lakes catch the sediment that reaches them, up to the
+  water level. It covers the whole bed of a lake: each place gets the same share of its water
+  depth, and less where the Area mask is below 1.
 - **Talus angle** (Solve): steepest slope loose ground keeps; steeper slopes slide.
 - **Channel area** (Detail): drainage area in km² where a channel starts. Channel beds keep
   no added detail above S.
