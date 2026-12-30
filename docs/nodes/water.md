@@ -174,6 +174,18 @@ Inputs:
   to Lake shape depth below the level where the terrain is higher.
 - **Flood mask** (optional mask): the area of Flood = Smooth over mask (values of 0.5 and
   more are inside).
+- **Lava** (optional mask, for example the lava of a lava flow node): values of 0.5 and more are
+  lava. The Height must already have the lava on it.
+  - No lake and no stream lies on lava.
+  - A hollow with lava on half of its area or on its deepest part stays dry: a crater with a lava
+    lake gets no ring of water around the lava, no water on it, and no stream over the rim.
+  - Another lake that a flow only touches keeps its level and its water beside the lava.
+  - A stream that reaches lava ends at its edge and does not come out on the other side.
+  - The sea covers lava that stays below the sea level: this lava is sea bed. Lava that rises
+    above the sea level is land.
+  - The rules are the same for all Flood options, for lakes behind a dam and for lake shapes. A
+    lake shape that is half lava makes no lake.
+  - Without this input the results are the same as before, bit for bit.
 
 Settings:
 
@@ -262,6 +274,16 @@ How it works:
    (fine ground below the level), and Smooth over mask per pixel too (fine mask at least 0.5
    and the bilinear Laplace surface above the fine ground).
 
+With **Lava**, `prepare` looks at each hollow of the priority flood (Below level and Smooth over
+mask: at each pool of their water). It counts the cells of the hollow, and the lava cells that
+touch it up to 5 m above its water level: a lava lake at the level of the rim belongs to its
+crater. The hollow stays dry when at least half of these cells are lava, or at least half of the
+cells in the lowest tenth of its depth. Both are shares of areas, so the size of a cell does not
+change them. A lava lake of about a tenth of the depth of a round crater is enough. A second
+priority flood has as outlets all lava outside the lakes, and the ground of each dry hollow
+up to the middle height of its lava. The streams and the `flow` map follow this second surface.
+The tile phase takes the water from each pixel with lava, but not the sea.
+
 Limits:
 
 - A static fill: no flow over time, no evaporation.
@@ -279,6 +301,10 @@ Limits:
   project, on a few pixels).
 - Below level joined to the edge is joined at S: low ground joined to the edge only through a
   channel narrower than a simulation cell counts as enclosed.
+- With Lava, a strip of lava that is narrower than one simulation cell does not stop a stream: the
+  stream has a gap there.
+- Where lava below the level of a lake lies in the lake, the water stands beside it with a step.
+  With Below level joined to the edge, low ground in an open crater gets water like at a coast.
 
 Speed (CLI, development build, 4 cores, fixture project): 1.2 s at 1024 px and 11.7 s at 4096
 px including the noise terrain (S 256).
@@ -333,6 +359,7 @@ port dam: A wall in metres that the node adds to the ground. The lake behind it 
 port rain: Changes only the streams and the Flow mask. Dark areas give less water to them. The lakes do not change.
 port lake_shapes: Each closed line becomes a lake. The node cuts the high ground inside it.
 port flood_mask: The area of the lake. It works only when Flood is Smooth over mask.
+port lava: Where lava lies. No lake or stream lies on it, and a crater with lava in it stays dry. The sea covers lava that is below its level.
 port masks: A mask set from an earlier node. The node adds its own masks to it.
 port height: The ground with the dam and the beds of drawn lakes. The water is not in this height.
 port water_surface: The level of the water, and the ground where it is dry.

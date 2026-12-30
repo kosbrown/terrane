@@ -12,6 +12,10 @@
 //!   Below level wets exactly the ground below the level (joined to the edge or not); Smooth
 //!   over mask spans a Laplace surface over the mask; tiles equal the whole region;
 //!
+//! - the Lava input: a crater with lava holds no water and sends no stream over its pass, an
+//!   ordinary lake keeps its water beside a flow, streams end at the lava, the sea covers the
+//!   lava below its level, and an input without lava keeps the old bits;
+//!
 //! - HL3 Coastline Shaper: Smooth shore through the conformance harness (Shore profile, the
 //!   default, runs in the pack's unit tests); a coast shaped in four tiles equals the whole,
 //!   with an exposure map wired. The profile tests (Dean's law within 1 %, the cliff's scarp)
@@ -82,6 +86,7 @@ struct Run {
     dam: Option<Arc<Terrain>>,
     shapes: Option<PathSet>,
     flood_mask: Option<Arc<Terrain>>,
+    lava: Option<Arc<Terrain>>,
     s: u32,
 }
 
@@ -94,6 +99,7 @@ impl Run {
             dam: None,
             shapes: None,
             flood_mask: None,
+            lava: None,
             s,
         }
     }
@@ -117,12 +123,14 @@ impl Run {
         if let Some(p) = &self.shapes {
             b = b.input("lake_shapes", Data::Paths(Arc::new(p.clone())));
         }
-        if let Some(m) = &self.flood_mask {
-            let mask = Field::from_fn(FieldKind::Mask, r, |x, y, _| {
-                let c = r.pixel_center(x as i64, y as i64);
-                m(c.x, c.y) as f32
-            });
-            b = b.input("flood_mask", mask);
+        for (id, m) in [("flood_mask", &self.flood_mask), ("lava", &self.lava)] {
+            if let Some(m) = m {
+                let mask = Field::from_fn(FieldKind::Mask, r, |x, y, _| {
+                    let c = r.pixel_center(x as i64, y as i64);
+                    m(c.x, c.y) as f32
+                });
+                b = b.input(id, mask);
+            }
         }
         b
     }
@@ -1005,5 +1013,329 @@ fn coastline_tiles_equal_the_whole() {
                 "{id} in tile {tx},{ty}"
             );
         }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The Lava input: no water in a lava crater, none on lava, and streams end at its edge. Every
+// scene runs at S 128 and 256.
+
+const MID: f64 = 8192.0;
+
+/// A volcano: a crater of 2000 m radius (floor 400 m, rim 800 m), sides that fall to 0 m at
+/// 7500 m, and a gap of 600 m in the rim towards +x down to `gap` m.
+fn volcano(gap: f64) -> impl Fn(f64, f64) -> f64 + Copy + Sync + 'static {
+    move |x, y| {
+        let (dx, dy) = (x - MID, y - MID);
+        let r = (dx * dx + dy * dy).sqrt();
+        if r < 2000.0 {
+            let bowl = 400.0 + 400.0 * (r / 2000.0) * (r / 2000.0);
+            if dx > 0.0 && dy.abs() < 300.0 {
+                bowl.min(gap)
+            } else {
+                bowl
+            }
+        } else {
+            let side = 800.0 * (1.0 - (r - 2000.0) / 5500.0);
+            if dx > 0.0 && dy.abs() < 300.0 {
+                side.min(gap)
+            } else {
+                side
+            }
+        }
+    }
+}
+
+/// The volcano with a lava lake at `level`; its mask rises from 0 to 1 over `soft` m of depth.
+fn lava_crater(s: u32, gap: f64, level: f64, soft: f64) -> Run {
+    let ground = volcano(gap);
+    let depth = move |x: f64, y: f64| {
+        let r = from_mid(x, y);
+        if r < 2000.0 {
+            (level - ground(x, y)).max(0.0)
+        } else {
+            0.0
+        }
+    };
+    let mut run = Run::new(s, move |x, y| ground(x, y) + depth(x, y));
+    run.lava = Some(Arc::new(move |x, y| (depth(x, y) / soft).min(1.0)));
+    run
+}
+
+/// The whole map at 64 m.
+fn whole_map() -> Region {
+    Region::on_grid(64.0, 0, 0, 256, 256)
+}
+
+/// Every output that says where water is, at the pixels of `r` where `at` holds: the number of
+/// pixels with any value but 0. Water depth, masks, type and id must agree on it.
+fn wet_px(e: &MemBackend, at: impl Fn(f64, f64) -> bool) -> usize {
+    let r = out(e, "water").region;
+    let (h, z) = (out(e, "height").data(), out(e, "water_surface").data());
+    let of = |id: &str| out(e, id).data();
+    let (water, depth, kind) = (of("water"), of("water_depth"), of("water_type"));
+    let (lakes, sea, streams) = (of("lakes"), of("sea"), of("streams"));
+    let (fresh, id, shore) = (of("fresh_water"), of("lake_id"), of("shore_distance"));
+    let mut n = 0;
+    for i in 0..water.len() {
+        let p = r.pixel_center((i % r.w as usize) as i64, (i / r.w as usize) as i64);
+        if !at(p.x, p.y) {
+            continue;
+        }
+        if water[i] == 0.0 {
+            assert_eq!(z[i], h[i], "a dry pixel has its ground as surface");
+            assert!(shore[i] > 0.0, "a dry pixel is on land");
+            for v in [depth, kind, lakes, sea, streams, fresh, id] {
+                assert_eq!(v[i], 0.0, "all outputs agree at {p:?}");
+            }
+        } else {
+            n += 1;
+            assert_eq!(id[i] != 0.0, lakes[i] != 0.0);
+            assert_eq!(water[i], lakes[i].max(sea[i]).max(streams[i]));
+        }
+    }
+    n
+}
+
+fn from_mid(x: f64, y: f64) -> f64 {
+    ((x - MID) * (x - MID) + (y - MID) * (y - MID)).sqrt()
+}
+
+/// Without lava the crater is a lake that overflows; with lava, low or up to the pass, sharp or
+/// soft, there is no water in the crater or in the gap.
+#[test]
+fn a_lava_crater_holds_no_water_and_does_not_overflow() {
+    for s in [128, 256] {
+        // (gap, lava level, soft edge): low lake, half full, at the pass, above it, no gap
+        for (gap, level, soft) in [
+            (700.0, 440.0, 1.0),
+            (700.0, 550.0, 1.0),
+            (700.0, 700.0, 1.0),
+            (700.0, 703.0, 1.0),
+            (800.0, 480.0, 1.0),
+            (800.0, 800.0, 1.0),
+            (700.0, 550.0, 40.0),
+            (700.0, 690.0, 40.0),
+        ] {
+            let what = format!("S {s}, gap {gap}, lava {level}, soft {soft}");
+            let run = lava_crater(s, gap, level, soft);
+            let g = run.prepare();
+            let st = g.get::<WaterState>().unwrap();
+            let e = run.eval(&g, whole_map());
+            let near = |x: f64, y: f64| from_mid(x, y) < 3000.0;
+            assert_eq!(wet_px(&e, near), 0, "{what}");
+            assert_eq!(st.lakes, 0, "{what}");
+            // lava up to the pass leaves no hollow at all
+            assert!(gap - level < 5.0 || st.lava_hollows == 1, "{what}");
+            // the same ground without the wire has the fault
+            let mut bare = lava_crater(s, gap, level, soft);
+            bare.lava = None;
+            if gap - level > 5.0 {
+                let e = bare.eval(&bare.prepare(), whole_map());
+                assert!(wet_px(&e, near) > 20, "{what}: the scene shows nothing");
+            }
+        }
+    }
+}
+
+/// The full crater: the lava lake is a little lower than the pass and the mask starts late, so a
+/// narrow ring of low ground lies around it.
+#[test]
+fn a_ring_around_the_lava_is_dry() {
+    for s in [128, 256, 512] {
+        let ground = volcano(700.0);
+        let crust = |x: f64, y: f64| from_mid(x, y) < 1500.0;
+        let mut run = Run::new(s, move |x, y| {
+            let h = ground(x, y);
+            if crust(x, y) { h.max(702.0) } else { h }
+        });
+        run.lava = Some(Arc::new(move |x, y| crust(x, y) as u8 as f64));
+        let g = run.prepare();
+        let near = |x: f64, y: f64| from_mid(x, y) < 3000.0;
+        assert_eq!(wet_px(&run.eval(&g, whole_map()), near), 0, "S {s}");
+        // no line of water runs along the shore of the lava
+        let r = Region::on_grid(
+            32.0,
+            (MID / 32.0) as i64 - 64,
+            (MID / 32.0) as i64 - 64,
+            128,
+            128,
+        );
+        assert_eq!(wet_px(&run.eval(&g, r), |_, _| true), 0, "S {s}");
+    }
+}
+
+/// A flow comes down into an ordinary crater lake: the lake keeps its level and its water, but
+/// not on the lava.
+#[test]
+fn an_ordinary_lake_keeps_its_water_beside_a_flow() {
+    for s in [128, 256] {
+        let ground = volcano(700.0);
+        let tongue = |x: f64, y: f64| (x - MID).abs() < 260.0 && y - MID > 900.0;
+        let tongue = move |x, y| tongue(x, y) && from_mid(x, y) < 3000.0;
+        let mut run = Run::new(s, move |x, y| {
+            ground(x, y) + if tongue(x, y) { 15.0 } else { 0.0 }
+        });
+        run.lava = Some(Arc::new(move |x, y| tongue(x, y) as u8 as f64));
+        let g = run.prepare();
+        let e = run.eval(&g, whole_map());
+        let lake = |x: f64, y: f64| from_mid(x, y) < 1600.0 && !tongue(x, y);
+        let all = |x: f64, y: f64| from_mid(x, y) < 1600.0;
+        let r = whole_map();
+        let px = |at: &dyn Fn(f64, f64) -> bool| {
+            (0..256i64 * 256)
+                .map(|i| r.pixel_center(i % 256, i / 256))
+                .filter(|p| at(p.x, p.y))
+                .count()
+        };
+        assert_eq!(wet_px(&e, lake), px(&lake), "S {s}: the lake is full");
+        assert_eq!(wet_px(&e, all), px(&lake), "S {s}: no water on the lava");
+        assert_eq!(wet_px(&e, tongue), 0, "S {s}");
+        // its overflow is still there: the gap has a stream
+        let gap = |x: f64, y: f64| x - MID > 2100.0 && x - MID < 6000.0 && (y - MID).abs() < 600.0;
+        assert!(wet_px(&e, gap) > 10, "S {s}: no overflow");
+        assert_tiles_equal_whole(&run, &g, r);
+    }
+}
+
+/// A flow lies across a valley: the stream ends at its edge and does not come out behind it.
+#[test]
+fn a_stream_ends_at_the_lava() {
+    for s in [128, 256] {
+        let bar = |x: f64| (9000.0..9600.0).contains(&x);
+        let mut run = Run::new(s, move |x, y| valley(x, y) + bar(x) as u8 as f64);
+        let old = run.eval(&run.prepare(), whole_map());
+        run.lava = Some(Arc::new(move |x, _| bar(x) as u8 as f64));
+        let g = run.prepare();
+        let e = run.eval(&g, whole_map());
+        let line = |y: f64| (y - MID).abs() < 1500.0;
+        let on = move |x: f64, y: f64| bar(x) && line(y);
+        let above = move |x: f64, y: f64| (8700.0..8990.0).contains(&x) && line(y);
+        let below = move |x: f64, y: f64| (9610.0..9900.0).contains(&x) && line(y);
+        for at in [&above as &dyn Fn(f64, f64) -> bool, &on, &below] {
+            assert!(wet_px(&old, at) > 3, "S {s}: no stream without lava");
+        }
+        assert!(wet_px(&e, above) > 3, "S {s}: the stream runs to the lava");
+        assert_eq!(wet_px(&e, on), 0, "S {s}: water on the lava");
+        assert_eq!(wet_px(&e, below), 0, "S {s}: the stream comes out again");
+        let flow = out(&e, "flow").data();
+        assert!((0..flow.len()).all(|i| {
+            let p = whole_map().pixel_center(i as i64 % 256, i as i64 / 256);
+            !bar(p.x) || flow[i] == 0.0
+        }));
+        assert_tiles_equal_whole(&run, &g, whole_map());
+    }
+}
+
+/// Lava that rises above the sea is land, lava below the sea level is sea bed.
+#[test]
+fn the_sea_covers_only_the_lava_below_its_level() {
+    for s in [128, 256] {
+        // the ground falls to the west; the flow is 30 m thick and runs far into the sea
+        let ground = |x: f64| (x - 6000.0) * 0.02;
+        let flow = |y: f64| (y - MID).abs() < 800.0;
+        let mut run = Run::new(s, move |x, y| ground(x) + 30.0 * (flow(y) as u8 as f64))
+            .with(&[("sea", ParamValue::Enum("world".into()))]);
+        let old = run.eval(&run.prepare(), whole_map());
+        run.lava = Some(Arc::new(move |_, y| flow(y) as u8 as f64));
+        let g = run.prepare();
+        let e = run.eval(&g, whole_map());
+        let sea = out(&e, "sea").data();
+        assert!(sea == out(&old, "sea").data(), "S {s}: lava moves the sea");
+        let h = out(&e, "height").data();
+        for i in 0..sea.len() {
+            assert!(sea[i] == 0.0 || h[i] < 0.0, "S {s}, height {}", h[i]);
+        }
+        let (dry, deep) = (
+            |x: f64, y: f64| flow(y) && (4600.0..5900.0).contains(&x),
+            |x: f64, y: f64| flow(y) && x < 4400.0,
+        );
+        assert_eq!(wet_px(&e, dry), 0, "S {s}: water on lava above the sea");
+        assert!(wet_px(&e, deep) > 100, "S {s}: a hole in the sea");
+    }
+}
+
+/// The other ways to place water follow the same rules.
+#[test]
+fn every_flood_option_keeps_a_lava_crater_dry() {
+    let mid = ParamValue::Vec2([MID, MID]);
+    for s in [128, 256] {
+        let near = |x: f64, y: f64| from_mid(x, y) < 1900.0;
+        let options: [&[(&str, ParamValue)]; 3] = [
+            &[
+                ("flood", ParamValue::Enum("point".into())),
+                ("flood_point", mid.clone()),
+            ],
+            &[
+                ("flood", ParamValue::Enum("level".into())),
+                ("flood_level", ParamValue::Float(650.0)),
+            ],
+            &[("flood", ParamValue::Enum("mask".into()))],
+        ];
+        for set in options {
+            let mut run = lava_crater(s, 700.0, 500.0, 1.0).with(set);
+            run.flood_mask = Some(Arc::new(|x, y| (from_mid(x, y) < 1700.0) as u8 as f64));
+            let (g, warnings) = run.prepare_with_warnings();
+            assert_eq!(wet_px(&run.eval(&g, whole_map()), near), 0, "S {s} {set:?}");
+            let point = set.len() == 2 && set[1].0 == "flood_point";
+            assert_eq!(warnings.len(), point as usize, "{warnings:?}");
+            assert!(!point || warnings[0].contains("a hollow with lava"));
+            run.lava = None;
+            let e = run.eval(&run.prepare(), whole_map());
+            assert!(
+                wet_px(&e, near) > 100,
+                "S {s} {set:?}: the scene shows nothing"
+            );
+        }
+    }
+}
+
+/// A lake shape around a lava lake makes no lake and cuts nothing; a flow through a drawn lake
+/// keeps its ground.
+#[test]
+fn a_lake_shape_does_not_flood_lava() {
+    for s in [128, 256] {
+        let mut run = lava_crater(s, 700.0, 600.0, 1.0);
+        run.shapes = Some(square((MID, MID), 1500.0));
+        let e = run.eval(&run.prepare(), whole_map());
+        assert_eq!(wet_px(&e, |x, y| from_mid(x, y) < 3000.0), 0, "S {s}");
+        let mut run = Run::new(s, valley);
+        run.shapes = Some(square((5000.0, 10000.0), 1000.0));
+        run.lava = Some(Arc::new(|x, _| (4900.0..5100.0).contains(&x) as u8 as f64));
+        let g = run.prepare();
+        let e = run.eval(&g, whole_map());
+        let on = |x: f64, _: f64| (4900.0..5100.0).contains(&x);
+        assert_eq!(wet_px(&e, on), 0, "S {s}");
+        let inside = |x: f64, y: f64| (x - 5000.0).abs() < 900.0 && (y - 10000.0).abs() < 900.0;
+        assert!(
+            wet_px(&e, move |x, y| inside(x, y) && !on(x, y)) > 400,
+            "S {s}"
+        );
+        let h = out(&e, "height").data();
+        for (i, h) in h.iter().enumerate() {
+            let p = whole_map().pixel_center(i as i64 % 256, i as i64 / 256);
+            assert!(!on(p.x, p.y) || *h == valley(p.x, p.y) as f32);
+        }
+        assert_tiles_equal_whole(&run, &g, whole_map());
+    }
+}
+
+/// A mask without lava gives every output the bits of no wire at all.
+#[test]
+fn an_empty_lava_mask_changes_nothing() {
+    let mut run = golden_run();
+    let old = run.eval(&run.prepare(), whole_map());
+    run.lava = Some(Arc::new(|_, _| 0.49));
+    let new = run.eval(&run.prepare(), whole_map());
+    for o in WaterBodies
+        .spec()
+        .outputs
+        .iter()
+        .filter(|o| o.id != "masks")
+    {
+        let bits = |e: &MemBackend| -> Vec<u32> {
+            out(e, o.id).data().iter().map(|v| v.to_bits()).collect()
+        };
+        assert!(bits(&old) == bits(&new), "`{}` changed", o.id);
     }
 }

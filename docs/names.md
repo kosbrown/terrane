@@ -711,3 +711,13 @@ The user approved these words with the plan of version 1.1.4. The texts are in
 | `terrane.log`, `terrane.1.log`, `crash.log`, `terrane-debug-report.txt` | File names | approved |
 
 Probe `/panels/debug`: `on`, `open`, `log_path_set`, `errors` (how many) and `slowest_node_type`.
+
+## Lava in Water Bodies
+
+The owner asked on 2026-12-30 that lava keeps the water away. The names of this section wait for
+approval.
+
+| Name | Where | Status |
+|---|---|---|
+| Lava | Input of Water Bodies (a mask) | proposed |
+| "Water Bodies: the flood point (<x> m, <y> m) lies in a hollow with lava, so no lake fills. Move the point into a hollow." | Warning of Water Bodies with Flood = From point | proposed |

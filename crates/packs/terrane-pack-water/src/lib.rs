@@ -7,6 +7,7 @@ pub mod bodies;
 pub mod coastline;
 pub mod common;
 pub mod flood;
+pub mod lava;
 pub mod meander;
 pub mod pipes;
 pub mod river;
