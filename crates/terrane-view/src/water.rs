@@ -21,6 +21,11 @@
 //! sink below the coarse mesh or the averaged terrain far from the camera. A quad of texels that
 //! mixes the two kinds blends them (a river mouth).
 //!
+//! **Salt and fresh.** An input that says which water is which ([`WaterKinds`]) gives each texel a
+//! kind (a third flag, read only in such an image: [`WaterMap::has_kinds`]) and the two kinds
+//! their own look ([`WaterStyle::salt`], [`WaterStyle::fresh`]). A dry texel has the kind of the
+//! nearest wet one. Without kinds all the water has the plain look of the style.
+//!
 //! **The coast.** The fragment shader computes the depth as the surface minus the terrain height
 //! that the terrain pass samples at the pixel (not the coarse mesh height) and discards pixels
 //! shallower than [`WaterStyle::min_depth_m`]: the true terrain cuts the coast. Water is only
@@ -51,6 +56,15 @@ pub const STANDING_TOLERANCE: f32 = 1e-5;
 /// terrain, not the texel grid, as the cut of the coast.
 pub const COAST_RING_TEXELS: u16 = 2;
 
+/// The colour of one kind of water.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WaterLook {
+    /// Absorption per metre (red, green, blue): Beer-Lambert `exp(-a * path)`.
+    pub absorption: [f32; 3],
+    /// Colour of the light scattered back by the column (linear RGB).
+    pub scatter: [f32; 3],
+}
+
 /// The look of the water.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct WaterStyle {
@@ -58,6 +72,10 @@ pub struct WaterStyle {
     pub absorption: [f32; 3],
     /// Colour of the light scattered back by the column (linear RGB).
     pub scatter: [f32; 3],
+    /// The sea and the salt lakes, where the water says its kind (else the two fields above).
+    pub salt: WaterLook,
+    /// The rivers and the fresh lakes, where the water says its kind.
+    pub fresh: WaterLook,
     /// Wavelength of the longest ripple (metres).
     pub ripple_wavelength_m: f32,
     /// Ripple slope (0 calm).
@@ -75,6 +93,15 @@ impl Default for WaterStyle {
         WaterStyle {
             absorption: [0.45, 0.12, 0.07],
             scatter: [0.05, 0.22, 0.30],
+            // Apart in lightness too, not only in hue (colour-blind readers).
+            salt: WaterLook {
+                absorption: [0.45, 0.14, 0.08],
+                scatter: [0.012, 0.06, 0.19],
+            },
+            fresh: WaterLook {
+                absorption: [0.55, 0.14, 0.09],
+                scatter: [0.05, 0.42, 0.72],
+            },
             ripple_wavelength_m: 24.0,
             ripple_strength: 0.12,
             time_s: 0.0,
@@ -102,6 +129,42 @@ pub fn probe_height(high: [u8; 4], low: [u8; 4]) -> Option<f32> {
         .then(|| f32::from_bits(u32::from_be_bytes([high[0], high[1], high[2], low[2]])))
 }
 
+/// Which water is salt and which is fresh.
+#[derive(Clone, Copy, Debug)]
+pub enum WaterKinds<'a> {
+    /// Water types (channel 0): from 2.5 up salt (3 sea, 4 salt lake), below fresh (1 river,
+    /// 2 lake; also 0, the thin edge of a stream).
+    Types(&'a Field),
+    /// Masks of salt water (a wet pixel is salt where one of them is at least 0.5).
+    Salt([Option<&'a Field>; 2]),
+    /// A mask of fresh water (a wet pixel is salt where it is 0).
+    Fresh(&'a Field),
+}
+
+/// The lowest water type that is salt.
+const SALT_TYPE_MIN: f32 = 2.5;
+
+impl WaterKinds<'_> {
+    /// Whether the water at pixel `(x, y)` of `region` is salt.
+    fn is_salt(&self, region: &Region, x: u32, y: u32) -> bool {
+        let at = |f: &Field| nearest(f, region, x, y);
+        match self {
+            WaterKinds::Types(f) => at(f) >= SALT_TYPE_MIN,
+            WaterKinds::Salt(masks) => masks.iter().flatten().any(|f| at(f) >= 0.5),
+            WaterKinds::Fresh(f) => at(f) <= 0.0,
+        }
+    }
+}
+
+/// Channel 0 of `f` at its pixel nearest to the centre of pixel `(x, y)` of `region`.
+fn nearest(f: &Field, region: &Region, x: u32, y: u32) -> f32 {
+    if f.region == *region {
+        return f.get_clamped(i64::from(x), i64::from(y), 0);
+    }
+    let p = (region.pixel_center(i64::from(x), i64::from(y)) - f.region.origin) / f.region.px;
+    f.get_clamped(p.x.floor() as i64, p.y.floor() as i64, 0)
+}
+
 /// What a water surface image is made from. Heights are in the drawn units: metres times the
 /// vertical exaggeration of the shown terrain.
 #[derive(Clone, Copy, Debug)]
@@ -114,6 +177,8 @@ pub struct WaterInput<'a> {
     pub depth_scale: f32,
     /// Factor from the ground's values to drawn heights (1 for a ground that has it already).
     pub ground_scale: f32,
+    /// Salt or fresh, when the source of the water says so.
+    pub kinds: Option<WaterKinds<'a>>,
 }
 
 impl<'a> WaterInput<'a> {
@@ -124,6 +189,7 @@ impl<'a> WaterInput<'a> {
             ground,
             depth_scale: 1.0,
             ground_scale: 1.0,
+            kinds: None,
         }
     }
 }
@@ -140,6 +206,8 @@ pub struct WaterMap {
     /// of sloping water, with the water flag and the slope flag in the two lowest mantissa bits
     /// (see [`WaterMap::level`], [`WaterMap::allows_water`] and [`WaterMap::is_sloping`]).
     pub surface: Vec<f32>,
+    /// The texels have a kind ([`WaterMap::is_fresh`]): a third flag bit.
+    pub has_kinds: bool,
     /// Occupancy grid: cells of [`OCCUPANCY_CELL`] texels (plus a one-texel border for the
     /// bilinear reads), `true` where any texel allows water.
     pub cells: Vec<bool>,
@@ -162,7 +230,11 @@ impl WaterMap {
         } else {
             0.0
         };
-        let Wet { mut value, depth } = wet_texels(input, k, [w, h], min_depth);
+        let Wet {
+            mut value,
+            depth,
+            mut fresh,
+        } = wet_texels(input, k, [w, h], min_depth);
         if value.iter().all(|v| v.is_nan()) {
             return None;
         }
@@ -174,13 +246,16 @@ impl WaterMap {
                 *v = 0.0;
             }
         }
-        let dist = extend_to_dry_texels(&mut value, &mut sloping, w, h);
+        let dist = extend_to_dry_texels(&mut value, &mut sloping, &mut fresh, w, h);
         depth_into_sloping(&mut value, &sloping, &dist, &depth);
         drop(depth);
         let allowed = |d: u16| d <= COAST_RING_TEXELS;
         let (cells, cells_w, cells_h) = occupancy(&dist, allowed, w, h);
         for ((v, s), d) in value.iter_mut().zip(&sloping).zip(&dist) {
             *v = with_flags(*v, allowed(*d), *s);
+        }
+        for (v, f) in value.iter_mut().zip(&fresh) {
+            *v = with_kind(*v, *f);
         }
         let px = r.px * f64::from(k);
         Some(WaterMap {
@@ -191,6 +266,7 @@ impl WaterMap {
             w,
             h,
             surface: value,
+            has_kinds: input.kinds.is_some(),
             cells,
             cells_w,
             cells_h,
@@ -200,7 +276,15 @@ impl WaterMap {
     /// Value of texel `(x, y)` (drawn units; the flag bits cleared, as the shader does): the
     /// surface height of standing water, the depth of sloping water.
     pub fn level(&self, x: u32, y: u32) -> f32 {
-        level_of(self.surface[(y * self.w + x) as usize])
+        let kind = if self.has_kinds { FRESH_FLAG } else { 0 };
+        let bits = self.surface[(y * self.w + x) as usize].to_bits();
+        f32::from_bits(bits & !(WATER_FLAG | SLOPE_FLAG | kind))
+    }
+
+    /// Whether texel `(x, y)` is fresh water (or dry and nearest to it); `None` without kinds.
+    pub fn is_fresh(&self, x: u32, y: u32) -> Option<bool> {
+        self.has_kinds
+            .then(|| self.surface[(y * self.w + x) as usize].to_bits() & FRESH_FLAG != 0)
     }
 
     /// Whether texel `(x, y)` may show water: it is wet, or in the coast ring around wet texels.
@@ -240,17 +324,20 @@ impl WaterMap {
 
 /// The flags of a texel, in the two lowest mantissa bits (water.wgsl `WATER_FLAG`,
 /// `SLOPE_FLAG`): water may be drawn there; the value is the depth of sloping water. They change
-/// the value by at most three f32 steps.
+/// the value by at most three f32 steps. An image with kinds has one more (`FRESH_FLAG`) and
+/// changes by at most seven steps.
 const WATER_FLAG: u32 = 1;
 const SLOPE_FLAG: u32 = 2;
+const FRESH_FLAG: u32 = 4;
 
 fn with_flags(value: f32, allowed: bool, sloping: bool) -> f32 {
     let flags = if allowed { WATER_FLAG } else { 0 } | if sloping { SLOPE_FLAG } else { 0 };
     f32::from_bits((value.to_bits() & !(WATER_FLAG | SLOPE_FLAG)) | flags)
 }
 
-fn level_of(texel: f32) -> f32 {
-    f32::from_bits(texel.to_bits() & !(WATER_FLAG | SLOPE_FLAG))
+fn with_kind(texel: f32, fresh: bool) -> f32 {
+    let flag = if fresh { FRESH_FLAG } else { 0 };
+    f32::from_bits((texel.to_bits() & !FRESH_FLAG) | flag)
 }
 
 /// The texels of the image (drawn units): the mean surface and the mean depth of the wet pixels
@@ -258,6 +345,8 @@ fn level_of(texel: f32) -> f32 {
 struct Wet {
     value: Vec<f32>,
     depth: Vec<f32>,
+    /// Fresh water, by the most wet pixels of the texel; empty without kinds.
+    fresh: Vec<bool>,
 }
 
 /// The wet texels of the `size` image (blocks of `k` x `k` depth pixels): the mean ground plus
@@ -273,10 +362,11 @@ fn wet_texels(input: &WaterInput<'_>, k: u32, size: [u32; 2], min_depth: f32) ->
     let mut out = Wet {
         value: Vec::with_capacity(n_texels),
         depth: Vec::with_capacity(n_texels),
+        fresh: Vec::with_capacity(if input.kinds.is_some() { n_texels } else { 0 }),
     };
     for y in 0..size[1] {
         for x in 0..size[0] {
-            let (mut sum, mut depth_sum, mut n) = (0f64, 0f64, 0u32);
+            let (mut sum, mut depth_sum, mut n, mut salt) = (0f64, 0f64, 0u32, 0u32);
             for sy in y * k..((y + 1) * k).min(r.h) {
                 for sx in x * k..((x + 1) * k).min(r.w) {
                     let d = depth[(sy as usize * r.w as usize + sx as usize) * ch];
@@ -286,6 +376,7 @@ fn wet_texels(input: &WaterInput<'_>, k: u32, size: [u32; 2], min_depth: f32) ->
                         sum += f64::from(g) * ground_scale + f64::from(d) * depth_scale;
                         depth_sum += f64::from(d) * depth_scale;
                         n += 1;
+                        salt += u32::from(input.kinds.is_some_and(|k| k.is_salt(&r, sx, sy)));
                     }
                 }
             }
@@ -298,6 +389,9 @@ fn wet_texels(input: &WaterInput<'_>, k: u32, size: [u32; 2], min_depth: f32) ->
             };
             out.value.push(mean(sum));
             out.depth.push(mean(depth_sum));
+            if input.kinds.is_some() {
+                out.fresh.push(2 * salt < n);
+            }
         }
     }
     out
@@ -374,10 +468,17 @@ fn sloping_texels(surface: &[f32], depth: &[f32], w: u32, h: u32) -> Vec<bool> {
     sloping
 }
 
-/// Gives every dry texel (NaN) the value and the kind of the nearest wet texel (chessboard
+/// Gives every dry texel (NaN) the value, the slope flag and the kind (`fresh`, empty without
+/// kinds) of the nearest wet texel (chessboard
 /// distance, two chamfer passes); returns the distance of each texel to the nearest wet texel
 /// (0 for a wet texel).
-fn extend_to_dry_texels(value: &mut [f32], sloping: &mut [bool], w: u32, h: u32) -> Vec<u16> {
+fn extend_to_dry_texels(
+    value: &mut [f32],
+    sloping: &mut [bool],
+    fresh: &mut [bool],
+    w: u32,
+    h: u32,
+) -> Vec<u16> {
     let mut dist: Vec<u16> = value
         .iter()
         .map(|v| if v.is_nan() { u16::MAX } else { 0 })
@@ -399,6 +500,9 @@ fn extend_to_dry_texels(value: &mut [f32], sloping: &mut [bool], w: u32, h: u32)
                 dist[i] = dist[n] + 1;
                 value[i] = value[n];
                 sloping[i] = sloping[n];
+                if !fresh.is_empty() {
+                    fresh[i] = fresh[n];
+                }
             }
         }
     };
@@ -565,6 +669,10 @@ impl WaterPass {
         self.map.as_ref().map_or([1, 1], |m| [m.w, m.h])
     }
 
+    pub fn has_kinds(&self) -> bool {
+        self.map.as_ref().is_some_and(|m| m.has_kinds)
+    }
+
     pub fn view(&self) -> &wgpu::TextureView {
         &self.view
     }
@@ -684,6 +792,76 @@ mod tests {
         assert!(!m.has_water_in(DVec2::new(0.0, 80.0), DVec2::new(60.0, 120.0)));
         assert!(!m.has_water_in(DVec2::new(300.0, 0.0), DVec2::new(400.0, 50.0)));
         assert!(!m.has_water_in(DVec2::new(-50.0, -50.0), DVec2::new(-1.0, -1.0)));
+    }
+
+    #[test]
+    fn the_texels_say_salt_or_fresh_and_keep_one_level() {
+        let level = 45.3;
+        let (depth, ground) = sea(level);
+        let plain = WaterMap::new(&WaterInput::new(&depth, &ground), WATER_CAP, 0.05).expect("sea");
+        assert_eq!(plain.is_fresh(3, 3), None);
+        // West a lake, then a salt lake and the sea; two bands without a type (stream edges).
+        let types = Field::from_fn(FieldKind::Scalar, region(), |x, _, _| match x {
+            0..40 => 2.0,
+            40..50 => 0.0,
+            50..90 => 4.0,
+            _ => 3.0,
+        });
+        let salt = Field::from_fn(FieldKind::Mask, region(), |x, _, _| f32::from(x >= 50));
+        let fresh = Field::from_fn(
+            FieldKind::Mask,
+            region(),
+            |x, _, _| {
+                if x < 50 { 0.2 } else { 0.0 }
+            },
+        );
+        for kinds in [
+            WaterKinds::Types(&types),
+            WaterKinds::Salt([None, Some(&salt)]),
+            WaterKinds::Fresh(&fresh),
+        ] {
+            for cap in [WATER_CAP, 32] {
+                let input = WaterInput {
+                    kinds: Some(kinds),
+                    ..WaterInput::new(&depth, &ground)
+                };
+                let m = WaterMap::new(&input, cap, 0.05).expect("sea");
+                let k = region().w / m.w;
+                let levels = open_levels(&m);
+                assert!(levels.iter().all(|l| *l == levels[0]), "one level");
+                assert!((levels[0] - level).abs() < 1e-4, "{}", levels[0]);
+                for y in 0..m.h {
+                    for x in 0..m.w {
+                        // A dry texel may be nearest to water of the other kind.
+                        let wet = depth.get_clamped(i64::from(x), i64::from(y), 0) > 0.1;
+                        if k == 1 && wet {
+                            assert_eq!(m.is_fresh(x, y), Some(x < 50), "{x} {y}");
+                        }
+                    }
+                }
+                assert_eq!(m.is_fresh(0, 5), Some(true));
+                assert_eq!(m.is_fresh(m.w - 1, 5), Some(false));
+            }
+        }
+    }
+
+    #[test]
+    fn dry_ground_has_the_kind_of_the_nearest_water() {
+        let (depth, ground) = pond();
+        let types = Field::filled(FieldKind::Scalar, region(), 2.0);
+        // Types on another grid (4 m pixels) are read at the nearest pixel.
+        let coarse = Region::on_grid(4.0, 0, 0, 64, 32);
+        let salt = Field::filled(FieldKind::Scalar, coarse, 4.0);
+        for (f, want) in [(&types, true), (&salt, false)] {
+            let input = WaterInput {
+                kinds: Some(WaterKinds::Types(f)),
+                ..WaterInput::new(&depth, &ground)
+            };
+            let m = WaterMap::new(&input, WATER_CAP, 0.05).expect("pond");
+            assert_eq!(m.is_fresh(0, 0), Some(want));
+            assert_eq!(m.is_fresh(75, 15), Some(want));
+            assert_eq!(m.is_fresh(127, 63), Some(want));
+        }
     }
 
     #[test]

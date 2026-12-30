@@ -69,6 +69,11 @@ fn v2_topographic(pos: vec3<f32>, n: vec3<f32>, pixel_level: f32, ao: f32) -> ve
     }
     if (v2_flag(FLAG_WATER_TINT) && water_depth(pos) > fx.water_absorb.w) {
         c = fx.topo.water.rgb;
+        // Water that says it is salt has the colours of the map's sea.
+        if (water_has_kinds() && water_sample(pos.xy).fresh < 0.5) {
+            let depth = clamp(water_depth(pos) / lv.w, 0.0, 1.0);
+            c = mix(fx.topo.sea_shallow.rgb, fx.topo.sea_deep.rgb, depth);
+        }
         land = false;
     }
     if (land) {
