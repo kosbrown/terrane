@@ -100,7 +100,8 @@ impl Widget for Progress {
                     let phase = if reduce {
                         0.35
                     } else {
-                        ui.ctx().request_repaint();
+                        // it says that work runs: the rate of a wait is smooth enough
+                        crate::pace::wait_frame(ui.ctx());
                         (ui.input(|i| i.time) * 0.8 + 0.45).fract() as f32
                     };
                     let x = track.left() + (track.width() + seg) * phase - seg;
@@ -146,5 +147,24 @@ mod tests {
         assert_eq!(percent_text(-1.0), "0 %");
         assert_eq!(Progress::new(Some(f32::NAN)).fraction, Some(0.0));
         assert_eq!(Progress::new(Some(3.0)).fraction, Some(1.0));
+    }
+    /// A bar without an end says that work runs: it moves at the rate of a wait. A bar with a
+    /// value does not ask for frames.
+    #[test]
+    fn an_endless_bar_moves_at_the_rate_of_a_wait() {
+        let delay = |fraction: Option<f32>| {
+            let ctx = egui::Context::default();
+            let mut last = std::time::Duration::ZERO;
+            for _ in 0..5 {
+                let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                    ui.add(Progress::new(fraction));
+                });
+                out.textures_delta.clear();
+                last = out.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
+            }
+            last
+        };
+        assert_eq!(delay(None), crate::pace::WORK_FRAME);
+        assert_eq!(delay(Some(0.5)), std::time::Duration::MAX);
     }
 }

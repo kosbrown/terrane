@@ -14,6 +14,7 @@ use terrane_app_core::dispatch::Forwarded;
 use terrane_app_core::panel::AppCtx;
 use terrane_app_core::tutorial::Event;
 use terrane_ui_kit::fonts::TextRole;
+use terrane_ui_kit::pace;
 use terrane_ui_kit::theme::tokens;
 
 use crate::about_start::{self, AboutStart};
@@ -52,6 +53,7 @@ impl Overlays {
         self.tutorial_actions(ctx, cx);
         // templates being opened
         let mut opener = cx.ext.remove::<Opener>().unwrap_or_default();
+        let waited = opener.busy() || self.drops.busy();
         opener.poll(cx.app);
         opener.ui(ctx, cx.app);
         let loading = opener.busy();
@@ -126,7 +128,9 @@ impl Overlays {
         }
         cx.app.ui.lesson_running = self.tutorial.is_lesson();
         if loading || self.drops.busy() {
-            ctx.request_repaint();
+            pace::wait_frame(ctx);
+        } else if waited {
+            pace::settle(ctx);
         }
         cx.ext.get_or_default::<ScriptProbes>().set(
             "welcome",

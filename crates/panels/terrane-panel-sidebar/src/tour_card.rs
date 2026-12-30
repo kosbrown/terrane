@@ -28,6 +28,7 @@ use terrane_core::spec::NodeSpec;
 use terrane_panel_graph::model::category_color;
 use terrane_ui_kit::fonts::TextRole;
 use terrane_ui_kit::hit::{HitEntry, HitRegistry, HitRole};
+use terrane_ui_kit::pace;
 use terrane_ui_kit::theme::controls::{Button, Link};
 use terrane_ui_kit::theme::tokens;
 use terrane_ui_kit::tokens::Status;
@@ -531,8 +532,10 @@ fn draw_lines(ctx: &egui::Context, app: &mut AppState, run: &mut Run) {
         && let Some(lines) = run.lines.take()
     {
         show(app, lines);
+        pace::settle(ctx);
+    } else {
+        pace::wait_frame(ctx);
     }
-    ctx.request_repaint();
 }
 
 /// The name of the node with the colour of its category.

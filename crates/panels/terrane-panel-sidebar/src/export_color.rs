@@ -42,6 +42,7 @@ use terrane_app_core::map_style::{applied, relief};
 use terrane_app_core::panel::{AppCtx, Panel, PanelId, Slot};
 use terrane_core::graph::PortRef;
 use terrane_ui_kit::fonts::TextRole;
+use terrane_ui_kit::pace;
 use terrane_ui_kit::theme::{controls, tokens};
 use terrane_ui_kit::tokens::Status;
 use terrane_ui_kit::widgets::segmented::Segmented;
@@ -313,12 +314,15 @@ impl Panel for ExportColorPanel {
     fn ui(&mut self, _ui: &mut Ui, _cx: &mut AppCtx<'_>) {}
 
     fn tick(&mut self, ctx: &egui::Context, cx: &mut AppCtx<'_>) {
+        let waited = self.job.is_some();
         self.inbox(cx);
         self.browser_result(cx);
         self.poll(cx);
         self.sheets(ctx, cx);
         if self.job.is_some() {
-            ctx.request_repaint();
+            pace::wait_frame(ctx);
+        } else if waited {
+            pace::settle(ctx);
         }
         self.probe(cx);
     }
