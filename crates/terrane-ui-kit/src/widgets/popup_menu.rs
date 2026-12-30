@@ -184,11 +184,33 @@ const SCROLL_BAR_WIDTH: f32 = 8.0;
 const MIN_LIST_HEIGHT: f32 = 4.0 * metrics::CONTROL_HEIGHT_DENSE;
 
 /// The most height of the list of a button at `button` in the window `screen`: the larger room,
-/// above or below the button.
-fn list_height(button: Rect, screen: Rect) -> f32 {
+/// above or below the button, without the height `other` of the other rows.
+fn list_height(button: Rect, screen: Rect, other: f32) -> f32 {
     let below = screen.bottom() - button.bottom();
     let above = button.top() - screen.top();
-    (below.max(above) - LIST_MARGIN).max(MIN_LIST_HEIGHT)
+    (below.max(above) - LIST_MARGIN - other).max(MIN_LIST_HEIGHT)
+}
+
+/// The rows `add` of the pop-up of a button at `button`. They get a scroll bar when they are
+/// taller than the room above or below the button. `other` is the height of the rows of the
+/// pop-up that do not scroll. The caller keeps the row with the keyboard focus in view
+/// (`scroll_to_me`).
+pub fn scrolling_rows<R>(
+    ui: &mut Ui,
+    button: Rect,
+    other: f32,
+    add: impl FnOnce(&mut Ui) -> R,
+) -> R {
+    // the bar has its own room beside the rows: it is always in view when it is needed
+    ui.spacing_mut().scroll = egui::style::ScrollStyle {
+        foreground_color: true, // the fill of a button is too dark for the handle
+        bar_width: SCROLL_BAR_WIDTH,
+        ..egui::style::ScrollStyle::solid()
+    };
+    ScrollArea::vertical()
+        .max_height(list_height(button, ui.ctx().content_rect(), other))
+        .show(ui, add)
+        .inner
 }
 
 /// A drop-down that picks one of `options` into `selected`.
@@ -315,40 +337,32 @@ impl Widget for PopupMenu<'_> {
             let focus_first = ui
                 .data_mut(|d| d.remove_temp::<bool>(focus_key))
                 .unwrap_or(false);
-            // the bar has its own room beside the rows: it is always in view when it is needed
-            ui.spacing_mut().scroll = egui::style::ScrollStyle {
-                foreground_color: true, // the fill of a button is too dark for the handle
-                bar_width: SCROLL_BAR_WIDTH,
-                ..egui::style::ScrollStyle::solid()
-            };
-            ScrollArea::vertical()
-                .max_height(list_height(rect, ui.ctx().content_rect()))
-                .show(ui, |ui| {
-                    for (i, opt) in self.options.iter().enumerate() {
-                        let mut item = MenuItem::new(*opt).checked(i == *self.selected);
-                        if self.preview.is_some() {
-                            item = item.preview_room(PREVIEW_SIZE.x);
-                        }
-                        let r = ui.add(item);
-                        if let Some(paint) = self.preview
-                            && ui.is_rect_visible(r.rect)
-                        {
-                            let left = r.rect.left() + ITEM_GAP + metrics::ICON + ITEM_GAP;
-                            let top = r.rect.center().y - 0.5 * PREVIEW_SIZE.y;
-                            let at = Rect::from_min_size(egui::pos2(left, top), PREVIEW_SIZE);
-                            paint(i, ui.painter(), at);
-                        }
-                        if focus_first && i == *self.selected {
-                            r.request_focus();
-                            r.scroll_to_me(Some(Align::Center));
-                        } else if r.gained_focus() {
-                            r.scroll_to_me(None);
-                        }
-                        if r.clicked() {
-                            picked = Some(i);
-                        }
+            scrolling_rows(ui, rect, 0.0, |ui| {
+                for (i, opt) in self.options.iter().enumerate() {
+                    let mut item = MenuItem::new(*opt).checked(i == *self.selected);
+                    if self.preview.is_some() {
+                        item = item.preview_room(PREVIEW_SIZE.x);
                     }
-                });
+                    let r = ui.add(item);
+                    if let Some(paint) = self.preview
+                        && ui.is_rect_visible(r.rect)
+                    {
+                        let left = r.rect.left() + ITEM_GAP + metrics::ICON + ITEM_GAP;
+                        let top = r.rect.center().y - 0.5 * PREVIEW_SIZE.y;
+                        let at = Rect::from_min_size(egui::pos2(left, top), PREVIEW_SIZE);
+                        paint(i, ui.painter(), at);
+                    }
+                    if focus_first && i == *self.selected {
+                        r.request_focus();
+                        r.scroll_to_me(Some(Align::Center));
+                    } else if r.gained_focus() {
+                        r.scroll_to_me(None);
+                    }
+                    if r.clicked() {
+                        picked = Some(i);
+                    }
+                }
+            });
         });
         if shown.is_some() && (picked.is_some() || escape) {
             Popup::close_id(ui.ctx(), popup_id);

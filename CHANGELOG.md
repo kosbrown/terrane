@@ -31,7 +31,8 @@ All notable changes to Terrane are in this file. The format follows
   the lake. The walls made straight lines, dry holes and a rough shore. Now the sand covers the
   bed of the lake. Lakes in your projects can change a little.
 - **Long lists have a scroll bar.** The list of palettes was taller than the window, so you could not
-  select the last palettes. Now you can use the mouse wheel, the scroll bar or the arrow keys.
+  select the last palettes. Now you can use the mouse wheel, the scroll bar or the arrow keys. The
+  menu Presets has a scroll bar, too, when you have many presets.
 
 ## 1.1.5 - 2026-12-30
 
