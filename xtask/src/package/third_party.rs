@@ -55,6 +55,25 @@ pub const ASSETS: &[BundledAsset] = &[
     },
 ];
 
+/// Data of others that is compiled into the binaries.
+pub struct BundledData {
+    pub name: &'static str,
+    pub licence: &'static str,
+    pub source: &'static str,
+    /// The text that the licence asks for.
+    pub credit: &'static str,
+}
+
+/// The data of the binaries (see `docs/nodes/climate.md` and `terrane-climate/src/era5_data.rs`).
+pub const DATA: &[BundledData] = &[BundledData {
+    name: "ERA5 climate means, 1990 to 2019 (Climate, Weather State)",
+    licence: "Licence to use Copernicus Products",
+    source: "https://cds.climate.copernicus.eu (from the WeatherBench 2 archive)",
+    credit: "Contains modified Copernicus Climate Change Service information (ERA5, 1990 to 2019). \
+             Neither the European Commission nor ECMWF is responsible for any use that may be \
+             made of the Copernicus information or data it contains.",
+}];
+
 /// One third-party crate.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Crate {
@@ -273,6 +292,13 @@ pub fn render_markdown(crates: &[Crate]) -> String {
     for a in ASSETS {
         s.push_str(&format!("| {} | {} | {} |\n", a.name, a.licence, a.source));
     }
+    s.push_str("\n## Data\n\n| Data | Licence | Source | Credit |\n|---|---|---|---|\n");
+    for d in DATA {
+        s.push_str(&format!(
+            "| {} | {} | {} | {} |\n",
+            d.name, d.licence, d.source, d.credit
+        ));
+    }
     s.push_str(&format!(
         "\n## Rust crates ({} crates)\n\n### By licence\n\n| Licence | Crates |\n|---|---:|\n",
         crates.len()
@@ -373,6 +399,7 @@ mod tests {
         let crates = shipped_crates(&metadata()).unwrap();
         let md = render_markdown(&crates);
         assert!(md.contains("| Inter (font, regular, medium, semibold) | OFL-1.1 |"));
+        assert!(md.contains("| Contains modified Copernicus Climate Change Service information"));
         assert!(md.contains("| MIT OR Apache-2.0 | 2 |"));
         assert!(md.contains("| serde | 1.0.0 | MIT OR Apache-2.0 | https://x/serde |"));
     }
