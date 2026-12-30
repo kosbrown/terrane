@@ -68,8 +68,8 @@ Contents: [Install](#install) · [Quick start](#quick-start) · [Command-line ex
 ### From the tar.gz (the guaranteed package)
 
 ```bash
-tar -xzf terrane-1.1.5-linux-x86_64.tar.gz
-cd terrane-1.1.5-linux-x86_64
+tar -xzf terrane-1.1.6-linux-x86_64.tar.gz
+cd terrane-1.1.6-linux-x86_64
 ./bin/terrane-app                 # run in place, or:
 ./install.sh                      # links terrane and terrane-app into ~/.local/bin, adds the menu entry
 ./install.sh --uninstall          # removes the links, the menu entry and the icon again
@@ -77,18 +77,18 @@ cd terrane-1.1.5-linux-x86_64
 
 The package holds `bin/terrane` (command line), `bin/terrane-app` (the app), `assets/templates`,
 `assets/examples` and `assets/tour` (share data the app reads next to `bin/`), the menu entry and icon under
-`share/`, the Blender add-on `share/terrane/blender/terrane_live_link-1.1.5.zip` (install it in
+`share/`, the Blender add-on `share/terrane/blender/terrane_live_link-1.1.6.zip` (install it in
 Blender with Install from Disk; see [`tools/blender-addon`](tools/blender-addon/README.md)),
 `install.sh`, this README, `LICENSE`, `THIRD-PARTY.md` and the licence texts of every bundled
 component under `licenses/`. `install.sh` copies nothing out of the folder: keep the folder
-where it is. Check the download with `sha256sum -c terrane-1.1.5-linux-x86_64.tar.gz.sha256`.
+where it is. Check the download with `sha256sum -c terrane-1.1.6-linux-x86_64.tar.gz.sha256`.
 
 ### AppImage (best effort)
 
 `packaging/appimage.sh <package .tar.gz> [out dir]` makes an AppDir from the tar.gz and, when
-`appimagetool` is installed, `Terrane-1.1.5-x86_64.AppImage`. The AppImage starts the app; give
+`appimagetool` is installed, `Terrane-1.1.6-x86_64.AppImage`. The AppImage starts the app; give
 `terrane` as the first argument to run the command-line tool
-(`./Terrane-1.1.5-x86_64.AppImage terrane info my.terrane`). The tar.gz is the tested package; the
+(`./Terrane-1.1.6-x86_64.AppImage terrane info my.terrane`). The tar.gz is the tested package; the
 AppImage is not part of the definition of done.
 
 ### Updates
