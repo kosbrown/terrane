@@ -437,6 +437,7 @@ port snow_depth: The depth of the snow, in metres.
 port water: White where water is: sea, lakes and streams.
 port water_depth: The depth of the water, in metres.
 port fresh_water: White on lakes and streams, but not on the sea. Connect it to Fresh water of Plant Cover.
+port salt_water: White on the sea and on salt lakes. Connect it to Salt water of Palette Map.
 port sea: White on the sea.
 port sand: White where sand lies.
 port sand_depth: The depth of the sand, in metres.

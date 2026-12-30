@@ -241,6 +241,7 @@ fn lakes_of_a_dry_climate_are_salt() {
         let mut run = Run::new(256, two_basins).with(&[
             ("sea", ParamValue::Enum("custom".into())),
             ("sea_level", ParamValue::Float(60.0)),
+            ("stream_width", ParamValue::Float(200.0)),
         ]);
         run.climate = climate;
         let g = run.prepare();
@@ -270,7 +271,8 @@ fn lakes_of_a_dry_climate_are_salt() {
         assert_eq!(out(&none, id).data(), out(&dry, id).data(), "{id}");
     }
     // no stream leaves a salt lake
-    assert!(count(&dry, 1.0) < count(&none, 1.0));
+    let (after, before) = (count(&dry, 1.0), count(&none, 1.0));
+    assert!(after < before, "{after} {before}");
     for id in ["fresh_water", "salt_water", "water_type", "streams"] {
         assert_eq!(out(&none, id).data(), out(&wet, id).data(), "{id}");
     }

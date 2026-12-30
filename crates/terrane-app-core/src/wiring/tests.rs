@@ -158,8 +158,10 @@ fn palette_map_gets_the_height_and_the_flow() {
         &[
             "value <- water.water_bodies:height",
             "flow <- erosion.hydraulic_erosion:flow",
+            "salt_water <- water.water_bodies:salt_water",
+            "fresh_water <- water.water_bodies:fresh_water",
         ],
-        Some("Connected: Value, Flow."),
+        Some("Connected: Value, Flow, Salt water, Fresh water."),
     );
     // the wire of the Flow output itself: Value takes the height of the same node
     is(
@@ -180,8 +182,10 @@ fn palette_map_gets_the_height_and_the_flow() {
         &[
             "value <- water.water_bodies:height",
             "flow <- water.water_bodies:flow",
+            "salt_water <- water.water_bodies:salt_water",
+            "fresh_water <- water.water_bodies:fresh_water",
         ],
-        Some("Connected: Value, Flow."),
+        Some("Connected: Value, Flow, Salt water, Fresh water."),
     );
 }
 

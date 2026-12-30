@@ -14,7 +14,8 @@ All notable changes to Terrane are in this file. The format follows
   Bodies. A lake becomes a salt lake when more water evaporates from it in a year than flows into
   it. No river leaves a salt lake. Without these wires all lakes are fresh, as before.
 - **Palette Map and Photo Gradient color the water.** Connect Salt water and Fresh water: salt
-  water is dark blue, fresh water is light blue. You can change both colors.
+  water is dark blue, fresh water is light blue. You can change both colors. When you add Palette Map
+  after Water Bodies, Terrane connects both wires for you.
 - Water Tint has the setting Salt lakes.
 
 ### Changed

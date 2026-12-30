@@ -318,9 +318,8 @@ Tips:
 
 - Use it after the erosion nodes.
 - Set Sea to Custom level, then set Sea level to make a sea.
-- Connect Water depth and Water type to Water Tint.
 - Connect Rainfall, Snowfall and Temperature of Climate to find the salt lakes of dry land.
-- Turn on the Water layer of the 3D view to see the water.
+- Turn on the Water layer of the 3D view, or connect Water Tint, to see the water.
 <!-- /guide-tips -->
 
 <!-- guide-page -->
@@ -345,10 +344,10 @@ port height: The final ground, after the erosion.
 port dam: A wall in metres that the node adds to the ground. The lake behind it becomes larger.
 port rain: Changes only the streams and the Flow mask. Dark areas give less water to them. The lakes do not change.
 port lake_shapes: Each closed line becomes a lake. The node cuts the high ground inside it.
+port flood_mask: The area of the lake. It works only when Flood is Smooth over mask.
 port rainfall: The rain of the year from Climate. With Temperature, the node finds the salt lakes. Without a wire, all lakes are fresh.
 port snowfall: The snow of the year from Climate. It adds water to the rain. Connect it when the land is cold.
 port temperature: The mean temperature of the year from Climate. Warm air takes more water from a lake.
-port flood_mask: The area of the lake. It works only when Flood is Smooth over mask.
 port masks: A mask set from an earlier node. The node adds its own masks to it.
 port height: The ground with the dam and the beds of drawn lakes. The water is not in this height.
 port water_surface: The level of the water, and the ground where it is dry.

@@ -75,8 +75,7 @@ plants, soil), and mixes the role colours in Oklab. Details: `crates/packs/terra
 <!-- guide-tips -->
 Tips:
 
-- Connect the final height to Value.
-- Connect Flow of Hydraulic Erosion to Flow to color the stream beds.
+- Connect the final height to Value, and Flow of Hydraulic Erosion to Flow to color the stream beds.
 - Set Mode to Natural mode to color rock, grass, snow and sediment.
 - Connect Salt water and Fresh water of Water Bodies to give the sea and the lakes their own colors.
 - Connect Color to Water Tint, then to an Output.
