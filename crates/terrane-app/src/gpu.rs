@@ -106,7 +106,6 @@ pub struct ComputeRequest {
     /// The GPU memory limit in MiB, not clamped: `--gpu-mem`, else Settings; `None`: automatic.
     pub budget_mib: Option<u64>,
     /// The RAM budget of the app's cache and nodes, for GPU memory that is RAM.
-    #[allow(dead_code)] // [`open_compute`] does not use it yet
     pub ram_budget: Option<Budget>,
 }
 
@@ -233,6 +232,10 @@ pub fn open_compute(req: &ComputeRequest) -> ComputeOpen {
         match WgpuExecutor::open(opts) {
             Ok(exec) => {
                 let exec = Arc::new(exec);
+                // Before the first job, so that every buffer is counted.
+                if let Some(ram) = &req.ram_budget {
+                    exec.set_ram_budget(ram.clone());
+                }
                 let nodes = node_registry();
                 let kernels = Arc::new(kernel_registry(&nodes, &mut notes));
                 let gate = SoftwareGate::new(exec.clone(), allow);
@@ -1518,6 +1521,28 @@ pub(crate) mod tests {
         assert_eq!(limit(), 256, "while a build runs");
         app.bridge.set_build_running(false);
         assert_eq!(limit(), 1024);
+    }
+
+    #[test]
+    fn gpu_memory_that_is_ram_counts_in_the_budget_of_the_app() {
+        let app = terrane_app_core::state::AppState::default();
+        let ram = app.bridge.budget();
+        let Some((h, _)) = opened(ComputeRequest {
+            ram_budget: Some(ram.clone()),
+            ..Default::default()
+        }) else {
+            return;
+        };
+        if h.executor.caps().kind != terrane_core::gpu::types::AdapterKind::Software {
+            return;
+        }
+        let before = ram.used();
+        h.executor
+            .run(0, &mut |gx| gx.alloc(1 << 20, 1, 1).map(|_| ()))
+            .expect("a job");
+        let pool = h.executor.status().pool_bytes;
+        assert!(pool >= 4 << 20);
+        assert_eq!(ram.used() - before, pool);
     }
 
     #[test]

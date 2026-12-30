@@ -425,6 +425,13 @@ impl GpuPool {
         self.lock().ram_budget().cloned()
     }
 
+    /// The pool is RAM, and the RAM budget is over its limit (or over what the free memory of the
+    /// computer permits).
+    pub fn over_ram_budget(&self) -> bool {
+        let g = self.lock();
+        g.host_memory() && g.ram_budget().is_some_and(|b| b.used() > b.limit())
+    }
+
     /// Charge `bytes` of staging memory (host memory on every adapter) to the RAM budget until
     /// the guard drops; `None` when no RAM budget is set. Charged even over the limit: the
     /// transfer is already part of a running job.

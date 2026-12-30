@@ -668,6 +668,30 @@ fn ram_charging_is_visible_in_the_budget() {
     assert_eq!(ram.used(), 0, "evicted buffers give their RAM back");
 }
 
+#[test]
+fn a_job_over_the_ram_limit_keeps_no_idle_buffers() {
+    let _serial = serial();
+    let e = open();
+    let ram = Budget::new(1 << 30);
+    e.set_ram_budget(ram.clone());
+    let job = || {
+        e.run(0, &mut |gx: &mut dyn GpuCtx| {
+            gx.alloc(4 << 20, 1, 1).map(|_| ()) // 16 MiB
+        })
+        .unwrap();
+        (e.pool().stats().idle_bytes, ram.used())
+    };
+    assert_eq!(
+        job(),
+        (16 * MIB, 16 * MIB),
+        "enough memory: the buffer stays"
+    );
+    ram.set_cap(8 * MIB); // the computer has little free memory
+    assert_eq!(job(), (0, 0), "too little memory: it goes back");
+    ram.set_cap(u64::MAX);
+    assert_eq!(job(), (16 * MIB, 16 * MIB));
+}
+
 // ---------------------------------------------------------------------------------------------
 // heap query
 // ---------------------------------------------------------------------------------------------

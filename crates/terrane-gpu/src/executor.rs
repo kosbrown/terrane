@@ -357,7 +357,8 @@ impl WgpuExecutor {
     }
 
     /// The RAM budget that staging memory (every adapter) and the pool (integrated and software
-    /// adapters) are charged to (GP1b). Without one nothing is charged.
+    /// adapters) are charged to (GP1b). Without one nothing is charged. A job that ends while
+    /// this budget is over its limit leaves no idle buffers in a pool that is RAM.
     pub fn set_ram_budget(&self, ram: Budget) {
         self.pool.set_ram_budget(Some(ram));
     }
@@ -515,7 +516,7 @@ impl WgpuExecutor {
             r = Err(GpuError::DeviceLost);
         }
         // GP1b: out of memory empties the pool (best effort; allocations already retried once).
-        if r == Err(GpuError::OutOfMemory) {
+        if r == Err(GpuError::OutOfMemory) || self.pool.over_ram_budget() {
             self.pool.empty_idle();
         }
         if r.is_err() {

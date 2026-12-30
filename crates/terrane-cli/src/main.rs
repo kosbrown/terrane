@@ -249,17 +249,18 @@ impl Setup {
             plan.threads, plan.cores, plan.source
         )];
         let pool = Arc::new(EvalPool::for_plan(&plan).map_err(threads_error)?);
+        let (io, exec) = runtime(reg, &pool)?;
         let mut selftest = None;
         let mut bench_report = false;
         let compute = if policy == ComputePolicy::CpuOnly {
             notes.push("compute: CPU only".into());
             None
         } else {
-            let opened = gpu_setup(flags, policy, reg, &pool, &mut notes, &mut selftest)?;
+            let ram = exec.engine().budget();
+            let opened = gpu_setup(flags, policy, reg, &pool, ram, &mut notes, &mut selftest)?;
             bench_report = opened.as_ref().is_some_and(|(_, b)| *b);
             opened.map(|(s, _)| s)
         };
-        let (io, exec) = runtime(reg, &pool)?;
         Ok(Self {
             threads: pool.threads(),
             pool,
@@ -309,6 +310,7 @@ fn gpu_setup(
     policy: ComputePolicy,
     reg: &Registry,
     pool: &Arc<EvalPool>,
+    ram: &Budget,
     notes: &mut Vec<String>,
     selftest: &mut Option<SelftestStore>,
 ) -> Result<Option<(GpuSetup, bool)>, CliError> {
@@ -344,6 +346,8 @@ fn gpu_setup(
                 notes.push(format!("compute: kernel not attached: {p}"));
             }
             let exec = Arc::new(exec);
+            // before the first job: GPU memory that is RAM counts in the engine's budget
+            exec.set_ram_budget(ram.clone());
             // GP2: the stored calibration of this adapter and driver (TERRANE_GPU_STORE or the
             // cache folder) gives the measured cost model, else the static rule.
             let installed = terrane_gpu::calibrate::install(
@@ -379,6 +383,7 @@ fn gpu_setup(
     policy: ComputePolicy,
     _reg: &Registry,
     _pool: &Arc<EvalPool>,
+    _ram: &Budget,
     notes: &mut Vec<String>,
     _selftest: &mut Option<SelftestStore>,
 ) -> Result<Option<(GpuSetup, bool)>, CliError> {
@@ -740,6 +745,35 @@ mod tests {
         };
         let s = Setup::from_flags(&flags, &reg).unwrap();
         assert_eq!(s.threads, s.cores);
+    }
+
+    /// B4: on a software or integrated adapter the GPU memory is RAM and counts in the budget of
+    /// the engine.
+    #[cfg(feature = "gpu")]
+    #[test]
+    fn gpu_memory_that_is_ram_counts_in_the_budget_of_the_engine() {
+        let flags = EvalFlags {
+            threads: Some(ThreadSetting::Count(1)),
+            compute: Some(ComputePolicy::GpuPreferred),
+            gpu_allow_software: true,
+            ..EvalFlags::default()
+        };
+        let s = Setup::from_flags(&flags, &registry()).unwrap();
+        let Some(gpu) = &s.compute else {
+            eprintln!("no Vulkan compute device: skipped");
+            return;
+        };
+        if gpu.executor.caps().kind != terrane_core::gpu::types::AdapterKind::Software {
+            return;
+        }
+        let ram = s.exec.engine().budget();
+        let before = ram.used();
+        gpu.executor
+            .run(0, &mut |gx| gx.alloc(1 << 20, 1, 1).map(|_| ()))
+            .unwrap();
+        let pool = gpu.executor.status().pool_bytes;
+        assert!(pool >= 4 << 20);
+        assert_eq!(ram.used() - before, pool);
     }
 
     #[test]
