@@ -38,6 +38,9 @@
 //!
 //! - A **control** ([`is_control`]): an optional input that changes the shape a node makes, such
 //!   as Hardness, Rain and Area. A wire there would change the terrain without a request.
+//!   A control in the list `only` of the chains table is not in this rule: it takes a wire from
+//!   an entry of the table, such as the Crater of Volcano for the Vents of Lava Flow, and the
+//!   Lava of Lava Flow for the Lava of Water Bodies.
 //! - The framework mask input, inputs of kind Masks, and inputs that take many wires.
 //!   A selected node may connect to one of the last two: a bundle goes to Mask Split.
 //! - An input with two equal sources: the same match, as many wires away, and neither of them
@@ -56,7 +59,7 @@ use terrane_core::registry::Registry;
 use terrane_core::spec::framework::FX_MASK;
 use terrane_core::spec::{InputSpec, NodeSpec, OutputSpec};
 
-use crate::guide::chains::Chains;
+use crate::guide::chains::{ChainLink, Chains};
 use crate::import::OUTPUT_TYPE;
 use crate::state::AppState;
 use crate::state::prefs::MissingNodes;
@@ -121,6 +124,9 @@ fn same_label(a: &str, b: &str) -> bool {
     if first(a) != first(b) {
         return false;
     }
+    if a.eq_ignore_ascii_case(b) {
+        return !a.eq_ignore_ascii_case("mask");
+    }
     let plain = |s: &str| s.to_lowercase().replace("colour", "color");
     let a = plain(a);
     a == plain(b) && a != "mask"
@@ -135,12 +141,25 @@ pub fn rank(
     to: &NodeSpec,
     input: &InputSpec,
 ) -> Option<Match> {
+    let ends: Vec<&ChainLink> = chains.to(to.type_id, input.id).collect();
+    rank_in(&ends, from, out, to, input)
+}
+
+/// [`rank`] with the entries of the table that end at `input` of `to`. A search looks at every
+/// output of the graph for one input, so it reads the table only one time.
+fn rank_in(
+    ends: &[&ChainLink],
+    from: &NodeSpec,
+    out: &OutputSpec,
+    to: &NodeSpec,
+    input: &InputSpec,
+) -> Option<Match> {
     if !fits(out.kind, input.kind) {
         return None;
     }
-    let in_table = chains
-        .from(from.type_id, out.id)
-        .any(|c| c.to.type_id == to.type_id && c.to.port == input.id);
+    let in_table = ends
+        .iter()
+        .any(|c| c.from.type_id == from.type_id && c.from.port == out.id);
     Some(if in_table {
         Match::Chain
     } else if same_label(out.label, input.label) {
@@ -307,18 +326,15 @@ impl Links {
 
     /// How far each node is from `node`; `start` as in [`Wiring::sources_for`].
     fn reach(&self, node: NodeId, start: &[NodeId]) -> Reach {
-        let of = |m: &BTreeMap<NodeId, Vec<NodeId>>, n| m.get(&n).cloned().unwrap_or_default();
+        let before = |n| self.before.get(&n).into_iter().flatten().copied();
+        let after = |n| self.after.get(&n).into_iter().flatten().copied();
         let seeds = || {
             let near = start.iter().filter(|s| **s != node).map(|s| (*s, 1));
             std::iter::once((node, 0)).chain(near)
         };
         Reach {
-            up: distances(seeds(), |n| of(&self.before, n)),
-            any: distances(seeds(), |n| {
-                let mut v = of(&self.before, n);
-                v.extend(of(&self.after, n));
-                v
-            }),
+            up: distances(seeds(), before),
+            any: distances(seeds(), |n| before(n).chain(after(n))),
             down: self.all_after(node),
         }
     }
@@ -350,9 +366,9 @@ fn walk(
 }
 
 /// Breadth-first distances from `seeds` along `next`.
-fn distances(
+fn distances<I: Iterator<Item = NodeId>>(
     seeds: impl IntoIterator<Item = (NodeId, usize)>,
-    next: impl Fn(NodeId) -> Vec<NodeId>,
+    next: impl Fn(NodeId) -> I,
 ) -> BTreeMap<NodeId, usize> {
     let mut seen: BTreeMap<NodeId, usize> = BTreeMap::new();
     let mut queue: VecDeque<(NodeId, usize)> = seeds.into_iter().collect();
@@ -361,7 +377,7 @@ fn distances(
             continue;
         }
         seen.insert(n, d);
-        queue.extend(next(n).into_iter().map(|m| (m, d + 1)));
+        queue.extend(next(n).map(|m| (m, d + 1)));
     }
     seen
 }
@@ -421,13 +437,14 @@ impl<'a> Wiring<'a> {
             .collect();
         // (source, not the main output): the main output of a node goes before its other ones
         let mut found: Vec<(Source, bool)> = Vec::new();
+        let ends: Vec<&ChainLink> = self.chains.to(spec.type_id, input.id).collect();
         for (&id, node) in &self.graph.nodes {
             let Some(from) = self.spec(id).filter(|_| !reach.down.contains(&id)) else {
                 continue;
             };
             let main = main_output(from).map(|o| o.id);
             for out in from.outputs {
-                let rank = rank(self.chains, from, out, spec, input);
+                let rank = rank_in(&ends, from, out, spec, input);
                 let Some(rank) = rank.filter(|r| *r <= worst) else {
                     continue;
                 };
@@ -576,7 +593,9 @@ impl<'a> Wiring<'a> {
         let mut g = self.graph.clone();
         let mut wires = Vec::new();
         for input in open_inputs(spec) {
-            if input.variadic || input.kind == PortKind::Masks || is_control(spec, input) {
+            // the table names the one kind of source of an `only` input, so the user means it
+            let control = is_control(spec, input) && !self.chains.is_only(spec.type_id, input.id);
+            if input.variadic || input.kind == PortKind::Masks || control {
                 continue;
             }
             if skip.contains(&input.id) {

@@ -326,7 +326,7 @@ impl TourPlace {
     }
 }
 
-/// "18 of 104 nodes seen".
+/// "18 of 107 nodes seen".
 pub fn seen_text(seen: usize, of: usize) -> String {
     format!("{seen} of {of} nodes seen")
 }

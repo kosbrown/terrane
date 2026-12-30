@@ -127,6 +127,43 @@ fn a_style_on_hills_adds_water_on_a_branch_and_keeps_the_height_output() {
     }
 }
 
+/// The Water Bodies of a style keeps off the lava of the nearest Lava Flow that is not muted.
+#[test]
+fn the_water_of_a_style_keeps_off_the_lava() {
+    let mut p = generated(GenKind::Hills);
+    let out = height_end(&p.graph).expect("height end");
+    let writes_height =
+        |e: &Edge| e.from == out && is_output_writing(&p.graph, e.to.node, "height");
+    let last = p.graph.edges.iter().find(|e| writes_height(e)).cloned();
+    let last = last.expect("height wire");
+    p.graph.disconnect(&last);
+    let near = p.graph.add_node(NodeDoc::new("landform.lava_flow"));
+    let far = p.graph.add_node(NodeDoc::new("landform.lava_flow"));
+    let height = |n: NodeId| PortRef::new(n, "height");
+    for (from, to) in [
+        (out, height(far)),
+        (height(far), height(near)),
+        (height(near), last.to),
+    ] {
+        p.graph.connect(Edge { from, to, slot: 0 }).expect("wire");
+    }
+    let lava = |p: &Project, kind| {
+        let (after, _) = styled(p, kind);
+        let water = after.graph.nodes.iter();
+        let mut water = water.filter(|(_, n)| n.type_id == WATER_BODIES_TYPE);
+        let id = *water.next().expect("water").0;
+        source(&after.graph, id, "lava")
+    };
+    for kind in MapStyleKind::ALL {
+        assert_eq!(lava(&p, kind), Some(PortRef::new(near, "lava")), "{kind:?}");
+    }
+    p.graph.nodes.get_mut(&near).expect("near").bypass = true;
+    let natural = MapStyleKind::Natural;
+    assert_eq!(lava(&p, natural), Some(PortRef::new(far, "lava")));
+    p.graph.nodes.get_mut(&far).expect("far").bypass = true;
+    assert_eq!(lava(&p, natural), None);
+}
+
 #[test]
 fn the_colour_nodes_of_the_user_are_kept_in_a_frame() {
     let before = generated(GenKind::Hills);

@@ -19,6 +19,16 @@ All notable changes to Terrane are in this file. The format follows
 - **Palette Map has the range Land heights.** It gives green plains and white peaks on most maps.
 - **The list of palettes shows the colors.** Each palette has a small strip with its colors before its
   name.
+- **Volcano**, a new node for a volcano with a real crater: a steep cone, a flat shield, a cinder
+  cone or a caldera, with the slopes of real volcanoes. It can have gullies that join on the way
+  down, small cones on its sides and a gap in the rim. Its Crater output is a mask of the crater.
+- **Lava Flow**, a new node: lava runs out of the crater and down the slopes. The flows split and
+  join, get raised edges and stop when they are cold. Lava can also fill the crater. Connect Crater
+  of Volcano to Vents; a new Lava Flow after a Volcano does this by itself.
+- **Water Bodies** has a new input, **Lava**: no lake or stream lies on the lava, and a crater with a
+  lava lake stays dry. A new Water Bodies after a Lava Flow connects it by itself.
+- **Lava Tint**, a new node that colors the lava: bright near the crater, then a dark crust with
+  glowing cracks. A new Lava Tint finds Lava and Heat of Lava Flow by itself.
 
 ### Changed
 

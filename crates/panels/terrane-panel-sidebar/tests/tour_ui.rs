@@ -1,5 +1,5 @@
 //! The tour of all nodes in the real core with the real packs: it starts from the Tutorials
-//! window with the keyboard, each of the 104 steps shows its node, Skip chapter goes through the
+//! window with the keyboard, each of the 107 steps shows its node, Skip chapter goes through the
 //! 13 chapters, a step is found with the search, the place is kept, a try button is one undo
 //! step, and the card stays inside a small window. The pictures of the tour are looked at with
 //! the UI script `tests/ui/tour_of_all_nodes.jsonl`.
@@ -202,7 +202,7 @@ fn skip_chapter_goes_through_the_chapters() {
 #[test]
 fn a_node_is_found_and_the_tour_goes_on_after_a_close_and_a_restart() {
     let mut rig = Rig::new();
-    rig.run("{\"action\": \"help.tutorials\"}\n{\"wait\": {\"until\": {\"state\": \"/panels/tutorial/window\", \"eq\": true}}, \"timeout\": 5}\n{\"wait\": {\"frames\": 3}}\n{\"assert\": {\"label\": \"0 of 104 nodes seen\"}}");
+    rig.run("{\"action\": \"help.tutorials\"}\n{\"wait\": {\"until\": {\"state\": \"/panels/tutorial/window\", \"eq\": true}}, \"timeout\": 5}\n{\"wait\": {\"frames\": 3}}\n{\"assert\": {\"label\": \"0 of 107 nodes seen\"}}");
     rig.tab_to("Tab", "Find a node", HitRole::Search);
     rig.run("{\"type\": \"coastline\"}\n{\"wait\": {\"frames\": 4}}");
     rig.tab_to("Tab", "Coastline Shaper", HitRole::Row);

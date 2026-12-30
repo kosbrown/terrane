@@ -1,8 +1,8 @@
 # Pack color (N17)
 
-Nodes that turn maps into colour: a value-to-colour ramp with a natural terrain mode, a lookup
-from two maps, a layer stack with blend modes, colours taken from a photo, and water tint. All
-nodes run on the CPU; the CPU result is the reference. Colours are linear RGB with straight
+Nodes that turn maps into color: a value-to-color ramp with a natural terrain mode, a lookup
+from two maps, a layer stack with blend modes, colors taken from a photo, water tint and lava
+tint. All nodes run on the CPU; the CPU result is the reference. Colors are linear RGB with straight
 alpha.
 
 **Auto ranges.** Palette Map, Lookup Map and Photo Gradient can find their value range on their
@@ -27,6 +27,7 @@ per pixel per core for point-by-point nodes.
 | Color Layers | `color.color_layers` | Pointwise, maskable | 23 ns/px with 2 layers, 208 ns/px with 16 | about 12 ns/px per layer |
 | Photo Gradient | `color.photo_gradient` | Pointwise | 17 ns/px plus the colour extraction per tile | actions Make palette, Make lookup |
 | Water Tint | `color.water_tint` | Pointwise, maskable | 26 ns/px (80 % water) | |
+| Lava Tint | `color.lava_tint` | Pointwise, maskable | about 550 ns/px on lava, 22 ns/px with Cracks 0 | slower than the guideline; pixels without lava are nearly free |
 
 Color Layers is slower than the guideline with many layers: each layer costs about 12 ns per
 pixel. Photo Gradient takes its colours again for every tile (at most 16,384 pixels, 24
@@ -310,10 +311,74 @@ port fx.mask: Colors only the water in the white areas of the mask. The other wa
 port color: The color map with the water on it.
 when: Use it as the last color node, so that the water is on top of all ground colors.
 not: Do not use it when there is no water depth. Do not add it before Map Sheet, because the map draws its own water.
+similar color.lava_tint: Does the same for lava, by its heat.
 similar color.color_layers: Puts any color on a mask, but does not know the depth.
 similar water.water_bodies: Makes the water and its depth. It gives no color.
 look: The sea is dark blue. Shallow water is lighter than deep water.
 try sea: tropical
 try turbidity: 0.5
 try shore: 20
+<!-- /guide-page -->
+
+## Lava Tint
+
+<!-- example: color.lava_tint -->
+![Lava Tint example](examples/color.lava_tint.png)
+
+*Example (`assets/examples/color.lava_tint.terrane`): Lava glows near the crater and has a dark crust farther down.*
+<!-- /example -->
+
+Colors lava over a color map in one pass. Hot lava glows from dark red to orange and yellow. Cooler
+lava has a dark crust with glowing cracks.
+
+- Inputs: **Color** (the map to color), **Lava** (a mask), **Heat** (a mask, optional; without a
+  wire all lava has a heat of 0.5). Lava Flow gives Lava and Heat.
+- **Glow**: how much of the lava is hot. 0.5 uses the Heat map as it is, 0 is cold rock, 1 is all
+  molten.
+- **Colors**: **Hot Color** (the hottest lava; cooler lava turns orange, then dark red) and **Cool
+  Color** (the crust; the start value is dark basalt).
+- **Crust**: **Cracks** (0 gives a smooth glow without a crust) and **Crust Scale** (the size of
+  the plates between the cracks, in metres; only with Cracks above 0).
+
+How it is computed: Glow moves the heat, `t = clamp(heat + 2 glow - 1)`. The glow follows a ramp
+like that of a hot body: green and blue fall faster than red when `t` gets lower. The crust is made
+of plates (the cells of a Voronoi pattern, bent by a little noise). The cracks between the plates
+get wider and brighter with `t`, and near `t = 1` the surface is open melt. The pattern belongs to
+the world, so tiles equal the whole. When a plate is only two to four pixels large, the pattern
+fades to its mean color. Pixels without lava keep their color exactly.
+
+**Lava Tint is slower than the 100 ns per pixel guideline of plan 2.3 rule 11.** The two plate
+patterns and two noises need about 550 ns for each pixel with lava. Pixels without lava do not
+compute them, and lava usually covers only a small part of the world.
+
+<!-- guide-tips -->
+Tips:
+
+- Connect Color of Palette Map or Water Tint to Color.
+- Connect Lava and Heat of Lava Flow to Lava and Heat.
+- Use Glow to choose between fresh and cold lava.
+- Use a larger Crust Scale when you see no cracks.
+<!-- /guide-tips -->
+
+<!-- guide-page -->
+how: The node looks at the heat of the lava. Hot lava gets the glow color. Cold lava gets a dark crust. Between the two, the crust breaks into plates and the cracks glow. Ground without lava does not change.
+effect glow: A higher value makes more of the lava hot. With 0 all lava is dark rock. With 1 all lava is bright and has no crust.
+effect hot_color: The color of the hottest lava. Cooler lava gets a darker and redder color from it.
+effect cool_color: The color of the crust and of old lava. The normal color is almost black.
+effect cracks: A higher value makes a darker crust with clearer cracks. With 0 the lava has a smooth glow.
+effect crust_scale: Only when Cracks is above 0. A higher value makes larger plates with wider cracks. Plates smaller than about three pixels do not show.
+port color: The color map of the ground and the water.
+port lava: Where the lava is. Connect Lava of Lava Flow.
+port heat: How hot the lava is at each point. Connect Heat of Lava Flow. Without a wire all lava is half hot.
+port fx.mask: Colors only the lava in the white areas of the mask. The other lava keeps the ground color.
+port color: The color map with the lava on it.
+when: Use it as the last color node, after Water Tint, so that the lava is on top of all other colors.
+not: Do not use it when there is no lava mask. Do not use it for snow, sand or plants. Color Layers does that.
+similar color.color_layers: Puts one even color on a mask, but does not know the heat.
+similar color.water_tint: Does the same for water, by its depth.
+similar landform.lava_flow: Makes the lava and its heat. It gives no color.
+look: The lava is bright near the crater. Farther down it is dark, with thin glowing cracks.
+try glow: 0.8
+try cracks: 0
+try crust_scale: 400
 <!-- /guide-page -->

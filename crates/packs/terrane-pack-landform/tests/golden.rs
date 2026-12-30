@@ -1,4 +1,5 @@
-//! N02 goldens: every Landform kind (default parameters of that kind) and the Plane on the whole
+//! N02 goldens: every Landform kind (default parameters of that kind), the Plane and every shape
+//! of the Volcano on the whole
 //! default world at 128 x 128 px, as a field golden (tolerance 1e-5 of the range) and a
 //! hillshade PNG golden (exact bytes) in `tests/golden/`.
 //!
@@ -21,6 +22,7 @@ use terrane_core::world::WorldInfo;
 use terrane_pack_landform::landform::{Landform, SPEC};
 use terrane_pack_landform::plane::{self, Plane};
 use terrane_pack_landform::shape::Kind;
+use terrane_pack_landform::volcano::{self, Volcano};
 use terrane_testkit::golden::Golden;
 use terrane_testkit::images::{ShadeOpts, encode_png, hillshade};
 
@@ -65,6 +67,18 @@ fn plane_matches_its_golden_and_hillshade() {
         .with("tilt", ParamValue::Float(5.0))
         .with("direction", ParamValue::Angle(60.0));
     check("plane_tilted", &eval(&Plane, &p));
+}
+
+#[test]
+fn every_volcano_shape_matches_its_golden_and_hillshade() {
+    for s in volcano::Shape::ALL {
+        let p = Params::defaults(volcano::SPEC.params)
+            .with("shape", ParamValue::Enum(s.id().into()))
+            .with("breach", ParamValue::Float(0.6));
+        let f = eval(&Volcano, &p);
+        assert!(f.all_finite(), "{s:?}");
+        check(&format!("volcano_{}", s.id()), &f);
+    }
 }
 
 /// Tile size (pixels) and pixel size (metres) of the contact sheet.
