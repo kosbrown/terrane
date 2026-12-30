@@ -92,7 +92,7 @@ pub struct Caps {
     pub msaa: u32,
     /// Most triangles per frame.
     pub triangle_budget: u64,
-    /// Page size in texels (without gutters).
+    /// Largest page size in texels (without gutters), see [`TerrainLayout::fitted`].
     pub page_px: u32,
     /// Frame-rate cap of the viewport, if any.
     pub fps_cap: Option<u32>,
@@ -1086,9 +1086,15 @@ impl ViewRenderer {
     /// Sets where the terrain is (level-0 pixel grid). Allocates the page textures (all pages
     /// missing). The same layout again keeps the pages.
     pub fn set_terrain_layout(&mut self, region: Region) -> Result<TerrainLayout, ViewError> {
-        let layout = TerrainLayout::new(region, self.caps.page_px, self.caps.max_texture_px)?;
+        let layout = TerrainLayout::fitted(region, self.caps.page_px, self.caps.max_texture_px)?;
+        self.set_pages(layout)?;
+        Ok(layout)
+    }
+
+    /// [`ViewRenderer::set_terrain_layout`] with pages of another size (tests compare them).
+    pub fn set_pages(&mut self, layout: TerrainLayout) -> Result<(), ViewError> {
         if self.layout == Some(layout) {
-            return Ok(layout);
+            return Ok(());
         }
         let lim = self.device.limits();
         let n = layout.page_count();
@@ -1113,7 +1119,7 @@ impl ViewRenderer {
         self.layout = Some(layout);
         self.terrain_bg = None;
         self.generation += 1;
-        Ok(layout)
+        Ok(())
     }
 
     /// Removes the terrain (nothing but the sky is drawn).
@@ -1210,7 +1216,7 @@ impl ViewRenderer {
     /// large fields should build [`TerrainLevels`] in a job).
     pub fn set_terrain_field(&mut self, height: &Field) -> Result<TerrainLayout, ViewError> {
         let layout =
-            TerrainLayout::new(height.region, self.caps.page_px, self.caps.max_texture_px)?;
+            TerrainLayout::fitted(height.region, self.caps.page_px, self.caps.max_texture_px)?;
         let levels = TerrainLevels::build(&layout, height)?;
         self.set_terrain_levels(&levels)?;
         Ok(layout)

@@ -89,11 +89,9 @@ use terrane_view::water::{WATER_CAP, WaterInput, WaterMap};
 /// Format of the offscreen image (sRGB is encoded in the shader: egui-wgpu samples native
 /// textures as gamma data, see A0's `Scene`).
 pub const TARGET_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
-/// Height pages uploaded per frame (the rest wait for the next frames).
-pub const UPLOADS_PER_FRAME: usize = 4;
-/// Height texels uploaded per frame at most (after the first page of the frame): one 2048-px
-/// page with gutters, or four 1024-px ones. Four 2048-px pages took about 250 ms on the UI
-/// thread on lavapipe.
+/// Texels uploaded per frame at most (after the first page of the frame): one page of 2048 px with
+/// gutters, or 15 of 512 px. Four pages of 2048 px took about 250 ms on the UI thread on lavapipe.
+/// The rest wait for the next frames.
 pub const UPLOAD_TEXELS_PER_FRAME: usize = 2052 * 2052;
 /// Largest radius of the AO scan in metres.
 pub const AO_RADIUS_M: f64 = 2_000.0;
@@ -790,7 +788,7 @@ pub fn prepare_scene_draped(
         ),
         Shown::Nothing(m) => return Err(m.clone()),
     };
-    let layout = TerrainLayout::new(height.region, caps.page_px, caps.max_texture_px)
+    let layout = TerrainLayout::fitted(height.region, caps.page_px, caps.max_texture_px)
         .map_err(|e| e.to_string())?;
     let levels = TerrainLevels::build(&layout, &height).map_err(|e| e.to_string())?;
     let finest = levels.level(layout.min_level).ok_or("no GPU level")?;
@@ -1724,7 +1722,7 @@ impl RenderBridge {
             if fresh {
                 let region = region_of(t.res);
                 let Ok(layout) =
-                    TerrainLayout::new(region, self.caps.page_px, self.caps.max_texture_px)
+                    TerrainLayout::fitted(region, self.caps.page_px, self.caps.max_texture_px)
                 else {
                     continue;
                 };
@@ -2238,12 +2236,11 @@ impl RenderBridge {
         });
     }
 
-    /// Uploads queued height pages: at most [`UPLOADS_PER_FRAME`] pages and, after the first,
-    /// [`UPLOAD_TEXELS_PER_FRAME`] texels per frame, so a large rung arrives over a few frames
+    /// Uploads queued pages, after the first one at most [`UPLOAD_TEXELS_PER_FRAME`] texels, so a large rung arrives over a few frames
     /// instead of stalling one.
     fn upload_some(&mut self) {
         let mut texels_sent = 0usize;
-        for _ in 0..UPLOADS_PER_FRAME {
+        loop {
             if texels_sent > 0
                 && texels_sent + self.uploads.front().map_or(0, |p| p.1.len())
                     > UPLOAD_TEXELS_PER_FRAME
@@ -2269,7 +2266,7 @@ impl RenderBridge {
             }
         }
         // Colour pages share the frame's budget (an RGBA8 texel counts as one).
-        for _ in 0..UPLOADS_PER_FRAME {
+        loop {
             if texels_sent > 0
                 && texels_sent + self.color_uploads.front().map_or(0, |p| p.1.len() / 4)
                     > UPLOAD_TEXELS_PER_FRAME
@@ -4272,14 +4269,15 @@ mod tests {
 
     #[test]
     fn gpu_uploads_of_an_edit_are_counted() {
-        let page = 2052u64 * 2052 * 4;
-        for (cap, pages) in [(512, 1 + 2), (1024, 1 + 2 + 3)] {
+        let page = |px: u64| (px + 4) * (px + 4) * 4;
+        let to_512 = page(256) + 2 * page(512);
+        for (cap, bytes) in [(512, to_512), (1024, to_512 + 6 * page(512))] {
             let Some(mut b) = bridge_with(Some(Caps::hardware())) else {
                 return;
             };
             let cost = edit_cost(&mut b, cap);
-            assert_eq!(cost.height_bytes, pages * page, "{cap}");
-            assert_eq!(cost.color_bytes, pages * page, "{cap}");
+            assert_eq!(cost.height_bytes, bytes, "{cap}");
+            assert_eq!(cost.color_bytes, bytes, "{cap}");
             // the textures of the steps before are gone
             let live = b.upload_stats().live_bytes;
             let small = 1 << 20; // the page table and other small textures
@@ -4314,12 +4312,11 @@ mod tests {
     fn gpu_large_pages_upload_over_several_frames() {
         // UI-thread work per frame stays bounded: pages arrive cut (from the job) and at most
         // UPLOAD_TEXELS_PER_FRAME texels go up per frame after the first page.
-        let caps = Caps::software(None).with_page_px(1024);
-        let Some(mut b) = bridge_with(Some(caps)) else {
+        let Some(mut b) = bridge_with(Some(Caps::software(None))) else {
             return;
         };
         b.show_rung(1, 2048, &Data::Field(Arc::new(terrain(2048))));
-        let page = 1028usize * 1028;
+        let page = 516usize * 516;
         let mut steps = Vec::new();
         let mut last = 0;
         for _ in 0..1000 {
@@ -4356,7 +4353,11 @@ mod tests {
             let more = b.pump();
             if queued > 0 {
                 frames += 1;
-                assert!(queued - b.color_uploads.len() <= UPLOADS_PER_FRAME);
+                let sent = queued - b.color_uploads.len();
+                assert!(
+                    sent == 1 || sent * page <= UPLOAD_TEXELS_PER_FRAME,
+                    "{sent}"
+                );
             }
             if !more {
                 break;

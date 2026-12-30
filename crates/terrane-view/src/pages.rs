@@ -38,6 +38,14 @@ use thiserror::Error;
 pub const GUTTER: u32 = 2;
 /// Default page size in texels (without gutters), plan 2.7.
 pub const DEFAULT_PAGE_PX: u32 = 2048;
+/// The smallest page of a [`TerrainLayout::fitted`] layout.
+pub const SMALLEST_PAGE_PX: u32 = 256;
+/// The page that [`TerrainLayout::fitted`] starts with for a large terrain. Small pages waste few
+/// texels beside and in the coarse levels, and each is a short write.
+pub const FITTED_PAGE_PX: u32 = 512;
+/// Most pages of a fitted layout, if larger pages can prevent more: each device has this many
+/// array layers.
+pub const MOST_PAGES: u32 = 256;
 /// The coarsest page level is the first one at most this many pixels on its long side.
 pub const COARSEST_PX: u32 = 256;
 /// Level pixels per side of one node-range block (= cells per CDLOD node side).
@@ -126,6 +134,25 @@ impl TerrainLayout {
                 "terrain {} x {} needs more than {MAX_LEVELS} page levels",
                 region.w, region.h
             )));
+        }
+        Ok(l)
+    }
+
+    /// [`TerrainLayout::new`] with the page size that suits the terrain: the next power of two of
+    /// the finest level's long side, from [`SMALLEST_PAGE_PX`] to [`FITTED_PAGE_PX`], and larger
+    /// only while there are more than [`MOST_PAGES`] pages. Never above `max_page_px`. A page is
+    /// always sent whole, so a page of 2048 for a picture of 256 is almost all waste.
+    pub fn fitted(
+        region: Region,
+        max_page_px: u32,
+        max_texture_px: u32,
+    ) -> Result<Self, PageError> {
+        let mut l = Self::new(region, max_page_px, max_texture_px)?;
+        let [w, h] = l.level_size(l.min_level);
+        let fit = w.max(h).next_power_of_two();
+        l.page_px = fit.clamp(SMALLEST_PAGE_PX, FITTED_PAGE_PX).min(max_page_px);
+        while l.page_count() > MOST_PAGES && l.page_px < max_page_px {
+            l.page_px *= 2;
         }
         Ok(l)
     }
@@ -673,6 +700,57 @@ mod tests {
         let mut layers: Vec<u32> = l.page_ids().iter().filter_map(|p| l.layer_of(*p)).collect();
         layers.sort_unstable();
         assert_eq!(layers, (0..l.page_count()).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn a_fitted_layout_has_small_pages_and_few_layers() {
+        let hardware = 16384;
+        // width, height, texture cap -> page, layers
+        let table = [
+            (16, 16, hardware, 256, 1),
+            (256, 256, hardware, 256, 1),
+            (257, 40, hardware, 512, 2),
+            (512, 512, hardware, 512, 2),
+            (1024, 1024, hardware, 512, 6),
+            (2048, 2048, hardware, 512, 22),
+            (4096, 4096, hardware, 512, 86),
+            (8192, 8192, hardware, 1024, 87),
+            (8192, 8192, 4096, 512, 86),
+            (16384, 16384, hardware, 2048, 88),
+            (2048, 128, hardware, 512, 8),
+            (4096, 2048, hardware, 512, 44),
+            (262_144, 16, hardware, 512, 64),
+            (262_144, 16, 4096, 512, 16),
+        ];
+        for (w, h, cap, page, layers) in table {
+            let region = Region::on_grid(2.0, 0, 0, w, h);
+            let l = TerrainLayout::fitted(region, DEFAULT_PAGE_PX, cap).expect("layout");
+            assert_eq!((l.page_px, l.page_count()), (page, layers), "{w} x {h}");
+            let bytes =
+                |l: &TerrainLayout| u64::from(l.texels()).pow(2) * u64::from(l.page_count());
+            let large = layout(w, h, DEFAULT_PAGE_PX, cap);
+            assert!(bytes(&l) <= bytes(&large), "{w} x {h}");
+            // only the pages differ
+            assert_eq!(l.levels(), large.levels());
+            assert_eq!(l.region(), large.region());
+        }
+    }
+
+    #[test]
+    fn a_fitted_layout_keeps_to_the_limits_for_every_size() {
+        for w in [
+            2, 3, 200, 700, 1500, 3000, 5000, 9000, 16384, 40_000, 262_144,
+        ] {
+            for h in [2, 17, 200, 1500, 5000, 16384] {
+                let region = Region::on_grid(1.0, 0, 0, w, h);
+                let l = TerrainLayout::fitted(region, DEFAULT_PAGE_PX, 16384).expect("layout");
+                assert!(l.page_count() <= MOST_PAGES, "{w} x {h}: {l:?}");
+                assert!(l.page_px.is_power_of_two() && l.page_px % BLOCK_PX == 0);
+                // small pages of the caller stay
+                let small = TerrainLayout::fitted(region, 64, 16384).expect("layout");
+                assert_eq!(small.page_px, 64);
+            }
+        }
     }
 
     #[test]
