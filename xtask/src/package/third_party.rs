@@ -67,7 +67,8 @@ pub struct BundledData {
 /// The data of the binaries (see `docs/nodes/climate.md` and `terrane-climate/src/era5_data.rs`).
 pub const DATA: &[BundledData] = &[BundledData {
     name: "ERA5 climate means, 1990 to 2019 (Climate, Weather State)",
-    licence: "Licence to use Copernicus Products",
+    licence: "CC-BY-4.0, https://creativecommons.org/licenses/by/4.0/ (before 2 July 2025: Licence \
+              to use Copernicus Products)",
     source: "https://cds.climate.copernicus.eu (from the WeatherBench 2 archive)",
     credit: "Contains modified Copernicus Climate Change Service information (ERA5, 1990 to 2019). \
              Neither the European Commission nor ECMWF is responsible for any use that may be \
