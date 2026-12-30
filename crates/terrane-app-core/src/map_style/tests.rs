@@ -7,12 +7,13 @@ use terrane_core::eval::request::EvalOpts;
 use terrane_core::graph::GraphSnapshot;
 
 use super::export::{ExportSettings, ImageFormat, colour_source, export_color_image};
+use super::water_look::{FINISHED_LOOK, NO_WATER, sources_for};
 use super::*;
 use crate::generate::{GenKind, GenSettings, starter};
 use crate::import::PALETTE_MAP_TYPE;
 use crate::state::document::Document;
 
-fn registry() -> Registry {
+pub(super) fn registry() -> Registry {
     let mut r = Registry::new();
     terrane_nodes::register_all(&mut r);
     r
@@ -256,11 +257,12 @@ fn every_style_exports_a_colour_image_of_the_asked_size() {
         };
         let settings = ExportSettings {
             size_px: 64,
-            format: ImageFormat::Png,
+            ..ExportSettings::default()
         };
         let snap = GraphSnapshot::new(after.graph.clone(), 1);
         let path = dir.path().join(kind.id());
-        let job = export_color_image(&engine, snap, source, opts, settings, &path).expect("job");
+        let job =
+            export_color_image(&engine, snap, source, None, opts, settings, &path).expect("job");
         let done = job
             .wait(Duration::from_secs(300))
             .expect("in time")
@@ -456,4 +458,129 @@ fn undo_and_redo_of_each_style_keep_the_height_chain() {
         .filter(|f| MapStyleKind::ALL.iter().any(|k| f.title == k.frame_title()))
         .count();
     assert_eq!(style_frames, 1);
+}
+
+/// Export the colour of `project` as EXR with `settings.waves` = `waves`; the decoded pixels
+/// and whether the image has waves.
+fn exported(
+    engine: &Arc<Engine>,
+    project: &Project,
+    waves: bool,
+    path: &std::path::Path,
+) -> (Vec<f32>, bool) {
+    let source = colour_source(&project.graph, None).expect("colour source");
+    let water = sources_for(
+        &project.graph,
+        &registry(),
+        &source,
+        applied(project).map(|r| r.kind),
+    )
+    .ok();
+    let opts = EvalOpts {
+        world: project.world.clone(),
+        ..EvalOpts::default()
+    };
+    let settings = ExportSettings {
+        size_px: WAVES_TEST_PX,
+        format: ImageFormat::Exr,
+        waves,
+    };
+    let snap = GraphSnapshot::new(project.graph.clone(), 1);
+    let done = export_color_image(engine, snap, source, water, opts, settings, path)
+        .expect("job")
+        .wait(Duration::from_secs(300))
+        .expect("in time")
+        .expect("exported");
+    assert_eq!(done.size_px, [WAVES_TEST_PX; 2]);
+    let bytes = std::fs::read(&done.path).expect("file");
+    let img = terrane_core::io::image_in::decode_exr(&bytes).expect("decode");
+    assert_eq!(img.channels, 4);
+    (img.data, done.waves)
+}
+
+const WAVES_TEST_PX: u32 = 128;
+
+#[test]
+fn waves_change_the_image_only_on_and_near_the_water() {
+    /// How far from water a pixel may change (the foam and the soft edge of rivers).
+    const NEAR_PX: usize = 3;
+    let engine = Arc::new(Engine::new(Arc::new(registry()), Budget::default()));
+    let dir = tempfile::tempdir().expect("tmp");
+    let (project, _) = styled(&generated(GenKind::Island), MapStyleKind::Natural);
+    let (flat, no) = exported(&engine, &project, false, &dir.path().join("flat"));
+    let (waves, yes) = exported(&engine, &project, true, &dir.path().join("waves"));
+    assert!(!no);
+    assert!(yes);
+
+    let height = height_end(&project.graph).expect("height end");
+    let bodies = water_node(&project.graph, &height).expect("island water");
+    let opts = EvalOpts {
+        world: project.world.clone(),
+        quality: terrane_core::ctx::Quality::Final,
+        context_res: super::export::context_res_for(WAVES_TEST_PX),
+        ..EvalOpts::default()
+    };
+    let kind = crate::generate::evaluate_field(
+        &engine,
+        &GraphSnapshot::new(project.graph.clone(), 1),
+        &PortRef::new(bodies, "water_type"),
+        WAVES_TEST_PX,
+        &opts,
+        &terrane_core::eval::request::CancelToken::new(),
+    )
+    .expect("water type");
+    let n = WAVES_TEST_PX as usize;
+    // the first row of a file is the north, the first row of a field is the south
+    let kind: Vec<f32> = kind.data().chunks(n).rev().flatten().copied().collect();
+    let near_water = |i: usize| {
+        let (x, y) = (i % n, i / n);
+        (y.saturating_sub(NEAR_PX)..=(y + NEAR_PX).min(n - 1)).any(|y| {
+            (x.saturating_sub(NEAR_PX)..=(x + NEAR_PX).min(n - 1)).any(|x| kind[y * n + x] >= 0.5)
+        })
+    };
+    let (mut wet, mut changed, mut dry) = (0, 0, 0);
+    for (i, (a, b)) in flat.chunks(4).zip(waves.chunks(4)).enumerate() {
+        assert_eq!(a[3], b[3], "pixel {i}: alpha is kept");
+        assert!(b.iter().all(|v| v.is_finite()), "pixel {i}: {b:?}");
+        if kind[i] >= 0.5 {
+            wet += 1;
+            changed += usize::from(a != b);
+        } else if !near_water(i) {
+            dry += 1;
+            assert_eq!(a, b, "dry pixel {i} changed");
+        }
+    }
+    assert!(wet > 100 && dry > 100, "{wet} wet, {dry} dry");
+    assert!(changed * 10 > wet * 9, "{changed} of {wet} changed");
+}
+
+#[test]
+fn a_project_without_water_bodies_exports_without_waves() {
+    let engine = Arc::new(Engine::new(Arc::new(registry()), Budget::default()));
+    let dir = tempfile::tempdir().expect("tmp");
+    let project = generated(GenKind::Hills);
+    assert_eq!(count_type(&project.graph, WATER_BODIES_TYPE), 0);
+    let source = colour_source(&project.graph, None).expect("colour source");
+    assert_eq!(
+        sources_for(&project.graph, &registry(), &source, None).err(),
+        Some(NO_WATER)
+    );
+    let (asked, waves) = exported(&engine, &project, true, &dir.path().join("asked"));
+    assert!(!waves);
+    let (flat, _) = exported(&engine, &project, false, &dir.path().join("flat"));
+    assert!(asked == flat, "the same image");
+}
+
+#[test]
+fn only_the_finished_looks_have_no_waves() {
+    let before = generated(GenKind::Hills);
+    for kind in MapStyleKind::ALL {
+        let (after, _) = styled(&before, kind);
+        let source = colour_source(&after.graph, None).expect("colour source");
+        let water = sources_for(&after.graph, &registry(), &source, Some(kind));
+        match kind {
+            MapStyleKind::Natural => assert!(water.is_ok()),
+            _ => assert_eq!(water.err(), Some(FINISHED_LOOK), "{kind:?}"),
+        }
+    }
 }

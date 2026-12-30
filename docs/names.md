@@ -711,3 +711,18 @@ The user approved these words with the plan of version 1.1.4. The texts are in
 | `terrane.log`, `terrane.1.log`, `crash.log`, `terrane-debug-report.txt` | File names | approved |
 
 Probe `/panels/debug`: `on`, `open`, `log_path_set`, `errors` (how many) and `slowest_node_type`.
+
+## Waves in the color image
+
+New names of the sheet "Export color image". They wait for the approval of the user. The texts are in
+`crates/panels/terrane-panel-sidebar/src/export_color.rs` and
+`crates/terrane-app-core/src/map_style/water_look.rs`.
+
+| Name | Where | Status |
+|---|---|---|
+| Show waves | Check box of the sheet "Export color image" | proposed |
+| "Paints the water with waves and foam. Turn it off for a game engine or Blender." | Line below the check box | proposed |
+| "Add Water Bodies first." | The same line when the project has no water: the check box is disabled | proposed |
+| "These colors already have a finished look." | The same line for Old map and Inverse grey: the check box is disabled | proposed |
+| `waves` | Argument of `file.export_color_image_to` (true or false), key of the probe `/panels/export_color` and of its `last` | proposed |
+| "Export the color image at once: `path`, optional `size`, `format` and `waves`." | Help text of `file.export_color_image_to` | proposed |

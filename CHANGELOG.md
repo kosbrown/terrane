@@ -4,6 +4,16 @@ All notable changes to Terrane are in this file. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The version numbers follow the rule in
 [docs/dev/versions.md](docs/dev/versions.md).
 
+## Unreleased
+
+### Added
+
+- **Waves and foam in the color image.** File > Export color image... has a new check box, Show
+  waves. It is on at first. The image then has waves on the sea and on large lakes, and foam along
+  the coast. The sea, the lakes and the rivers also get new blue colors. Turn it off to keep your
+  own water colors, or when you want a plain image for a game engine or Blender. Old map and
+  Inverse grey keep their own water. The project does not change.
+
 ## 1.1.5 - 2026-12-30
 
 ### Changed
