@@ -448,10 +448,14 @@ fn map_blocking(device: &wgpu::Device, slice: &wgpu::BufferSlice<'_>) -> Result<
     slice.map_async(wgpu::MapMode::Read, move |r| {
         let _ = tx.send(r);
     });
-    device
-        .poll(wgpu::PollType::wait_indefinitely())
-        .map_err(readback_err)?;
+    catch_loss(|| device.poll(wgpu::PollType::wait_indefinitely()))?.map_err(readback_err)?;
     rx.recv().map_err(readback_err)?.map_err(readback_err)
+}
+
+/// Runs `wait`. wgpu panics in a wait when the device is lost: that is an error here.
+fn catch_loss<T>(wait: impl FnOnce() -> T) -> Result<T, ViewError> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(wait))
+        .map_err(|_| ViewError::Readback("the device is lost".into()))
 }
 
 /// The `h` rows of `row` bytes from `data` (rows of `padded` bytes), as RGBA.
@@ -1988,6 +1992,13 @@ fn buffer_init(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_panic_in_the_wait_for_the_device_is_an_error() {
+        assert!(matches!(catch_loss(|| 7), Ok(7)));
+        let lost = catch_loss(|| panic!("Device lost"));
+        assert!(matches!(lost, Err::<(), _>(ViewError::Readback(_))));
+    }
 
     #[test]
     fn software_mode_on_cpu_adapters_and_by_env() {

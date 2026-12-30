@@ -66,7 +66,8 @@ use terrane_light::sun_pos::SunDir;
 use terrane_light::sun_sweep::{SunShadowParams, sun_shadow};
 use terrane_panel_viewport::ViewportPanel;
 use terrane_panel_viewport::backend::{
-    BackendStatus, FrameRequest, GlobeStatus, LightMapState, ViewportBackend, ViewportImage,
+    BackendStatus, FrameRequest, GlobeStatus, LightMapState, LostCheck, ViewportBackend,
+    ViewportImage,
 };
 use terrane_panel_viewport::camera_ctrl::{Bounds, CameraState};
 use terrane_panel_viewport::globe_ctrl::GlobeCameraState;
@@ -1135,6 +1136,10 @@ pub struct RenderBridge {
     drape: Option<Arc<Field>>,
     /// Colour pages uploaded since the renderer's colour pages were last cleared.
     color_pages: u32,
+    /// Asks whether the device is lost (`None`: a host that cannot say).
+    lost: Option<LostCheck>,
+    /// The device was lost, and what was sent to it until then. Nothing is drawn any more.
+    stopped: Option<UploadStats>,
 }
 
 impl RenderBridge {
@@ -1160,9 +1165,8 @@ impl RenderBridge {
 
     /// What was sent to the GPU for the 3D view, and how much is there now.
     pub fn upload_stats(&self) -> UploadStats {
-        self.renderer
-            .as_ref()
-            .map_or(UploadStats::default(), |r| r.upload_stats())
+        let now = self.renderer.as_ref().map(|r| r.upload_stats());
+        now.or(self.stopped).unwrap_or_default()
     }
 
     /// A bridge with given caps (tests use small pages).
@@ -1226,6 +1230,8 @@ impl RenderBridge {
             sea_level: 0.0,
             drape: None,
             color_pages: 0,
+            lost: None,
+            stopped: None,
         }
     }
 
@@ -2022,6 +2028,45 @@ impl RenderBridge {
         });
     }
 
+    /// Whether the device is lost. At the first time everything on it goes and all work ends: a
+    /// call on a dead device can stop the program.
+    fn stop_on_loss(&mut self) -> bool {
+        if self.stopped.is_some() {
+            return true;
+        }
+        let Some(message) = self.lost.as_ref().and_then(|lost| lost()) else {
+            return false;
+        };
+        self.stopped = Some(UploadStats {
+            live_bytes: 0,
+            ..self.upload_stats()
+        });
+        self.error = Some(message);
+        self.renderer = None;
+        self.target = None;
+        // the results of running jobs go nowhere
+        (self.tx, self.rx) = unbounded();
+        self.jobs = 0;
+        self.color_job = false;
+        (self.light, self.light_job) = (LightMapState::None, None);
+        self.sky_job = None;
+        self.reference = RefState::default();
+        self.clear_scene();
+        true
+    }
+
+    /// Forgets the terrain and everything that waits for it.
+    fn clear_scene(&mut self) {
+        self.preparing = None;
+        self.fill = None;
+        self.scene = None;
+        self.scene_base = false;
+        self.shown_key = None;
+        self.resident.clear();
+        self.uploads.clear();
+        self.color_uploads.clear();
+    }
+
     /// Set the look without an app (tests and tools).
     pub fn set_view(&mut self, view: &ViewOptions) {
         let k_changed = self.view.shown_exaggeration() != view.shown_exaggeration();
@@ -2061,6 +2106,9 @@ impl RenderBridge {
     /// Advance the background work once (what `update` does after taking new preview data).
     /// Returns true while work is left.
     pub fn pump(&mut self) -> bool {
+        if self.stop_on_loss() {
+            return false;
+        }
         while let Ok(d) = self.rx.try_recv() {
             self.apply_done(d);
         }
@@ -2246,6 +2294,10 @@ impl RenderBridge {
 
 impl ViewportBackend for RenderBridge {
     fn update(&mut self, app: &mut AppState, view: &ViewOptions) {
+        if self.stop_on_loss() {
+            drop(app.bridge.take_tiles());
+            return;
+        }
         // The engine's own pool (its solo pool while a build child runs), refreshed every
         // frame: an older pool is dropped once its jobs end, so the viewport never adds threads.
         if let Some(p) = app.bridge.eval_pool() {
@@ -2271,6 +2323,9 @@ impl ViewportBackend for RenderBridge {
     }
 
     fn render(&mut self, req: &FrameRequest) -> Option<ViewportImage> {
+        if self.stop_on_loss() {
+            return None;
+        }
         let mut size = self.caps.render_size(req.size);
         if req.interacting {
             size = [(size[0] / 2).max(1), (size[1] / 2).max(1)];
@@ -2377,6 +2432,10 @@ impl ViewportBackend for RenderBridge {
         let (xy, h) = terrane_view::globe::pick(&vp, &map, pixel, mean, height_at)?;
         let (lon, lat) = map.lon_lat(xy);
         Some([lon.to_degrees(), lat.to_degrees(), h])
+    }
+
+    fn set_lost(&mut self, lost: LostCheck) {
+        self.lost = Some(lost);
     }
 
     fn draws_reference(&self) -> bool {
@@ -3994,6 +4053,64 @@ mod tests {
         let s = b.status();
         assert_eq!((s.res, s.busy()), (Some(512), false));
         assert_eq!(s.color_pages, s.pages_total);
+    }
+
+    /// Loses the device of `b`: bytes sent and jobs started after it, over some frames in which
+    /// new pictures come.
+    fn work_after_a_loss(b: &mut RenderBridge) -> (u64, usize) {
+        b.set_lost(Arc::new(|| Some("the device is gone".into())));
+        let sent = b.upload_stats().sent_bytes();
+        let view = ViewOptions {
+            mode: DisplayMode::HeightRamp,
+            ..b.view
+        };
+        let request = FrameRequest {
+            size: SIZE,
+            camera: CameraState::isometric(Bounds::default_world(), 1.6),
+            globe: None,
+            view,
+            interacting: false,
+        };
+        let mut app = AppState::default();
+        let mut jobs = 0;
+        for _ in 0..5 {
+            b.update(&mut app, &view);
+            jobs += b.jobs;
+            b.pump();
+            jobs += b.jobs;
+            assert!(b.render(&request).is_none(), "no image of a dead device");
+        }
+        let s = b.status();
+        assert!(!s.busy(), "{s:?}");
+        assert_eq!(s.error.as_deref(), Some("the device is gone"));
+        assert_eq!((s.texture_bytes, s.pages_total), (0, 0), "{s:?}");
+        assert!(b.scene_bounds().is_none());
+        (b.upload_stats().sent_bytes() - sent, jobs)
+    }
+
+    #[test]
+    fn gpu_the_view_stops_on_a_dead_device() {
+        // at rest
+        let Some(mut b) = bridge_with(Some(small_caps())) else {
+            return;
+        };
+        let _ = shown(&mut b, terrain(256));
+        assert_eq!(work_after_a_loss(&mut b), (0, 0));
+        // while pages wait for their upload
+        let Some(mut b) = bridge_with(None) else {
+            return;
+        };
+        b.show_rung(1, 2048, &Data::Field(Arc::new(terrain(2048))));
+        b.pump();
+        assert!(!b.uploads.is_empty());
+        assert_eq!(work_after_a_loss(&mut b), (0, 0));
+        // during a fill
+        let Some((mut b, full)) = partly_filled(1) else {
+            return;
+        };
+        let region = full.region;
+        b.feed_tiles(tiles_of(&full, 2).split_off(1), |_| region);
+        assert_eq!(work_after_a_loss(&mut b), (0, 0));
     }
 
     #[test]
