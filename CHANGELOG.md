@@ -37,6 +37,8 @@ All notable changes to Terrane are in this file. The format follows
 
 ### Fixed
 
+- **"GPU adapter" and "GPU memory budget" in Settings now work for the preview.** If you chose an
+  adapter before, the preview now uses it.
 - **Lakes have their true shape.** Hydraulic Erosion put the sand of a river in thin walls through
   the lake. The walls made straight lines, dry holes and a rough shore. Now the sand covers the
   bed of the lake. Lakes in your projects can change a little.
