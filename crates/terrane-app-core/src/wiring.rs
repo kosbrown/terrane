@@ -299,26 +299,33 @@ impl Links {
         };
         for e in graph.edges.iter().chain(&links::hidden_edges(graph)) {
             let (from, to) = (e.from.node, e.to.node);
-            all.before.entry(to).or_default().push(from);
-            all.after.entry(from).or_default().push(to);
+            all.add(from, to);
         }
         all
     }
 
+    fn add(&mut self, from: NodeId, to: NodeId) {
+        self.before.entry(to).or_default().push(from);
+        self.after.entry(from).or_default().push(to);
+    }
+
+    /// Takes back the last [`Links::add`] of the same two nodes.
+    fn take_back(&mut self, from: NodeId, to: NodeId) {
+        self.before.entry(to).or_default().pop();
+        self.after.entry(from).or_default().pop();
+    }
+
     /// How far each node is from `node`; `start` as in [`Wiring::sources_for`].
     fn reach(&self, node: NodeId, start: &[NodeId]) -> Reach {
-        let of = |m: &BTreeMap<NodeId, Vec<NodeId>>, n| m.get(&n).cloned().unwrap_or_default();
+        let before = |n| self.before.get(&n).into_iter().flatten().copied();
+        let after = |n| self.after.get(&n).into_iter().flatten().copied();
         let seeds = || {
             let near = start.iter().filter(|s| **s != node).map(|s| (*s, 1));
             std::iter::once((node, 0)).chain(near)
         };
         Reach {
-            up: distances(seeds(), |n| of(&self.before, n)),
-            any: distances(seeds(), |n| {
-                let mut v = of(&self.before, n);
-                v.extend(of(&self.after, n));
-                v
-            }),
+            up: distances(seeds(), before),
+            any: distances(seeds(), |n| before(n).chain(after(n))),
             down: self.all_after(node),
         }
     }
@@ -350,9 +357,9 @@ fn walk(
 }
 
 /// Breadth-first distances from `seeds` along `next`.
-fn distances(
+fn distances<I: Iterator<Item = NodeId>>(
     seeds: impl IntoIterator<Item = (NodeId, usize)>,
-    next: impl Fn(NodeId) -> Vec<NodeId>,
+    next: impl Fn(NodeId) -> I,
 ) -> BTreeMap<NodeId, usize> {
     let mut seen: BTreeMap<NodeId, usize> = BTreeMap::new();
     let mut queue: VecDeque<(NodeId, usize)> = seeds.into_iter().collect();
@@ -361,7 +368,7 @@ fn distances(
             continue;
         }
         seen.insert(n, d);
-        queue.extend(next(n).into_iter().map(|m| (m, d + 1)));
+        queue.extend(next(n).map(|m| (m, d + 1)));
     }
     seen
 }
