@@ -326,6 +326,7 @@ mod tests {
                 snap,
                 source,
                 None,
+                None,
                 opts,
                 settings,
                 &out.join(kind.id()),

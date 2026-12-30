@@ -161,6 +161,9 @@ to `docs/names.md` as proposed; the contract is not touched (no new contract fea
   `generate::evaluate_height` / `save_heightmap`) and writes one PNG atomically (8-bit sRGB, or
   16-bit). Command line equivalent, already available:
   `terrane eval project.terrane --node "<colour Output label>" --res 4096 --out map.png`.
+  *Note of 2026-12-30:* the app now adds relief and waves to this image at first (**Show relief**,
+  **Show waves**). The command line does not, so the two are equal only with both switches off or
+  not available.
 - The export includes the shade, occlusion and grain because they are in the chain. Light Bake
   is included only in the Bake variant.
 - Lane NATURAL adds an end-to-end test: a small Island document with the Natural style, built at

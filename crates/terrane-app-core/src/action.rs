@@ -177,7 +177,7 @@ pub const ACTIONS: &[ActionInfo] = &[
     x(
         "file.export_color_image_to",
         "Export color image",
-        "Export the color image at once: `path`, optional `size`, `format` and `relief`.",
+        "Export the color image at once: `path`, optional `size`, `format`, `relief` and `waves`.",
     ),
     a(
         "file.live_link",
@@ -799,8 +799,8 @@ pub struct ExportArgs {
 }
 
 impl ExportArgs {
-    /// Parse `{path, size?, format?, relief?}`; without `format` the path's extension names it
-    /// (else PNG).
+    /// Parse `{path, size?, format?, relief?, waves?}`; without `format` the path's extension
+    /// names it (else PNG).
     pub fn from_json(args: &Value) -> Result<Self, String> {
         const ID: &str = "file.export_color_image_to";
         let path: PathBuf = args
@@ -832,6 +832,14 @@ impl ExportArgs {
                 settings.relief = v
                     .as_bool()
                     .ok_or_else(|| format!("action `{ID}`: `relief` must be true or false"))?;
+            }
+        }
+        match args.get("waves") {
+            None | Some(Value::Null) => {}
+            Some(v) => {
+                settings.waves = v
+                    .as_bool()
+                    .ok_or_else(|| format!("action `{ID}`: `waves` must be true or false"))?;
             }
         }
         Ok(Self {
@@ -1589,11 +1597,17 @@ mod tests {
         assert!(!a.settings.relief);
         let a = ExportArgs::from_json(&json!({"path": "/m", "relief": null})).expect("null");
         assert!(a.settings.relief);
+        assert!(a.settings.waves);
+        let a = ExportArgs::from_json(&json!({"path": "/m", "waves": false})).expect("no waves");
+        assert!(!a.settings.waves);
+        let a = ExportArgs::from_json(&json!({"path": "/m", "waves": null})).expect("null");
+        assert!(a.settings.waves);
         for bad in [
             json!({}),
             json!({"path": "/m.png", "format": "gif"}),
             json!({"path": "/m.png", "size": "big"}),
             json!({"path": "/m.png", "relief": "yes"}),
+            json!({"path": "/m.png", "waves": "yes"}),
         ] {
             assert!(ExportArgs::from_json(&bad).is_err(), "{bad}");
         }

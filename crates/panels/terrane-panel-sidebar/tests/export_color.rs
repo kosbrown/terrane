@@ -1,6 +1,7 @@
 //! "Export color image" (owner's request of 2026-12-24) in the real core with the real packs:
 //! File > Export... and File > Export color image... open the sheet in both themes with Size and
-//! Format; "Show relief" is on at first and cannot be used, with its reason, for a finished look;
+//! Format; "Show relief" and "Show waves" are on at first and cannot be used, with the reason,
+//! for a finished look;
 //! Escape closes it; the script action writes the colour Output as a PNG of the asked
 //! size. In a document without a colour Output the command says why and opens nothing.
 
@@ -21,7 +22,7 @@ use terrane_app_core::map_style::export::{ExportSettings, TITLE};
 use terrane_app_core::state::AppState;
 use terrane_app_core::state::document::Document;
 use terrane_core::registry::Registry;
-use terrane_panel_sidebar::export_color::{EXPORT_BUTTON, RELIEF_LABEL};
+use terrane_panel_sidebar::export_color::{EXPORT_BUTTON, RELIEF_LABEL, WAVES_LABEL};
 use terrane_ui_kit::hit::{HitEntry, HitRegistry, HitRole};
 use terrane_ui_kit::tokens::metrics;
 
@@ -131,6 +132,7 @@ fn both_export_commands_open_the_sheet_in_both_themes() {
         assert_eq!(p["size"], 2048, "{theme}");
         assert_eq!(p["format"], "png", "{theme}");
         assert_eq!(p["relief"], true, "{theme}: on at first");
+        assert_eq!(p["waves"], true, "{theme}: on at first");
         for _ in 0..SETTLE_FRAMES {
             step(&ctx, &mut c, window());
         }
@@ -141,6 +143,7 @@ fn both_export_commands_open_the_sheet_in_both_themes() {
             ("PNG", HitRole::Segment),
             ("EXR", HitRole::Segment),
             (RELIEF_LABEL, HitRole::Toggle),
+            (WAVES_LABEL, HitRole::Toggle),
             (EXPORT_BUTTON, HitRole::Button),
             ("Cancel", HitRole::Button),
         ] {
@@ -207,6 +210,54 @@ fn the_relief_switch_is_on_and_says_why_it_is_not_available() {
 }
 
 #[test]
+fn show_waves_keeps_its_choice_and_is_disabled_for_a_finished_look() {
+    let d = tempfile::tempdir().expect("tmp");
+    let ctx = Context::default();
+    let mut c = island_core(d.path(), &ctx);
+    let toggle = |ctx: &Context| find(ctx, WAVES_LABEL, HitRole::Toggle).expect("Show waves");
+    c.app_mut().queue(Action::ExportColorImage);
+    wait_for(&ctx, &mut c, |p| p["sheet"] == true && p["waves"] == true);
+    for _ in 0..SETTLE_FRAMES {
+        step(&ctx, &mut c, window());
+    }
+    let e = toggle(&ctx);
+    assert!(e.enabled);
+    assert_eq!(e.selected, Some(true));
+    click(&ctx, &mut c, WAVES_LABEL, HitRole::Toggle);
+    assert_eq!(export_probe(&mut c)["waves"], false);
+
+    // the old map has its own water: the switch is off and a click does nothing
+    c.app_mut()
+        .queue(Action::ApplyMapStyle(MapStyleKind::OldMap));
+    wait_for(&ctx, &mut c, |p| p["sheet"] == true && p["waves"].is_null());
+    step(&ctx, &mut c, window());
+    let e = toggle(&ctx);
+    assert!(!e.enabled);
+    assert_eq!(e.selected, Some(false));
+    click(&ctx, &mut c, WAVES_LABEL, HitRole::Toggle);
+    assert!(export_probe(&mut c)["waves"].is_null());
+
+    // the choice of the user is still there with a look that can have waves
+    c.app_mut()
+        .queue(Action::ApplyMapStyle(MapStyleKind::Natural));
+    let p = wait_for(&ctx, &mut c, |p| !p["waves"].is_null());
+    assert_eq!(p["waves"], false, "the choice stays");
+    click(&ctx, &mut c, WAVES_LABEL, HitRole::Toggle);
+    assert_eq!(export_probe(&mut c)["waves"], true);
+
+    // an unavailable switch does not change a choice of "on" either
+    c.app_mut()
+        .queue(Action::ApplyMapStyle(MapStyleKind::InverseGrey));
+    wait_for(&ctx, &mut c, |p| p["waves"].is_null());
+    step(&ctx, &mut c, window());
+    assert_eq!(toggle(&ctx).selected, Some(false));
+    c.app_mut()
+        .queue(Action::ApplyMapStyle(MapStyleKind::Natural));
+    let p = wait_for(&ctx, &mut c, |p| !p["waves"].is_null());
+    assert_eq!(p["waves"], true, "the choice stays");
+}
+
+#[test]
 fn the_script_action_writes_the_colour_output_at_the_asked_size() {
     let d = tempfile::tempdir().expect("tmp");
     let ctx = Context::default();
@@ -224,12 +275,41 @@ fn the_script_action_writes_the_colour_output_at_the_asked_size() {
     let p = wait_for(&ctx, &mut c, |p| p["last"]["outcome"] != Value::Null);
     assert_eq!(p["last"]["outcome"], "saved", "{p}");
     assert_eq!(p["last"]["size_px"], serde_json::json!([64, 64]));
+    assert_eq!(p["last"]["waves"], false, "a finished look has no waves");
     let file = path.with_extension("png");
     assert_eq!(p["last"]["path"], file.display().to_string());
     let bytes = std::fs::read(&file).expect("the image");
     assert_eq!(&bytes[1..4], b"PNG");
     // the map style has its own look: no second shade
     assert_eq!(p["last"]["relief"], false);
+}
+
+#[test]
+fn the_script_action_paints_waves_unless_they_are_off() {
+    let d = tempfile::tempdir().expect("tmp");
+    let ctx = Context::default();
+    let mut c = island_core(d.path(), &ctx);
+    c.app_mut()
+        .queue(Action::ApplyMapStyle(MapStyleKind::Natural));
+    let mut export = |name: &str, waves: bool| {
+        let path = d.path().join(name);
+        c.app_mut().queue(Action::ExportColorImageTo(ExportArgs {
+            path: path.clone(),
+            settings: ExportSettings {
+                size_px: 64,
+                waves,
+                ..ExportSettings::default()
+            },
+        }));
+        let p = wait_for(&ctx, &mut c, |p| {
+            let last = &p["last"];
+            last["outcome"] == "failed" || last["path"] == path.display().to_string()
+        });
+        assert_eq!(p["last"]["outcome"], "saved", "{p}");
+        assert_eq!(p["last"]["waves"], waves, "{p}");
+        std::fs::read(&path).expect("the image")
+    };
+    assert_ne!(export("waves.png", true), export("plain.png", false));
 }
 
 #[test]

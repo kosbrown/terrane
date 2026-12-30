@@ -12,13 +12,16 @@ use std::sync::Arc;
 
 use terrane_core::build::profile::MIN_CONTEXT_RES;
 use terrane_core::ctx::Quality;
+use terrane_core::eval::budget::BudgetGuard;
 use terrane_core::eval::engine::Engine;
-use terrane_core::eval::request::{DEFAULT_CONTEXT_RES, EvalOpts};
+use terrane_core::eval::request::{CancelToken, DEFAULT_CONTEXT_RES, EvalOpts};
+use terrane_core::field::Field;
 use terrane_core::graph::{GraphDoc, GraphSnapshot, NodeId, PortRef};
 use terrane_core::io::image_out::{ExrPrecision, FieldEncoding, encode_field};
 use terrane_core::project::resources::write_atomic;
 
 use super::relief;
+use super::water_look::{PAINT_BYTES_PER_PX, WaterMaps, WaterSources, paint};
 use crate::generate::{HeightJob, evaluate_field, spawn_job};
 use crate::import::{OUTPUT_TYPE, writes};
 use crate::panel::PanelId;
@@ -107,6 +110,9 @@ pub struct ExportSettings {
     /// Shade the mountains ([`relief`]). A colour that already has a finished look stays as it
     /// is.
     pub relief: bool,
+    /// Draw waves and foam on the water ([`super::water_look`]). A colour that already has a
+    /// finished look, or that has no water, stays as it is.
+    pub waves: bool,
 }
 
 impl Default for ExportSettings {
@@ -115,6 +121,7 @@ impl Default for ExportSettings {
             size_px: DEFAULT_SIZE_PX,
             format: ImageFormat::Png,
             relief: true,
+            waves: true,
         }
     }
 }
@@ -137,6 +144,8 @@ pub struct ExportedImage {
     pub format: ImageFormat,
     /// The image has the relief shade.
     pub relief: bool,
+    /// The image has waves and foam on its water.
+    pub waves: bool,
 }
 
 /// The colour that the export writes: what is wired into the colour Output `preferred` (when it
@@ -195,11 +204,16 @@ pub fn with_extension(path: &Path, format: ImageFormat) -> PathBuf {
 
 /// Write the colour `source` of `snap` as an image at `path` on a worker thread, at the final
 /// quality. `height` shades it when the settings ask for the relief ([`relief::height_for`]).
+/// `water` gets waves and foam when the settings ask for them
+/// ([`super::water_look::sources_for`]); they are painted over the shaded image, so the
+/// document does not change.
+#[allow(clippy::too_many_arguments)]
 pub fn export_color_image(
     engine: &Arc<Engine>,
     snap: GraphSnapshot,
     source: PortRef,
     height: Option<PortRef>,
+    water: Option<WaterSources>,
     mut opts: EvalOpts,
     settings: ExportSettings,
     path: &Path,
@@ -209,18 +223,48 @@ pub fn export_color_image(
     opts.context_res = context_res_for(settings.size_px);
     let path = with_extension(path, settings.format);
     let height = height.filter(|_| settings.relief);
+    let water = water.filter(|_| settings.waves);
     let engine = engine.clone();
     spawn_job(move |token| {
-        let (mut snap, mut source) = (snap, source);
-        if let Some(height) = &height {
-            let px = relief::MEASURE_PX.min(settings.size_px);
-            let small = evaluate_field(&engine, &snap, height, px, &opts, token)?;
-            let k = relief::exaggeration(&small, opts.world.sea_level);
-            let mut g = snap.doc().clone();
-            source = relief::add_relief(&mut g, &source, height, &opts.world, k)?;
-            snap = GraphSnapshot::new(g, snap.revision());
+        let region = opts.world.grid_region(settings.size_px);
+        let pixels = u64::from(region.w) * u64::from(region.h);
+        // the water first: only its maps stay while the colour is evaluated
+        let maps = match water {
+            Some(w) => {
+                let memory = reserve(&engine, pixels * MAPS_BYTES_PER_PX);
+                let maps = water_maps(&engine, &snap, &w, settings.size_px, &opts, token)?;
+                Some((maps, memory))
+            }
+            None => None,
+        };
+        // from here on `snap` and `source` are what the image shows: with the relief that is
+        // the end of the added nodes, not the colour of the document
+        let (snap, source) = match &height {
+            Some(h) => with_relief(&engine, &snap, &source, h, settings.size_px, &opts, token)?,
+            None => (snap, source),
+        };
+        let mut f = evaluate_field(&engine, &snap, &source, settings.size_px, &opts, token)?;
+        let waves = maps.is_some();
+        // the charge for the image, once the cache does not have it
+        let _image = if let Some((maps, _memory)) = maps {
+            forget(&engine, &snap, &source, settings.size_px, &opts)?;
+            let image = reserve(&engine, f.bytes());
+            let _work = reserve(&engine, pixels * PAINT_BYTES_PER_PX);
+            let colour = Arc::make_mut(&mut f);
+            match opts.threads {
+                Some(n) => engine
+                    .pool_for(n)
+                    .map_err(|e| e.to_string())?
+                    .install(|| paint(colour, &maps, token)),
+                None => paint(colour, &maps, token),
+            }
+            Some(image)
+        } else {
+            None
+        };
+        if token.is_cancelled() {
+            return Err("the export was cancelled".to_string());
         }
-        let f = evaluate_field(&engine, &snap, &source, settings.size_px, &opts, token)?;
         let bytes = encode_field(&f, settings.format.encoding()).map_err(|e| e.to_string())?;
         write_atomic(&path, &bytes).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
         Ok(ExportedImage {
@@ -228,15 +272,224 @@ pub fn export_color_image(
             size_px: [f.w(), f.h()],
             format: settings.format,
             relief: height.is_some(),
+            waves,
         })
     })
 }
 
+/// `snap` with the nodes of the relief added, and the shaded colour. The exaggeration comes from
+/// a small picture of `height`.
+fn with_relief(
+    engine: &Engine,
+    snap: &GraphSnapshot,
+    source: &PortRef,
+    height: &PortRef,
+    res: u32,
+    opts: &EvalOpts,
+    token: &CancelToken,
+) -> Result<(GraphSnapshot, PortRef), String> {
+    let px = relief::MEASURE_PX.min(res);
+    let small = evaluate_field(engine, snap, height, px, opts, token)?;
+    let k = relief::exaggeration(&small, opts.world.sea_level);
+    let mut g = snap.doc().clone();
+    let shaded = relief::add_relief(&mut g, source, height, &opts.world, k)?;
+    Ok((GraphSnapshot::new(g, snap.revision()), shaded))
+}
+
+/// Bytes per pixel of [`WaterMaps`].
+const MAPS_BYTES_PER_PX: u64 = 5;
+
+/// Charge `bytes` of the export's own memory to the engine's budget, so that the engine gives
+/// that much of its cache back. The export runs even when they do not fit.
+fn reserve(engine: &Engine, bytes: u64) -> BudgetGuard {
+    engine.cache().make_room(bytes);
+    engine.budget().force_guard(bytes)
+}
+
+/// Take the field `target` out of the engine's cache. The export then paints over the only
+/// copy, and does not need the memory of a second one (1 GB at 8192 pixels).
+fn forget(
+    engine: &Engine,
+    snap: &GraphSnapshot,
+    target: &PortRef,
+    res: u32,
+    opts: &EvalOpts,
+) -> Result<(), String> {
+    let plan = engine
+        .plan(snap, target, opts.world.grid_region(res), opts)
+        .map_err(|e| e.to_string())?;
+    engine.cache().remove(&plan.steps[plan.target].key);
+    Ok(())
+}
+
+/// The water of `sources` on the pixels of the image.
+fn water_maps(
+    engine: &Engine,
+    snap: &GraphSnapshot,
+    sources: &WaterSources,
+    res: u32,
+    opts: &EvalOpts,
+    token: &CancelToken,
+) -> Result<WaterMaps, String> {
+    let field = |node: NodeId, port: &str| {
+        evaluate_field(engine, snap, &PortRef::new(node, port), res, opts, token)
+    };
+    let depth = field(sources.bodies, "water_depth")?;
+    let kind = field(sources.bodies, "water_type")?;
+    let streams = field(sources.bodies, "streams")?;
+    let channels = sources
+        .channels
+        .iter()
+        .map(|&n| field(n, "water"))
+        .collect::<Result<Vec<_>, _>>()?;
+    let channels: Vec<&Field> = channels.iter().map(Arc::as_ref).collect();
+    WaterMaps::from_fields(&depth, &kind, &streams, &channels)
+}
+
 #[cfg(test)]
 mod tests {
+    use super::super::height_end;
+    use super::super::tests::registry;
+    use super::super::water_look::{DRY, RIVER, sources_for};
     use super::*;
     use crate::import::output_node;
+    use terrane_core::eval::budget::Budget;
     use terrane_core::graph::{Edge, NodeDoc};
+    use terrane_core::project::format::Project;
+
+    /// The engine and the example project of a river valley (it has a River Channel).
+    fn river_valley() -> (Engine, Project, EvalOpts) {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../assets/templates/river-valley.terrane"
+        );
+        let project = Project::load(Path::new(path)).expect("template").project;
+        let opts = EvalOpts {
+            world: project.world.clone(),
+            context_res: 128,
+            ..EvalOpts::default()
+        };
+        let engine = Engine::new(Arc::new(registry()), Budget::default());
+        (engine, project, opts)
+    }
+
+    #[test]
+    fn river_channels_are_rivers_of_the_export() {
+        let (engine, project, opts) = river_valley();
+        let colour = colour_source(&project.graph, None).expect("colour");
+        let water = sources_for(&project.graph, &registry(), &colour, None).expect("water");
+        assert_eq!(water.channels.len(), 1);
+        let snap = GraphSnapshot::new(project.graph.clone(), 1);
+        let rivers = |channels: Vec<NodeId>| {
+            let water = WaterSources {
+                bodies: water.bodies,
+                channels,
+            };
+            let token = CancelToken::new();
+            let m = water_maps(&engine, &snap, &water, 128, &opts, &token).expect("maps");
+            assert!(m.kind.contains(&DRY));
+            m.kind.iter().filter(|&&k| k == RIVER).count()
+        };
+        let (with, without) = (rivers(water.channels.clone()), rivers(vec![]));
+        assert!(with > without + 20, "{with} with, {without} without");
+    }
+
+    #[test]
+    fn the_export_paints_over_the_only_copy_of_the_colour() {
+        let (engine, project, opts) = river_valley();
+        let token = CancelToken::new();
+        let plain = GraphSnapshot::new(project.graph.clone(), 1);
+        let colour = colour_source(&project.graph, None).expect("colour");
+        let height = height_end(&project.graph).expect("height");
+        let shaded = with_relief(&engine, &plain, &colour, &height, 64, &opts, &token);
+        let (relief, shaded) = shaded.expect("relief");
+        assert_ne!(shaded, colour);
+        for (snap, target) in [(&plain, &colour), (&relief, &shaded)] {
+            let f = evaluate_field(&engine, snap, target, 64, &opts, &token);
+            let mut f = f.expect("field");
+            assert!(Arc::get_mut(&mut f).is_none(), "the cache has it, too");
+            let used = engine.budget().used();
+            forget(&engine, snap, target, 64, &opts).expect("planned");
+            assert!(Arc::get_mut(&mut f).is_some());
+            // the cache gave the charge back; the export takes it over
+            assert!(engine.budget().used() + f.bytes() <= used);
+            let image = reserve(&engine, f.bytes());
+            assert!(engine.budget().used() <= used);
+            drop(image);
+        }
+    }
+
+    #[test]
+    fn the_export_takes_the_image_that_it_paints_out_of_the_cache() {
+        let (engine, project, opts) = river_valley();
+        let engine = Arc::new(engine);
+        let snap = GraphSnapshot::new(project.graph.clone(), 1);
+        let colour = colour_source(&project.graph, None).expect("colour");
+        let height = height_end(&project.graph).expect("height");
+        let water = sources_for(&project.graph, &registry(), &colour, None).expect("water");
+        let dir = tempfile::tempdir().expect("tmp");
+        // the options of the export
+        let at = EvalOpts {
+            quality: Quality::Final,
+            context_res: context_res_for(64),
+            ..opts.clone()
+        };
+        let token = CancelToken::new();
+        let shaded = with_relief(&engine, &snap, &colour, &height, 64, &at, &token);
+        let (relief_snap, shaded) = shaded.expect("relief");
+        for (relief, waves) in [(false, false), (false, true), (true, false), (true, true)] {
+            engine.cache().clear();
+            let settings = ExportSettings {
+                size_px: 64,
+                format: ImageFormat::Exr,
+                relief,
+                waves,
+            };
+            let done = export_color_image(
+                &engine,
+                snap.clone(),
+                colour.clone(),
+                Some(height.clone()),
+                Some(water.clone()),
+                opts.clone(),
+                settings,
+                &dir.path().join("image"),
+            )
+            .expect("job")
+            .wait(std::time::Duration::from_secs(300))
+            .expect("in time")
+            .expect("exported");
+            assert_eq!((done.relief, done.waves), (relief, waves));
+            let cached = |snap: &GraphSnapshot, target: &PortRef| {
+                let region = at.world.grid_region(64);
+                let plan = engine.plan(snap, target, region, &at).expect("planned");
+                engine.cache().contains(&plan.steps[plan.target].key)
+            };
+            let image = if relief {
+                cached(&relief_snap, &shaded)
+            } else {
+                cached(&snap, &colour)
+            };
+            assert_eq!(image, !waves, "relief {relief}, waves {waves}");
+            // the export gave its own memory back
+            assert_eq!(engine.budget().used(), engine.cache().bytes());
+        }
+    }
+
+    #[test]
+    fn the_memory_of_the_export_makes_the_cache_smaller() {
+        let (engine, project, opts) = river_valley();
+        let target = PortRef::new(NodeId(0), "height");
+        let snap = GraphSnapshot::new(project.graph.clone(), 1);
+        evaluate_field(&engine, &snap, &target, 64, &opts, &CancelToken::new()).expect("field");
+        let used = engine.budget().used();
+        assert!(used > 0);
+        let all = engine.budget().limit();
+        let memory = reserve(&engine, all);
+        assert_eq!((engine.cache().bytes(), engine.budget().used()), (0, all));
+        drop(memory);
+        assert_eq!(engine.budget().used(), 0);
+    }
 
     #[test]
     fn formats_parse_their_ids_and_extensions_in_any_case() {

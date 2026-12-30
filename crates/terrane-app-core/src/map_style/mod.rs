@@ -17,13 +17,14 @@
 //!
 //! All of it is one undo step ([`UNDO_LABEL`]). The height chain, the world and the other
 //! Outputs do not change. [`export`] writes the colour Output as one image file; [`relief`]
-//! shades the mountains of that image.
+//! shades the mountains of that image, and [`water_look`] paints waves and foam on its water.
 
 pub mod export;
 pub mod inverse_grey;
 pub mod natural;
 pub mod old_map;
 pub mod relief;
+pub mod water_look;
 
 use std::collections::BTreeSet;
 
@@ -51,6 +52,9 @@ pub const SECTION_TITLE: &str = "Map style";
 pub const EARLIER_FRAME: &str = "Earlier colors";
 /// Why the style chips are unavailable in a document without a height Output.
 pub const NO_HEIGHT_OUTPUT: &str = "Add a height output first.";
+/// Why [`relief`] or [`water_look`] is not available: the colours have light or drawn water in
+/// them already.
+pub const FINISHED_LOOK: &str = "These colors already have a finished look.";
 /// Type id of the Water Bodies node (the sea, lakes, rivers and their depth).
 pub const WATER_BODIES_TYPE: &str = crate::generate::WATER_BODIES_TYPE;
 /// Type id of the Constant node (the full mask of [`StyleChain::fill_mask_gaps`]).

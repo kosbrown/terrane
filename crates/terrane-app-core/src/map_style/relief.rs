@@ -21,11 +21,9 @@ use terrane_core::world::WorldInfo;
 
 use super::natural::OCCLUSION_TYPE;
 use super::old_map::RELIEF_SHADE_TYPE;
-use super::{NO_HEIGHT_OUTPUT, height_end, upstream};
+use super::{FINISHED_LOOK, NO_HEIGHT_OUTPUT, height_end, upstream};
 use crate::import::PALETTE_MAP_TYPE;
 
-/// Why the switch is off for a colour that has light in it, or that a map style made.
-pub const FINISHED_LOOK: &str = "These colors already have a finished look.";
 /// Type id of the Light Bake node.
 const LIGHT_BAKE_TYPE: &str = "render.light_bake";
 /// Type id of the Blur node.

@@ -688,7 +688,7 @@ present under the card), `node` (the card that has the bar) and `label` (the lin
 
 New names of the sheet "Export color image" and of Palette Map. They wait for the approval of the user.
 The texts are in `crates/panels/terrane-panel-sidebar/src/export_color.rs`,
-`crates/terrane-app-core/src/map_style/relief.rs` and `crates/packs/terrane-pack-color/src/common.rs`.
+`crates/terrane-app-core/src/map_style/mod.rs` and `crates/packs/terrane-pack-color/src/common.rs`.
 
 | Name | Where | Status |
 |---|---|---|
@@ -697,7 +697,21 @@ The texts are in `crates/panels/terrane-panel-sidebar/src/export_color.rs`,
 | "Shades the mountains. Turn it off for a game engine or Blender." | Line below the check box | proposed |
 | "These colors already have a finished look." | The same line for a map style and for colors with light in them: the check box is disabled | proposed |
 | `relief` | Argument of `file.export_color_image_to` (true or false), key of the probe `/panels/export_color` and of its `last` | proposed |
-| "Export the color image at once: `path`, optional `size`, `format` and `relief`." | Help text of `file.export_color_image_to` | proposed |
+
+## Waves in the color image
+
+More new names of the same sheet. They wait for the approval of the user. The texts are in
+`crates/panels/terrane-panel-sidebar/src/export_color.rs`, `crates/terrane-app-core/src/map_style/mod.rs`
+and `crates/terrane-app-core/src/map_style/water_look.rs`.
+
+| Name | Where | Status |
+|---|---|---|
+| Show waves | Check box of the sheet "Export color image" | proposed |
+| "Paints the water with waves and foam. Turn it off for a game engine or Blender." | Line below the check box | proposed |
+| "Add Water Bodies first." | The same line when the project has no water: the check box is disabled | proposed |
+| `waves` | Argument of `file.export_color_image_to` (true or false), key of the probe `/panels/export_color` and of its `last` | proposed |
+| "These colors already have a finished look." | The same line as for Show relief, for Old map and Inverse grey: the check box is disabled | proposed |
+| "Export the color image at once: `path`, optional `size`, `format`, `relief` and `waves`." | Help text of `file.export_color_image_to` | proposed |
 
 ## Debug mode
 
