@@ -6,6 +6,11 @@ All notable changes to Terrane are in this file. The format follows
 
 ## Unreleased
 
+### Added
+
+- **The list of palettes shows the colors.** Each palette has a small strip with its colors before its
+  name.
+
 ### Fixed
 
 - **Long lists have a scroll bar.** The list of palettes was taller than the window, so you could not
