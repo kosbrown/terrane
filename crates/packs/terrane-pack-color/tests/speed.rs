@@ -15,7 +15,9 @@ use terrane_core::field::{Field, FieldKind};
 use terrane_core::node::Node;
 use terrane_core::params::{ParamValue, Params};
 use terrane_core::region::Region;
-use terrane_pack_color::{color_layers, lookup_map, palette_map, photo_gradient, water_tint};
+use terrane_pack_color::{
+    color_layers, lava_tint, lookup_map, palette_map, photo_gradient, water_tint,
+};
 
 const N: u32 = 1024;
 
@@ -156,4 +158,16 @@ fn speed_table() {
                 .input("water_depth", depth.clone())
         })
     );
+    for cracks in [0.0, 1.0] {
+        let p = Params::defaults(lava_tint::SPEC.params).with("cracks", ParamValue::Float(cracks));
+        let ns = time(&lava_tint::LavaTint, || {
+            MemBackend::new(&lava_tint::SPEC, r)
+                .with_params(&p)
+                .unwrap()
+                .input("color", color(r, 2))
+                .input("lava", Field::filled(FieldKind::Mask, r, 1.0))
+                .input("heat", Field::filled(FieldKind::Mask, r, 0.6))
+        });
+        println!("Lava Tint, Cracks {cracks} (100 % lava): {ns:.1} ns/px");
+    }
 }

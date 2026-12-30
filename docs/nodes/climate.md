@@ -8,7 +8,8 @@ grid. The climate of each latitude comes from ERA5 tables.
 
 **Data attribution.** Contains modified Copernicus Climate Change Service information
 (ERA5, 1990 to 2019). Neither the European Commission nor ECMWF is responsible for any use
-that may be made of the Copernicus information or data it contains.
+that may be made of the Copernicus information or data it contains. The licence of ERA5 is
+CC-BY 4.0; before 2 July 2025 it was the Licence to use Copernicus Products.
 
 **Limits.** This is a worldbuilding model on a coarse grid, not a forecast and not a full
 climate model. Ocean currents and tides are not in it yet (package N21c). A terrain under

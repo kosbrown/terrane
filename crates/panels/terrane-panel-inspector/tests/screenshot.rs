@@ -78,3 +78,71 @@ fn near(a: egui::Color32, b: egui::Color32) -> bool {
         + (i32::from(a.b()) - i32::from(b.b())).abs()
         <= 6
 }
+
+/// The list of palettes of a Palette Map shows the colours of each palette before its name, and
+/// stays inside the window (owner's requests of 2026-12-30).
+///
+/// Set `TERRANE_PALETTE_SHOT=<file.png>` to keep the picture.
+#[test]
+fn the_palette_list_shows_the_colours_and_stays_in_the_window() {
+    let d = tempfile::tempdir().expect("temp dir");
+    let ctx = Context::default();
+    let mut reg = terrane_core::registry::Registry::new();
+    terrane_nodes::register_all(&mut reg);
+    let mut c = core(d.path(), reg);
+    for _ in 0..3 {
+        frame(&ctx, &mut c, window());
+    }
+    let id = NodeId(c.app().doc.project.graph.next_id);
+    c.app_mut().queue(Action::InsertNode {
+        type_id: "color.palette_map".into(),
+        pos: Some([0.0, 0.0]),
+    });
+    frame(&ctx, &mut c, window());
+    c.app_mut().queue(Action::Select(vec![id]));
+    for _ in 0..6 {
+        frame(&ctx, &mut c, window());
+    }
+
+    let gpu = GpuHandles::none();
+    let mut r = soft_render::SoftRenderer::new();
+    let at = entry(&ctx, "Palette").expect("the palette button").rect;
+    let button = |pressed: bool| egui::Event::PointerButton {
+        pos: at.center(),
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let mut events = vec![
+        vec![egui::Event::PointerMoved(at.center())],
+        vec![button(true)],
+        vec![button(false)],
+    ];
+    events.resize(12, Vec::new());
+    let mut last = None;
+    for events in events {
+        let input = egui::RawInput { events, ..window() };
+        let mut out = ctx.run_ui(input, |ui| c.ui(ui, &gpu));
+        r.handle_delta(&mut out.textures_delta.clone());
+        out.textures_delta.clear();
+        last = Some(out);
+    }
+    let img = r.render(&ctx, &last.expect("a frame")).expect("renders");
+    if let Ok(p) = std::env::var("TERRANE_PALETTE_SHOT") {
+        img.save(&p).expect("png written");
+    }
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1600.0, 1000.0));
+    // the strip of a palette has many colours, the same room of None has one
+    let colours = |label: &str| {
+        let row = entry(&ctx, label).expect("a row").rect;
+        assert!(screen.contains_rect(row), "{label} is in the window");
+        let y = row.center().y.round() as u32;
+        let from = row.left() as u32 + 34;
+        (from..from + 50)
+            .map(|x| img.get_pixel(x, y).0)
+            .collect::<std::collections::BTreeSet<_>>()
+            .len()
+    };
+    assert!(colours("Alpine dawn") > 15, "{}", colours("Alpine dawn"));
+    assert_eq!(colours("None"), 1);
+}

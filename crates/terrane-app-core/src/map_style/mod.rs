@@ -16,12 +16,15 @@
 //!    recipe's colour into the colour Output (it adds one when the document has none).
 //!
 //! All of it is one undo step ([`UNDO_LABEL`]). The height chain, the world and the other
-//! Outputs do not change. [`export`] writes the colour Output as one image file.
+//! Outputs do not change. [`export`] writes the colour Output as one image file; [`relief`]
+//! shades the mountains of that image, and [`water_look`] paints waves and foam on its water.
 
 pub mod export;
 pub mod inverse_grey;
 pub mod natural;
 pub mod old_map;
+pub mod relief;
+pub mod water_look;
 
 use std::collections::BTreeSet;
 
@@ -38,6 +41,7 @@ use crate::edits::{Edit, FrameDoc, Transaction};
 use crate::import::{OUTPUT_TYPE, output_node, writes};
 use crate::refine::{FRAMES_SETTING, NODE_STEP_X, ROW_STEP_Y, frame_rect, frames_of};
 use crate::state::AppState;
+use crate::wiring::Wiring;
 
 /// Document setting that records the applied style ([`MapStyleRecord`]).
 pub const MAP_STYLE_SETTING: &str = "map.style";
@@ -49,8 +53,13 @@ pub const SECTION_TITLE: &str = "Map style";
 pub const EARLIER_FRAME: &str = "Earlier colors";
 /// Why the style chips are unavailable in a document without a height Output.
 pub const NO_HEIGHT_OUTPUT: &str = "Add a height output first.";
+/// Why [`relief`] or [`water_look`] is not available: the colours have light or drawn water in
+/// them already.
+pub const FINISHED_LOOK: &str = "These colors already have a finished look.";
 /// Type id of the Water Bodies node (the sea, lakes, rivers and their depth).
 pub const WATER_BODIES_TYPE: &str = crate::generate::WATER_BODIES_TYPE;
+/// Type id of the Map Sheet node: a finished map with its own shade, water and labels.
+const MAP_SHEET_TYPE: &str = "carto.map_sheet";
 /// Type id of the Constant node (the full mask of [`StyleChain::fill_mask_gaps`]).
 pub const CONSTANT_TYPE: &str = "basic.constant";
 /// The variadic mask input of Color Layers.
@@ -389,9 +398,14 @@ pub fn style_for(project: &Project, node: NodeId) -> Option<MapStyleRecord> {
 
 /// The port whose height the height Output writes (the end of the height chain).
 pub fn height_end(g: &GraphDoc) -> Option<PortRef> {
+    height_ends(g).next()
+}
+
+/// The heights that the height Outputs write, in the order of their wires.
+fn height_ends(g: &GraphDoc) -> impl Iterator<Item = PortRef> + '_ {
     g.edges
         .iter()
-        .find(|e| e.to.port == "height" && is_output_writing(g, e.to.node, "height"))
+        .filter(|e| e.to.port == "height" && is_output_writing(g, e.to.node, "height"))
         .map(|e| e.from.clone())
 }
 
@@ -436,7 +450,7 @@ pub fn plan(project: &Project, reg: &Registry, kind: MapStyleKind) -> Result<Sty
     let origin = b.free_origin();
     let water = match water_node(&b.graph, &height) {
         Some(w) => w,
-        None => b.add_water(&height, origin)?,
+        None => b.add_water(&height, origin, reg)?,
     };
     let inputs = StyleInputs {
         height: height.clone(),
@@ -609,13 +623,22 @@ impl Builder {
     }
 
     /// A Water Bodies node on a branch from `height` at `origin` (its height output is not
-    /// wired: the height Output keeps the chain's height).
-    fn add_water(&mut self, height: &PortRef, origin: [f32; 2]) -> Result<NodeId, String> {
+    /// wired: the height Output keeps the chain's height). Its other inputs get the same wires as
+    /// for a node that the user adds: the lava of a Lava Flow in the chain.
+    fn add_water(
+        &mut self,
+        height: &PortRef,
+        origin: [f32; 2],
+        reg: &Registry,
+    ) -> Result<NodeId, String> {
         let mut node = NodeDoc::new(WATER_BODIES_TYPE);
         node.pos = origin;
         node.note = Some("The sea, lakes and rivers for the map colours.".into());
         let id = self.add_node(node);
         self.connect(height.clone(), PortRef::new(id, "height"))?;
+        for wire in Wiring::new(&self.graph, reg).extra_wires(id, &[]) {
+            self.connect(wire.from, wire.to)?;
+        }
         self.added.push(id);
         Ok(id)
     }

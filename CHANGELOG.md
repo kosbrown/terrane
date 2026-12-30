@@ -4,6 +4,54 @@ All notable changes to Terrane are in this file. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The version numbers follow the rule in
 [docs/dev/versions.md](docs/dev/versions.md).
 
+## 1.1.6 - 2026-12-31
+
+The name of this update is **Ember Tide**.
+
+### Added
+
+- **The color image shows the mountains.** Export color image has the switch Show relief. It is on at
+  first. It adds light and shade to the image, so that the mountains look high. The natural land
+  colors then go from the sea level to the highest ground, as with the range Land heights. A
+  range that you set to Manual stays. Turn it off to keep your own colors, or when you use the
+  image in a game engine or in Blender. The switch is not available with a map style, with a Map
+  Sheet or with colors that have light in them. The project does not change.
+- **Waves and foam in the color image.** Export color image has the switch Show waves. It is on at
+  first. The image then has waves on the sea and on large lakes, and foam along the coast. The sea,
+  the lakes and the rivers also get new blue colors. Turn it off to keep your own water colors, or
+  when you want a plain image for a game engine or Blender. Old map, Inverse grey and a Map Sheet
+  keep their own water, so the switch is not available with them. The project does not change.
+- **Palette Map has the range Land heights.** It gives green plains and white peaks on most maps.
+- **The list of palettes shows the colors.** Each palette has a small strip with its colors before its
+  name.
+- **Volcano**, a new node for a volcano with a real crater: a steep cone, a flat shield, a cinder
+  cone or a caldera, with the slopes of real volcanoes. It can have gullies that join on the way
+  down, small cones on its sides and a gap in the rim. Its Crater output is a mask of the crater.
+- **Lava Flow**, a new node: lava runs out of the crater and down the slopes. The flows split and
+  join, get raised edges and stop when they are cold. Lava can also fill the crater. Connect Crater
+  of Volcano to Vents; a new Lava Flow after a Volcano does this by itself.
+- **Water Bodies** has a new input, **Lava**: no lake or stream lies on the lava, and a crater with a
+  lava lake stays dry. A new Water Bodies after a Lava Flow connects it by itself, and so does the
+  Water Bodies of a map style.
+- **Lava Tint**, a new node that colors the lava: bright near the crater, then a dark crust with
+  glowing cracks. A new Lava Tint finds Lava and Heat of Lava Flow by itself. In a color image with
+  Show waves the lava stays visible on the water.
+
+### Changed
+
+- The start templates River Valley, Island and Coast, and Imported Heightmap use the range Land
+  heights. So do the colors of a new terrain and of an imported height map.
+
+### Fixed
+
+- **Lakes have their true shape.** Hydraulic Erosion put the sand of a river in thin walls through
+  the lake. The walls made straight lines, dry holes and a rough shore. Now the sand covers the
+  bed of the lake. Lakes in your projects can change a little. An unfinished file build with
+  Hydraulic Erosion from an earlier version must start again.
+- **Long lists have a scroll bar.** The list of palettes was taller than the window, so you could not
+  select the last palettes. Now you can use the mouse wheel, the scroll bar or the arrow keys. The
+  menu Presets has a scroll bar, too, when you have many presets.
+
 ## 1.1.5 - 2026-12-30
 
 ### Changed

@@ -31,7 +31,7 @@ lakes: water.water_bodies
 
 colour: color.palette_map
   mode = natural
-  range = world
+  range = land
   at 608 356
   note "Natural colours from height, slope and the river flow."
 

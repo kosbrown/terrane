@@ -69,6 +69,8 @@ The **label** is what you see in the app. The **type id** is the fixed internal 
 |---|---|---|
 | Landform | `landform.landform` | approved |
 | Plane | `landform.plane` | approved |
+| Volcano | `landform.volcano` | proposed |
+| Lava Flow | `landform.lava_flow` | proposed |
 
 ### path (N03)
 
@@ -202,6 +204,7 @@ The **label** is what you see in the app. The **type id** is the fixed internal 
 | Color Layers | `color.color_layers` | approved |
 | Photo Gradient | `color.photo_gradient` | approved |
 | Water Tint | `color.water_tint` | approved |
+| Lava Tint | `color.lava_tint` | proposed |
 
 ### weather (N18)
 
@@ -684,6 +687,36 @@ The user approved these words on 2026-12-28 ("Approve all for v1.1.3"). The rule
 New probe `/panels/graph/combine`: `bar` (`combine`, `replace` or null: the choice that is
 present under the card), `node` (the card that has the bar) and `label` (the lines at the pointer).
 
+## Relief in the color image
+
+New names of the sheet "Export color image" and of Palette Map. They wait for the approval of the user.
+The texts are in `crates/panels/terrane-panel-sidebar/src/export_color.rs`,
+`crates/terrane-app-core/src/map_style/mod.rs` and `crates/packs/terrane-pack-color/src/common.rs`.
+
+| Name | Where | Status |
+|---|---|---|
+| Land heights | Choice of the setting Range of Palette Map | proposed |
+| Show relief | Check box of the sheet "Export color image" | proposed |
+| "Shades the mountains and spreads the land colors. Turn it off for a game engine or Blender." | Line below the check box | proposed |
+| "These colors already have a finished look." | The same line for a map style, for a Map Sheet and for colors with light in them: the check box is disabled | proposed |
+| "Add a height output first." | The same line when the project has no height output: the check box is disabled. The text is approved for the section Map style | proposed |
+| `relief` | Argument of `file.export_color_image_to` (true or false), key of the probe `/panels/export_color` and of its `last` | proposed |
+
+## Waves in the color image
+
+More new names of the same sheet. They wait for the approval of the user. The texts are in
+`crates/panels/terrane-panel-sidebar/src/export_color.rs`, `crates/terrane-app-core/src/map_style/mod.rs`
+and `crates/terrane-app-core/src/map_style/water_look.rs`.
+
+| Name | Where | Status |
+|---|---|---|
+| Show waves | Check box of the sheet "Export color image" | proposed |
+| "Paints the water with waves and foam. Turn it off for a game engine or Blender." | Line below the check box | proposed |
+| "Add Water Bodies first." | The same line when the project has no water: the check box is disabled | proposed |
+| `waves` | Argument of `file.export_color_image_to` (true or false), key of the probe `/panels/export_color` and of its `last` | proposed |
+| "These colors already have a finished look." | The same line as for Show relief, for Old map, Inverse grey and a Map Sheet: the check box is disabled | proposed |
+| "Export the color image at once: `path`, optional `size`, `format`, `relief` and `waves`." | Help text of `file.export_color_image_to` | proposed |
+
 ## Debug mode
 
 The user approved these words with the plan of version 1.1.4. The texts are in
@@ -711,3 +744,30 @@ The user approved these words with the plan of version 1.1.4. The texts are in
 | `terrane.log`, `terrane.1.log`, `crash.log`, `terrane-debug-report.txt` | File names | approved |
 
 Probe `/panels/debug`: `on`, `open`, `log_path_set`, `errors` (how many) and `slowest_node_type`.
+
+## Volcano and lava
+
+The owner asked for a volcano node and lava on 2026-12-30. The names of this section wait for
+approval. The rows of the three nodes are in "Nodes by pack".
+
+| Name | Where | Status |
+|---|---|---|
+| Steep cone, Shield, Cinder cone, Caldera | Options of Shape of Volcano | proposed |
+| Shape, Placement, Size, Natural height, Height, Crater width, Crater depth, Breach, Breach direction, Gullies, Side cones, Detail, Seed | Settings of Volcano | proposed |
+| Height, Volcano, Crater | Outputs of Volcano (its input is Base) | proposed |
+| Flows, Length, Width, Thickness, Runny, Crater lake, Roughness, Seed, Simulation resolution | Settings of Lava Flow | proposed |
+| Vents; Lava, Heat, Lava thickness | Input and outputs of Lava Flow (Height is reused) | proposed |
+| Geometry, Crater, Surface; Flow, Surface, Simulation; Colors, Crust | Groups of the settings of Volcano; Lava Flow; Lava Tint | proposed |
+| Glow, Hot Color, Cool Color, Cracks, Crust Scale | Settings of Lava Tint | proposed |
+| Lava, Heat | Inputs of Lava Tint (Color is reused) | proposed |
+| "Lava Flow: the Vents mask is empty, so there is no lava."; "Lava Flow: Width is too small for this Length and Simulation resolution. The flows are N m wide." | Notices of Lava Flow | proposed |
+
+## Lava in Water Bodies
+
+The owner asked on 2026-12-30 that lava keeps the water away. The names of this section wait for
+approval.
+
+| Name | Where | Status |
+|---|---|---|
+| Lava | Input of Water Bodies (a mask) | proposed |
+| "Water Bodies: the flood point (<x> m, <y> m) lies in a hollow with lava, so no lake fills. Move the point into a hollow." | Warning of Water Bodies with Flood = From point | proposed |

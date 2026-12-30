@@ -661,17 +661,19 @@ fn starter_hash(s: &GenSettings, reg: &Arc<Registry>) -> u64 {
 
 /// The hashes of the five kinds of M4 (seeds 1 and 22465), recorded on main 995faad before the
 /// six new kinds were added: old documents with a generated chain must re-generate the same.
+/// The kinds with Hydraulic Erosion (all but Dunes) were recorded again for its `impl_version` 3
+/// (2026-12-30: the sediment of a lake covers its bed, no walls in lakes).
 const M4_KIND_HASHES: [(GenKind, u64, u64); 10] = [
-    (GenKind::Hills, 1, 0x52E8_880A_833F_F20B),
-    (GenKind::Hills, 22465, 0x6328_7038_F84C_5B78),
-    (GenKind::Mountains, 1, 0xCF34_5183_48E0_95A5),
-    (GenKind::Mountains, 22465, 0x0625_E805_E6E6_7ED2),
-    (GenKind::RidgedRange, 1, 0x856C_EFC7_A19F_1DD9),
-    (GenKind::RidgedRange, 22465, 0x7D3A_FBCE_01DC_7184),
+    (GenKind::Hills, 1, 0x4F1F_3ECD_0376_A1B8),
+    (GenKind::Hills, 22465, 0x538A_2673_ADA2_74DB),
+    (GenKind::Mountains, 1, 0xEB6B_3667_9FBE_D4EC),
+    (GenKind::Mountains, 22465, 0x4E4C_CCE4_7845_5E87),
+    (GenKind::RidgedRange, 1, 0xBC00_DB91_FB77_8F8C),
+    (GenKind::RidgedRange, 22465, 0xC329_C279_F757_B231),
     (GenKind::Dunes, 1, 0x8C53_4660_106B_4C3E),
     (GenKind::Dunes, 22465, 0x14E7_EC13_3066_1B50),
-    (GenKind::Island, 1, 0x650B_35EB_ABCC_412E),
-    (GenKind::Island, 22465, 0x09B8_28A6_61BE_EC3D),
+    (GenKind::Island, 1, 0xF648_7519_9044_0827),
+    (GenKind::Island, 22465, 0x55ED_425A_AB2C_AB04),
 ];
 
 #[test]

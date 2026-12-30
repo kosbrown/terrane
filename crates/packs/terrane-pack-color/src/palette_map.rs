@@ -14,7 +14,7 @@
 //! Gradient mode; the eight role swatches and a gradient through them in Natural mode.
 
 use crate::common::{
-    DEFAULT_NATURAL_PALETTE, RANGE_OPTIONS, RangeMode, builtin_palette, color_field,
+    DEFAULT_NATURAL_PALETTE, HEIGHT_RANGE_OPTIONS, RangeMode, builtin_palette, color_field,
     gradient_param, input_on, manual, number, opt_input_on, palette_param, ratio, unit_of, unit01,
 };
 use crate::lut::ColorLut;
@@ -63,11 +63,11 @@ static PARAMS: &[ParamSpec] = &[
         "range",
         "Range",
         ParamKind::Enum {
-            options: RANGE_OPTIONS,
+            options: HEIGHT_RANGE_OPTIONS,
             default: "auto",
         },
     )
-    .help("Which values map to the two ends of the ramp. Auto uses the lowest and highest value of the whole world."),
+    .help("Which values map to the two ends of the ramp. Auto uses the lowest and highest value of the whole world. Land heights starts at the sea level."),
     number("low", "Low", (-1e6, 1e6), (0.0, 1000.0), 0.0, Unit::None)
         .help("The value at the start of the ramp.")
         .visible_when(manual("range")),

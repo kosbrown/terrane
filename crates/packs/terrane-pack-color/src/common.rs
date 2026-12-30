@@ -51,6 +51,24 @@ pub const RANGE_OPTIONS: &[(&str, &str)] = &[
     ("manual", "Manual"),
 ];
 
+/// The options of the value range of Palette Map, which often colours a height.
+pub const HEIGHT_RANGE_OPTIONS: &[(&str, &str)] = &[
+    ("auto", "Auto"),
+    ("world", "World heights"),
+    ("land", "Land heights"),
+    ("manual", "Manual"),
+];
+/// Land heights spans at least this many metres: low hills get no snow.
+const MIN_LAND_SPAN_M: f32 = 500.0;
+/// Land heights keeps this share of the land below the given part of the range, so a high plain
+/// stays green (the tree line is at 0.6) and only peaks get snow (the snow line is at 0.78).
+const LAND_SHARES: [(f64, f32); 2] = [(0.5, 0.5), (0.88, 0.78)];
+/// Number of ground samples that find these shares.
+const LAND_SAMPLES: usize = 1 << 16;
+/// Free room under the lowest ground of a world without a sea, share of its span: the sand of
+/// Natural mode stays away.
+const INLAND_MARGIN: f32 = 0.05;
+
 /// Visible when the range param `id` is Manual.
 pub const fn manual(param: &'static str) -> Cond {
     Cond::Is {
@@ -66,6 +84,9 @@ pub enum RangeMode {
     Auto,
     /// The world's height range.
     World,
+    /// From the sea level to the highest ground (in a world without a sea, from a little under
+    /// the lowest ground), read as in Auto.
+    Land,
     /// `low..high` as set.
     Manual(f32, f32),
 }
@@ -75,6 +96,7 @@ impl RangeMode {
     pub fn from_params(p: &Params, mode: &str, low: &str, high: &str) -> Result<Self, NodeError> {
         Ok(match p.choice(mode)? {
             "world" => RangeMode::World,
+            "land" => RangeMode::Land,
             "manual" => RangeMode::Manual(p.float32(low)?, p.float32(high)?),
             _ => RangeMode::Auto,
         })
@@ -87,18 +109,46 @@ impl RangeMode {
         match self {
             RangeMode::Manual(a, b) => (a, b),
             RangeMode::World => ctx.world().height_range,
-            RangeMode::Auto => match ctx.coarse(input).and_then(field_min_max) {
-                Some(r) => r,
-                None => {
-                    let r = ctx.world().height_range;
-                    ctx.warn(format!(
-                        "no whole-world `{input}` for the auto range: using the world heights"
-                    ));
-                    r
+            RangeMode::Auto | RangeMode::Land => {
+                match ctx.coarse(input).and_then(|f| Some((f, field_min_max(f)?))) {
+                    Some((f, r)) if self == RangeMode::Land => {
+                        let n = f.region.w as usize * f.region.h as usize;
+                        let step = (n / LAND_SAMPLES).max(1);
+                        let ground = f.data().iter().step_by(f.channels as usize * step);
+                        land_range(r, ctx.world().sea_level, ground.copied())
+                    }
+                    Some((_, r)) => r,
+                    None => {
+                        let r = ctx.world().height_range;
+                        ctx.warn(format!(
+                            "no whole-world `{input}` for the auto range: using the world heights"
+                        ));
+                        r
+                    }
                 }
-            },
+            }
         }
     }
+}
+
+/// The range of [`RangeMode::Land`] for ground between `lo` and `hi` with the samples `ground`.
+fn land_range(
+    (lo, hi): (f32, f32),
+    sea_level: f32,
+    ground: impl Iterator<Item = f32>,
+) -> (f32, f32) {
+    let low = if lo <= sea_level && sea_level < hi {
+        sea_level
+    } else {
+        lo - INLAND_MARGIN * (hi - lo)
+    };
+    let mut land: Vec<f32> = ground.filter(|v| v.is_finite() && *v > low).collect();
+    land.sort_unstable_by(f32::total_cmp);
+    let tops = LAND_SHARES.iter().filter_map(|(share, at)| {
+        let v = land.get((land.len() as f64 * share) as usize)?;
+        Some(low + (v - low) / at)
+    });
+    (low, tops.fold(hi.max(low + MIN_LAND_SPAN_M), f32::max))
 }
 
 /// Smallest and largest finite value of channel 0, bands in parallel, merged in order.
@@ -345,5 +395,29 @@ mod tests {
         let mut ctx = EvalCtx::new(&mut b);
         assert_eq!(RangeMode::Auto.resolve(&mut ctx, "x"), (0.0, 14.0));
         assert_eq!(world_range(ctx.world()), (0.0, 4096.0));
+    }
+
+    #[test]
+    fn land_heights_start_at_the_sea_and_give_low_hills_no_snow() {
+        let range = |r, sea| land_range(r, sea, std::iter::empty());
+        assert_eq!(range((-250.0, 730.0), 0.0), (0.0, 730.0));
+        assert_eq!(range((-250.0, 90.0), 0.0), (0.0, 500.0));
+        // no sea: the lowest ground is not a beach
+        assert_eq!(range((1000.0, 3000.0), 0.0), (900.0, 3000.0));
+        // all of it under water
+        assert_eq!(range((-900.0, -100.0), 0.0), (-940.0, -100.0));
+    }
+
+    #[test]
+    fn land_heights_give_a_high_plain_no_snow_and_keep_it_on_the_peaks() {
+        // a mountain: little ground is high, the top of the range is the summit
+        let mountain =
+            (0..1000).map(|i| 2000.0 * terrane_core::ops::fmath::powi(i as f32 / 999.0, 4));
+        let (lo, hi) = land_range((-10.0, 2000.0), 0.0, mountain);
+        assert_eq!((lo, hi), (0.0, 2000.0));
+        // a plain at 900 m with a valley: most of the ground is high
+        let plain = (0..1000).map(|i| if i < 300 { i as f32 * 3.0 } else { 900.0 });
+        let (lo, hi) = land_range((-10.0, 1000.0), 0.0, plain);
+        assert!((900.0 - lo) / (hi - lo) <= 0.5, "{lo} {hi}");
     }
 }

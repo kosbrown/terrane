@@ -744,7 +744,8 @@ fn paint_ui(ui: &mut Ui, label: &str, rid: &Option<ResourceId>, env: &mut Env) -
     (None, Some(r))
 }
 
-/// A PaletteRef: a strip of the chosen palette and a pop-up of the palettes. A reference to a
+/// A PaletteRef: a strip of the chosen palette and a pop-up of the palettes with the colours of
+/// each palette before its name. A reference to a
 /// palette that no longer exists stays in the list under its id.
 fn palette_ref_ui(ui: &mut Ui, label: &str, cur: &Option<String>, env: &Env) -> Out {
     let r = ui
@@ -780,8 +781,16 @@ fn palette_ref_ui(ui: &mut Ui, label: &str, cur: &Option<String>, env: &Env) -> 
                 (Some(_), None) => names.len() - 1,
             };
             let mut idx = cur_idx;
+            // None and a palette that no longer exists have no colours to show
+            let preview = |i: usize, painter: &egui::Painter, rect: egui::Rect| {
+                if let Some(p) = i.checked_sub(1).and_then(|i| env.palettes.get(i)) {
+                    paint_gradient(painter, rect, &p.gradient);
+                }
+            };
             let r = ui.add(
-                PopupMenu::new(label, &mut idx, &names).width(ui.available_width().min(220.0)),
+                PopupMenu::new(label, &mut idx, &names)
+                    .width(ui.available_width().min(220.0))
+                    .preview(&preview),
             );
             let nv = (idx != cur_idx).then(|| {
                 if idx == 0 {

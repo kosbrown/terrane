@@ -61,10 +61,11 @@
 //! - the fixture `tests/fixtures/m5/HL23.terrane` and the golden `hydraulic_rivers/height` with
 //!   its hillshade: the river beds widen downstream (width measured across the flow per flow
 //!   bin) and are wider than with Independent droplets. `TERRANE_BLESS=1` rewrites both.
-//!   `HL23_IMAGES=<dir>` writes the review images.
+//!   `HL23_IMAGES=<dir>` writes the review images;
+//! - the same rule in every flow bin on rivers that run down a valley without large lakes.
 //!
 //! The terrain comes from `basic.noise` (a dev-dependency only); the HR9 cliff, bowl and disc
-//! come from a test-only source node (`test.hr9_shape`).
+//! and the HL23 valley come from a test-only source node (`test.hr9_shape`).
 
 #![allow(clippy::unwrap_used)]
 
@@ -587,10 +588,16 @@ fn creep_fixture_and_golden() {
 
 /// Test shapes (HR9): `cliff`, a slope rising to the north with a 200 m cliff of 65 degrees at
 /// y = 8150..8243 m; `bowl`, a closed basin centred in the world; `disc`, a mask of radius
-/// 400 m at the world centre. Pointwise on world positions.
+/// 400 m at the world centre; `valley` (HL23), one long valley that falls to the edge y = 0.
+/// Pointwise on world positions.
 struct Shape;
 
-static SHAPES: &[(&str, &str)] = &[("cliff", "Cliff"), ("bowl", "Bowl"), ("disc", "Disc")];
+static SHAPES: &[(&str, &str)] = &[
+    ("cliff", "Cliff"),
+    ("bowl", "Bowl"),
+    ("disc", "Disc"),
+    ("valley", "Valley"),
+];
 
 static SHAPE_SPEC: terrane_core::spec::NodeSpec = terrane_core::spec::NodeSpec {
     help: "Test shapes of HR9.",
@@ -621,6 +628,7 @@ const CLIFF_TAN: f64 = 2.1445069;
 fn shape_height(shape: &str, x: f64, y: f64) -> f64 {
     use terrane_core::ops::fmath::{cos64, sin64};
     match shape {
+        "valley" => 100.0 + 0.05 * y + 0.1 * (x - 8192.0).abs(),
         "bowl" => {
             let (dx, dy) = ((x - 8192.0) / 8192.0, (y - 8192.0) / 8192.0);
             200.0 + 800.0 * (dx * dx + dy * dy) + 20.0 * sin64(x / 410.0) * cos64(y / 370.0)
@@ -1830,8 +1838,7 @@ fn river_look(doc: &Project, r: Region) -> RiverLook {
     if let Some(n) = no_droplets.graph.nodes.get_mut(&rivers_id) {
         n.params.set("droplets", ParamValue::Float(0.0));
     }
-    let get =
-        |d: &Project, label: &str, port: &str| eval_on(d, label_id(d, label), port, r, 1024, None);
+    let get = |d: &Project, label: &str, port: &str| eval_hr9(d, label_id(d, label), port, r, None);
     RiverLook {
         bare: get(&no_droplets, "Rivers", "height"),
         plain: get(doc, "Hydraulic Erosion", "height"),
@@ -1841,10 +1848,83 @@ fn river_look(doc: &Project, r: Region) -> RiverLook {
     }
 }
 
-/// HL23 fixture and golden: the file equals the built project; the river beds (droplet cut
-/// across the flow) widen downstream with Discharge and momentum (measured per flow bin) and
-/// are wider than the beds of Independent droplets; the golden (centre crop, 4x finer than S)
-/// with its hillshade. `TERRANE_BLESS=1` rewrites the fixture and the golden.
+/// The nodes of [`rivers_project`] on lower mountains (700 m) in one long valley: its rivers run
+/// to the edge of the world with few lakes on the way.
+fn river_valley_project() -> Project {
+    let mut p = rivers_project();
+    let mountains = label_id(&p, "Mountains");
+    let eroded = ["Hydraulic Erosion", "Rivers"].map(|l| label_id(&p, l));
+    let g = &mut p.graph;
+    if let Some(n) = g.nodes.get_mut(&mountains) {
+        for (k, v) in [("amplitude", 700.0), ("period", 3500.0), ("warp", 400.0)] {
+            n.params.set(k, ParamValue::Float(v));
+        }
+    }
+    let mut n = NodeDoc::new("test.hr9_shape");
+    n.params.set("shape", ParamValue::Enum("valley".into()));
+    let valley = g.add_node(n);
+    let mut n = NodeDoc::new("basic.field_math");
+    n.params.set("operation", ParamValue::Enum("add".into()));
+    let ground = g.add_node(n);
+    wire(g, mountains, "height", ground, "a");
+    wire(g, valley, "height", ground, "b");
+    g.edges.retain(|e| !eroded.contains(&e.to.node));
+    for id in eroded {
+        wire(g, ground, "height", id, "height");
+    }
+    p
+}
+
+/// The river rule of plan HL23 in the first `bins` of [`WIDTH_BINS`]: the river beds (droplet
+/// cut across the flow) widen downstream with Discharge and momentum, and they are wider and
+/// cover more of the flow lines than the beds of Independent droplets.
+fn check_river_beds(look: &RiverLook, bins: usize) {
+    let rivers = river_widths(&look.bare, &look.rivers, &look.flow, &look.flow_dir);
+    let plain = river_widths(&look.bare, &look.plain, &look.flow, &look.flow_dir);
+    for (bin, (rw, pw)) in WIDTH_BINS.iter().zip(rivers.iter().zip(&plain)).take(bins) {
+        println!(
+            "flow {:.1}..{:.1}: bed width rivers {:.1} px ({} sections), independent {:.1} px ({})",
+            bin.0, bin.1, rw.0, rw.1, pw.0, pw.1
+        );
+        assert!(rw.1 >= 20, "too few sections in {bin:?}: {}", rw.1);
+        assert!(rw.0 > pw.0, "rivers not wider than independent in {bin:?}");
+        // about twice as many or more; with empty river maps, fewer than half as many
+        assert!(
+            rw.1 > pw.1,
+            "fewer sections than independent in {bin:?}: {} <= {}",
+            rw.1,
+            pw.1
+        );
+    }
+    let widths: Vec<f64> = rivers.iter().take(bins).map(|w| w.0).collect();
+    assert!(widths.windows(2).all(|w| w[1] >= w[0]), "{widths:?}");
+    assert!(
+        widths[widths.len() - 1] >= 1.2 * widths[0],
+        "the beds do not widen downstream: {widths:?}"
+    );
+}
+
+/// The river rule in every flow bin, on rivers that run down a valley. The HL23 fixture has
+/// closed hollows on the way of its largest rivers. Up to version 2 of the node, 35 of its 39
+/// sections with the most flow stood on walls of sediment in the lakes, up to 131 m high; now
+/// that lakes fill evenly, the most flow there runs through lakes and over flat valley floors,
+/// where droplets leave sediment and cut nothing.
+#[test]
+fn river_beds_widen_downstream_in_a_valley() {
+    let doc = river_valley_project();
+    let g = doc.world.grid_region(1024);
+    let [gx, gy] = g.world_px();
+    // the lower half of the valley, away from the edge of the world
+    let r = Region::on_grid(g.px, gx + 256, gy + 64, 512, 512);
+    let look = river_look(&doc, r);
+    assert!(look.rivers.all_finite());
+    check_river_beds(&look, WIDTH_BINS.len());
+}
+
+/// HL23 fixture and golden: the file equals the built project; the river rule in all flow bins
+/// but the last, whose rivers run through lakes here (see
+/// [`river_beds_widen_downstream_in_a_valley`] for all bins); the golden (centre crop, 4x finer
+/// than S) with its hillshade. `TERRANE_BLESS=1` rewrites the fixture and the golden.
 #[test]
 fn rivers_fixture_and_golden() {
     use terrane_testkit::golden::{Golden, bless_requested};
@@ -1866,22 +1946,7 @@ fn rivers_fixture_and_golden() {
     let (r, centre) = hl23_regions(&doc);
     let look = river_look(&doc, r);
     assert!(look.rivers.all_finite());
-    let rivers = river_widths(&look.bare, &look.rivers, &look.flow, &look.flow_dir);
-    let plain = river_widths(&look.bare, &look.plain, &look.flow, &look.flow_dir);
-    for (bin, (rw, pw)) in WIDTH_BINS.iter().zip(rivers.iter().zip(&plain)) {
-        println!(
-            "flow {:.1}..{:.1}: bed width rivers {:.1} px ({} sections), independent {:.1} px",
-            bin.0, bin.1, rw.0, rw.1, pw.0
-        );
-        assert!(rw.1 >= 20, "too few sections in {bin:?}: {}", rw.1);
-        assert!(rw.0 > pw.0, "rivers not wider than independent in {bin:?}");
-    }
-    let widths: Vec<f64> = rivers.iter().map(|w| w.0).collect();
-    assert!(widths.windows(2).all(|w| w[1] >= w[0]), "{widths:?}");
-    assert!(
-        widths[widths.len() - 1] >= 1.2 * widths[0],
-        "the beds do not widen downstream: {widths:?}"
-    );
+    check_river_beds(&look, WIDTH_BINS.len() - 1);
     let golden = Golden::for_crate(env!("CARGO_MANIFEST_DIR"));
     let crop = look.rivers.crop(&centre).unwrap();
     golden
@@ -1930,11 +1995,16 @@ const BED_CUT_M: f32 = 0.25;
 /// Farthest a cross-section reaches from the river line (pixels).
 const SECTION_REACH_PX: i64 = 16;
 
+/// Depth (m) of a hollow in the surface without droplets that counts as a lake.
+const LAKE_M: f32 = 0.5;
+
 /// Mean width (pixels) of the droplet cut across the rivers, per flow bin of [`WIDTH_BINS`]:
-/// at every pixel in the bin a cross-section perpendicular to the flow direction counts the
-/// contiguous pixels around the line that `with` lies at least [`BED_CUT_M`] below `bare` (the
-/// node without droplets). Returns `(mean width, sections)` per bin.
+/// at every pixel in the bin that is not in a lake (deeper than [`LAKE_M`]) a cross-section
+/// perpendicular to the flow direction counts the contiguous pixels around the line that `with`
+/// lies at least [`BED_CUT_M`] below `bare` (the node without droplets). Returns
+/// `(mean width, sections)` per bin.
 fn river_widths(bare: &Field, with: &Field, flow: &Field, dir: &Field) -> Vec<(f64, usize)> {
+    use terrane_core::ops::flow::priority_flood::{Grid, Outlets, fill};
     let (w, h) = (bare.region.w as i64, bare.region.h as i64);
     let cut = |x: i64, y: i64| -> bool {
         x >= 0 && y >= 0 && x < w && y < h && {
@@ -1942,6 +2012,8 @@ fn river_widths(bare: &Field, with: &Field, flow: &Field, dir: &Field) -> Vec<(f
             bare.data()[i] - with.data()[i] >= BED_CUT_M
         }
     };
+    let grid = Grid::new(bare.region.w, bare.region.h).unwrap();
+    let filled = fill(bare.data(), grid, &Outlets::EDGES).unwrap();
     let mut sums = vec![(0.0f64, 0usize); WIDTH_BINS.len()];
     for y in SECTION_REACH_PX..h - SECTION_REACH_PX {
         for x in SECTION_REACH_PX..w - SECTION_REACH_PX {
@@ -1953,7 +2025,8 @@ fn river_widths(bare: &Field, with: &Field, flow: &Field, dir: &Field) -> Vec<(f
                 continue;
             };
             let (dx, dy) = (dir.data()[2 * i], dir.data()[2 * i + 1]);
-            if dx * dx + dy * dy < 0.5 || !cut(x, y) {
+            let lake = filled[i] - bare.data()[i] > LAKE_M;
+            if lake || dx * dx + dy * dy < 0.5 || !cut(x, y) {
                 continue;
             }
             let (nx, ny) = (-dy, dx);

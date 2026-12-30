@@ -2,7 +2,7 @@
 # image as one file. A generated Island shows the Map style chips under Refine. Natural, Old map
 # and Inverse grey each replace the colour of the colour Output as one undo step (the chip shows
 # "Applied"), and each style is exported with the script action file.export_color_image_to
-# (2048 px PNG). The viewport drapes the style's colour (the colour Output, node 5) on the
+# (2048 px PNG; only Natural gets waves). The viewport drapes the style's colour (the colour Output, node 5) on the
 # island. Ctrl+Z takes a style back. File > Export color image... opens its sheet (Size,
 # Format); Cancel closes it. Light and dark screenshots of each style from the top.
 # Runs in tier A and tier B through tests/ui/_harness/run.sh.
@@ -36,7 +36,7 @@
 {"action": "view.theme"}
 {"action": "file.export_color_image_to", "args": {"path": "${out}/natural.png", "size": 2048}}
 {"wait": {"until": {"state": "/panels/export_color/last/path", "contains": "natural.png"}}, "timeout": 900}
-{"assert": {"all": [{"state": "/panels/export_color/last/outcome", "eq": "saved"}, {"state": "/panels/export_color/last/size_px", "eq": [2048, 2048]}, {"state": "/panels/export_color/busy", "eq": false}]}}
+{"assert": {"all": [{"state": "/panels/export_color/last/outcome", "eq": "saved"}, {"state": "/panels/export_color/last/size_px", "eq": [2048, 2048]}, {"state": "/panels/export_color/last/waves", "eq": true}, {"state": "/panels/export_color/last/relief", "eq": false}, {"state": "/panels/export_color/busy", "eq": false}]}}
 {"caption": "Old map: sepia land on old paper", "seconds": 2}
 {"click": {"label": "Old map", "role": "button", "pane": "inspector"}}
 {"wait": {"until": {"state": "/panels/inspector/map_style/applied", "eq": "old_map"}}, "timeout": 30}
@@ -53,7 +53,7 @@
 {"action": "view.theme"}
 {"action": "file.export_color_image_to", "args": {"path": "${out}/old_map.png", "size": 2048}}
 {"wait": {"until": {"state": "/panels/export_color/last/path", "contains": "old_map.png"}}, "timeout": 900}
-{"assert": {"state": "/panels/export_color/last/outcome", "eq": "saved"}}
+{"assert": {"all": [{"state": "/panels/export_color/last/outcome", "eq": "saved"}, {"state": "/panels/export_color/last/waves", "eq": false}]}}
 {"caption": "Inverse grey: dark land, light water", "seconds": 2}
 {"action": "terrain.map_style_inverse_grey"}
 {"wait": {"until": {"state": "/panels/inspector/map_style/applied", "eq": "inverse_grey"}}, "timeout": 30}
@@ -70,7 +70,7 @@
 {"action": "view.theme"}
 {"action": "file.export_color_image_to", "args": {"path": "${out}/inverse_grey.png", "size": 2048}}
 {"wait": {"until": {"state": "/panels/export_color/last/path", "contains": "inverse_grey.png"}}, "timeout": 900}
-{"assert": {"state": "/panels/export_color/last/outcome", "eq": "saved"}}
+{"assert": {"all": [{"state": "/panels/export_color/last/outcome", "eq": "saved"}, {"state": "/panels/export_color/last/waves", "eq": false}]}}
 {"caption": "Undo takes the style back", "seconds": 2}
 {"key": "Ctrl+Z"}
 {"wait": {"until": {"state": "/panels/inspector/map_style/applied", "eq": "old_map"}}, "timeout": 30}
@@ -79,7 +79,7 @@
 {"action": "file.export_color_image"}
 {"wait": {"until": {"state": "/panels/export_color/sheet", "eq": true}}, "timeout": 10}
 {"wait": {"until": {"label": "Export color image", "role": "sheet"}}, "timeout": 10}
-{"assert": {"all": [{"state": "/panels/export_color/size", "eq": 2048}, {"state": "/panels/export_color/format", "eq": "png"}, {"label": "2048 px", "role": "segment"}, {"label": "PNG", "role": "segment"}, {"label": "Export...", "role": "button"}]}}
+{"assert": {"all": [{"state": "/panels/export_color/size", "eq": 2048}, {"state": "/panels/export_color/format", "eq": "png"}, {"label": "2048 px", "role": "segment"}, {"label": "PNG", "role": "segment"}, {"label": "Show relief"}, {"state": "/panels/export_color/relief", "eq": null}, {"label": "Show waves"}, {"state": "/panels/export_color/waves", "eq": null}, {"label": "Export...", "role": "button"}]}}
 {"click": {"label": "4096 px", "role": "segment"}}
 {"wait": {"until": {"state": "/panels/export_color/size", "eq": 4096}}, "timeout": 10}
 {"wait": {"frames": 5}}

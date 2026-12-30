@@ -276,6 +276,7 @@ impl BuildPlan {
         let device = device_info(input.compute.as_ref());
         let estimate = estimate_build(input, &region, &tiles, tile_px, &outputs, &nodes);
         marks.climate = (nodes.values()).any(|n| CLIMATE_NODES.contains(&n.type_id.as_str()));
+        marks.lake_deposits = nodes.values().any(|n| n.type_id == HYDRAULIC);
         marks.bicubic_import = (nodes.iter())
             .any(|(id, n)| n.type_id == IMPORT && reads_with_bicubic(input.graph, *id));
         let key = build_key(input, &world, &region, marks);
@@ -1067,6 +1068,9 @@ fn has_empty_slot(input: &BuildInput<'_>) -> bool {
 /// The nodes that run the climate model.
 const CLIMATE_NODES: [&str; 2] = ["climate.climate", "climate.weather_state"];
 
+/// The node that lets sediment settle in lakes.
+const HYDRAULIC: &str = "erosion.hydraulic_erosion";
+
 /// The node that reads an image or a mesh, and its Filter ([`reads_with_bicubic`]).
 const IMPORT: &str = "import.import";
 
@@ -1090,6 +1094,8 @@ pub(crate) struct KeyMarks {
     pub climate: bool,
     /// The build reads a file with Bicubic.
     pub bicubic_import: bool,
+    /// The build has a Hydraulic Erosion node.
+    pub lake_deposits: bool,
 }
 
 /// blake3 over everything that changes the results of a build.
@@ -1134,6 +1140,10 @@ pub(crate) fn build_key(
     // Up to version 1.1.3 Bicubic went outside the heights of the image. Same reason.
     if marks.bicubic_import {
         put(b"an import stays in the range of its image");
+    }
+    // Up to version 1.1.5 the sediment of a lake stood as walls in the water. Same reason.
+    if marks.lake_deposits {
+        put(b"sediment covers the bed of a lake");
     }
     h.finalize().to_hex().to_string()
 }

@@ -1,6 +1,7 @@
 //! The preset menu of the Node tab (HL2): a "Presets" button under the node's header opens a
 //! menu with the node type's built-in presets, the user's saved presets, and the items
-//! **Save as preset...**, **Delete preset...** and **Show folder**.
+//! **Save as preset...**, **Delete preset...** and **Show folder**. A long list of presets has a
+//! scroll bar; the three items stay in view under it.
 //!
 //! Picking a preset applies it as one undo step ("Apply preset"); parameters the node type no
 //! longer has are skipped and named in a warning toast (see `terrane_app_core::presets`). Save
@@ -14,7 +15,7 @@
 
 use std::path::PathBuf;
 
-use egui::{Context, Popup, PopupCloseBehavior, Ui};
+use egui::{Context, Popup, PopupCloseBehavior, Rect, Ui};
 use serde_json::{Value, json};
 use terrane_app_core::action::Action;
 use terrane_app_core::panel::AppCtx;
@@ -27,8 +28,8 @@ use terrane_ui_kit::fonts::TextRole;
 use terrane_ui_kit::icons::Icon;
 use terrane_ui_kit::theme::controls::{self, Button};
 use terrane_ui_kit::theme::tokens;
-use terrane_ui_kit::tokens::Status;
-use terrane_ui_kit::widgets::popup_menu::{MenuItem, PopupMenu};
+use terrane_ui_kit::tokens::{Status, metrics};
+use terrane_ui_kit::widgets::popup_menu::{MenuItem, PopupMenu, scrolling_rows};
 use terrane_ui_kit::widgets::sheet::{Sheet, SheetButtonRole};
 
 use crate::panel::InspectorPanel;
@@ -152,7 +153,7 @@ impl InspectorPanel {
             .width(MENU_WIDTH);
         let shown = popup.show(|ui| {
             ui.set_min_width(MENU_WIDTH);
-            pick = menu_ui(ui, &listing, user_dir.is_some());
+            pick = menu_ui(ui, button.rect, &listing, user_dir.is_some());
         });
         if shown.is_some() && pick.is_some() {
             Popup::close_id(ui.ctx(), Popup::default_response_id(&button));
@@ -359,29 +360,11 @@ impl InspectorPanel {
     }
 }
 
-/// The menu rows; returns what was picked.
-fn menu_ui(ui: &mut Ui, listing: &Listing, has_folder: bool) -> Option<Pick> {
-    let mut pick = None;
-    let mut any = false;
-    for (source, heading) in [
-        (PresetSource::BuiltIn, "Built-in"),
-        (PresetSource::User, "Saved"),
-    ] {
-        let mut entries = listing.of(source).peekable();
-        if entries.peek().is_none() {
-            continue;
-        }
-        any = true;
-        menu_heading(ui, heading);
-        for entry in entries {
-            if ui.add(MenuItem::new(&entry.preset.name)).clicked() {
-                pick = Some(Pick::Apply(entry.clone()));
-            }
-        }
-    }
-    if !any {
-        menu_heading(ui, "No presets yet");
-    }
+/// The rows of the menu of a button at `button`; returns what was picked.
+fn menu_ui(ui: &mut Ui, button: Rect, listing: &Listing, has_folder: bool) -> Option<Pick> {
+    // the separator is not as high as a row
+    let items = 4.0 * (metrics::CONTROL_HEIGHT_DENSE + ui.spacing().item_spacing.y);
+    let mut pick = scrolling_rows(ui, button, items, |ui| preset_rows(ui, listing));
     controls::separator(ui);
     if ui.add(MenuItem::new(SAVE_ITEM)).clicked() {
         pick = Some(Pick::Save);
@@ -398,6 +381,36 @@ fn menu_ui(ui: &mut Ui, listing: &Listing, has_folder: bool) -> Option<Pick> {
         .clicked()
     {
         pick = Some(Pick::ShowFolder);
+    }
+    pick
+}
+
+/// The rows of the presets, under a heading for each source.
+fn preset_rows(ui: &mut Ui, listing: &Listing) -> Option<Pick> {
+    let mut pick = None;
+    let mut any = false;
+    for (source, heading) in [
+        (PresetSource::BuiltIn, "Built-in"),
+        (PresetSource::User, "Saved"),
+    ] {
+        let mut entries = listing.of(source).peekable();
+        if entries.peek().is_none() {
+            continue;
+        }
+        any = true;
+        menu_heading(ui, heading);
+        for entry in entries {
+            let r = ui.add(MenuItem::new(&entry.preset.name));
+            if r.gained_focus() {
+                r.scroll_to_me(None);
+            }
+            if r.clicked() {
+                pick = Some(Pick::Apply(entry.clone()));
+            }
+        }
+    }
+    if !any {
+        menu_heading(ui, "No presets yet");
     }
     pick
 }

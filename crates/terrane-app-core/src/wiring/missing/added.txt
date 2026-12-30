@@ -25,6 +25,7 @@ carto.value_lines | landform.landform | wires | -
 climate.climate | landform.landform | wires | -
 climate.weather_state | landform.landform | wires | -
 color.color_layers | landform.landform + color.palette_map | wires | wires
+color.lava_tint | landform.volcano + landform.lava_flow + color.palette_map | landform.lava_flow | landform.lava_flow
 color.lookup_map | landform.landform | wires | -
 color.palette_map | landform.landform | wires | -
 color.photo_gradient | landform.landform | wires | -
@@ -65,7 +66,9 @@ ice.ice_flow | landform.landform | wires | -
 ice.pack_ice | landform.landform | wires | -
 import.import | - | - | -
 landform.landform | - | - | -
+landform.lava_flow | landform.volcano | wires | -
 landform.plane | - | - | -
+landform.volcano | - | - | -
 life.fragment_scatter | landform.landform | wires | -
 life.habitat_layers | landform.landform | wires | -
 life.mask_collector | landform.landform + water.water_bodies | wires | wires

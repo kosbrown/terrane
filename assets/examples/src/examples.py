@@ -149,6 +149,10 @@ def peak(name="ground", size=5000.0, height=1200.0, kind="peak", seed=4):
     return n(name, "landform.landform", kind=kind, size=size, height=height, seed=seed)
 
 
+def volcano(name="ground", size=3600.0, seed=5, **more):
+    return n(name, "landform.volcano", size=size, seed=seed, **more)
+
+
 def island(name="ground"):
     """An island in the sea of the coast world (-500 .. 1500 m, sea 0)."""
     return n(name, "landform.landform", kind="isle", size=5500.0, height=700.0,
@@ -340,6 +344,14 @@ EXAMPLES = {
          "colour.color -> tint.color", "water.water_depth -> tint.water_depth",
          "water.water_type -> tint.water_type"], ("tint", "color"), world=WORLD_COAST),
 
+    "color.lava_tint": ex(
+        "Lava glows near the crater and has a dark crust farther down.",
+        [volcano(), n("lava", "landform.lava_flow", flows=5, length=2600.0, width=260.0),
+         palette(), n("tint", "color.lava_tint", crust_scale=110.0)],
+        ["ground.height -> lava.height", "ground.crater -> lava.vents",
+         "lava.height -> colour.value", "colour.color -> tint.color",
+         "lava.lava -> tint.lava", "lava.heat -> tint.heat"], ("tint", "color")),
+
     # --- compose -------------------------------------------------------------------------
     "compose.cliff_boost": ex(
         "Makes slopes steeper than 25 degrees steeper still.",
@@ -521,6 +533,13 @@ EXAMPLES = {
     "landform.plane": ex(
         "A plane at 500 m, tilted by 6 degrees towards the east.",
         [n("plane", "landform.plane", tilt=6.0, direction=90.0)], [], ("plane", "height")),
+    "landform.volcano": ex(
+        "A steep volcano with a crater, gullies and three small cones.",
+        [volcano(name="volcano")], [], ("volcano", "height")),
+    "landform.lava_flow": ex(
+        "The Heat output: lava runs from the crater of a volcano down its sides. White is hot.",
+        [volcano(), n("lava", "landform.lava_flow", flows=5, length=2600.0, width=260.0)],
+        ["ground.height -> lava.height", "ground.crater -> lava.vents"], ("lava", "heat")),
 
     # --- life ----------------------------------------------------------------------------
     "life.fragment_scatter": ex(

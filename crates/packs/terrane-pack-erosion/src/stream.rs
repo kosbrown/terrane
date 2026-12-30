@@ -22,7 +22,9 @@
 //! 4. Deposition, donors first: the sediment flux `Qs` (m^3) arriving from the donors; the
 //!    cell keeps `G Qs / A` metres of it, then adds its own wear to the flux. In lakes of the
 //!    flood (cells below the flood level before the step) everything arriving settles up to
-//!    the lake level; elsewhere a deposit never rises above half the way to the lowest donor
+//!    the lake level, spread over the whole bed of the lake in proportion to the depth
+//!    ([`spread_in_lakes`]: the routing across a lake is a line, not a place where sand
+//!    settles); elsewhere a deposit never rises above half the way to the lowest donor
 //!    (no new pits). What reaches an outlet leaves the map.
 //!
 //! The drainage area reported for lake cells is one cell: routing across a flat lake runs in
@@ -1018,6 +1020,7 @@ fn deposition_step(
     let cell = lv.cell_area();
     let mut qs_in = vec![0.0f64; n];
     let mut sed = vec![0.0f64; n];
+    let mut in_lakes = vec![0.0f32; n];
     for &c in flow.stack.iter().rev() {
         let c = c as usize;
         let e = (h[c] - hn[c]).max(0.0) as f64;
@@ -1026,6 +1029,9 @@ fn deposition_step(
         if deposition > 0.0 && qs > 0.0 && lv.area[c] > 0.0 {
             let dep = deposit_at(lv, flow, c, h, hn, qs, deposition);
             hn[c] += dep as f32;
+            if is_lake(flow.filled[c], h[c]) {
+                in_lakes[c] = dep as f32;
+            }
             qs = (qs - dep * cell).max(0.0);
         }
         qs += e * cell;
@@ -1037,7 +1043,89 @@ fn deposition_step(
             qs_in[r as usize] += qs;
         }
     }
+    spread_in_lakes(lv, flow.filled, h, hn, &in_lakes);
     sed
+}
+
+/// Spread the deposits `dep` (m) of the lake cells over the bed of their lake: each cell takes
+/// the same share of its water depth, times the area mask. So the lake keeps its volume of
+/// sediment, its shore and the shape of its bed. Without this the sediment fills only the line
+/// that the routing takes across the lake, and that line stands as a wall in the water.
+fn spread_in_lakes(lv: &LevelInputs, filled: &[f32], h: &[f32], hn: &mut [f32], dep: &[f32]) {
+    let mut seen = vec![false; h.len()];
+    let mut lake: Vec<u32> = Vec::new();
+    for start in 0..h.len() {
+        if dep[start] <= 0.0 || seen[start] {
+            continue;
+        }
+        lake.clear();
+        lake.push(start as u32);
+        seen[start] = true;
+        let mut next = 0;
+        while let Some(&c) = lake.get(next) {
+            next += 1;
+            for k in 0..8 {
+                let Some(j) = lv.grid.neighbour(c, k) else {
+                    continue;
+                };
+                let i = j as usize;
+                let same_level = (filled[i] - filled[c as usize]).abs() < LAKE_DEPTH;
+                if !seen[i] && same_level && is_lake(filled[i], h[i]) {
+                    seen[i] = true;
+                    lake.push(j);
+                }
+            }
+        }
+        let mut volume = 0.0_f64;
+        for &c in &lake {
+            hn[c as usize] -= dep[c as usize];
+            volume += f64::from(dep[c as usize]);
+        }
+        let share = lake_share(lv, filled, hn, &lake, volume);
+        for &c in &lake {
+            let c = c as usize;
+            let part = (share * f64::from(lv.area[c])).min(1.0);
+            hn[c] += (part * room_at(lv, filled, hn, c)) as f32;
+        }
+    }
+}
+
+/// The share of its water depth that a cell of `lake` with the area mask 1 takes, so that the
+/// lake takes `volume` (the sum of the deposits, m). A cell with the mask `a` takes `a` times
+/// that share, at most its whole depth: a soft mask fades out in the lake too. What the full
+/// cells cannot take goes to the others, so the share can be above 1.
+fn lake_share(lv: &LevelInputs, filled: &[f32], hn: &[f32], lake: &[u32], volume: f64) -> f64 {
+    let mut share = 0.0_f64;
+    loop {
+        // the cells that are full with this share stay full with every larger one
+        let (mut full, mut open) = (0.0_f64, 0.0_f64);
+        for &c in lake {
+            let c = c as usize;
+            let (a, room) = (f64::from(lv.area[c]), room_at(lv, filled, hn, c));
+            if share * a >= 1.0 {
+                full += room;
+            } else {
+                open += a * room;
+            }
+        }
+        if open <= 0.0 {
+            return share;
+        }
+        let next = (volume - full) / open;
+        if next <= share {
+            return share;
+        }
+        share = next;
+    }
+}
+
+/// The depth (m) that sediment can fill at the lake cell `c`: 0 outside the area mask.
+fn room_at(lv: &LevelInputs, filled: &[f32], hn: &[f32], c: usize) -> f64 {
+    if lv.area[c] > 0.0 {
+        f64::from(filled[c] - hn[c]).max(0.0)
+    } else {
+        0.0
+    }
 }
 
 /// The deposit (m) that settles at cell `c` from the arriving flux `qs` (m^3): all of it in a
@@ -1444,6 +1532,103 @@ mod tests {
         assert_eq!(bits(&none.height), bits(&free.height));
     }
 
+    /// The sediment of a lake covers its bed: no wall stands where the routing crosses it
+    /// (owner's report of 2026-12-30: straight dark lines and dry holes in a lake). With the
+    /// sediment on the routing line only, the walls were 7.6 m and 11.6 m high.
+    #[test]
+    fn sediment_covers_the_bed_of_a_lake_without_walls() {
+        const N: usize = 128;
+        let p = Region::on_grid(8.0, 0, 0, N as u32, N as u32);
+        let bumps = terrain(p);
+        // a round hollow in rough ground that slopes down to the east
+        for (depth, tilt, rough) in [(150.0_f32, 1.5_f32, 0.06_f32), (300.0, 3.0, 0.3)] {
+            let ground = Field::from_fn(FieldKind::Height, p, |x, y, _| {
+                let (dx, dy) = (x as f32 - 60.0, y as f32 - 64.0);
+                let hollow = depth * fmath::exp(-(dx * dx + dy * dy) / 800.0);
+                400.0 - tilt * x as f32 - hollow + rough * bumps.data()[y as usize * N + x as usize]
+            });
+            let inp = StreamIn {
+                height: &ground,
+                hardness: None,
+                rain: None,
+                area: None,
+                loose: None,
+            };
+            let c = StreamCfg {
+                kdt: 0.015,
+                iterations: 30,
+                base_res: 128,
+                ..cfg(N as u32)
+            };
+            let out = solve(&inp, &c, &mut never).unwrap();
+            let raised = |x: usize, y: usize| out.height[y * N + x] - ground.data()[y * N + x];
+            let (mut most, mut wall) = (0.0_f32, 0.0_f32);
+            for y in 54..74 {
+                for x in 50..70 {
+                    let around =
+                        raised(x - 1, y) + raised(x + 1, y) + raised(x, y - 1) + raised(x, y + 1);
+                    most = most.max(raised(x, y));
+                    wall = wall.max(raised(x, y) - around / 4.0);
+                }
+            }
+            assert!(most > 10.0, "the lake gets sediment: {most} m");
+            assert!(wall < 1.0, "a wall of {wall} m stands in the lake");
+        }
+    }
+
+    /// A soft area mask that ends in a lake fades out there, and the lake keeps its sediment.
+    /// With the same share for every cell in the mask, the step along the edge of the soft mask
+    /// was 15.0 m, nearly that of the hard one (16.2 m).
+    #[test]
+    fn a_soft_area_mask_fades_out_in_a_lake() {
+        const N: usize = 128;
+        /// The first column outside the mask; it crosses the middle of the lake.
+        const EDGE: usize = 60;
+        let p = Region::on_grid(8.0, 0, 0, N as u32, N as u32);
+        let bumps = terrain(p);
+        let ground = Field::from_fn(FieldKind::Height, p, |x, y, _| {
+            let (dx, dy) = (x as f32 - 60.0, y as f32 - 64.0);
+            let hollow = 300.0 * fmath::exp(-(dx * dx + dy * dy) / 800.0);
+            400.0 - 1.5 * x as f32 - hollow + 0.06 * bumps.data()[y as usize * N + x as usize]
+        });
+        // the mean step (m) of the change across the edge of the mask, and all that was added
+        let run = |ramp: f32| {
+            let area = Field::from_fn(FieldKind::Mask, p, |x, _, _| {
+                ((EDGE as f32 - x as f32) / ramp).clamp(0.0, 1.0)
+            });
+            let inp = StreamIn {
+                height: &ground,
+                hardness: None,
+                rain: None,
+                area: Some(&area),
+                loose: None,
+            };
+            let c = StreamCfg {
+                kdt: 0.015,
+                iterations: 30,
+                base_res: 128,
+                ..cfg(N as u32)
+            };
+            let out = solve(&inp, &c, &mut never).unwrap();
+            let raised = |i: usize| out.height[i] - ground.data()[i];
+            let step = |y: usize| (raised(y * N + EDGE - 1) - raised(y * N + EDGE)).abs();
+            let mean = (44..84).map(step).sum::<f32>() / 40.0;
+            let added: f32 = (0..N * N).map(|i| raised(i).max(0.0)).sum();
+            (mean, added)
+        };
+        let (soft, added) = run(20.0);
+        let (hard, _) = run(1.0);
+        assert!(added > 20_000.0, "the lake keeps its sediment: {added} m");
+        assert!(
+            hard > 10.0,
+            "sediment reaches the edge of the mask: {hard} m"
+        );
+        assert!(
+            soft < 0.5 * hard,
+            "a wall at a soft edge: {soft} m, {hard} m"
+        );
+    }
+
     /// HR9: a closed bowl drains into a painted outlet in its centre: the drainage area there
     /// becomes large, where without the outlet the bowl is a lake.
     #[test]
@@ -1798,7 +1983,7 @@ mod tests {
     /// a tilted, bumpy plane (130 px of 8 m, S = 128) with the base level at `base_res`;
     /// checks that the random solve is deterministic and gives the same bits for 1 and 4
     /// threads. Prints the histograms.
-    fn runs_single_and_random(base_res: u32) -> (Vec<usize>, Vec<usize>) {
+    fn runs_single_and_random(base_res: u32, seed: u64) -> (Vec<usize>, Vec<usize>) {
         let w = 130usize;
         let p = Region::on_grid(8.0, -3, -3, w as u32, w as u32);
         let h = terrain(p);
@@ -1814,6 +1999,7 @@ mod tests {
             iterations: 40,
             fine_iterations: 6,
             base_res,
+            seed,
             ..cfg(128)
         };
         let single = solve(&inp, &c, &mut never).unwrap();
@@ -1842,7 +2028,7 @@ mod tests {
                 hist[(*r).min(8)][k] += 1;
             }
         }
-        println!("base level {base_res}: run length, single, random");
+        println!("base level {base_res}, seed {seed}: run length, single, random");
         for (len, row) in hist.iter().enumerate().skip(1) {
             println!(
                 "{len:>2}{}: {:>5} {:>5}",
@@ -1866,7 +2052,13 @@ mod tests {
     #[test]
     fn random_receivers_shorten_the_straight_runs() {
         for base_res in [128, 32] {
-            let (rs, rr) = runs_single_and_random(base_res);
+            // one seed alone is too small a sample: the runs of six seeds together
+            let (mut rs, mut rr) = (Vec::new(), Vec::new());
+            for seed in 2..8 {
+                let (s, r) = runs_single_and_random(base_res, seed);
+                rs.extend(s);
+                rr.extend(r);
+            }
             println!(
                 "base level {base_res}: mean {:.3} vs {:.3}; runs >= 4: {:.3} vs {:.3}",
                 mean_run(&rs),

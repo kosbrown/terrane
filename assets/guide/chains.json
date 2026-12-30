@@ -98,7 +98,20 @@
     {"from": {"type": "erosion.hydraulic_erosion", "port": "flow_dir"}, "to": {"type": "datamaps.direction_hue", "port": "vector"}, "why": "Direction Hue colors the direction of the water."},
     {"from": {"type": "datamaps.slope", "port": "mask"}, "to": {"type": "basic.combine_masks", "port": "masks"}, "why": "Combine Masks joins the steep areas with other masks."},
     {"from": {"type": "path.region_mask", "port": "mask"}, "to": {"type": "basic.combine_masks", "port": "masks"}, "why": "Combine Masks joins the area in the line with other masks."},
-    {"from": {"type": "basic.combine_masks", "port": "mask"}, "to": {"type": "basic.mask_blend", "port": "mask"}, "why": "Mask Blend shows B in each area of the joined mask."}
+    {"from": {"type": "basic.combine_masks", "port": "mask"}, "to": {"type": "basic.mask_blend", "port": "mask"}, "why": "Mask Blend shows B in each area of the joined mask."},
+    {"from": {"type": "basic.noise", "port": "height"}, "to": {"type": "landform.volcano", "port": "base"}, "why": "The volcano stands on the ground of the noise."},
+    {"from": {"type": "landform.volcano", "port": "height"}, "to": {"type": "landform.lava_flow", "port": "height"}, "why": "The lava runs down the sides of the volcano."},
+    {"from": {"type": "landform.volcano", "port": "crater"}, "to": {"type": "landform.lava_flow", "port": "vents"}, "why": "The lava comes out of the crater."},
+    {"from": {"type": "landform.volcano", "port": "height"}, "to": {"type": "erosion.hydraulic_erosion", "port": "height"}, "why": "Water cuts valleys into the sides of the volcano."},
+    {"from": {"type": "erosion.hydraulic_erosion", "port": "height"}, "to": {"type": "landform.lava_flow", "port": "height"}, "why": "Fresh lava runs down the valleys that the water made."},
+    {"from": {"type": "landform.lava_flow", "port": "height"}, "to": {"type": "water.water_bodies", "port": "height"}, "why": "The sea and the lakes lie around the lava."},
+    {"from": {"type": "landform.lava_flow", "port": "lava"}, "to": {"type": "water.water_bodies", "port": "lava"}, "why": "Water stays off the lava."},
+    {"from": {"type": "landform.lava_flow", "port": "height"}, "to": {"type": "color.palette_map", "port": "value"}, "why": "Palette Map colors the ground around the lava."},
+    {"from": {"type": "landform.lava_flow", "port": "lava"}, "to": {"type": "color.lava_tint", "port": "lava"}, "why": "Lava Tint colors only the lava."},
+    {"from": {"type": "landform.lava_flow", "port": "heat"}, "to": {"type": "color.lava_tint", "port": "heat"}, "why": "Hot lava glows, and cold lava is dark."},
+    {"from": {"type": "color.palette_map", "port": "color"}, "to": {"type": "color.lava_tint", "port": "color"}, "why": "The lava goes on top of the ground colors."},
+    {"from": {"type": "color.water_tint", "port": "color"}, "to": {"type": "color.lava_tint", "port": "color"}, "why": "The lava goes on top of the water colors."},
+    {"from": {"type": "color.lava_tint", "port": "color"}, "to": {"type": "basic.output", "port": "color"}, "why": "Output writes the color when you build."}
   ],
   "defaults": {
     "Height": [
@@ -137,11 +150,25 @@
   },
   "only": [
     {"type": "color.water_tint", "port": "water_depth"},
-    {"type": "color.water_tint", "port": "water_type"}
+    {"type": "color.water_tint", "port": "water_type"},
+    {"type": "landform.lava_flow", "port": "vents"},
+    {"type": "water.water_bodies", "port": "lava"},
+    {"type": "color.lava_tint", "port": "heat"}
   ],
   "follow": [
     {"type": "basic.mask_blend", "port": "mask", "of": "b"},
     {"type": "compose.gradient_blend", "port": "mask", "of": "b"}
+  ],
+  "moves": [
+    {"type": "compose.placement", "port": "height", "by": "transform"},
+    {"type": "compose.placement", "port": "scalar", "by": "transform"},
+    {"type": "compose.layer_stack", "port": "layers", "by": "layers"},
+    {"type": "compose.seamless_tile", "port": "height"},
+    {"type": "compose.seamless_tile", "port": "scalar"},
+    {"type": "compose.point_stamp", "port": "shape"},
+    {"type": "compose.detail_transfer", "port": "source"},
+    {"type": "form3d.variant", "port": "height"},
+    {"type": "form3d.terrain_resynthesis", "port": "height"}
   ],
   "sources": {
     "Height": [
@@ -201,7 +228,8 @@
     {"type": "landform.landform", "to": {"type": "aeolian.snow_cover", "port": "height"}, "values": {"height": 2500.0}},
     {"type": "landform.landform", "to": {"type": "ice.ice_flow", "port": "height"}, "values": {"height": 2500.0}},
     {"type": "landform.landform", "to": {"type": "basic.mask_blend", "port": "b"}, "values": {"base_level": 450.0}},
-    {"type": "basic.noise", "to": {"type": "aeolian.wind_sand", "port": "height"}, "values": {"amplitude": 100.0}}
+    {"type": "basic.noise", "to": {"type": "aeolian.wind_sand", "port": "height"}, "values": {"amplitude": 100.0}},
+    {"type": "color.palette_map", "to": {"type": "color.lava_tint", "port": "color"}, "values": {"mode": "natural"}}
   ],
   "content": [
     {"type": "import.import", "param": "file", "label": "File"},
@@ -223,6 +251,7 @@
     ],
     "new_shape": [
       {"type": "landform.landform", "port": "height"},
+      {"type": "landform.volcano", "port": "height"},
       {"type": "path.profile_sweep", "port": "height"},
       {"type": "compose.point_stamp", "port": "height"}
     ],

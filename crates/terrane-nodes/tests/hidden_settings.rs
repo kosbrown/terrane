@@ -66,6 +66,34 @@ fn cases() -> Vec<Case> {
             .to_vec(),
     });
     v.push(Case {
+        type_id: "landform.volcano",
+        ground: Some("base"),
+        base: vec![],
+        setting: "height",
+        values: [number(600.0), number(2000.0)],
+        hidden: vec![vec![]],
+        shown: vec![vec![("natural_height", ParamValue::Bool(false))]],
+    });
+    v.push(Case {
+        type_id: "landform.volcano",
+        ground: Some("base"),
+        base: vec![],
+        setting: "breach_direction",
+        values: [angle(0.0), angle(180.0)],
+        hidden: vec![vec![]],
+        shown: vec![vec![("breach", number(0.8))]],
+    });
+    v.push(Case {
+        type_id: "color.lava_tint",
+        ground: None,
+        // plates of 1 and 4 km on pixels of 128 m
+        base: vec![],
+        setting: "crust_scale",
+        values: [number(1000.0), number(4000.0)],
+        hidden: vec![vec![("cracks", number(0.0))]],
+        shown: vec![vec![], vec![("cracks", number(0.3))]],
+    });
+    v.push(Case {
         type_id: "water.water_bodies",
         ground: Some("height"),
         base: vec![],
@@ -150,6 +178,23 @@ fn outputs(e: &Engine, c: &Case, settings: &Settings, value: &ParamValue) -> Vec
         })
         .unwrap();
     };
+    if c.type_id == "color.lava_tint" {
+        // lava everywhere on an even color
+        let even = g.add_node(NodeDoc::new("basic.constant"));
+        let color = g.add_node(NodeDoc::new("color.palette_map"));
+        for (from, port, to, input) in [
+            (even, "height", color, "value"),
+            (color, "color", node, "color"),
+            (even, "mask", node, "lava"),
+        ] {
+            g.connect(Edge {
+                from: PortRef::new(from, port),
+                to: PortRef::new(to, input),
+                slot: 0,
+            })
+            .unwrap();
+        }
+    }
     if let Some(input) = c.ground {
         let mut noise = NodeDoc::new("basic.noise");
         // steep ground: rock breaks, and the soil gets thin

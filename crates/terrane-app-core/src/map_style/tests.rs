@@ -7,12 +7,13 @@ use terrane_core::eval::request::EvalOpts;
 use terrane_core::graph::GraphSnapshot;
 
 use super::export::{ExportSettings, ImageFormat, colour_source, export_color_image};
+use super::water_look::{NO_WATER, sources_for};
 use super::*;
 use crate::generate::{GenKind, GenSettings, starter};
 use crate::import::PALETTE_MAP_TYPE;
 use crate::state::document::Document;
 
-fn registry() -> Registry {
+pub(super) fn registry() -> Registry {
     let mut r = Registry::new();
     terrane_nodes::register_all(&mut r);
     r
@@ -124,6 +125,59 @@ fn a_style_on_hills_adds_water_on_a_branch_and_keeps_the_height_output() {
             "{kind:?}: the style's frame"
         );
     }
+}
+
+/// The Water Bodies of a style keeps off the lava of the nearest Lava Flow that is not muted.
+#[test]
+fn the_water_of_a_style_keeps_off_the_lava() {
+    let mut p = generated(GenKind::Hills);
+    let out = height_end(&p.graph).expect("height end");
+    let writes_height =
+        |e: &Edge| e.from == out && is_output_writing(&p.graph, e.to.node, "height");
+    let last = p.graph.edges.iter().find(|e| writes_height(e)).cloned();
+    let last = last.expect("height wire");
+    p.graph.disconnect(&last);
+    let near = p.graph.add_node(NodeDoc::new("landform.lava_flow"));
+    let far = p.graph.add_node(NodeDoc::new("landform.lava_flow"));
+    let height = |n: NodeId| PortRef::new(n, "height");
+    for (from, to) in [
+        (out, height(far)),
+        (height(far), height(near)),
+        (height(near), last.to),
+    ] {
+        p.graph.connect(Edge { from, to, slot: 0 }).expect("wire");
+    }
+    let lava = |p: &Project, kind| {
+        let (after, _) = styled(p, kind);
+        let water = after.graph.nodes.iter();
+        let mut water = water.filter(|(_, n)| n.type_id == WATER_BODIES_TYPE);
+        let id = *water.next().expect("water").0;
+        source(&after.graph, id, "lava")
+    };
+    for kind in MapStyleKind::ALL {
+        assert_eq!(lava(&p, kind), Some(PortRef::new(near, "lava")), "{kind:?}");
+    }
+    let natural = MapStyleKind::Natural;
+    // the last node moves the ground, so the lava does not fit it
+    let mut moved = p.clone();
+    let tile = moved.graph.add_node(NodeDoc::new("compose.seamless_tile"));
+    let last =
+        moved.graph.edges.iter().find(|e| {
+            e.from == height(near) && is_output_writing(&moved.graph, e.to.node, "height")
+        });
+    let last = last.cloned().expect("height wire");
+    moved.graph.disconnect(&last);
+    for (from, to) in [(height(near), height(tile)), (height(tile), last.to)] {
+        moved
+            .graph
+            .connect(Edge { from, to, slot: 0 })
+            .expect("wire");
+    }
+    assert_eq!(lava(&moved, natural), None);
+    p.graph.nodes.get_mut(&near).expect("near").bypass = true;
+    assert_eq!(lava(&p, natural), Some(PortRef::new(far, "lava")));
+    p.graph.nodes.get_mut(&far).expect("far").bypass = true;
+    assert_eq!(lava(&p, natural), None);
 }
 
 #[test]
@@ -256,11 +310,12 @@ fn every_style_exports_a_colour_image_of_the_asked_size() {
         };
         let settings = ExportSettings {
             size_px: 64,
-            format: ImageFormat::Png,
+            ..ExportSettings::default()
         };
         let snap = GraphSnapshot::new(after.graph.clone(), 1);
         let path = dir.path().join(kind.id());
-        let job = export_color_image(&engine, snap, source, opts, settings, &path).expect("job");
+        let job = export_color_image(&engine, snap, source, None, None, opts, settings, &path)
+            .expect("job");
         let done = job
             .wait(Duration::from_secs(300))
             .expect("in time")
@@ -456,4 +511,411 @@ fn undo_and_redo_of_each_style_keep_the_height_chain() {
         .filter(|f| MapStyleKind::ALL.iter().any(|k| f.title == k.frame_title()))
         .count();
     assert_eq!(style_frames, 1);
+}
+
+/// How much lighter the slopes to the light (north-west) are than the slopes away from it, in an
+/// exported island: 1 without shading.
+fn light_on_slopes(project: &Project, relief: bool, dir: &std::path::Path) -> f32 {
+    let engine = Arc::new(Engine::new(Arc::new(registry()), Budget::default()));
+    let source = colour_source(&project.graph, None).expect("colour source");
+    let height = relief::height_for(&project.graph, &registry(), &source, &[]).expect("height");
+    let opts = EvalOpts {
+        world: project.world.clone(),
+        ..EvalOpts::default()
+    };
+    let settings = ExportSettings {
+        size_px: 128,
+        format: ImageFormat::Png,
+        relief,
+        waves: false,
+    };
+    let snap = GraphSnapshot::new(project.graph.clone(), 1);
+    let path = dir.join(format!("relief-{relief}"));
+    let done = export_color_image(
+        &engine,
+        snap.clone(),
+        source,
+        Some(height.clone()),
+        None,
+        opts.clone(),
+        settings,
+        &path,
+    )
+    .expect("job")
+    .wait(Duration::from_secs(300))
+    .expect("in time")
+    .expect("exported");
+    assert_eq!(done.relief, relief);
+    let img = terrane_core::io::image_in::decode_png(&std::fs::read(done.path).expect("file"))
+        .expect("decode");
+    let (c, w) = (img.channels as usize, img.w as usize);
+    let luma: Vec<f32> = img
+        .data
+        .chunks(c)
+        .map(|p| (p[0] + p[1] + p[2]) / 3.0)
+        .collect();
+    let token = terrane_core::eval::request::CancelToken::new();
+    let h = crate::generate::evaluate_field(&engine, &snap, &height, 128, &opts, &token)
+        .expect("height");
+    let ground = h.data();
+    let mut sums = [(0.0_f32, 0.0_f32); 2];
+    for y in 1..w - 1 {
+        for x in 1..w - 1 {
+            let i = y * w + x;
+            // ground that rises to the south-east looks to the north-west
+            let rise = (ground[i + 1] - ground[i - 1]) + (ground[i + w] - ground[i - w]);
+            if ground[i] > 0.0 && rise.abs() > 40.0 {
+                let side = &mut sums[usize::from(rise < 0.0)];
+                *side = (side.0 + luma[i], side.1 + 1.0);
+            }
+        }
+    }
+    let [lit, dark] = sums.map(|(sum, n)| sum / n);
+    lit / dark
+}
+
+#[test]
+fn the_relief_makes_the_slopes_to_the_light_lighter_than_the_others() {
+    let project = generated(GenKind::Island);
+    let dir = tempfile::tempdir().expect("tmp");
+    let flat = light_on_slopes(&project, false, dir.path());
+    let shaded = light_on_slopes(&project, true, dir.path());
+    assert!(shaded > 1.25 * flat, "flat {flat}, shaded {shaded}");
+}
+
+#[test]
+fn the_relief_needs_a_height_and_a_colour_without_light() {
+    let project = generated(GenKind::Island);
+    let g = &project.graph;
+    let colour = colour_source(g, None).expect("colour source");
+    let reg = registry();
+    let height = relief::height_for(g, &reg, &colour, &[]).expect("height");
+    assert_eq!(Some(&height), height_end(g).as_ref());
+    for kind in MapStyleKind::ALL {
+        let (after, plan) = styled(&project, kind);
+        let colour = colour_source(&after.graph, None).expect("colour source");
+        assert_eq!(
+            relief::height_for(&after.graph, &reg, &colour, &plan.nodes),
+            Err(FINISHED_LOOK),
+            "{kind:?}"
+        );
+    }
+    // the result has a relief shade, so a second one is refused
+    let mut lit = g.clone();
+    let out =
+        relief::add_relief(&mut lit, &reg, &colour, &height, &project.world, 3.0).expect("added");
+    assert_eq!(
+        relief::height_for(&lit, &reg, &out, &[]),
+        Err(FINISHED_LOOK)
+    );
+    // a muted one adds no light
+    for n in lit.nodes.values_mut() {
+        n.bypass = n.type_id == old_map::RELIEF_SHADE_TYPE;
+    }
+    assert_eq!(
+        relief::height_for(&lit, &reg, &out, &[]),
+        Ok(height.clone())
+    );
+    let mut bare = g.clone();
+    bare.edges
+        .retain(|e| e.to.port != "height" || e.from != height);
+    assert_eq!(
+        relief::height_for(&bare, &reg, &colour, &[]),
+        Err(NO_HEIGHT_OUTPUT)
+    );
+}
+
+#[test]
+fn the_relief_uses_known_nodes_and_keeps_a_manual_range() {
+    let project = generated(GenKind::Island);
+    let reg = registry();
+    let palette = |g: &GraphDoc| {
+        g.nodes
+            .values()
+            .find(|n| n.type_id == PALETTE_MAP_TYPE)
+            .and_then(|n| n.params.get("range").cloned())
+    };
+    for (before, after) in [("auto", "land"), ("world", "land"), ("manual", "manual")] {
+        let mut g = project.graph.clone();
+        for n in g.nodes.values_mut() {
+            if n.type_id == PALETTE_MAP_TYPE {
+                n.params.set("range", ParamValue::Enum(before.into()));
+            }
+        }
+        let colour = colour_source(&g, None).expect("colour source");
+        let height = height_end(&g).expect("height");
+        relief::add_relief(&mut g, &reg, &colour, &height, &project.world, 3.0).expect("added");
+        assert_eq!(palette(&g), Some(ParamValue::Enum(after.into())));
+        let added = |id: &&NodeId| !project.graph.nodes.contains_key(id);
+        for n in g.nodes.keys().filter(added).map(|id| &g.nodes[id]) {
+            let spec = reg.spec(&n.type_id).expect("installed");
+            for (id, value) in n.params.iter() {
+                let p = spec.params.iter().find(|p| p.id == id).expect("parameter");
+                p.check(value)
+                    .unwrap_or_else(|e| panic!("{}: {id}: {e}", n.type_id));
+            }
+        }
+        for e in &g.edges {
+            let to = reg.spec(&g.nodes[&e.to.node].type_id).expect("installed");
+            let known = to.inputs.iter().any(|i| i.id == e.to.port);
+            let mask = to.framework_input(&e.to.port).is_some();
+            assert!(known || mask, "{:?}", e.to);
+        }
+    }
+}
+
+fn template(name: &str) -> Project {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/templates");
+    let path = std::path::Path::new(dir).join(format!("{name}.terrane"));
+    Project::load(&path).expect("template").project
+}
+
+#[test]
+fn a_map_sheet_is_a_finished_look_unless_it_is_muted() {
+    let reg = registry();
+    for name in ["topographic-map", "life-and-civilization", "weather-map"] {
+        let mut g = template(name).graph;
+        let colour = colour_source(&g, None).expect("colour source");
+        let relief = |g: &GraphDoc| relief::height_for(g, &reg, &colour, &[]).err();
+        let waves = |g: &GraphDoc| sources_for(g, &reg, &colour, None).err();
+        assert_eq!(relief(&g), Some(FINISHED_LOOK), "{name}");
+        assert_eq!(waves(&g), Some(FINISHED_LOOK), "{name}");
+        for n in g.nodes.values_mut() {
+            n.bypass = n.type_id == MAP_SHEET_TYPE;
+        }
+        assert_ne!(relief(&g), Some(FINISHED_LOOK), "{name}: muted");
+        assert_ne!(waves(&g), Some(FINISHED_LOOK), "{name}: muted");
+    }
+}
+
+#[test]
+fn the_relief_spares_only_water_that_the_colour_shows() {
+    let project = template("island-and-coast");
+    let reg = registry();
+    let masks = |g: &GraphDoc, colour: &PortRef| {
+        let height = height_end(g).expect("height");
+        let mut g = g.clone();
+        relief::add_relief(&mut g, &reg, colour, &height, &project.world, 3.0).expect("added");
+        assert!(g.check(&reg).is_empty(), "{:?}", g.check(&reg));
+        g.edges.iter().filter(|e| e.to.port == "fx.mask").count()
+    };
+    let g = &project.graph;
+    let shown = colour_source(g, None).expect("colour source");
+    assert_eq!(masks(g, &shown), 2, "both shades leave the water alone");
+    // the colours of the ground alone show the dry floor of the sea, so it gets shade
+    let palette = g.nodes.iter().find(|(_, n)| n.type_id == PALETTE_MAP_TYPE);
+    let ground = PortRef::new(*palette.expect("palette").0, "color");
+    assert_eq!(masks(g, &ground), 0);
+}
+
+#[test]
+fn a_wide_low_world_gets_as_much_shade_as_a_steep_one() {
+    use terrane_core::field::{Field, FieldKind};
+    use terrane_core::region::Region;
+    let waves = |px: f64, height: f32| {
+        Field::from_fn(
+            FieldKind::Height,
+            Region::on_grid(px, 0, 0, 64, 64),
+            |x, _, _| height * (x as f32 * 0.4).sin(),
+        )
+    };
+    let steep = relief::exaggeration(&waves(30.0, 40.0), 0.0);
+    let wide = relief::exaggeration(&waves(90.0, 40.0), 0.0);
+    assert!((wide / steep - 3.0).abs() < 0.01, "{steep} {wide}");
+    // flat ground: no shade to make, no division by zero
+    assert_eq!(relief::exaggeration(&waves(30.0, 0.0), 0.0), 1.0);
+}
+
+/// Export the colour of `project` as EXR with the asked looks; the decoded pixels and whether
+/// the image has waves.
+fn exported(
+    engine: &Arc<Engine>,
+    project: &Project,
+    (relief, waves): (bool, bool),
+    path: &std::path::Path,
+) -> (Vec<f32>, bool) {
+    let source = colour_source(&project.graph, None).expect("colour source");
+    let water = sources_for(
+        &project.graph,
+        &registry(),
+        &source,
+        applied(project).map(|r| r.kind),
+    )
+    .ok();
+    let height = height_end(&project.graph);
+    let opts = EvalOpts {
+        world: project.world.clone(),
+        ..EvalOpts::default()
+    };
+    let settings = ExportSettings {
+        size_px: WAVES_TEST_PX,
+        format: ImageFormat::Exr,
+        relief,
+        waves,
+    };
+    let snap = GraphSnapshot::new(project.graph.clone(), 1);
+    let done = export_color_image(engine, snap, source, height, water, opts, settings, path)
+        .expect("job")
+        .wait(Duration::from_secs(300))
+        .expect("in time")
+        .expect("exported");
+    assert_eq!(done.size_px, [WAVES_TEST_PX; 2]);
+    let bytes = std::fs::read(&done.path).expect("file");
+    let img = terrane_core::io::image_in::decode_exr(&bytes).expect("decode");
+    assert_eq!(img.channels, 4);
+    (img.data, done.waves)
+}
+
+const WAVES_TEST_PX: u32 = 128;
+
+/// The water type of each pixel of the images of [`exported`].
+fn water_type(engine: &Engine, project: &Project, bodies: NodeId) -> Vec<f32> {
+    let opts = EvalOpts {
+        world: project.world.clone(),
+        quality: terrane_core::ctx::Quality::Final,
+        context_res: super::export::context_res_for(WAVES_TEST_PX),
+        ..EvalOpts::default()
+    };
+    let kind = crate::generate::evaluate_field(
+        engine,
+        &GraphSnapshot::new(project.graph.clone(), 1),
+        &PortRef::new(bodies, "water_type"),
+        WAVES_TEST_PX,
+        &opts,
+        &terrane_core::eval::request::CancelToken::new(),
+    )
+    .expect("water type");
+    let n = WAVES_TEST_PX as usize;
+    // the first row of a file is the north, the first row of a field is the south
+    kind.data().chunks(n).rev().flatten().copied().collect()
+}
+
+#[test]
+fn waves_change_the_image_only_on_and_near_the_water() {
+    /// How far from water a pixel may change (the foam and the soft edge of rivers).
+    const NEAR_PX: usize = 3;
+    let engine = Arc::new(Engine::new(Arc::new(registry()), Budget::default()));
+    let dir = tempfile::tempdir().expect("tmp");
+    let (project, _) = styled(&generated(GenKind::Island), MapStyleKind::Natural);
+    let (flat, no) = exported(&engine, &project, (false, false), &dir.path().join("flat"));
+    let (waves, yes) = exported(&engine, &project, (false, true), &dir.path().join("waves"));
+    assert!(!no);
+    assert!(yes);
+
+    let height = height_end(&project.graph).expect("height end");
+    let bodies = water_node(&project.graph, &height).expect("island water");
+    let n = WAVES_TEST_PX as usize;
+    let kind = water_type(&engine, &project, bodies);
+    let near_water = |i: usize| {
+        let (x, y) = (i % n, i / n);
+        (y.saturating_sub(NEAR_PX)..=(y + NEAR_PX).min(n - 1)).any(|y| {
+            (x.saturating_sub(NEAR_PX)..=(x + NEAR_PX).min(n - 1)).any(|x| kind[y * n + x] >= 0.5)
+        })
+    };
+    let (mut wet, mut changed, mut dry) = (0, 0, 0);
+    for (i, (a, b)) in flat.chunks(4).zip(waves.chunks(4)).enumerate() {
+        assert_eq!(a[3], b[3], "pixel {i}: alpha is kept");
+        assert!(b.iter().all(|v| v.is_finite()), "pixel {i}: {b:?}");
+        if kind[i] >= 0.5 {
+            wet += 1;
+            changed += usize::from(a != b);
+        } else if !near_water(i) {
+            dry += 1;
+            assert_eq!(a, b, "dry pixel {i} changed");
+        }
+    }
+    assert!(wet > 100 && dry > 100, "{wet} wet, {dry} dry");
+    assert!(changed * 10 > wet * 9, "{changed} of {wet} changed");
+}
+
+#[test]
+fn a_project_without_water_bodies_exports_without_waves() {
+    let engine = Arc::new(Engine::new(Arc::new(registry()), Budget::default()));
+    let dir = tempfile::tempdir().expect("tmp");
+    let project = generated(GenKind::Hills);
+    assert_eq!(count_type(&project.graph, WATER_BODIES_TYPE), 0);
+    let source = colour_source(&project.graph, None).expect("colour source");
+    assert_eq!(
+        sources_for(&project.graph, &registry(), &source, None).err(),
+        Some(NO_WATER)
+    );
+    let (asked, waves) = exported(&engine, &project, (false, true), &dir.path().join("asked"));
+    assert!(!waves);
+    let (flat, _) = exported(&engine, &project, (false, false), &dir.path().join("flat"));
+    assert!(asked == flat, "the same image");
+}
+
+#[test]
+fn only_the_finished_looks_have_no_waves() {
+    let before = generated(GenKind::Hills);
+    for kind in MapStyleKind::ALL {
+        let (after, _) = styled(&before, kind);
+        let source = colour_source(&after.graph, None).expect("colour source");
+        let water = sources_for(&after.graph, &registry(), &source, Some(kind));
+        match kind {
+            MapStyleKind::Natural => assert!(water.is_ok()),
+            _ => assert_eq!(water.err(), Some(FINISHED_LOOK), "{kind:?}"),
+        }
+    }
+}
+
+#[test]
+fn the_relief_gives_no_shade_to_the_sea_and_the_lakes() {
+    let engine = Arc::new(Engine::new(Arc::new(registry()), Budget::default()));
+    let dir = tempfile::tempdir().expect("tmp");
+    let project = template("island-and-coast");
+    let (plain, _) = exported(&engine, &project, (false, false), &dir.path().join("plain"));
+    let (relief, _) = exported(&engine, &project, (true, false), &dir.path().join("relief"));
+    let bodies = project.graph.nodes.iter();
+    let bodies = bodies.filter(|(_, n)| n.type_id == WATER_BODIES_TYPE);
+    let bodies = *bodies.map(|(id, _)| id).next().expect("water");
+    let kind = water_type(&engine, &project, bodies);
+    let (mut water, mut land, mut shaded) = (0, 0, 0);
+    for (i, kind) in kind.iter().enumerate() {
+        let of = |img: &[f32]| img[i * 4..][..4].to_vec();
+        if *kind >= 2.0 {
+            water += 1;
+            assert_eq!(of(&relief), of(&plain), "water pixel {i}");
+        } else {
+            land += 1;
+            shaded += usize::from(of(&relief) != of(&plain));
+        }
+    }
+    assert!(water > 1000 && land > 1000, "{water} water, {land} land");
+    assert!(shaded * 10 > land * 9, "{shaded} of {land} shaded");
+}
+
+#[test]
+fn waves_go_over_the_relief_and_leave_the_land_of_it_alone() {
+    let engine = Arc::new(Engine::new(Arc::new(registry()), Budget::default()));
+    let dir = tempfile::tempdir().expect("tmp");
+    let project = generated(GenKind::Island);
+    let at = |name: &str| dir.path().join(name);
+    let (plain, _) = exported(&engine, &project, (false, false), &at("plain"));
+    let (relief, no) = exported(&engine, &project, (true, false), &at("relief"));
+    let (waves, _) = exported(&engine, &project, (false, true), &at("waves"));
+    let (both, yes) = exported(&engine, &project, (true, true), &at("both"));
+    assert!(!no && yes);
+    // only the results in the cache are charged: the export gave its own memory back
+    assert_eq!(engine.budget().used(), engine.cache().bytes());
+    // the painted picture did not come into the cache
+    let (again, _) = exported(&engine, &project, (true, false), &at("again"));
+    assert!(
+        again == relief,
+        "the relief without waves is the same as before"
+    );
+
+    let (mut land, mut shaded, mut sea) = (0, 0, 0);
+    for (i, both) in both.chunks(4).enumerate() {
+        let of = |img: &[f32]| img[i * 4..][..4] == *both;
+        if of(&relief) {
+            land += 1;
+            shaded += usize::from(!of(&plain));
+        } else if of(&waves) {
+            // the open water covers the shade
+            sea += 1;
+        }
+    }
+    assert!(land > 1000 && sea > 1000, "{land} land, {sea} sea");
+    assert!(shaded * 10 > land * 9, "{shaded} of {land} shaded");
 }

@@ -1,5 +1,7 @@
 //! The wiring rules on the real nodes and the built-in chains table.
 
+use terrane_core::params::Transform2D;
+
 use super::*;
 
 /// A first path is made for this world.
@@ -142,6 +144,9 @@ pub(in crate::wiring) const THERMAL: &str = "erosion.thermal_erosion";
 pub(in crate::wiring) const WATER: &str = "water.water_bodies";
 pub(in crate::wiring) const PALETTE: &str = "color.palette_map";
 pub(in crate::wiring) const TINT: &str = "color.water_tint";
+const VOLCANO: &str = "landform.volcano";
+const LAVA_FLOW: &str = "landform.lava_flow";
+const LAVA_TINT: &str = "color.lava_tint";
 pub(in crate::wiring) const BLEND: &str = "basic.mask_blend";
 pub(in crate::wiring) const SLOPE: &str = "datamaps.slope";
 
@@ -196,6 +201,243 @@ fn water_tint_gets_the_color_and_the_water() {
         ],
         Some("Connected: Color, Water Depth, Water Type."),
     );
+}
+
+/// The crater goes to the vents by itself, also when erosion is between the two nodes. The vents
+/// of a ground without a volcano stay open, although a mask fits.
+#[test]
+fn lava_flow_gets_the_crater_of_the_volcano() {
+    let vents = "vents <- landform.volcano:crater";
+    let g = Graph::new(&[VOLCANO], &[]);
+    is(
+        g.add(LAVA_FLOW, VOLCANO),
+        &["height <- landform.volcano:height", vents],
+        Some("Connected: Height, Vents."),
+    );
+    let g = Graph::new(
+        &[VOLCANO, HYDRAULIC],
+        &["landform.volcano:height -> erosion.hydraulic_erosion:height"],
+    );
+    is(
+        g.add(LAVA_FLOW, HYDRAULIC),
+        &["height <- erosion.hydraulic_erosion:height", vents],
+        Some("Connected: Height, Vents."),
+    );
+    let g = Graph::new(&[LANDFORM], &[]);
+    is(
+        g.add(LAVA_FLOW, LANDFORM),
+        &["height <- landform.landform:height"],
+        None,
+    );
+}
+
+/// The lava goes to Water Bodies by itself, also when erosion is between the two nodes. Without a
+/// Lava Flow the input stays open, although a mask fits.
+#[test]
+fn water_bodies_gets_the_lava_of_the_lava_flow() {
+    let lava = "lava <- landform.lava_flow:lava";
+    let volcano = [
+        "landform.volcano:height -> landform.lava_flow:height",
+        "landform.volcano:crater -> landform.lava_flow:vents",
+    ];
+    let g = Graph::new(&[VOLCANO, LAVA_FLOW], &volcano);
+    is(
+        g.add(WATER, LAVA_FLOW),
+        &["height <- landform.lava_flow:height", lava],
+        Some("Connected: Height, Lava."),
+    );
+    let g = Graph::new(
+        &[VOLCANO, LAVA_FLOW, HYDRAULIC],
+        &[
+            volcano[0],
+            volcano[1],
+            "landform.lava_flow:height -> erosion.hydraulic_erosion:height",
+        ],
+    );
+    is(
+        g.add(WATER, HYDRAULIC),
+        &["height <- erosion.hydraulic_erosion:height", lava],
+        Some("Connected: Height, Lava."),
+    );
+    // a crater without lava and the mask of a slope are not lava
+    let g = Graph::new(
+        &[VOLCANO, SLOPE],
+        &["landform.volcano:height -> datamaps.slope:height"],
+    );
+    is(
+        g.add(WATER, VOLCANO),
+        &["height <- landform.volcano:height"],
+        None,
+    );
+    let (wires, _) = g.add(WATER, SLOPE);
+    assert!(wires.iter().all(|w| !w.starts_with("lava")), "{wires:?}");
+}
+
+/// A chain Volcano -> Lava Flow -> `types` -> new Water Bodies: the node that its lava comes
+/// from. `change` edits the graph before the add; Lava Flow is node 1, the first of `types` is
+/// node 2.
+fn lava_after(types: &[&str], change: impl Fn(&mut GraphDoc)) -> Option<NodeId> {
+    let all: Vec<&str> = [VOLCANO, LAVA_FLOW].iter().chain(types).copied().collect();
+    let mut s = Graph::new(&all, &[]);
+    let ids: Vec<NodeId> = s.g.nodes.keys().copied().collect();
+    for (from, to) in ids.iter().zip(&ids[1..]) {
+        let spec = |n: &NodeId| s.reg.spec(&s.g.nodes[n].type_id).expect("spec");
+        let (out, to_port) = (spec(from).primary, spec(to).primary);
+        let (out, to_port) = (out.map_or("height", |p| p.1), to_port.expect("primary").0);
+        s.wire((*from, out), (*to, to_port));
+    }
+    change(&mut s.g);
+    lava_of_new_water(&s, *ids.last().expect("a node"))
+}
+
+/// The node that gives the lava of a new Water Bodies after `last`.
+fn lava_of_new_water(s: &Graph, last: NodeId) -> Option<NodeId> {
+    let id = NodeId(s.g.next_id);
+    let first = Edge {
+        from: PortRef::new(last, "height"),
+        to: PortRef::new(id, "height"),
+        slot: 0,
+    };
+    let patch = add_patch(id, NodeDoc::new(WATER), Some(&first));
+    let rules = AddRules::wires_only(WORLD);
+    let wires = complete(&s.g, &s.reg, &patch, id, &[last], &rules).wires;
+    let lava = wires.iter().find(|w| w.to.port == "lava")?;
+    assert_eq!(lava.from.port, "lava");
+    Some(lava.from.node)
+}
+
+#[test]
+fn a_muted_lava_flow_gives_no_lava() {
+    let mute =
+        |n: u64| move |g: &mut GraphDoc| g.nodes.get_mut(&NodeId(n)).expect("node").bypass = true;
+    let flow = Some(NodeId(1));
+    assert_eq!(lava_after(&[LAVA_FLOW], |_| {}), Some(NodeId(2)));
+    assert_eq!(
+        lava_after(&[LAVA_FLOW], mute(2)),
+        flow,
+        "the live one before it"
+    );
+    assert_eq!(lava_after(&[], mute(1)), None);
+    // a muted node after the lava still hands on the ground
+    assert_eq!(lava_after(&[HYDRAULIC], mute(2)), flow);
+}
+
+/// The lava stays at its place when a node moves the ground, so it does not fit any more.
+#[test]
+fn moved_ground_gets_no_lava_from_before_the_move() {
+    let flow = Some(NodeId(1));
+    let moved = ParamValue::Transform2D(Transform2D {
+        translate: [3000.0, 0.0],
+        ..Transform2D::default()
+    });
+    let placed = |v: ParamValue, muted: bool| {
+        lava_after(&["compose.placement"], |g| {
+            let n = g.nodes.get_mut(&NodeId(2)).expect("placement");
+            n.params.set("transform", v.clone());
+            n.bypass = muted;
+        })
+    };
+    let still = ParamValue::Transform2D(Transform2D::default());
+    assert_eq!(placed(still, false), flow);
+    assert_eq!(placed(moved.clone(), false), None);
+    assert_eq!(
+        placed(moved.clone(), true),
+        flow,
+        "a muted node moves nothing"
+    );
+    assert_eq!(lava_after(&["compose.placement"], |_| {}), flow);
+    assert_eq!(lava_after(&["compose.seamless_tile"], |_| {}), None);
+    assert_eq!(lava_after(&["form3d.variant", HYDRAULIC], |_| {}), None);
+    // new lava on the moved ground fits it
+    assert_eq!(
+        lava_after(&["compose.seamless_tile", LAVA_FLOW], |_| {}),
+        Some(NodeId(3))
+    );
+    // a layer of a Layer Stack, as it is and moved
+    let layer = |v: Option<ParamValue>| {
+        let mut s = Graph::new(&[LAVA_FLOW, "compose.layer_stack"], &[]);
+        let (lava, stack) = (NodeId(0), NodeId(1));
+        s.wire((lava, "height"), (stack, "layers"));
+        if let Some(v) = v {
+            let mut item = terrane_core::params::Params::default();
+            item.set("transform", v);
+            let node = s.g.nodes.get_mut(&stack).expect("stack");
+            node.params.set("layers", ParamValue::List(vec![item]));
+        }
+        lava_of_new_water(&s, stack)
+    };
+    assert_eq!(layer(None), Some(NodeId(0)));
+    assert_eq!(layer(Some(moved)), None);
+}
+
+/// The lava must be on the ground that Water Bodies reads, also through Send and Receive. Two
+/// Lava Flows side by side give no wire: one of them alone would leave water on the other.
+#[test]
+fn the_lava_is_that_of_the_ground() {
+    let mut g = Graph::new(
+        &[VOLCANO, LAVA_FLOW, HYDRAULIC],
+        &[
+            "landform.volcano:height -> landform.lava_flow:height",
+            "landform.volcano:height -> erosion.hydraulic_erosion:height",
+        ],
+    );
+    g.wire((NodeId(1), "lava"), (NodeId(2), FX_MASK));
+    assert_eq!(lava_of_new_water(&g, NodeId(2)), None);
+
+    let mut g = Graph::new(
+        &[LAVA_FLOW, "basic.send", "basic.receive"],
+        &["landform.lava_flow:height -> basic.send:height"],
+    );
+    for n in [1, 2] {
+        let node = g.g.nodes.get_mut(&NodeId(n)).expect("node");
+        node.params
+            .set("channel", ParamValue::Text("ground".into()));
+    }
+    assert_eq!(lava_of_new_water(&g, NodeId(2)), Some(NodeId(0)));
+
+    let mut g = Graph::new(&[LAVA_FLOW, LAVA_FLOW, BLEND], &[]);
+    g.wire((NodeId(0), "height"), (NodeId(2), "a"));
+    g.wire((NodeId(1), "height"), (NodeId(2), "b"));
+    assert_eq!(lava_of_new_water(&g, NodeId(2)), None);
+}
+
+#[test]
+fn lava_tint_gets_the_color_and_the_lava() {
+    let lava = [
+        "lava <- landform.lava_flow:lava",
+        "heat <- landform.lava_flow:heat",
+    ];
+    let mut g = Graph::new(
+        &[VOLCANO, LAVA_FLOW, WATER, PALETTE],
+        &[
+            "landform.volcano:height -> landform.lava_flow:height",
+            "landform.volcano:crater -> landform.lava_flow:vents",
+            "landform.lava_flow:height -> water.water_bodies:height",
+            "landform.lava_flow:lava -> water.water_bodies:lava",
+            "water.water_bodies:height -> color.palette_map:value",
+        ],
+    );
+    is(
+        g.add(LAVA_TINT, PALETTE),
+        &["color <- color.palette_map:color", lava[0], lava[1]],
+        Some("Connected: Color, Lava, Heat."),
+    );
+    let tint = g.g.add_node(NodeDoc::new(TINT));
+    g.wire((g.id(PALETTE), "color"), (tint, "color"));
+    g.wire((g.id(WATER), "water_depth"), (tint, "water_depth"));
+    is(
+        g.add(LAVA_TINT, TINT),
+        &["color <- color.water_tint:color", lava[0], lava[1]],
+        Some("Connected: Color, Lava, Heat."),
+    );
+    // another mask is not lava
+    let g = Graph::new(
+        &[LANDFORM, PALETTE],
+        &["landform.landform:height -> color.palette_map:value"],
+    );
+    let (wires, text) = g.add(LAVA_TINT, PALETTE);
+    assert_eq!(wires, ["color <- color.palette_map:color"]);
+    assert!(text.is_some_and(|t| t.contains("Not connected: Lava")));
 }
 
 /// A height is a number too, but it is not the depth of the water.

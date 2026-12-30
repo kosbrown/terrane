@@ -3,11 +3,13 @@
 //! by pop-up menus, context menus and the toolbar overflow.
 //!
 //! Keyboard: Tab focuses the button, Enter or Space opens the list with focus on the current
-//! option, Up and Down move, Enter picks, Escape closes.
+//! option, Up and Down move, Enter picks, Escape closes. A list that is taller than the room
+//! above or below the button gets a scroll bar; it opens at the current option and follows the
+//! keyboard.
 
 use egui::{
-    Align2, Color32, CornerRadius, Id, Key, Popup, PopupCloseBehavior, Rect, Response, Role, Sense,
-    Stroke, StrokeKind, Ui, Vec2, Widget, WidgetInfo,
+    Align, Align2, Color32, CornerRadius, Id, Key, Painter, Popup, PopupCloseBehavior, Rect,
+    Response, Role, ScrollArea, Sense, Stroke, StrokeKind, Ui, Vec2, Widget, WidgetInfo,
 };
 
 use crate::fonts::TextRole;
@@ -17,6 +19,9 @@ use crate::theme::controls::focus_ring;
 use crate::theme::tokens;
 use crate::tokens::metrics;
 
+/// Space between the parts of a row.
+const ITEM_GAP: f32 = 8.0;
+
 /// A 26 px menu row: optional check mark or icon, label, trailing key cap text.
 #[derive(Clone, Debug)]
 pub struct MenuItem {
@@ -25,6 +30,7 @@ pub struct MenuItem {
     icon: Option<Icon>,
     checked: Option<bool>,
     destructive: bool,
+    preview: f32,
 }
 
 impl MenuItem {
@@ -36,6 +42,7 @@ impl MenuItem {
             icon: None,
             checked: None,
             destructive: false,
+            preview: 0.0,
         }
     }
 
@@ -63,6 +70,27 @@ impl MenuItem {
         self
     }
 
+    /// Free room `width` points wide before the label, for a small picture ([`PopupMenu::preview`]).
+    pub fn preview_room(mut self, width: f32) -> Self {
+        self.preview = width.max(0.0);
+        self
+    }
+
+    /// Width before the label: the check mark or icon, then the room of the picture.
+    fn lead(&self) -> f32 {
+        let mark = if self.icon.is_some() || self.checked.is_some() {
+            metrics::ICON + ITEM_GAP
+        } else {
+            0.0
+        };
+        let preview = if self.preview > 0.0 {
+            self.preview + ITEM_GAP
+        } else {
+            0.0
+        };
+        mark + preview
+    }
+
     /// Error-coloured label (delete and similar).
     pub fn destructive(mut self, destructive: bool) -> Self {
         self.destructive = destructive;
@@ -81,11 +109,7 @@ impl Widget for MenuItem {
             ui.painter()
                 .layout_no_wrap(k.clone(), TextRole::Key.font(), t.text_secondary)
         });
-        let lead = if self.icon.is_some() || self.checked.is_some() {
-            metrics::ICON + 8.0
-        } else {
-            0.0
-        };
+        let lead = self.lead();
         let natural =
             8.0 + lead + label_g.size().x + key_g.as_ref().map_or(0.0, |k| 24.0 + k.size().x) + 8.0;
         let width = natural.max(ui.available_width()).max(metrics::MIN_TARGET);
@@ -150,13 +174,56 @@ impl Widget for MenuItem {
     }
 }
 
+/// Room between a long list and the edge of the window, with the frame of the list.
+const LIST_MARGIN: f32 = 20.0;
+/// Size of the small picture of an option.
+const PREVIEW_SIZE: Vec2 = Vec2::new(56.0, 12.0);
+/// Width of the scroll bar of a long list.
+const SCROLL_BAR_WIDTH: f32 = 8.0;
+/// A list keeps at least this height, also beside a button in the middle of a very low window.
+const MIN_LIST_HEIGHT: f32 = 4.0 * metrics::CONTROL_HEIGHT_DENSE;
+
+/// The most height of the list of a button at `button` in the window `screen`: the larger room,
+/// above or below the button, without the height `other` of the other rows.
+fn list_height(button: Rect, screen: Rect, other: f32) -> f32 {
+    let below = screen.bottom() - button.bottom();
+    let above = button.top() - screen.top();
+    (below.max(above) - LIST_MARGIN - other).max(MIN_LIST_HEIGHT)
+}
+
+/// The rows `add` of the pop-up of a button at `button`. They get a scroll bar when they are
+/// taller than the room above or below the button. `other` is the height of the rows of the
+/// pop-up that do not scroll. The caller keeps the row with the keyboard focus in view
+/// (`scroll_to_me`).
+pub fn scrolling_rows<R>(
+    ui: &mut Ui,
+    button: Rect,
+    other: f32,
+    add: impl FnOnce(&mut Ui) -> R,
+) -> R {
+    // the bar has its own room beside the rows: it is always in view when it is needed
+    ui.spacing_mut().scroll = egui::style::ScrollStyle {
+        foreground_color: true, // the fill of a button is too dark for the handle
+        bar_width: SCROLL_BAR_WIDTH,
+        ..egui::style::ScrollStyle::solid()
+    };
+    ScrollArea::vertical()
+        .max_height(list_height(button, ui.ctx().content_rect(), other))
+        .show(ui, add)
+        .inner
+}
+
 /// A drop-down that picks one of `options` into `selected`.
 pub struct PopupMenu<'a> {
     label: String,
     selected: &'a mut usize,
     options: &'a [&'a str],
     width: Option<f32>,
+    preview: Option<PaintPreview<'a>>,
 }
+
+/// Paints the small picture of an option (by its index) into the rectangle.
+type PaintPreview<'a> = &'a dyn Fn(usize, &Painter, Rect);
 
 impl<'a> PopupMenu<'a> {
     /// `label` is the accessible name and HitRegistry label of the button (e.g. "Resolution");
@@ -167,7 +234,15 @@ impl<'a> PopupMenu<'a> {
             selected,
             options,
             width: None,
+            preview: None,
         }
+    }
+
+    /// A small picture before the name of every option in the list (for example the colours of a
+    /// palette): `paint` gets the index of the option.
+    pub fn preview(mut self, paint: PaintPreview<'a>) -> Self {
+        self.preview = Some(paint);
+        self
     }
 
     /// Fixed button width.
@@ -262,15 +337,32 @@ impl Widget for PopupMenu<'_> {
             let focus_first = ui
                 .data_mut(|d| d.remove_temp::<bool>(focus_key))
                 .unwrap_or(false);
-            for (i, opt) in self.options.iter().enumerate() {
-                let r = ui.add(MenuItem::new(*opt).checked(i == *self.selected));
-                if focus_first && i == *self.selected {
-                    r.request_focus();
+            scrolling_rows(ui, rect, 0.0, |ui| {
+                for (i, opt) in self.options.iter().enumerate() {
+                    let mut item = MenuItem::new(*opt).checked(i == *self.selected);
+                    if self.preview.is_some() {
+                        item = item.preview_room(PREVIEW_SIZE.x);
+                    }
+                    let r = ui.add(item);
+                    if let Some(paint) = self.preview
+                        && ui.is_rect_visible(r.rect)
+                    {
+                        let left = r.rect.left() + ITEM_GAP + metrics::ICON + ITEM_GAP;
+                        let top = r.rect.center().y - 0.5 * PREVIEW_SIZE.y;
+                        let at = Rect::from_min_size(egui::pos2(left, top), PREVIEW_SIZE);
+                        paint(i, ui.painter(), at);
+                    }
+                    if focus_first && i == *self.selected {
+                        r.request_focus();
+                        r.scroll_to_me(Some(Align::Center));
+                    } else if r.gained_focus() {
+                        r.scroll_to_me(None);
+                    }
+                    if r.clicked() {
+                        picked = Some(i);
+                    }
                 }
-                if r.clicked() {
-                    picked = Some(i);
-                }
-            }
+            });
         });
         if shown.is_some() && (picked.is_some() || escape) {
             Popup::close_id(ui.ctx(), popup_id);

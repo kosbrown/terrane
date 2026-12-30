@@ -1883,9 +1883,86 @@
           "node": 130,
           "port": "masks"
         }
+      },
+      {
+        "from": {
+          "node": 0,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 131,
+          "port": "base"
+        }
+      },
+      {
+        "from": {
+          "node": 131,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 132,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 131,
+          "port": "crater"
+        },
+        "slot": 0,
+        "to": {
+          "node": 132,
+          "port": "vents"
+        }
+      },
+      {
+        "from": {
+          "node": 132,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 133,
+          "port": "value"
+        }
+      },
+      {
+        "from": {
+          "node": 133,
+          "port": "color"
+        },
+        "slot": 0,
+        "to": {
+          "node": 134,
+          "port": "color"
+        }
+      },
+      {
+        "from": {
+          "node": 132,
+          "port": "lava"
+        },
+        "slot": 0,
+        "to": {
+          "node": 134,
+          "port": "lava"
+        }
+      },
+      {
+        "from": {
+          "node": 132,
+          "port": "heat"
+        },
+        "slot": 0,
+        "to": {
+          "node": 134,
+          "port": "heat"
+        }
       }
     ],
-    "next_id": 131,
+    "next_id": 135,
     "nodes": [
       {
         "bypass": false,
@@ -7105,6 +7182,102 @@
           2110.0
         ],
         "type": "basic.combine_masks"
+      },
+      {
+        "bypass": false,
+        "id": 131,
+        "label": null,
+        "note": "Makes a volcano that comes out of the sea.",
+        "override_res": null,
+        "params": {
+          "seed": {
+            "t": "Seed",
+            "v": 3
+          },
+          "size": {
+            "t": "Float",
+            "v": 7000.0
+          }
+        },
+        "pos": [
+          264.0,
+          350.0
+        ],
+        "type": "landform.volcano"
+      },
+      {
+        "bypass": false,
+        "id": 132,
+        "label": null,
+        "note": "Lets lava run down from the crater. It stops when it is cold.",
+        "override_res": null,
+        "params": {
+          "flows": {
+            "t": "Int",
+            "v": 6
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 2
+          },
+          "sim_res": {
+            "t": "Int",
+            "v": 512
+          }
+        },
+        "pos": [
+          528.0,
+          350.0
+        ],
+        "type": "landform.lava_flow"
+      },
+      {
+        "bypass": false,
+        "id": 133,
+        "label": null,
+        "note": "Gives the ground of the volcano natural colors.",
+        "override_res": null,
+        "params": {
+          "high": {
+            "t": "Float",
+            "v": 1600.0
+          },
+          "low": {
+            "t": "Float",
+            "v": 0.0
+          },
+          "mode": {
+            "t": "Enum",
+            "v": "natural"
+          },
+          "range": {
+            "t": "Enum",
+            "v": "manual"
+          }
+        },
+        "pos": [
+          792.0,
+          9620.0
+        ],
+        "type": "color.palette_map"
+      },
+      {
+        "bypass": false,
+        "id": 134,
+        "label": null,
+        "note": "Colors the lava by its heat.",
+        "override_res": null,
+        "params": {
+          "crust_scale": {
+            "t": "Float",
+            "v": 250.0
+          }
+        },
+        "pos": [
+          1056.0,
+          9620.0
+        ],
+        "type": "color.lava_tint"
       }
     ]
   },
@@ -7141,7 +7314,9 @@
           4,
           5,
           6,
-          7
+          7,
+          131,
+          132
         ],
         "rect": [
           -24.0,
@@ -7383,7 +7558,9 @@
           112,
           113,
           114,
-          115
+          115,
+          133,
+          134
         ],
         "rect": [
           -24.0,

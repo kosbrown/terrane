@@ -311,11 +311,11 @@ pub fn import_params(path: &Path, d: &ImportDefaults) -> terrane_core::params::P
     p
 }
 
-/// A Palette Map in Natural mode with the World range (as in the template).
+/// A Palette Map in Natural mode with the range Land heights (as in the template).
 pub fn palette_map_node() -> NodeDoc {
     let mut n = NodeDoc::new(PALETTE_MAP_TYPE);
     n.params.set("mode", ParamValue::Enum("natural".into()));
-    n.params.set("range", ParamValue::Enum("world".into()));
+    n.params.set("range", ParamValue::Enum("land".into()));
     n
 }
 

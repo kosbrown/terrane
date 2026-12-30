@@ -18,7 +18,7 @@ use terrane_app_core::state::AppState;
 use terrane_core::graph::NodeId;
 use terrane_core::params::{ParamValue, Params};
 use terrane_panel_inspector::InspectorPanel;
-use terrane_panel_inspector::presets_menu::{DELETE_ITEM, MENU_LABEL, SAVE_ITEM};
+use terrane_panel_inspector::presets_menu::{DELETE_ITEM, FOLDER_ITEM, MENU_LABEL, SAVE_ITEM};
 
 const BLUR: NodeId = NodeId(0);
 
@@ -206,4 +206,60 @@ fn the_menu_and_sheets_keep_hig_targets_and_never_delete_on_enter() {
         serde_json::Value::Null
     );
     assert!(file.exists());
+}
+
+/// More presets than the window has room for: the menu stays inside the window, its three items
+/// are in view, and the mouse wheel reaches the last preset.
+#[test]
+fn a_long_menu_stays_in_the_window_and_scrolls_to_every_preset() {
+    const COUNT: usize = 60;
+    let d = tempfile::tempdir().expect("tmp");
+    let (ctx, mut core) = core_with_blur(d.path());
+    let spec = &terrane_pack_trial::blur::SPEC;
+    let library = PresetLibrary::new(Some(d.path().join("presets")));
+    let name = |i: usize| format!("Halo {i:02}");
+    for i in 0..COUNT {
+        let mut p = Preset::from_node(&name(i), spec, &Params::new()).expect("preset");
+        p.params
+            .set("radius", ParamValue::Float(100.0 + 10.0 * i as f64));
+        library.save(&p).expect("save");
+    }
+    click(&ctx, &mut core, MENU_LABEL);
+    frame(&ctx, &mut core, window());
+
+    let screen = window().screen_rect.expect("window");
+    let items = [SAVE_ITEM, DELETE_ITEM, FOLDER_ITEM]
+        .map(|item| entry(&ctx, item).unwrap_or_else(|| panic!("`{item}`")).rect);
+    assert!(items.iter().all(|r| screen.contains_rect(*r)), "{items:?}");
+    // the rows that are in view are above the items
+    let row = |i: usize| {
+        entry(&ctx, &name(i))
+            .map(|e| e.rect)
+            .filter(|r| r.top() >= 0.0 && r.bottom() <= items[0].top())
+    };
+    assert!(row(0).is_some());
+    assert!(row(COUNT - 1).is_none(), "the list is longer than its room");
+
+    let over = row(0).expect("in view").center();
+    for _ in 0..12 {
+        let mut raw = window();
+        raw.events = vec![
+            egui::Event::PointerMoved(over),
+            egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, -300.0),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ];
+        frame(&ctx, &mut core, raw);
+    }
+    for _ in 0..30 {
+        frame(&ctx, &mut core, window());
+    }
+    let last = row(COUNT - 1).expect("the wheel reaches the last preset");
+    click_at(&ctx, &mut core, last.center());
+    frame(&ctx, &mut core, window());
+    assert_eq!(radius(&core), Some(ParamValue::Float(690.0)));
 }
