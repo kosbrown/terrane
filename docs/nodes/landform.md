@@ -1,12 +1,15 @@
 # Pack landform (N02)
 
-The base shapes of a terrain: the **Landform** node, with 18 kinds of landform, and the
-**Plane**. All nodes run on the CPU; the CPU result is the reference.
+The base shapes of a terrain: the **Landform** node, with 18 kinds of landform, the
+**Plane** and the **Volcano**. **Lava Flow** lets lava run down from a crater. All nodes run on
+the CPU; the CPU result is the reference.
 
 | Node | Type id | Locality | Speed (release, 1 core) | Notes |
 |---|---|---|---|---|
 | Landform | `landform.landform` | Pull | 160-630 ns/px inside the footprint, by kind (Peak 300, Plate Field 630) | maskable; slower than the 100 ns guideline, see below |
 | Plane | `landform.plane` | Pointwise | about 0.6 ns/px | |
+| Volcano | `landform.volcano` | Pointwise | about 500 ns/px inside the footprint | maskable; slower than the 100 ns guideline, see below |
+| Lava Flow | `landform.lava_flow` | Global | 2 to 4 s at the defaults and a simulation resolution of 1024 | many long or narrow flows take longer, see below |
 
 ## Landform
 
@@ -60,8 +63,8 @@ the footprint's +x side: turn them with Placement Rotate. Plate Field makes plat
 Detail scale across; Basalt Columns makes columns a tenth of the Detail scale across (150 m at
 the default 1,500 m).
 
-Caldera, stump, rift and inselberg are not separate kinds: make them with Cone (a large summit
-crater through Profile), Tableland, Gorge and Dome.
+Stump, rift and inselberg are not separate kinds: make them with Tableland, Gorge and Dome. For a
+caldera, use the node Volcano (below).
 
 ### Parameters
 
@@ -246,6 +249,7 @@ not: Do not use it for hills that cover all of the map. Noise does that. Do not 
 similar basic.noise: Makes hills on all of the map, not one shape.
 similar paint.sketch_height: You draw the ridges and valleys yourself.
 similar path.profile_sweep: Makes a shape along a path that you draw.
+similar landform.volcano: Makes a volcano with a crater, gullies that join and small side cones.
 look: One large shape stands on the ground. Its slopes have ridges and gullies.
 try kind: cone
 try height: 2400
@@ -288,9 +292,230 @@ try level: 1000
 try direction: 180
 <!-- /guide-page -->
 
+## Volcano
+
+<!-- example: landform.volcano -->
+![Volcano example](examples/landform.volcano.png)
+
+*Example (`assets/examples/landform.volcano.terrane`): A steep volcano with a crater, gullies and three small cones.*
+<!-- /example -->
+
+Makes one volcano with a crater and adds it to the base. Four shapes follow the measures of real
+volcanoes.
+
+| Shape | What it makes | Slopes |
+|---|---|---|
+| Steep cone | a high cone that gets steeper to the top | about 5 degrees at the foot, 29 to 35 degrees near the top |
+| Shield | a wide, flat volcano with a pit crater | 2 to 10 degrees |
+| Cinder cone | a small, straight cone with a big crater | about 31 degrees on all sides |
+| Caldera | a wide, sunken crater with a flat floor and a small cone in it | 5 to 25 degrees outside, steeper than 32 degrees inside |
+
+Input:
+
+- **Base** (optional): the ground below the volcano. The volcano is added to it. Without a wire
+  the volcano stands on a flat plane at 0 m.
+
+Outputs:
+
+- **Height**: the ground with the volcano.
+- **Volcano**: a mask of the footprint, with a soft edge.
+- **Crater**: a mask of the inside of the crater. The small craters of the side cones are not in
+  it. Connect it to Vents of Lava Flow.
+
+Settings:
+
+- **Geometry**: **Shape**; **Placement** (move, turn, scale); **Size** (radius of the footprint in
+  metres; real cinder cones have only 200 to 1000 m); **Natural height** (the height follows from
+  Size and Crater width, with the slopes of the table); **Height** (the height of the rim above
+  the foot, only when Natural height is off).
+- **Crater**: **Crater width** and **Crater depth** (1 is the usual value of the shape; the crater
+  never gets wider than 0.8 of the volcano, which a caldera reaches at 1.6 and a cinder cone at 2);
+  **Breach** (a gap in the rim; at 1 it reaches the crater floor) and **Breach direction** (degrees
+  clockwise from north).
+- **Surface**: **Gullies** (valleys that join on the way down); **Side cones** (0 to 12);
+  **Detail** (uneven outline, rim and surface); **Seed**.
+
+### How it is computed
+
+Per pixel, from the world position of the pixel centre, in units of the footprint radius:
+
+1. The position goes through Placement and is bent by a smooth noise (Detail).
+2. The flank is a profile between the foot and the rim. Its slopes come from published measures:
+   Karatson et al. 2010 for the steep cone, Grosse et al. 2009 for the shield, and Wood 1980 for
+   the cinder cone (height about 0.18 and crater about 0.40 of the base width).
+3. Each gully splits into two and then four branches on the way up, so branches join downhill. A
+   wide crater leaves a short flank, which then gets more and smaller gullies.
+4. The crater has a floor and a wall. The lower of flank and wall is the ground, so the rim is
+   where the two meet. A breach is a valley from the floor through the rim. Side
+   cones that would stand in it move to its side.
+5. Side cones, ribs along the slope and fine noise come last. Noise finer than two pixels is left
+   out, so a coarse preview stays smooth.
+
+Every pixel depends only on its own position, so tiles equal the whole result.
+
+**The Volcano is slower than the 100 ns per pixel guideline of plan 2.3 rule 11.** It needs about
+500 ns for each pixel in the footprint, because of the gullies and up to six noises. Gullies 0 and
+Detail 0 switch most of this off. Pixels outside the footprint are nearly free.
+
+<!-- guide-tips -->
+Tips:
+
+- Use it as the first node, or connect a sea floor to Base for an island.
+- Connect Crater to Vents of Lava Flow to let lava run out of the crater.
+- For a real cinder cone, use a Size below 1,000 m and also much smaller values in Lava Flow.
+- Turn Natural height off to set the height yourself.
+<!-- /guide-tips -->
+
+<!-- guide-page -->
+how: The node draws a side view from the foot to the rim, with the slopes of real volcanoes. It turns this side view around the center. Then it cuts the crater and the gullies, and adds the small cones. Last, it adds the volcano to the Base.
+effect shape: Changes the kind of volcano. Steep cone is high and gets steeper to the top. Shield is wide and flat. Cinder cone has straight sides and a big crater. Caldera has a wide, sunken floor with a small cone in it.
+effect placement: Move puts the volcano at another place. Scale makes the footprint wider or narrower. Rotate turns it, which you see at the gullies and the side cones.
+effect size: A higher value makes a wider volcano. With Natural height on, it also becomes higher.
+effect natural_height: On, the height follows from Size and Crater width, so the slopes look real. Off, you set Height yourself.
+effect height: Only when Natural height is off. A higher value makes all slopes steeper and the crater deeper.
+effect crater_width: A higher value makes a wider crater. With Natural height on, the volcano then becomes lower. The crater stops at 0.8 of the volcano, so a caldera does not change above 1.6.
+effect crater_depth: A higher value makes a deeper crater. With 0 the top is flat.
+effect breach: A higher value makes a deeper gap in the rim. With 1 the gap goes down to the crater floor. The first flow of Lava Flow runs out there.
+effect breach_direction: Only when Breach is above 0. Turns the gap to another side. 0 is north and 90 is east.
+effect gullies: A higher value cuts deeper valleys into the flanks. With 0 there are no valleys, but Detail still makes small grooves.
+effect side_cones: The number of small cones on the flanks. Each has its own crater.
+effect detail: A higher value makes the outline, the rim and the slopes more uneven. With 0 the volcano is smooth and round.
+effect seed: Gives other gullies and puts the side cones at other places. A higher value is not better.
+port base: The ground below the volcano. Without a wire the volcano stands on a flat plane at 0 m.
+port fx.mask: Shows the volcano only where the mask is white. In the black areas you get the Base. It works only when Base has a wire.
+port height: The ground with the volcano on it.
+port volcano: White where the volcano is, with a soft edge.
+port crater: White inside the crater, but not in those of the side cones. Connect it to Vents of Lava Flow.
+when: Use it for a volcano with a real crater, as an island or in a landscape. Use it before Lava Flow.
+not: Do not use it for a mountain without a crater. Landform does that. Do not use it for a hole from an impact. Landform has the kind Impact for that.
+similar landform.landform: Its kind Cone makes a simple volcano. It has no gullies that join, no side cones and no Crater output.
+similar landform.lava_flow: Puts lava on a volcano that is there.
+look: A high cone stands on the ground, with a round crater at the top. Valleys run down its sides.
+try shape: caldera
+try crater_width: 2
+try gullies: 1
+<!-- /guide-page -->
+
+## Lava Flow
+
+<!-- example: landform.lava_flow -->
+![Lava Flow example](examples/landform.lava_flow.png)
+
+*Example (`assets/examples/landform.lava_flow.terrane`): The Heat output: lava runs from the crater of a volcano down its sides. White is hot.*
+<!-- /example -->
+
+Lets lava run down from the vents of a volcano. The flows spread, split and join, get raised edges
+and stop when they are cold.
+
+Inputs:
+
+- **Height**: the ground.
+- **Vents** (optional): a mask of the craters. Connect Crater of Volcano. The first flow starts at
+  the lowest gap of the rim, where a full crater runs over. Without a wire the lava starts at the
+  highest point of the ground. On a volcano with a crater that point is on the rim, so a part of
+  the lava can run into the crater.
+
+Outputs:
+
+- **Height**: the ground with the lava on it.
+- **Lava**: a mask of the lava, crater lakes included.
+- **Heat**: a mask. It is 1 at the vent and in the middle of a flow, and falls with the distance
+  and to the edges. A lava lake has a heat of 0.7, because it has a thin crust. Connect Lava and
+  Heat to Lava Tint.
+- **Lava thickness**: the thickness of the lava in metres.
+
+Settings:
+
+- **Flow**: **Flows** (1 to 24); **Length** (how far the longest flow runs, measured along its
+  way; most flows end earlier); **Width** (near the vent); **Thickness** (the usual thickness on a
+  slope of about 11 degrees);
+  **Runny** (0 gives thick, short flows, 1 gives thin, long flows; 0.5 keeps the set length and
+  thickness); **Seed**.
+- **Surface**: **Crater lake** (how high lava fills the craters; 1 is the lowest gap of the rim, so
+  the lake meets the first flow there; it needs a wire on Vents);
+  **Roughness** (ropes on runny lava, blocks on stiff lava).
+- **Simulation**: **Simulation resolution** (0 uses the setting of the build).
+
+With a Crater lake below 1, Water Bodies after this node can fill the rest of the crater with
+water. Use 1 when you want no water there. At the start value of 0.3 you see the crater wall, and
+the small cone in a caldera; 1 hides both.
+
+**Length and Width.** Lava leaves a part of its volume in its edges, and it winds around bumps. So
+a narrow flow ends earlier. With a Length of 5,000 m on a steep cone, the farthest lava is about
+3,300 m from the rim (in a straight line) with a Width of 300 m, and about 2,800 m with a Width of
+50 m. With a Thickness of 10 m, the narrow flow gets to 3,100 m. A flow is at least 2.5 cells of
+the simulation wide. A cell is a pixel of the simulation, and at least about 1/500 of Length. With
+a smaller Width the node makes the flows wider, which also makes more lava, and says so.
+
+**Small volcanoes.** The start values are for a volcano of 5,000 m. On a cinder cone with a Size of
+500 m, use a Length of 800 m, a Width of 60 m and a Thickness of 5 m, or the lava buries the cone.
+
+**Thickness.** On even ground, half of the lava is near the set thickness or below it. In hollows
+and at the end of a flow it can be three to four times as thick. Lava that gets more than five
+times as thick at the rim runs over into the crater.
+
+A mask on Vents without white gives no lava, and the node says so. Ground below the sea level of
+the world cools the lava faster, so flows end soon after the coast.
+
+### How it is computed
+
+Lava is a Bingham fluid: it moves only where it is thicker than `yield strength / (density g sin
+slope)` (Hulme 1974). On a grid, each cell passes lava to its lower neighbours by the difference of
+the lava surfaces (Miyamoto and Sasaki 1997; Vicari et al. 2007). Cooling raises the yield strength
+with the distance from the vent and with the time that the lava stands still. So the edges freeze
+first, the middle drains when the vent dries up, and the edges stay as levees. No lava is lost or
+made on the way.
+
+The cells are about an eighth of Width, so the shape of the flows depends little on the simulation
+resolution from 512 up. Very low resolutions give other flows. The tile phase then samples the
+result with uneven edges, a steep front, ropes and blocks. The result has the same bits for each
+number of threads.
+
+### Cost
+
+A development build on a busy 4-core machine, at a simulation resolution of 1024: 2 to 4 s at the
+defaults, about 16 s for 12 flows of 9 km, and 10 to 20 s for a Width of 50 to 150 m. Fewer,
+shorter or wider flows are faster.
+
+<!-- guide-tips -->
+Tips:
+
+- Connect Height and Crater of Volcano to Height and Vents.
+- Put erosion before this node, because fresh lava has no valleys yet.
+- Connect Lava and Heat to Lava Tint to give the lava its color.
+- Use fewer flows or a larger Width when it is slow.
+<!-- /guide-tips -->
+
+<!-- guide-page -->
+how: Lava comes out of the vents and runs to the lower ground. It gets colder and stiffer on its way. The edges stop first and stay as low walls. When a flow is too cold to move, it stops.
+effect flows: A higher value starts more flows at the rim. Flows that are near each other join. More flows take more time.
+effect length: A higher value lets the lava run farther before it is cold. On gentle ground, and with a small Width, it stops earlier. Long flows take more time.
+effect width: A higher value makes wide flows. A low value gives thin tongues of lava with less lava in them, so they end earlier. Make Thickness lower too. It takes more time.
+effect thickness: A higher value makes the lava stand higher above the ground. Thick lava also fills small valleys.
+effect runny: A low value gives thick, short flows with blocks on them. A high value gives thin, long flows with ropes on them.
+effect crater_lake: Only with a wire on Vents. A higher value fills the crater higher with lava. With 0 the crater has no lava lake. With 1 the lake is full and meets the lava that runs out. A high value hides the small cone of a caldera.
+effect roughness: A higher value makes the lava more uneven. You see it only from near. With 0 the lava is smooth.
+effect seed: Starts the flows at other places on the rim. They also split at other places. A higher value is not better.
+effect sim_res: The size of the grid for the flow. A higher value helps only for flows narrower than 2.5 pixels and takes more time. 0 uses the setting of the build.
+port height: The ground that the lava runs on. Use the ground after the erosion.
+port vents: The craters that the lava comes out of. Connect Crater of Volcano. Without a wire the lava starts at the highest point.
+port height: The ground with the lava on it.
+port lava: White where lava is. Connect it to Lava of Lava Tint.
+port heat: White where the lava is hot, near the vent and in the middle of a flow. Connect it to Heat of Lava Tint.
+port lava_thickness: The thickness of the lava, in metres.
+when: Use it after a volcano, when you want fresh lava on its sides. Use it before Water Bodies and before the color.
+not: Do not use it for water. Water Flow and River Channel do that. Do not put strong erosion after it, because water then cuts the lava away.
+similar water.water_flow: Lets water run over the ground, but leaves no new rock.
+similar landform.volcano: Makes the volcano and its crater, without lava.
+look: Tongues of lava lie on the sides of the volcano. They have raised edges and round ends.
+try flows: 3
+try length: 9000
+try runny: 1
+<!-- /guide-page -->
+
 ## Tests
 
-- `cargo test -p terrane-pack-landform`: unit tests, the conformance harness for both nodes
+- `cargo test -p terrane-pack-landform`: unit tests, the conformance harness for all nodes
   (`check_pack`), the harness for every kind with the kind fixed and again on the conform path
   (`tests/kinds.rs`), and goldens plus hillshade PNGs per kind (`tests/golden.rs`,
   `tests/golden/`; bless with `TERRANE_BLESS=1`).

@@ -4,6 +4,19 @@ All notable changes to Terrane are in this file. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The version numbers follow the rule in
 [docs/dev/versions.md](docs/dev/versions.md).
 
+## Unreleased
+
+### Added
+
+- **Volcano**, a new node for a volcano with a real crater: a steep cone, a flat shield, a cinder
+  cone or a caldera, with the slopes of real volcanoes. It can have gullies that join on the way
+  down, small cones on its sides and a gap in the rim. Its Crater output is a mask of the crater.
+- **Lava Flow**, a new node: lava runs out of the crater and down the slopes. The flows split and
+  join, get raised edges and stop when they are cold. Lava can also fill the crater. Connect Crater
+  of Volcano to Vents; a new Lava Flow after a Volcano does this by itself.
+- **Lava Tint**, a new node that colors the lava: bright near the crater, then a dark crust with
+  glowing cracks. A new Lava Tint finds Lava and Heat of Lava Flow by itself.
+
 ## 1.1.5 - 2026-12-30
 
 ### Changed

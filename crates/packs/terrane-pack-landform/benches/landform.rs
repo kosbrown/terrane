@@ -8,6 +8,7 @@
 //! - `world/peak`: the whole default world at 512 x 512 (32 m pixels); most pixels are outside
 //!   the footprint, where only the warp, the outline noise and the distance run.
 //! - `plane`: the Plane on the world.
+//! - `volcano/<shape>`: each shape of the Volcano on the same region as `inside`.
 //!
 //! ns per pixel = time / 262,144. Results are in `docs/nodes/landform.md`.
 
@@ -22,6 +23,7 @@ use terrane_core::world::WorldInfo;
 use terrane_pack_landform::landform::{Landform, SPEC};
 use terrane_pack_landform::plane::Plane;
 use terrane_pack_landform::shape::Kind;
+use terrane_pack_landform::volcano::{self, Volcano};
 
 const SIZE: u32 = 512;
 
@@ -50,6 +52,15 @@ fn bench(c: &mut Criterion) {
                 BenchmarkId::new(format!("inside/{}", k.id()), t),
                 &t,
                 |b, _| b.iter(|| pool.install(|| run(&Landform, &p, inside))),
+            );
+        }
+        for s in volcano::Shape::ALL {
+            let shape = ParamValue::Enum(s.id().into());
+            let p = Params::defaults(volcano::SPEC.params).with("shape", shape);
+            g.bench_with_input(
+                BenchmarkId::new(format!("volcano/{}", s.id()), t),
+                &t,
+                |b, _| b.iter(|| pool.install(|| run(&Volcano, &p, inside))),
             );
         }
         let p = Params::defaults(SPEC.params);

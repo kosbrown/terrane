@@ -66,6 +66,24 @@ fn cases() -> Vec<Case> {
             .to_vec(),
     });
     v.push(Case {
+        type_id: "landform.volcano",
+        ground: Some("base"),
+        base: vec![],
+        setting: "height",
+        values: [number(600.0), number(2000.0)],
+        hidden: vec![vec![]],
+        shown: vec![vec![("natural_height", ParamValue::Bool(false))]],
+    });
+    v.push(Case {
+        type_id: "landform.volcano",
+        ground: Some("base"),
+        base: vec![],
+        setting: "breach_direction",
+        values: [angle(0.0), angle(180.0)],
+        hidden: vec![vec![]],
+        shown: vec![vec![("breach", number(0.8))]],
+    });
+    v.push(Case {
         type_id: "water.water_bodies",
         ground: Some("height"),
         base: vec![],

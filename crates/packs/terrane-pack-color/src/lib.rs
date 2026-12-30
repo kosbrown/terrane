@@ -1,5 +1,5 @@
-//! Node pack `color`: Palette Map, Lookup Map, Color Layers, Photo Gradient, Water Tint
-//! (plan 3.17).
+//! Node pack `color`: Palette Map, Lookup Map, Color Layers, Photo Gradient, Water Tint,
+//! Lava Tint (plan 3.17).
 //!
 //! Owner: N17 (the whole crate). Packs depend only on terrane-core, terrane-color
 //! and (datamaps, carto, render) terrane-light. Parallel loops use `ops::par` only.
@@ -11,6 +11,7 @@
 //! | `color.color_layers` | Color Layers | Pointwise, maskable | up to 16 colour layers with masks, opacity, blend modes, visible, solo |
 //! | `color.photo_gradient` | Photo Gradient | Pointwise | photo or bitmap to gradient (k-means++ or lightness steps); actions Make palette, Make lookup |
 //! | `color.water_tint` | Water Tint | Pointwise, maskable | Beer-Lambert water colour by depth, presets per water type, turbidity, shore band |
+//! | `color.lava_tint` | Lava Tint | Pointwise, maskable | lava color by heat, dark crust with glowing cracks locked to the world |
 //!
 //! Colours are linear Rec.709 RGBA with straight alpha (plan 2.2). Auto value ranges read the
 //! whole-world input through `ctx.coarse`, so every tile of a request uses the same range.
@@ -18,6 +19,7 @@
 pub mod color_layers;
 pub mod common;
 pub mod image;
+pub mod lava_tint;
 pub mod lookup_map;
 pub mod lut;
 pub mod natural;
@@ -28,7 +30,7 @@ pub mod water_tint;
 use terrane_core::registry::Registry;
 
 /// Number of nodes of this pack.
-pub const NODE_COUNT: usize = 5;
+pub const NODE_COUNT: usize = 6;
 
 /// Registers the nodes of this pack.
 pub fn register(r: &mut Registry) {
@@ -37,6 +39,7 @@ pub fn register(r: &mut Registry) {
     r.add(color_layers::ColorLayers);
     r.add(photo_gradient::PhotoGradient);
     r.add(water_tint::WaterTint);
+    r.add(lava_tint::LavaTint);
 }
 
 #[cfg(test)]
@@ -99,6 +102,7 @@ mod tests {
             ("Color Layers", "color.color_layers"),
             ("Photo Gradient", "color.photo_gradient"),
             ("Water Tint", "color.water_tint"),
+            ("Lava Tint", "color.lava_tint"),
         ] {
             assert!(got.contains(&want), "{want:?}");
         }

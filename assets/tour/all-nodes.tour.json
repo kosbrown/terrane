@@ -9,6 +9,8 @@
         "landform.landform",
         "paint.sketch_height",
         "landform.plane",
+        "landform.volcano",
+        "landform.lava_flow",
         "form3d.sphere_noise",
         "import.import",
         "basic.constant",
@@ -156,7 +158,8 @@
         "color.lookup_map",
         "color.photo_gradient",
         "color.color_layers",
-        "color.water_tint"
+        "color.water_tint",
+        "color.lava_tint"
       ]
     },
     {

@@ -883,7 +883,7 @@ struct CardView<'a> {
     announcement: Option<&'a str>,
     /// Give the main button (Next, Finish or Skip step) the keyboard focus.
     refocus: bool,
-    /// The line of a tour step ("Erosion. Node 57 of 104"); `None` in a lesson.
+    /// The line of a tour step ("Erosion. Node 59 of 107"); `None` in a lesson.
     header: Option<String>,
     /// The tour is in its last chapter: there is nothing to skip to.
     last_chapter: bool,

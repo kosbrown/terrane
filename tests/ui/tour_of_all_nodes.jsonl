@@ -11,7 +11,7 @@
 {"action": "help.tutorials"}
 {"wait": {"until": {"state": "/panels/tutorial/window", "eq": true}}, "timeout": 5}
 {"wait": {"frames": 4}}
-{"assert": {"all": [{"label": "Tour of all nodes"}, {"label": "0 of 104 nodes seen"}, {"label": "Sea, lakes and rivers", "role": "disclosure"}]}}
+{"assert": {"all": [{"label": "Tour of all nodes"}, {"label": "0 of 107 nodes seen"}, {"label": "Sea, lakes and rivers", "role": "disclosure"}]}}
 {"screenshot": "tour_window_dark.png"}
 {"action": "view.theme"}
 {"wait": {"frames": 4}}
@@ -157,7 +157,7 @@
 {"action": "help.tutorials"}
 {"wait": {"until": {"state": "/panels/tutorial/window", "eq": true}}, "timeout": 5}
 {"wait": {"frames": 4}}
-{"assert": {"label": "15 of 104 nodes seen"}}
+{"assert": {"label": "15 of 107 nodes seen"}}
 {"key": "Escape"}
 {"wait": {"until": {"state": "/panels/tutorial/window", "eq": false}}, "timeout": 5}
 {"action": "help.tour"}

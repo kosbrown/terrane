@@ -69,6 +69,8 @@ The **label** is what you see in the app. The **type id** is the fixed internal 
 |---|---|---|
 | Landform | `landform.landform` | approved |
 | Plane | `landform.plane` | approved |
+| Volcano | `landform.volcano` | proposed |
+| Lava Flow | `landform.lava_flow` | proposed |
 
 ### path (N03)
 
@@ -202,6 +204,7 @@ The **label** is what you see in the app. The **type id** is the fixed internal 
 | Color Layers | `color.color_layers` | approved |
 | Photo Gradient | `color.photo_gradient` | approved |
 | Water Tint | `color.water_tint` | approved |
+| Lava Tint | `color.lava_tint` | proposed |
 
 ### weather (N18)
 
@@ -711,3 +714,19 @@ The user approved these words with the plan of version 1.1.4. The texts are in
 | `terrane.log`, `terrane.1.log`, `crash.log`, `terrane-debug-report.txt` | File names | approved |
 
 Probe `/panels/debug`: `on`, `open`, `log_path_set`, `errors` (how many) and `slowest_node_type`.
+
+## Volcano and lava
+
+The owner asked for a volcano node and lava on 2026-12-30. The names of this section wait for
+approval. The rows of the three nodes are in "Nodes by pack".
+
+| Name | Where | Status |
+|---|---|---|
+| Steep cone, Shield, Cinder cone, Caldera | Options of Shape of Volcano | proposed |
+| Shape, Placement, Size, Natural height, Height, Crater width, Crater depth, Breach, Breach direction, Gullies, Side cones, Detail, Seed | Settings of Volcano | proposed |
+| Height, Volcano, Crater | Outputs of Volcano (its input is Base) | proposed |
+| Flows, Length, Width, Thickness, Runny, Crater lake, Roughness, Seed, Simulation resolution | Settings of Lava Flow | proposed |
+| Vents; Lava, Heat, Lava thickness | Input and outputs of Lava Flow (Height is reused) | proposed |
+| Glow, Hot Color, Cool Color, Cracks, Crust Scale | Settings of Lava Tint | proposed |
+| Lava, Heat | Inputs of Lava Tint (Color is reused) | proposed |
+| "Lava Flow: the Vents mask is empty, so there is no lava."; "Lava Flow: Width is too small for this Length and Simulation resolution. The flows are N m wide." | Notices of Lava Flow | proposed |
