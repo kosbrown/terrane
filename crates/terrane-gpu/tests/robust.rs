@@ -604,6 +604,28 @@ fn shrink_limits_the_pool() {
     e.shrink(u64::MAX);
 }
 
+#[test]
+fn the_limit_during_a_build_is_reported_and_holds_for_jobs() {
+    let _serial = serial();
+    let e = open();
+    let before = 1024 * MIB;
+    e.budget().set_limit(before);
+    assert_eq!(e.status().budget_bytes, before);
+    e.shrink(256 * MIB);
+    assert_eq!(e.status().budget_bytes, 256 * MIB);
+    // two jobs that fit the old limit do not fit the new one together
+    let first = e.budget().try_reserve(200 * MIB).expect("the first job");
+    assert!(e.budget().try_reserve(200 * MIB).is_none());
+    e.shrink(u64::MAX);
+    assert_eq!(e.status().budget_bytes, before);
+    assert!(e.budget().try_reserve(200 * MIB).is_some());
+    drop(first);
+    // a job above the limit still runs, alone
+    e.shrink(256 * MIB);
+    e.run(1 << 30, &mut |_| Ok(())).expect("a large job");
+    e.shrink(u64::MAX);
+}
+
 // ---------------------------------------------------------------------------------------------
 // RAM budget
 // ---------------------------------------------------------------------------------------------

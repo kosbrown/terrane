@@ -61,6 +61,8 @@ pub fn clamp_budget(bytes: u64) -> u64 {
 #[derive(Debug)]
 struct BudgetState {
     limit: u64,
+    /// The shrink size of the pool (`u64::MAX`: none).
+    cap: u64,
     used: u64,
     waits: u64,
 }
@@ -107,6 +109,7 @@ impl GpuBudget {
             inner: Arc::new(BudgetInner {
                 state: Mutex::new(BudgetState {
                     limit,
+                    cap: u64::MAX,
                     used: 0,
                     waits: 0,
                 }),
@@ -129,6 +132,13 @@ impl GpuBudget {
         self.inner.cv.notify_all();
     }
 
+    /// Keep reservations inside `cap` too, without a change of the limit; `u64::MAX` lifts it
+    /// ([`GpuPool::shrink`]).
+    pub fn set_cap(&self, cap: u64) {
+        self.lock().cap = cap;
+        self.inner.cv.notify_all();
+    }
+
     pub fn used(&self) -> u64 {
         self.lock().used
     }
@@ -139,7 +149,7 @@ impl GpuBudget {
     }
 
     fn fits(s: &BudgetState, bytes: u64) -> bool {
-        s.used.saturating_add(bytes) <= s.limit || s.used == 0
+        s.used.saturating_add(bytes) <= s.limit.min(s.cap) || s.used == 0
     }
 
     fn take(&self, mut s: MutexGuard<'_, BudgetState>, bytes: u64) -> BudgetGuard {
@@ -609,7 +619,7 @@ impl GpuExecutor for WgpuExecutor {
                 r.losses + u32::from(!r.off && self.device().is_lost())
             },
             pool_bytes: self.pool.bytes(),
-            budget_bytes: self.budget.limit(),
+            budget_bytes: self.pool.limit(),
             bench_report: self.bench_report.load(Ordering::Relaxed),
         }
     }

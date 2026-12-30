@@ -374,8 +374,9 @@ impl GpuPool {
         self.lock().release(lease, limit);
     }
 
-    /// Limit the pool to `bytes` (`GpuExecutor::shrink`).
+    /// Limit the pool and the jobs that run at the same time to `bytes` (`GpuExecutor::shrink`).
     pub fn shrink(&self, bytes: u64) {
+        self.budget.set_cap(bytes);
         let limit = self.budget.limit();
         self.lock().shrink(bytes, limit);
     }
