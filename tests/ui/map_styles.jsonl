@@ -36,7 +36,7 @@
 {"action": "view.theme"}
 {"action": "file.export_color_image_to", "args": {"path": "${out}/natural.png", "size": 2048}}
 {"wait": {"until": {"state": "/panels/export_color/last/path", "contains": "natural.png"}}, "timeout": 900}
-{"assert": {"all": [{"state": "/panels/export_color/last/outcome", "eq": "saved"}, {"state": "/panels/export_color/last/size_px", "eq": [2048, 2048]}, {"state": "/panels/export_color/last/waves", "eq": true}, {"state": "/panels/export_color/busy", "eq": false}]}}
+{"assert": {"all": [{"state": "/panels/export_color/last/outcome", "eq": "saved"}, {"state": "/panels/export_color/last/size_px", "eq": [2048, 2048]}, {"state": "/panels/export_color/last/waves", "eq": true}, {"state": "/panels/export_color/last/relief", "eq": false}, {"state": "/panels/export_color/busy", "eq": false}]}}
 {"caption": "Old map: sepia land on old paper", "seconds": 2}
 {"click": {"label": "Old map", "role": "button", "pane": "inspector"}}
 {"wait": {"until": {"state": "/panels/inspector/map_style/applied", "eq": "old_map"}}, "timeout": 30}
@@ -79,7 +79,7 @@
 {"action": "file.export_color_image"}
 {"wait": {"until": {"state": "/panels/export_color/sheet", "eq": true}}, "timeout": 10}
 {"wait": {"until": {"label": "Export color image", "role": "sheet"}}, "timeout": 10}
-{"assert": {"all": [{"state": "/panels/export_color/size", "eq": 2048}, {"state": "/panels/export_color/format", "eq": "png"}, {"label": "2048 px", "role": "segment"}, {"label": "PNG", "role": "segment"}, {"label": "Show waves"}, {"state": "/panels/export_color/waves", "eq": null}, {"label": "Export...", "role": "button"}]}}
+{"assert": {"all": [{"state": "/panels/export_color/size", "eq": 2048}, {"state": "/panels/export_color/format", "eq": "png"}, {"label": "2048 px", "role": "segment"}, {"label": "PNG", "role": "segment"}, {"label": "Show relief"}, {"state": "/panels/export_color/relief", "eq": null}, {"label": "Show waves"}, {"state": "/panels/export_color/waves", "eq": null}, {"label": "Export...", "role": "button"}]}}
 {"click": {"label": "4096 px", "role": "segment"}}
 {"wait": {"until": {"state": "/panels/export_color/size", "eq": 4096}}, "timeout": 10}
 {"wait": {"frames": 5}}

@@ -21,7 +21,7 @@ use terrane_core::io::image_out::{ExrPrecision, FieldEncoding, encode_field};
 use terrane_core::project::resources::write_atomic;
 
 use super::relief;
-use super::water_look::{PAINT_BYTES_PER_PX, WaterMaps, WaterSources, paint};
+use super::water_look::{DRY, PAINT_BYTES_PER_PX, WaterMaps, WaterSources, paint};
 use crate::generate::{HeightJob, evaluate_field, spawn_job};
 use crate::import::{OUTPUT_TYPE, writes};
 use crate::panel::PanelId;
@@ -237,6 +237,8 @@ pub fn export_color_image(
             }
             None => None,
         };
+        // Water Bodies can find no water: then there is nothing to paint
+        let maps = maps.filter(|(m, _)| m.kind.iter().any(|&k| k != DRY));
         // from here on `snap` and `source` are what the image shows: with the relief that is
         // the end of the added nodes, not the colour of the document
         let (snap, source) = match &height {
@@ -292,7 +294,7 @@ fn with_relief(
     let small = evaluate_field(engine, snap, height, px, opts, token)?;
     let k = relief::exaggeration(&small, opts.world.sea_level);
     let mut g = snap.doc().clone();
-    let shaded = relief::add_relief(&mut g, source, height, &opts.world, k)?;
+    let shaded = relief::add_relief(&mut g, engine.registry(), source, height, &opts.world, k)?;
     Ok((GraphSnapshot::new(g, snap.revision()), shaded))
 }
 
@@ -350,11 +352,12 @@ fn water_maps(
 mod tests {
     use super::super::height_end;
     use super::super::tests::registry;
-    use super::super::water_look::{DRY, RIVER, sources_for};
+    use super::super::water_look::{RIVER, sources_for};
     use super::*;
     use crate::import::output_node;
     use terrane_core::eval::budget::Budget;
     use terrane_core::graph::{Edge, NodeDoc};
+    use terrane_core::params::ParamValue;
     use terrane_core::project::format::Project;
 
     /// The engine and the example project of a river valley (it has a River Channel).
@@ -474,6 +477,47 @@ mod tests {
             // the export gave its own memory back
             assert_eq!(engine.budget().used(), engine.cache().bytes());
         }
+    }
+
+    #[test]
+    fn dry_ground_with_water_bodies_exports_without_waves() {
+        let (engine, _, opts) = river_valley();
+        let mut g = GraphDoc::default();
+        let mut ground = NodeDoc::new("basic.constant");
+        ground.params.set("height", ParamValue::Float(100.0));
+        let ground = g.add_node(ground);
+        let bodies = g.add_node(NodeDoc::new(super::super::WATER_BODIES_TYPE));
+        let palette = g.add_node(NodeDoc::new(crate::import::PALETTE_MAP_TYPE));
+        for (from, to, input) in [(ground, bodies, "height"), (bodies, palette, "value")] {
+            let (from, to) = (PortRef::new(from, "height"), PortRef::new(to, input));
+            g.connect(Edge { from, to, slot: 0 }).expect("wire");
+        }
+        let colour = PortRef::new(palette, "color");
+        let water = sources_for(&g, engine.registry(), &colour, None).expect("water");
+        let dir = tempfile::tempdir().expect("tmp");
+        let engine = Arc::new(engine);
+        let export = |waves: bool| {
+            let settings = ExportSettings {
+                size_px: 64,
+                format: ImageFormat::Exr,
+                relief: false,
+                waves,
+            };
+            let (snap, path) = (GraphSnapshot::new(g.clone(), 1), dir.path().join("dry"));
+            let (source, water) = (colour.clone(), Some(water.clone()));
+            let opts = opts.clone();
+            let done =
+                export_color_image(&engine, snap, source, None, water, opts, settings, &path)
+                    .expect("job")
+                    .wait(std::time::Duration::from_secs(300))
+                    .expect("in time")
+                    .expect("exported");
+            (done.waves, std::fs::read(&done.path).expect("file"))
+        };
+        let (waves, asked) = export(true);
+        assert!(!waves, "nothing was painted");
+        assert!(asked == export(false).1);
+        assert_eq!(engine.budget().used(), engine.cache().bytes());
     }
 
     #[test]
