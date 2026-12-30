@@ -1370,7 +1370,7 @@ mod tests {
             &[(1, 2, "height"), (0, 3, "value"), (2, 4, "value")],
         );
         for i in [0, 2] {
-            let out = g.add_node(crate::import::output_node("h", "height", [0.0, 0.0]));
+            let out = g.add_node(crate::import::output_node("height", "h", [0.0, 0.0]));
             g.connect(Edge {
                 from: PortRef::new(ids[i], "out"),
                 to: PortRef::new(out, "height"),
