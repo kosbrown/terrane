@@ -157,8 +157,24 @@ fn the_water_of_a_style_keeps_off_the_lava() {
     for kind in MapStyleKind::ALL {
         assert_eq!(lava(&p, kind), Some(PortRef::new(near, "lava")), "{kind:?}");
     }
-    p.graph.nodes.get_mut(&near).expect("near").bypass = true;
     let natural = MapStyleKind::Natural;
+    // the last node moves the ground, so the lava does not fit it
+    let mut moved = p.clone();
+    let tile = moved.graph.add_node(NodeDoc::new("compose.seamless_tile"));
+    let last =
+        moved.graph.edges.iter().find(|e| {
+            e.from == height(near) && is_output_writing(&moved.graph, e.to.node, "height")
+        });
+    let last = last.cloned().expect("height wire");
+    moved.graph.disconnect(&last);
+    for (from, to) in [(height(near), height(tile)), (height(tile), last.to)] {
+        moved
+            .graph
+            .connect(Edge { from, to, slot: 0 })
+            .expect("wire");
+    }
+    assert_eq!(lava(&moved, natural), None);
+    p.graph.nodes.get_mut(&near).expect("near").bypass = true;
     assert_eq!(lava(&p, natural), Some(PortRef::new(far, "lava")));
     p.graph.nodes.get_mut(&far).expect("far").bypass = true;
     assert_eq!(lava(&p, natural), None);

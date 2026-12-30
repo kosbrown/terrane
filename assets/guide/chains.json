@@ -159,6 +159,17 @@
     {"type": "basic.mask_blend", "port": "mask", "of": "b"},
     {"type": "compose.gradient_blend", "port": "mask", "of": "b"}
   ],
+  "moves": [
+    {"type": "compose.placement", "port": "height", "by": "transform"},
+    {"type": "compose.placement", "port": "scalar", "by": "transform"},
+    {"type": "compose.layer_stack", "port": "layers", "by": "layers"},
+    {"type": "compose.seamless_tile", "port": "height"},
+    {"type": "compose.seamless_tile", "port": "scalar"},
+    {"type": "compose.point_stamp", "port": "shape"},
+    {"type": "compose.detail_transfer", "port": "source"},
+    {"type": "form3d.variant", "port": "height"},
+    {"type": "form3d.terrain_resynthesis", "port": "height"}
+  ],
   "sources": {
     "Height": [
       {"type": "landform.landform", "port": "height"},

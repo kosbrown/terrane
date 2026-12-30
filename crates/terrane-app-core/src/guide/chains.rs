@@ -9,7 +9,7 @@
 //! for a port without an entry of its own, so that every node type has a next step.
 //!
 //! The other lists are for the wires and nodes that the program adds by itself
-//! ([`crate::wiring`]): `only` and `follow` limit what an input takes, and `sources`,
+//! ([`crate::wiring`]): `only`, `follow` and `moves` limit what an input takes, and `sources`,
 //! `needs_one`, `never_add`, `set` and `content` say what a node needs to give a result
 //! ([`crate::wiring::Wiring::missing_plan`]). `combine` says what an output holds when two
 //! sources come together on one input ([`crate::wiring::combine`]). A table can leave out each of
@@ -20,7 +20,8 @@ use std::sync::OnceLock;
 
 use serde::Deserialize;
 use terrane_core::data::{Connect, PortKind};
-use terrane_core::params::{ParamKind, ParamSpec, ParamValue};
+use terrane_core::graph::NodeDoc;
+use terrane_core::params::{ParamKind, ParamSpec, ParamValue, Transform2D};
 use terrane_core::paths::{CurveKind, Knot, PathCurve, PathSet};
 use terrane_core::region::DRect;
 use terrane_core::registry::Registry;
@@ -65,6 +66,9 @@ pub struct Chains {
     /// Inputs that belong to another input of their node.
     #[serde(default)]
     pub follow: Vec<Follow>,
+    /// Inputs of nodes that put the ground in another place.
+    #[serde(default)]
+    pub moves: Vec<Moves>,
     /// The usual source for an input of each kind, best first: the mirror of `defaults`.
     #[serde(default)]
     pub sources: BTreeMap<PortKind, Vec<End>>,
@@ -85,6 +89,27 @@ pub struct Chains {
     /// Facts about outputs that a second wire needs.
     #[serde(default)]
     pub combine: SourceFacts,
+}
+
+/// An input whose ground comes out of its node in another place, so a mask made before the node
+/// does not fit the ground after it.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Moves {
+    #[serde(flatten)]
+    pub input: End,
+    /// The setting that moves the ground: a transform, or a list whose items have one. `None`
+    /// when the node always moves it.
+    #[serde(default)]
+    pub by: Option<String>,
+}
+
+/// True when a setting has a transform that moves something.
+fn has_move(v: &ParamValue) -> bool {
+    match v {
+        ParamValue::Transform2D(t) => *t != Transform2D::default(),
+        ParamValue::List(items) => items.iter().any(|i| i.iter().any(|(_, v)| has_move(v))),
+        _ => false,
+    }
 }
 
 /// Facts about outputs that their kind does not tell, for a second wire on an input.
@@ -308,6 +333,16 @@ impl Chains {
             .map(|f| f.of.as_str())
     }
 
+    /// True when `node` puts the ground of its input `port` in another place.
+    pub fn moves(&self, node: &NodeDoc, port: &str) -> bool {
+        let mut entries = self.moves.iter();
+        let entry = entries.find(|m| m.input.type_id == node.type_id && m.input.port == port);
+        entry.is_some_and(|m| match &m.by {
+            Some(id) => node.params.get(id).is_some_and(has_move),
+            None => true,
+        })
+    }
+
     /// The outputs that can supply input `port` (kind `kind`) of `type_id` as a new node, best
     /// first: the entries of the table that end there, then the usual sources of the kind. An
     /// `only` input takes no usual source. A type never feeds itself.
@@ -437,6 +472,19 @@ impl Chains {
                     "follow {}:{} -> {}: no such pair of inputs",
                     f.input.type_id, f.input.port, f.of
                 ));
+            }
+        }
+        for m in &self.moves {
+            let name = format!("moves {}:{}", m.input.type_id, m.input.port);
+            if input_kind(reg, &m.input).is_none() {
+                errors.push(format!("{name}: no such input"));
+            }
+            let has = |id: &String| {
+                let spec = reg.spec(&m.input.type_id);
+                spec.is_some_and(|s| s.params.iter().any(|p| p.id == id))
+            };
+            if m.by.as_ref().is_some_and(|id| !has(id)) {
+                errors.push(format!("{name}: no such setting"));
             }
         }
         errors.extend(self.check_needs(reg));
@@ -743,12 +791,17 @@ mod tests {
                     {"type": "basic.mask_blend", "port": "mask", "of": "b"},
                     {"type": "basic.mask_blend", "port": "mask", "of": "nope"},
                     {"type": "basic.mask_blend", "port": "mask", "of": "mask"}
+                ],
+                "moves": [
+                    {"type": "compose.placement", "port": "height", "by": "transform"},
+                    {"type": "compose.placement", "port": "nope"},
+                    {"type": "compose.placement", "port": "scalar", "by": "nope"}
                 ]
             }"#,
         )
         .expect("parses");
         let e = c.check(&registry());
-        assert_eq!(e.len(), 3, "{e:?}");
+        assert_eq!(e.len(), 5, "{e:?}");
         assert!(c.is_only("color.water_tint", "water_depth"));
         assert!(!c.is_only("color.water_tint", "color"));
         assert_eq!(c.follows("basic.mask_blend", "mask"), Some("b"));
