@@ -85,7 +85,7 @@ fn cases() -> Vec<Case> {
     });
     v.push(Case {
         type_id: "color.lava_tint",
-        ground: Some("lava"),
+        ground: None,
         // plates of 1 and 4 km on pixels of 128 m
         base: vec![],
         setting: "crust_scale",
@@ -178,6 +178,23 @@ fn outputs(e: &Engine, c: &Case, settings: &Settings, value: &ParamValue) -> Vec
         })
         .unwrap();
     };
+    if c.type_id == "color.lava_tint" {
+        // lava everywhere on an even color
+        let even = g.add_node(NodeDoc::new("basic.constant"));
+        let color = g.add_node(NodeDoc::new("color.palette_map"));
+        for (from, port, to, input) in [
+            (even, "height", color, "value"),
+            (color, "color", node, "color"),
+            (even, "mask", node, "lava"),
+        ] {
+            g.connect(Edge {
+                from: PortRef::new(from, port),
+                to: PortRef::new(to, input),
+                slot: 0,
+            })
+            .unwrap();
+        }
+    }
     if let Some(input) = c.ground {
         let mut noise = NodeDoc::new("basic.noise");
         // steep ground: rock breaks, and the soil gets thin
