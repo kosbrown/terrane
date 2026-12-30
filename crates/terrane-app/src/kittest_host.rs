@@ -14,7 +14,8 @@ use terrane_app_core::core::AppCore;
 use terrane_app_core::ctx::{ComputeHandles, GpuHandles, HostInfo, HostKind};
 use terrane_panel_viewport::backend;
 
-use crate::cli::Args;
+use crate::cli::{Args, LossPlace};
+use crate::eframe_host::simulate_loss;
 use crate::gpu::{
     ComputeRequest, FrameStats, MEASURE_SIZE, ViewportDriver, checksum, measure_frame_time,
 };
@@ -27,7 +28,8 @@ pub struct HostState {
     pub rs: egui_wgpu::RenderState,
     want: Option<[u32; 2]>,
     frames: u32,
-    simulate_loss_at: Option<u32>,
+    /// The command line, for `--simulate-device-loss`.
+    args: Args,
     /// A2: the script runner (paints its caption inside the pass).
     pub script: Option<ScriptRunner>,
 }
@@ -35,12 +37,9 @@ pub struct HostState {
 impl HostState {
     fn frame(&mut self, ui: &mut egui::Ui) {
         self.frames += 1;
-        if self.simulate_loss_at.is_some_and(|n| self.frames > n) {
-            self.driver
-                .lost()
-                .signal("Simulated loss of the viewport device (--simulate-device-loss)");
-        }
+        simulate_loss(&self.args, self.frames, LossPlace::Start, &self.rs.device);
         self.driver.prepare(&self.rs, self.want, &mut self.gpu);
+        simulate_loss(&self.args, self.frames, LossPlace::Panels, &self.rs.device);
         // kittest puts the closure inside an 8 px margin; the app takes the whole window, as
         // in eframe, so both hosts lay out the same.
         let rect = ui.ctx().content_rect();
@@ -53,6 +52,7 @@ impl HostState {
         if req.viewport_size.is_some() {
             self.want = req.viewport_size;
         }
+        simulate_loss(&self.args, self.frames, LossPlace::Paint, &self.rs.device);
     }
 }
 
@@ -84,7 +84,7 @@ impl KittestHost {
         size: [u32; 2],
         compute: Option<ComputeHandles>,
         accesskit: bool,
-        simulate_loss_at: Option<u32>,
+        args: &Args,
     ) -> Result<Self, String> {
         let rs = render_state()?;
         let driver = ViewportDriver::new(&rs);
@@ -100,7 +100,7 @@ impl KittestHost {
             rs: rs.clone(),
             want: None,
             frames: 0,
-            simulate_loss_at,
+            args: args.clone(),
             script: None,
         };
         let harness = Harness::builder()
@@ -149,7 +149,7 @@ impl KittestHost {
             args.window(),
             compute,
             args.dump_ui.is_some() || args.script.is_some(),
-            args.simulate_device_loss,
+            args,
         )
     }
 
@@ -282,6 +282,7 @@ pub fn run(args: &Args, host: HostInfo) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use clap::Parser;
     use terrane_app_core::ctx::DEVICE_LOST_MESSAGE;
     use terrane_app_core::panel::Slot;
     use terrane_ui_kit::hit::{HitRegistry, HitRole};
@@ -291,7 +292,9 @@ mod tests {
             kind: HostKind::Kittest,
             ..HostInfo::default()
         });
-        match KittestHost::new(core, [1600, 1000], None, true, loss) {
+        let losses = loss.map(|n| format!("--simulate-device-loss={n}"));
+        let args = Args::parse_from(std::iter::once("terrane-app".to_string()).chain(losses));
+        match KittestHost::new(core, [1600, 1000], None, true, &args) {
             Ok(h) => Some(h),
             Err(e) => {
                 eprintln!("{e}: skipped");

@@ -16,7 +16,7 @@ use terrane_app_core::ctx::{ComputeHandles, GpuHandles, HostInfo, HostKind};
 use terrane_panel_viewport::backend;
 use terrane_ui_kit::theme::ThemeSettings;
 
-use crate::cli::{Args, MIN_WINDOW};
+use crate::cli::{Args, LossPlace, MIN_WINDOW};
 use crate::gpu::{ComputeRequest, MEASURE_SIZE, ViewportDriver, measure_frame_time, open_compute};
 use crate::kittest_host::viewport_json;
 use crate::native_dialog::{DialogEvent, NativeDialogs};
@@ -191,15 +191,9 @@ impl eframe::App for WindowApp {
             ..GpuHandles::none()
         };
         if let (Some(d), Some(rs)) = (&mut self.driver, frame.wgpu_render_state()) {
-            if self
-                .args
-                .simulate_device_loss
-                .is_some_and(|n| self.frames > n)
-            {
-                d.lost()
-                    .signal("Simulated loss of the viewport device (--simulate-device-loss)");
-            }
+            simulate_loss(&self.args, self.frames, LossPlace::Start, &rs.device);
             d.prepare(rs, self.want, &mut gpu);
+            simulate_loss(&self.args, self.frames, LossPlace::Panels, &rs.device);
         }
         while let Some((id, event)) = self.dialogs.try_event() {
             match event {
@@ -240,6 +234,17 @@ impl eframe::App for WindowApp {
             self.title = title;
         }
         self.one_shots(&ctx, frame, &gpu);
+        if let Some(rs) = frame.wgpu_render_state() {
+            simulate_loss(&self.args, self.frames, LossPlace::Paint, &rs.device);
+        }
+    }
+}
+
+/// `--simulate-device-loss`: lose the device when this is the frame and the place for it.
+pub fn simulate_loss(args: &Args, frame: u32, place: LossPlace, device: &wgpu::Device) {
+    let next = args.simulate_device_loss.first();
+    if next.is_some_and(|l| l.is_now(frame, place)) {
+        crate::gpu::lose_device(device);
     }
 }
 

@@ -13,7 +13,7 @@
 //!   CPU; the results take effect at the next backend snapshot (next edit or build).
 //! - [`LostSignal`] and [`install_lost_handler`]: the device-lost callback of the viewport
 //!   device; the host turns the signal into `GpuHandles::device_lost`, and the core autosaves and
-//!   shows the restart banner. `--simulate-device-loss N` raises the same signal.
+//!   shows the restart banner. `--simulate-device-loss N` destroys the device ([`lose_device`]).
 //! - [`Scene`]: the offscreen viewport image of the shell, a 150,152-triangle height field drawn
 //!   with the default Isometric camera (orthographic, azimuth 45, elevation 35.264), the same in
 //!   both hosts; [`measure_frame_time`] times it at 800 x 500 (the software triangle budget of
@@ -338,6 +338,19 @@ impl LostSignal {
     /// The loss message, if lost.
     pub fn get(&self) -> Option<String> {
         self.0.lock().ok().and_then(|g| g.clone())
+    }
+}
+
+/// Lose the device as a graphics reset does (`--simulate-device-loss`): it is destroyed, and a
+/// poll makes wgpu call the device-lost callback. Whoever draws with it after that panics.
+pub fn lose_device(device: &wgpu::Device) {
+    device.destroy();
+    let wait = wgpu::PollType::Wait {
+        submission_index: None,
+        timeout: Some(WAIT),
+    };
+    if let Err(e) = terrane_gpu::device::poll(device, wait) {
+        crate::log::warn(&format!("--simulate-device-loss: {e}"));
     }
 }
 
@@ -867,7 +880,7 @@ impl ViewportDriver {
         }
     }
 
-    /// The loss signal (the simulation raises it too).
+    /// The loss signal.
     pub fn lost(&self) -> &LostSignal {
         &self.lost
     }

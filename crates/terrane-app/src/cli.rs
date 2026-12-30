@@ -100,9 +100,12 @@ pub struct Args {
     /// Frames to draw before --screenshot / --dump-ui act (default 5).
     #[arg(long, hide = true, value_name = "N")]
     pub frames: Option<u32>,
-    /// Simulate a loss of the viewport device after N frames (test).
-    #[arg(long, hide = true, value_name = "N")]
-    pub simulate_device_loss: Option<u32>,
+    /// Destroy the viewport device after N frames (test): before the frame's first use of it, or
+    /// at another place of the frame ([`LossPlace`]). A list: one loss for each start after a
+    /// graphics reset.
+    #[arg(long, hide = true, value_name = "N[:panels|:paint],...", value_delimiter = ',',
+        value_parser = SimulatedLoss::parse)]
+    pub simulate_device_loss: Vec<SimulatedLoss>,
     /// Panic at the start, on the thread of the window (test).
     #[arg(long, hide = true)]
     pub simulate_crash: bool,
@@ -110,6 +113,43 @@ pub struct Args {
     /// JSON and quit.
     #[arg(long, hide = true)]
     pub measure_frame_time: bool,
+}
+
+/// Where in the frame a simulated loss happens.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LossPlace {
+    /// Before the frame uses the device.
+    Start,
+    /// Before the panels draw.
+    Panels,
+    /// After the last look at the lost signal: the paint of the frame meets the lost device.
+    Paint,
+}
+
+/// One loss of `--simulate-device-loss`: in the frame after `frames` frames.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SimulatedLoss {
+    pub frames: u32,
+    pub place: LossPlace,
+}
+
+impl SimulatedLoss {
+    fn parse(s: &str) -> Result<Self, String> {
+        let (n, place) = s.trim().split_once(':').unwrap_or((s.trim(), ""));
+        let place = match place {
+            "" => LossPlace::Start,
+            "panels" => LossPlace::Panels,
+            "paint" => LossPlace::Paint,
+            _ => return Err(format!("{s:?}: use N, N:panels or N:paint")),
+        };
+        let frames = n.parse().map_err(|_| format!("{s:?}: bad frame number"))?;
+        Ok(Self { frames, place })
+    }
+
+    /// Whether the loss happens now, in frame `frame` (1-based) at `place`.
+    pub fn is_now(self, frame: u32, place: LossPlace) -> bool {
+        self.place == place && frame == self.frames.saturating_add(1)
+    }
 }
 
 impl Args {
@@ -345,6 +385,15 @@ mod tests {
         assert_eq!(parse_compute("gpu"), Ok(ComputePolicy::GpuPreferred));
         assert_eq!(parse_scale("0.8"), Ok(0.8));
         assert!(parse(&["--gpu-mem", "much"]).is_err());
+        for bad in ["x", "3:late", ":paint"] {
+            assert!(parse(&["--simulate-device-loss", bad]).is_err(), "{bad}");
+        }
+        let a = parse(&["--simulate-device-loss", "3,4:paint"]).unwrap();
+        let [first, second] = a.simulate_device_loss[..] else {
+            panic!("{a:?}");
+        };
+        assert!(first.is_now(4, LossPlace::Start) && !first.is_now(5, LossPlace::Start));
+        assert!(second.is_now(5, LossPlace::Paint) && !second.is_now(5, LossPlace::Start));
         for (text, bytes) in [
             ("1024", 1024),
             ("1k", 1024),
