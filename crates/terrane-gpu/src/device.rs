@@ -187,6 +187,19 @@ pub struct GpuDevice {
     caches: Mutex<Caches>,
     /// Injected fault: every poll panics from now on, as wgpu does after a real loss.
     poll_panics: AtomicBool,
+    /// Injected fault: the drop waits this long and then panics, as wgpu can do on a dead card
+    /// with work in the queue. Zero = no fault.
+    drop_fault: Mutex<Duration>,
+}
+
+impl Drop for GpuDevice {
+    fn drop(&mut self) {
+        let wait = *self.drop_fault.lock().unwrap_or_else(|p| p.into_inner());
+        if !wait.is_zero() {
+            std::thread::sleep(wait);
+            panic!("Unexpected error while waiting for queue idle on drop (injected)");
+        }
+    }
 }
 
 impl fmt::Debug for GpuDevice {
@@ -239,6 +252,7 @@ impl GpuDevice {
             errors,
             caches: Mutex::new(Caches::default()),
             poll_panics: AtomicBool::new(false),
+            drop_fault: Mutex::new(Duration::ZERO),
         })
     }
 
@@ -287,6 +301,11 @@ impl GpuDevice {
     /// Every wait on this device panics from now on (the injected fault `PanicInPoll`).
     pub(crate) fn panic_in_poll(&self) {
         self.poll_panics.store(true, Ordering::Relaxed);
+    }
+
+    /// The drop of this device waits `wait` and then panics (fault injection for tests).
+    pub fn panic_in_drop(&self, wait: Duration) {
+        *self.drop_fault.lock().unwrap_or_else(|p| p.into_inner()) = wait;
     }
 
     /// Longest wait for one submission on this adapter.

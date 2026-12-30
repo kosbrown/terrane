@@ -457,3 +457,78 @@ fn a_loss_during_the_selftest_stores_no_failure() {
         assert_eq!(again.results[0].outcome, Outcome::Passed, "{kind:?}");
     }
 }
+
+/// A dead card can hold the drop of its device for a long time, and wgpu can panic in it. The job
+/// that saw the loss and the end of the runtime do not wait for it and do not see the panic.
+#[test]
+fn the_drop_of_a_dead_device_stops_no_job() {
+    const HELD: Duration = Duration::from_secs(3);
+    let exec = open();
+    exec.device().panic_in_drop(HELD);
+    exec.faults().inject(DeviceFault::at(
+        FaultSite::Checkpoint,
+        1,
+        FaultKind::DeviceLost,
+    ));
+    let s = setup(exec.clone(), false);
+    let t0 = Instant::now();
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(&s, &SPEC_GOOD)));
+    let took = t0.elapsed();
+    println!("first loss: panics {}, {took:?}", u32::from(r.is_err()));
+    let (r, b) = r.expect("no panic on the GPU lane");
+    r.unwrap();
+    assert_eq!(bits(&b), Some(cpu_bits(&SPEC_GOOD)));
+    assert!(took < HELD, "the job waited for the drop: {took:?}");
+
+    let (r, b) = run(&setup(exec.clone(), true), &SPEC_GOOD);
+    r.unwrap();
+    assert_eq!(bits(&b), Some(cpu_bits(&SPEC_GOOD)), "new device");
+
+    // The second loss turns the runtime off; the end of the program does not wait either.
+    exec.device().panic_in_drop(HELD);
+    exec.faults().inject(DeviceFault::at(
+        FaultSite::Checkpoint,
+        1,
+        FaultKind::DeviceLost,
+    ));
+    assert_eq!(
+        exec.run(0, &mut |gx: &mut dyn GpuCtx| gx.checkpoint()),
+        Err(GpuError::DeviceLost)
+    );
+    assert!(exec.is_off());
+    drop(s);
+    let t0 = Instant::now();
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(exec)));
+    println!("exit: panics {}, {:?}", u32::from(r.is_err()), t0.elapsed());
+    assert!(r.is_ok() && t0.elapsed() < HELD);
+}
+
+/// The device goes away with work in its queue: no panic, and the next job runs on a new device.
+#[test]
+fn a_loss_with_queued_work_gives_a_new_device() {
+    let exec = open();
+    let r = exec.run(0, &mut |gx: &mut dyn GpuCtx| {
+        let b = gx.alloc(1024, 1024, 1)?;
+        let dev = exec.device();
+        let mut enc = dev.device().create_command_encoder(&Default::default());
+        let raw = dev.device().create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: 64 << 20,
+            usage: wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        for _ in 0..20 {
+            enc.clear_buffer(&raw, 0, None);
+        }
+        dev.queue().submit([enc.finish()]);
+        dev.device().destroy();
+        gx.checkpoint()?;
+        gx.readback(b, FieldKind::Height, Region::on_grid(1.0, 0, 0, 1024, 1024))
+            .map(|_| ())
+    });
+    assert_eq!(r, Err(GpuError::DeviceLost));
+    assert_eq!(exec.recovery().losses, 1);
+    let (r, b) = run(&setup(exec.clone(), true), &SPEC_GOOD);
+    r.unwrap();
+    assert_eq!(bits(&b), Some(cpu_bits(&SPEC_GOOD)));
+}
