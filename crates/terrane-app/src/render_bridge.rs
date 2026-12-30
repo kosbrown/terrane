@@ -934,7 +934,7 @@ enum Done {
     Prepared {
         epoch: u64,
         /// The scene and its height pages (coarsest level first), cut in the job.
-        result: Result<(Scene, HeightPages), String>,
+        result: Result<(Arc<Scene>, HeightPages), String>,
     },
     Colors {
         epoch: u64,
@@ -1032,6 +1032,28 @@ struct Fill {
     queue: VecDeque<PreviewTile>,
     mirror: Option<Box<Mirror>>,
     busy: bool,
+}
+
+/// What the engine bridge says about its preview requests.
+#[derive(Clone, Copy, Debug)]
+struct PreviewNow {
+    /// No request runs.
+    idle: bool,
+    /// Generation of the newest request.
+    issued: u64,
+    /// Generation and resolution of the newest picture.
+    latest: Option<(u64, u32)>,
+}
+
+impl PreviewNow {
+    fn of(app: &AppState) -> Self {
+        let b = &app.bridge;
+        PreviewNow {
+            idle: b.is_idle(),
+            issued: b.generation_issued(),
+            latest: b.latest().map(|l| (l.generation, l.res)),
+        }
+    }
 }
 
 /// The viewport backend on the host's wgpu device.
@@ -1276,14 +1298,18 @@ impl RenderBridge {
                 ready,
             } => self.apply_overlay(kind, serial, ready),
             Done::Reference { path, result } => self.apply_reference(path, result),
-            Done::Panicked(m) => self.error = Some(m),
+            Done::Panicked(m) => {
+                self.error = Some(m);
+                // the mirror can be lost with its job: the next tile starts a new fill
+                self.fill = None;
+            }
         }
     }
 
     /// A prepared rung: its scene replaces the shown one (a new page layout when it changed)
     /// and its height pages queue for upload; colours and light maps start again. A failed
     /// preparation clears the terrain and shows its message.
-    fn apply_prepared(&mut self, epoch: u64, result: Result<(Scene, HeightPages), String>) {
+    fn apply_prepared(&mut self, epoch: u64, result: Result<(Arc<Scene>, HeightPages), String>) {
         if epoch != self.epoch {
             return;
         }
@@ -1300,7 +1326,7 @@ impl RenderBridge {
                     }
                 }
                 self.uploads = pages.into();
-                self.scene = Some(Arc::new(scene));
+                self.scene = Some(scene);
                 self.scene_base = self.preparing_base;
                 self.scene_serial += 1;
                 self.shown_key = key;
@@ -1340,7 +1366,7 @@ impl RenderBridge {
         pages: Vec<(PageId, Vec<u8>)>,
     ) {
         self.color_job = false;
-        if epoch != self.epoch || scene != self.scene_serial {
+        if epoch != self.epoch || scene != self.scene_serial || !self.scene_has_the_pages() {
             return;
         }
         if let Some(rd) = self.renderer.as_mut() {
@@ -1926,8 +1952,73 @@ impl RenderBridge {
             epoch,
             result: prepare_scene_draped(&shown, &port, drape.as_deref(), &caps, k).map(|scene| {
                 let pages = scene.height_pages();
-                (scene, pages)
+                (Arc::new(scene), pages)
             }),
+        });
+    }
+
+    /// Ends the fill of a tiled rung: when the whole rung is on screen; when a newer request
+    /// exists; and when no more tiles come because one failed. Without this the viewport would
+    /// stay busy, and the window would be drawn without end. True when a fill ended.
+    fn end_fill(&mut self, now: PreviewNow) -> bool {
+        if self.preparing.is_some() {
+            return false;
+        }
+        let on_screen =
+            |k: &Option<RungKey>, rung| k.is_some_and(|k| (k.generation, k.res) == rung);
+        let taken = |rung| on_screen(&self.shown_key, rung) || on_screen(&self.overlay_key, rung);
+        // A picture that came and is not on screen yet.
+        let waiting = now.latest.filter(|rung| !taken(*rung));
+        let had_fill = self.fill.is_some();
+        if let Some(f) = self.fill.as_mut() {
+            let rung = (f.generation, f.res);
+            let newer = now.issued > f.generation;
+            if newer {
+                f.queue.clear();
+            }
+            // a lower picture does not count: the fill keeps it away from the screen
+            let no_more_tiles = now.idle && waiting.is_none_or(|w| w < rung);
+            if f.busy || !f.queue.is_empty() || !(newer || taken(rung) || no_more_tiles) {
+                return false;
+            }
+            self.fill = None;
+        }
+        if now.idle && waiting.is_none() {
+            self.show_scene_again();
+        }
+        had_fill
+    }
+
+    /// Whether the page textures are cut for the grid of the scene. They are not while a tiled
+    /// rung fills: the scene is still the terrain before it.
+    fn scene_has_the_pages(&self) -> bool {
+        let pages = self.renderer.as_ref().and_then(|r| r.layout());
+        self.scene
+            .as_ref()
+            .is_some_and(|s| Some(&s.layout) == pages)
+    }
+
+    /// Puts the last whole terrain on screen again after a fill that did not reach its end. The
+    /// half-filled pages can have no colours and no light, because those belong to the scene.
+    fn show_scene_again(&mut self) {
+        let Some(scene) = self.scene.clone().filter(|_| !self.scene_has_the_pages()) else {
+            return;
+        };
+        let old = RungKey {
+            generation: 0,
+            res: scene.layout.w.max(scene.layout.h),
+            exaggeration: scene.exaggeration.to_bits(),
+        };
+        self.preparing = Some(self.shown_key.unwrap_or(old));
+        self.preparing_base = self.scene_base;
+        self.epoch += 1;
+        let epoch = self.epoch;
+        self.spawn(move || {
+            let pages = scene.height_pages();
+            Done::Prepared {
+                epoch,
+                result: Ok((scene, pages)),
+            }
         });
     }
 
@@ -1996,7 +2087,7 @@ impl RenderBridge {
     }
 
     fn want_colors(&mut self) {
-        let Some(scene) = self.scene.clone() else {
+        let Some(scene) = self.scene.clone().filter(|_| self.scene_has_the_pages()) else {
             return;
         };
         // a draped colour shows only with the Color layer; a flat output always shows its own
@@ -2173,16 +2264,9 @@ impl ViewportBackend for RenderBridge {
         self.take_rung(app);
         self.want_reference(app);
         self.pump();
-        if let Some(f) = &self.fill
-            && f.done >= f.total
-            && f.queue.is_empty()
-            && !f.busy
-            && self.preparing.is_none()
-            && self
-                .shown_key
-                .is_some_and(|k| k.generation == f.generation && k.res == f.res)
-        {
-            self.fill = None;
+        if self.end_fill(PreviewNow::of(app)) {
+            // the fill can have kept a lower picture away from the screen
+            self.take_rung(app);
         }
     }
 
@@ -3763,6 +3847,153 @@ mod tests {
         assert!(!s.busy(), "the viewport stays busy: {s:?}");
         assert!(s.error.is_none(), "{:?}", s.error);
         assert_eq!(s.pages_resident, s.pages_total);
+    }
+
+    /// A bridge with the 256 rung of generation 2 on screen, and `n` of the 4 tiles of its 512
+    /// rung.
+    fn partly_filled(n: usize) -> Option<(RenderBridge, Field)> {
+        // no texture cap: the 512 rung has page numbers that the 256 rung has too
+        let mut b = bridge_with(Some(Caps::software(None).with_page_px(64)))?;
+        b.show_rung(2, 256, &Data::Field(Arc::new(terrain(256))));
+        settle(&mut b);
+        let full = terrain(512);
+        let region = full.region;
+        for t in tiles_of(&full, 2).into_iter().take(n) {
+            b.feed_tiles(vec![t], |_| region);
+        }
+        settle(&mut b);
+        assert!(b.status().busy(), "tiles are to come");
+        Some((b, full))
+    }
+
+    /// The scene and the page textures are of the same terrain grid.
+    fn layouts_agree(b: &RenderBridge) -> bool {
+        let shown = b.renderer.as_ref().and_then(|r| r.layout());
+        b.scene.as_ref().map(|s| &s.layout) == shown
+    }
+
+    #[test]
+    fn gpu_a_fill_that_fails_ends_with_the_last_whole_picture() {
+        let Some((mut b, _)) = partly_filled(1) else {
+            return;
+        };
+        let running = PreviewNow {
+            idle: false,
+            issued: 2,
+            latest: Some((2, 256)),
+        };
+        b.end_fill(running);
+        assert!(b.status().busy(), "the next tile is still to come");
+        // the tile failed: the engine bridge is idle, the newest picture is the 256 rung
+        b.end_fill(PreviewNow {
+            idle: true,
+            ..running
+        });
+        settle(&mut b);
+        let s = b.status();
+        assert!(!s.busy(), "busy for ever: {s:?}");
+        assert_eq!((s.generation, s.res), (Some(2), Some(256)));
+        assert!(layouts_agree(&b), "the colours need the scene's own pages");
+        assert_eq!(s.pages_resident, s.pages_total);
+        // and at rest nothing starts again
+        let sent = b.upload_stats();
+        b.end_fill(PreviewNow {
+            idle: true,
+            ..running
+        });
+        assert!(!b.pump());
+        assert_eq!(b.upload_stats(), sent);
+    }
+
+    #[test]
+    fn gpu_a_fill_that_fails_ends_after_a_change_of_exaggeration() {
+        let Some((mut b, _)) = partly_filled(1) else {
+            return;
+        };
+        let mut view = b.view;
+        view.exaggeration = 2.0;
+        b.set_view(&view);
+        let failed = PreviewNow {
+            idle: true,
+            issued: 2,
+            latest: Some((2, 256)),
+        };
+        assert!(b.end_fill(failed), "the fill keeps the lower rung away");
+        // what `update` does then
+        b.show_rung(2, 256, &Data::Field(Arc::new(terrain(256))));
+        settle(&mut b);
+        assert!(!b.status().busy());
+        assert!(layouts_agree(&b));
+        assert_eq!(b.scene.as_ref().map(|s| s.exaggeration), Some(2.0));
+    }
+
+    #[test]
+    fn gpu_a_mask_during_a_fill_ends_it() {
+        let Some((mut b, _)) = partly_filled(1) else {
+            return;
+        };
+        let view = ViewOptions {
+            mode: DisplayMode::MaskOverlay,
+            ..ViewOptions::default()
+        };
+        b.set_view(&view);
+        // the user views a mask: request 3 runs, then its picture comes
+        let mut now = PreviewNow {
+            idle: false,
+            issued: 3,
+            latest: Some((2, 256)),
+        };
+        b.end_fill(now);
+        settle(&mut b);
+        assert!(!b.status().busy(), "{:?}", b.status());
+        let mask = Field::filled(FieldKind::Mask, terrain(256).region, 1.0);
+        b.show_output(3, 256, "mask", 1, &Data::Field(Arc::new(mask)));
+        now.idle = true;
+        now.latest = Some((3, 256));
+        b.end_fill(now);
+        settle(&mut b);
+        assert!(!b.status().busy(), "{:?}", b.status());
+        assert!(layouts_agree(&b), "the terrain under the mask is whole");
+        assert!(b.mask_on);
+    }
+
+    #[test]
+    fn gpu_colours_wait_while_a_fill_has_other_pages() {
+        let Some((mut b, full)) = partly_filled(1) else {
+            return;
+        };
+        let sent = b.upload_stats().color_bytes;
+        let mut view = b.view;
+        view.mode = DisplayMode::HeightRamp;
+        b.set_view(&view);
+        settle(&mut b);
+        assert_eq!(
+            b.upload_stats().color_bytes,
+            sent,
+            "colours of the old grid"
+        );
+        assert!(b.error.is_none(), "{:?}", b.error);
+        // the whole rung: colours for its pages
+        let region = full.region;
+        for t in tiles_of(&full, 2).into_iter().skip(1) {
+            b.feed_tiles(vec![t], |_| region);
+            settle(&mut b);
+        }
+        let now = PreviewNow {
+            idle: true,
+            issued: 2,
+            latest: Some((2, 512)),
+        };
+        // the last picture can wait for a job: its fill stays until it is on screen
+        b.end_fill(now);
+        assert!(b.fill.is_some(), "a normal end is not cut short");
+        b.show_rung(2, 512, &Data::Field(Arc::new(full)));
+        settle(&mut b);
+        b.end_fill(now);
+        assert!(b.fill.is_none());
+        let s = b.status();
+        assert_eq!((s.res, s.busy()), (Some(512), false));
+        assert_eq!(s.color_pages, s.pages_total);
     }
 
     #[test]
