@@ -1228,22 +1228,39 @@ pub fn evaluate_height<T: Send + 'static>(
     opts: EvalOpts,
     finish: impl FnOnce(&Field) -> Result<T, String> + Send + 'static,
 ) -> Result<HeightJob<T>, String> {
+    let engine = engine.clone();
+    spawn_job(move |token| {
+        let field = evaluate_field(&engine, &snap, &target, res, &opts, token)?;
+        finish(&field)
+    })
+}
+
+/// The field `target` of `snap` on a `res` pixel grid of the world of `opts`.
+pub(crate) fn evaluate_field(
+    engine: &Engine,
+    snap: &GraphSnapshot,
+    target: &PortRef,
+    res: u32,
+    opts: &EvalOpts,
+    token: &CancelToken,
+) -> Result<Arc<Field>, String> {
+    engine
+        .evaluate(snap, target, opts.world.grid_region(res), opts, token)
+        .map_err(|e| e.to_string())?
+        .as_field()
+        .cloned()
+        .ok_or_else(|| "the height is not a field".to_string())
+}
+
+/// Run `work` on a worker thread. Dropping the job cancels its token.
+pub(crate) fn spawn_job<T: Send + 'static>(
+    work: impl FnOnce(&CancelToken) -> Result<T, String> + Send + 'static,
+) -> Result<HeightJob<T>, String> {
     let (tx, rx) = bounded(1);
     let cancel = CancelToken::new();
     let token = cancel.clone();
-    let engine = engine.clone();
     let work = move || {
-        let region = opts.world.grid_region(res);
-        let result = engine
-            .evaluate(&snap, &target, region, &opts, &token)
-            .map_err(|e| e.to_string())
-            .and_then(|d| {
-                d.as_field()
-                    .cloned()
-                    .ok_or_else(|| "the height is not a field".to_string())
-            })
-            .and_then(|f| finish(&f));
-        let _ = tx.send(result);
+        let _ = tx.send(work(&token));
     };
     std::thread::Builder::new()
         .name(JOB_THREAD.into())

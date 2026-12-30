@@ -167,7 +167,7 @@ mod tests {
     use terrane_core::params::ParamValue;
     use terrane_core::world::WorldInfo;
 
-    use super::super::export::{ExportSettings, ImageFormat, colour_source, export_color_image};
+    use super::super::export::{ExportSettings, colour_source, export_color_image};
     use super::super::old_map::{RELIEF_SHADE_TYPE, VALUE_LINES_TYPE};
     use super::super::{MapStyleKind, StyleFrom, StyleInputs, WaterPorts, plan};
     use super::*;
@@ -317,13 +317,20 @@ mod tests {
             };
             let settings = ExportSettings {
                 size_px: size,
-                format: ImageFormat::Png,
+                ..ExportSettings::default()
             };
             let snap = GraphSnapshot::new(after.graph.clone(), 1);
             let t = std::time::Instant::now();
-            let job =
-                export_color_image(&engine, snap, source, opts, settings, &out.join(kind.id()))
-                    .expect("job");
+            let job = export_color_image(
+                &engine,
+                snap,
+                source,
+                None,
+                opts,
+                settings,
+                &out.join(kind.id()),
+            )
+            .expect("job");
             let done = job
                 .wait(Duration::from_secs(3600))
                 .expect("in time")

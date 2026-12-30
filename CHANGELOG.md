@@ -8,11 +8,23 @@ All notable changes to Terrane are in this file. The format follows
 
 ### Added
 
+- **The color image shows the mountains.** Export color image has the switch Show relief. It is on at
+  first. It adds light and shade to the image, so that the mountains look high. Turn it off when
+  you use the image in a game engine or in Blender.
+- **Palette Map has the range Land heights.** It gives green plains and white peaks on most maps.
 - **The list of palettes shows the colors.** Each palette has a small strip with its colors before its
   name.
 
+### Changed
+
+- The start templates River Valley, Island and Coast, and Imported Heightmap use the range Land
+  heights. So do the colors of a new terrain and of an imported height map.
+
 ### Fixed
 
+- **Lakes have their true shape.** Hydraulic Erosion put the sand of a river in thin walls through
+  the lake. The walls made straight lines, dry holes and a rough shore. Now the sand covers the
+  bed of the lake. Lakes in your projects can change a little.
 - **Long lists have a scroll bar.** The list of palettes was taller than the window, so you could not
   select the last palettes. Now you can use the mouse wheel, the scroll bar or the arrow keys.
 
