@@ -67,7 +67,7 @@ use terrane_light::sun_sweep::{SunShadowParams, sun_shadow};
 use terrane_panel_viewport::ViewportPanel;
 use terrane_panel_viewport::backend::{
     BackendStatus, FrameRequest, GlobeStatus, LightMapState, LostCheck, ViewportBackend,
-    ViewportImage,
+    ViewportImage, Wake,
 };
 use terrane_panel_viewport::camera_ctrl::{Bounds, CameraState};
 use terrane_panel_viewport::globe_ctrl::GlobeCameraState;
@@ -1134,6 +1134,8 @@ pub struct RenderBridge {
     drape: Option<Arc<Field>>,
     /// Colour pages uploaded since the renderer's colour pages were last cleared.
     color_pages: u32,
+    /// Draws the window when a job is ready (`None`: a host without a window).
+    wake: Option<Wake>,
     /// Asks whether the device is lost (`None`: a host that cannot say).
     lost: Option<LostCheck>,
     /// The device was lost, and what was sent to it until then. Nothing is drawn any more.
@@ -1228,6 +1230,7 @@ impl RenderBridge {
             sea_level: 0.0,
             drape: None,
             color_pages: 0,
+            wake: None,
             lost: None,
             stopped: None,
         }
@@ -1235,10 +1238,15 @@ impl RenderBridge {
 
     fn spawn(&mut self, job: impl FnOnce() -> Done + Send + 'static) {
         let tx = self.tx.clone();
+        let wake = self.wake.clone();
         let run = move || {
             let d = std::panic::catch_unwind(AssertUnwindSafe(job))
                 .unwrap_or_else(|_| Done::Panicked("a viewport job panicked".into()));
             let _ = tx.send(d);
+            // The next job of a picture starts in a frame, so do not wait for one.
+            if let Some(wake) = wake {
+                wake();
+            }
         };
         self.jobs += 1;
         match &self.pool {
@@ -2429,6 +2437,10 @@ impl ViewportBackend for RenderBridge {
         let (xy, h) = terrane_view::globe::pick(&vp, &map, pixel, mean, height_at)?;
         let (lon, lat) = map.lon_lat(xy);
         Some([lon.to_degrees(), lat.to_degrees(), h])
+    }
+
+    fn set_wake(&mut self, wake: Wake) {
+        self.wake = Some(wake);
     }
 
     fn set_lost(&mut self, lost: LostCheck) {
@@ -4050,6 +4062,25 @@ mod tests {
         let s = b.status();
         assert_eq!((s.res, s.busy()), (Some(512), false));
         assert_eq!(s.color_pages, s.pages_total);
+    }
+
+    #[test]
+    fn gpu_a_job_wakes_the_window_when_its_result_is_there() {
+        let Some(mut b) = bridge_with(None) else {
+            return;
+        };
+        b.pool = Some(Arc::new(EvalPool::new("view", 1, 0).expect("pool")));
+        let (tx, woken) = std::sync::mpsc::channel();
+        b.set_wake(Arc::new(move || {
+            let _ = tx.send(());
+        }));
+        b.show_rung(1, 256, &Data::Field(Arc::new(terrain(256))));
+        // no frame asks: the wake alone says that a result is there
+        let limit = std::time::Duration::from_secs(30);
+        while b.status().light_maps != LightMapState::Ready {
+            woken.recv_timeout(limit).expect("a wake");
+            b.pump();
+        }
     }
 
     /// Loses the device of `b`: bytes sent and jobs started after it, over some frames in which

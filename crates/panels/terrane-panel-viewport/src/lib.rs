@@ -44,6 +44,7 @@ use terrane_core::spec::Locality;
 use terrane_ui_kit::fonts::TextRole;
 use terrane_ui_kit::hit::{HitEntry, HitRegistry, HitRole};
 use terrane_ui_kit::icons::Icon;
+use terrane_ui_kit::pace;
 use terrane_ui_kit::theme::tokens;
 use terrane_ui_kit::tokens::Status;
 use terrane_ui_kit::widgets::context_menu::{MenuUi, context_menu, menu_chord_pressed};
@@ -85,6 +86,8 @@ pub struct ViewportPanel {
     image: Option<ViewportImage>,
     status: BackendStatus,
     interacting: bool,
+    /// The backend worked in the last frame.
+    waited: bool,
     /// The bounds the camera was framed with.
     bounds: Option<Bounds>,
     /// The tools of A8 (Move, Path, Paint, Region, reference overlay, Variations).
@@ -111,6 +114,7 @@ impl ViewportPanel {
             image: None,
             status: BackendStatus::default(),
             interacting: false,
+            waited: false,
             bounds: None,
             tools: tools::transform::ToolHost::default(),
         }
@@ -1202,13 +1206,7 @@ impl ViewportPanel {
                 .with_value(self.view.mode.label())
                 .with_pane("viewport"),
         );
-        if self.status.busy()
-            || self.ctrl.anim.is_some()
-            || self.globe.anim.is_some()
-            || computing_text(cx.app).is_some()
-        {
-            ui.ctx().request_repaint();
-        }
+        self.keep_frames_coming(ui.ctx());
         self.save_to_document(cx.app);
         let shared = ViewState {
             camera: self.ctrl.camera,
@@ -1241,6 +1239,21 @@ impl ViewportPanel {
 }
 
 impl ViewportPanel {
+    /// Motion has the rate of the monitor, and so do pages that wait: each frame sends only some.
+    /// A wait for a job does not need that rate. The preview itself is the core's to wait for.
+    fn keep_frames_coming(&mut self, ctx: &egui::Context) {
+        let flies = self.ctrl.anim.is_some() || self.globe.anim.is_some();
+        let waits = self.status.busy();
+        if flies || self.status.uploads > 0 {
+            ctx.request_repaint();
+        } else if waits {
+            pace::wait_frame(ctx);
+        } else if self.waited {
+            pace::settle(ctx);
+        }
+        self.waited = waits;
+    }
+
     fn terrain_caption(&self, app: &AppState) -> String {
         let w = &app.doc.project.world;
         let size = (w.rect.max.x - w.rect.min.x).max(w.rect.max.y - w.rect.min.y);
@@ -1317,6 +1330,7 @@ mod tests {
     };
     use std::cell::RefCell;
     use std::rc::Rc;
+    use std::time::Duration;
     use terrane_app_core::core::AppCore;
     use terrane_app_core::ctx::{GpuHandles, HostInfo};
     use terrane_app_core::guide::tour::Closer;
@@ -1324,6 +1338,7 @@ mod tests {
 
     /// A backend with a fixed terrain box that records the frames it was asked for.
     struct Mock {
+        status: Rc<RefCell<BackendStatus>>,
         bounds: Option<Bounds>,
         frames: Rc<RefCell<Vec<FrameRequest>>>,
     }
@@ -1367,7 +1382,7 @@ mod tests {
                     planet_map: ((b.max[0] - b.min[0]) / (b.max[1] - b.min[1]) - 2.0).abs() < 0.02,
                     nodes: 1,
                 }),
-                ..BackendStatus::default()
+                ..self.status.borrow().clone()
             }
         }
     }
@@ -1380,6 +1395,7 @@ mod tests {
         install(
             core.extensions(),
             Box::new(Mock {
+                status: Default::default(),
                 bounds,
                 frames: frames.clone(),
             }),
@@ -1406,6 +1422,73 @@ mod tests {
 
     fn viewport_rect(ctx: &Context) -> Rect {
         HitRegistry::frame(ctx).pane("viewport").expect("pane").rect
+    }
+
+    /// A window with a terrain, at rest, and what its backend reports.
+    fn window_at_rest() -> (Context, AppCore, Rc<RefCell<BackendStatus>>) {
+        let ctx = Context::default();
+        let mut core = AppCore::new(vec![Box::new(ViewportPanel::new())], HostInfo::default());
+        let status = Rc::new(RefCell::new(BackendStatus::default()));
+        let mock = Mock {
+            status: status.clone(),
+            bounds: Some(Bounds::new([0.0; 3], [1000.0, 1000.0, 100.0])),
+            frames: Rc::default(),
+        };
+        install(core.extensions(), Box::new(mock));
+        for _ in 0..10 {
+            next_frame(&ctx, &mut core);
+        }
+        assert_eq!(next_frame(&ctx, &mut core), Duration::MAX, "at rest");
+        (ctx, core, status)
+    }
+
+    /// Runs a frame, and gives the time until the next one that egui asks for.
+    fn next_frame(ctx: &Context, core: &mut AppCore) -> Duration {
+        let raw = RawInput {
+            screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1600.0, 1000.0))),
+            ..RawInput::default()
+        };
+        let mut out = ctx.run_ui(raw, |ui| core.ui(ui, &GpuHandles::none()));
+        out.textures_delta.clear();
+        out.viewport_output[&egui::ViewportId::ROOT].repaint_delay
+    }
+
+    #[test]
+    fn a_job_of_the_view_does_not_draw_the_window_at_the_full_rate() {
+        let (ctx, mut core, status) = window_at_rest();
+        status.borrow_mut().jobs = 1;
+        next_frame(&ctx, &mut core);
+        for _ in 0..3 {
+            assert_eq!(next_frame(&ctx, &mut core), pace::WORK_FRAME);
+        }
+        // the end: one more pass at once, because the bars show the end one pass later
+        status.borrow_mut().jobs = 0;
+        assert_eq!(next_frame(&ctx, &mut core), Duration::ZERO);
+        let more = (0..4).filter(|_| next_frame(&ctx, &mut core) != Duration::MAX);
+        assert!(more.count() <= 1);
+        assert_eq!(next_frame(&ctx, &mut core), Duration::MAX, "at rest again");
+    }
+
+    #[test]
+    fn pages_that_wait_and_a_flight_of_the_camera_have_the_full_rate() {
+        let (ctx, mut core, status) = window_at_rest();
+        (status.borrow_mut().jobs, status.borrow_mut().uploads) = (2, 1);
+        for _ in 0..3 {
+            assert_eq!(
+                next_frame(&ctx, &mut core),
+                Duration::ZERO,
+                "each frame sends some"
+            );
+        }
+        status.borrow_mut().uploads = 0;
+        // also beside a job that runs
+        core.app_mut().queue(Action::CameraPreset(5));
+        next_frame(&ctx, &mut core);
+        assert_eq!(
+            next_frame(&ctx, &mut core),
+            Duration::ZERO,
+            "the camera flies"
+        );
     }
 
     #[test]
@@ -1952,6 +2035,7 @@ mod tests {
         install(
             core.extensions(),
             Box::new(Mock {
+                status: Default::default(),
                 bounds: Some(b),
                 frames: Rc::default(),
             }),
