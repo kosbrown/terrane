@@ -315,3 +315,136 @@ fn slider_field_names_its_start_value() {
     assert_eq!(value(&h, "Memory budget value").as_deref(), Some("2.50"));
     assert_eq!(shown(&h).as_deref(), Some("2.50 GiB"));
 }
+
+/// A list with more rows than the window has room for (owner's report of 2026-12-30: the
+/// palettes of Palette Map): it stays inside the window and opens at the current option; the
+/// mouse wheel and the arrow keys reach every option.
+#[test]
+fn a_list_taller_than_the_window_scrolls_to_every_option() {
+    use terrane_ui_kit::widgets::popup_menu::PopupMenu;
+    // the first palettes of the app
+    const NAMES: [&str; 44] = [
+        "None",
+        "Alpine dawn",
+        "Highland summer",
+        "Northern pines",
+        "Lichen plateau",
+        "Blue ice valley",
+        "Dune noon",
+        "Gravel plain",
+        "Dry season grass",
+        "Wind steppe",
+        "Olive hills",
+        "Canopy deep",
+        "Cinder cone",
+        "Striped hills",
+        "White pan",
+        "Shore grass",
+        "Reed bed",
+        "Heather moor",
+        "Canyon walls",
+        "Limestone towers",
+        "Mesa sunset",
+        "Yellow earth",
+        "Frost desert",
+        "Cloud canopy",
+        "Maple slopes",
+        "Granite coast",
+        "Black sand isle",
+        "Ochre outback",
+        "Pine and granite",
+        "Spring valley",
+        "Late snow",
+        "Atlas classic",
+        "Atlas muted",
+        "Relief green",
+        "Bathymetric deep",
+        "Shelf and land",
+        "Sepia survey",
+        "Blueprint",
+        "Contour paper",
+        "Pastel relief",
+        "Dusk relief",
+        "Moor survey",
+        "Night chart",
+        "Lowland emphasis",
+    ];
+    const WINDOW: egui::Vec2 = egui::vec2(360.0, 420.0);
+    struct S {
+        sel: usize,
+    }
+    let state = S { sel: 20 };
+    let mut h = Harness::builder()
+        .with_size(WINDOW)
+        .renderer(SoftRenderer::new())
+        .with_context_setup(|ctx| Theme::dark().apply(ctx))
+        .build_ui_state(
+            |ui, s: &mut S| {
+                ui.add_space(120.0);
+                ui.add(PopupMenu::new("Palette", &mut s.sel, &NAMES).width(200.0));
+            },
+            state,
+        );
+    h.run_ok();
+    let button = |h: &Harness<'_, S>| {
+        HitRegistry::frame(&h.ctx)
+            .by_label("Palette")
+            .map(|e| e.rect)
+            .expect("the button")
+    };
+    // the rows of the list inside the window and below the button
+    let row = |h: &Harness<'_, S>, i: usize| {
+        let list = egui::Rect::from_min_max(egui::pos2(0.0, button(h).bottom()), WINDOW.to_pos2());
+        HitRegistry::frame(&h.ctx)
+            .by_label(NAMES[i])
+            .map(|e| e.rect)
+            .filter(|r| list.contains_rect(*r))
+    };
+    let click = |h: &mut Harness<'_, S>, pos: egui::Pos2| {
+        h.input_mut().events.push(egui::Event::PointerMoved(pos));
+        h.run_ok();
+        for pressed in [true, false] {
+            h.input_mut().events.push(egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            });
+            h.run_ok();
+        }
+    };
+    let at = button(&h).center();
+    click(&mut h, at);
+    assert!(
+        row(&h, 20).is_some(),
+        "the list opens at the current option"
+    );
+    assert!(row(&h, 0).is_none() && row(&h, 43).is_none());
+
+    // the keyboard: the focused row stays in view
+    for i in 21..=32 {
+        h.key_press(Key::ArrowDown);
+        h.run_ok();
+        assert!(row(&h, i).is_some(), "row {i} is in view");
+    }
+
+    // the mouse wheel: to the last row, then pick it
+    let over = row(&h, 32).expect("in view").center();
+    h.input_mut().events.push(egui::Event::PointerMoved(over));
+    for _ in 0..12 {
+        h.input_mut().events.push(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -200.0),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
+            modifiers: egui::Modifiers::NONE,
+        });
+        h.run_ok();
+    }
+    let last = row(&h, 43).expect("the wheel reaches the last row");
+    if let Ok(path) = std::env::var("LIST_PICTURE") {
+        h.render().expect("picture").save(path).expect("saved");
+    }
+    click(&mut h, last.center());
+    assert_eq!(h.state().sel, 43);
+}

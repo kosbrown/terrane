@@ -4,6 +4,18 @@ All notable changes to Terrane are in this file. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The version numbers follow the rule in
 [docs/dev/versions.md](docs/dev/versions.md).
 
+## Unreleased
+
+### Added
+
+- **The list of palettes shows the colors.** Each palette has a small strip with its colors before its
+  name.
+
+### Fixed
+
+- **Long lists have a scroll bar.** The list of palettes was taller than the window, so you could not
+  select the last palettes. Now you can use the mouse wheel, the scroll bar or the arrow keys.
+
 ## 1.1.5 - 2026-12-30
 
 ### Changed
