@@ -1788,7 +1788,8 @@ mod tests {
         let ground = each(&g.bed) + each(&g.critical) + each(&g.wall);
         let craters = each(&c.wall) + each(&c.lake) + each(&c.open);
         // the smooth ground and its copy in f64
-        let kept = lava.iter().sum::<usize>() + ground + craters + size_of::<f32>() + size_of::<f64>();
+        let kept =
+            lava.iter().sum::<usize>() + ground + craters + size_of::<f32>() + size_of::<f64>();
         // `gain`, `seen` and `listed` of `simulate`; after it, the cells of the state
         let work = size_of::<[f64; 3]>() + size_of::<u32>() + size_of::<bool>();
         let state = size_of::<[f32; 6]>();
