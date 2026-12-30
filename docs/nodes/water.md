@@ -188,6 +188,8 @@ Inputs:
   - A hollow with lava at its deepest point or on half of its area stays dry: a crater with a lava
     lake gets no ring of water around the lava, no water on it, and no stream over the rim. This
     is also so when the lava lake is small and lies far below the rim.
+  - A hollow on an island in a lava lake stays dry, for example the small crater in the middle of a
+    caldera.
   - Another lake that a flow only touches, or that lies behind a dam of lava, keeps its level and
     its water beside the lava. A crater with no lava lake is such a lake, also when the end of a
     flow lies in it: raise Crater lake of the Lava Flow node to make it dry.
@@ -291,7 +293,10 @@ its lowest ground (up to 0.1 m): lava that collects in a crater is level and cov
 ground, but the end of a flow stands on the floor of a lake and is higher than the ground beside
 it. The hollow also stays dry when at least half of its cells are lava. This count takes in the
 lava cells that touch it from its water level up to 5 m above it: a lava lake at the level of the
-rim belongs to its crater, but a flow that runs on downhill from the pass does not. No rain falls
+rim belongs to its crater, but a flow that runs on downhill from the pass does not. Last, a hollow stays dry
+on ground that lava closes in on all sides, when 80 % of the lava at this shore is level (up to
+5 m from its middle height): an island in a lava lake, not the ground between two flows that split
+and join on a slope. No rain falls
 in a dry hollow, so no stream starts in it. A second priority flood has as outlets all lava outside the lakes, and the ground of each dry hollow
 up to the middle height of its lava. The streams and the `flow` map follow this second surface.
 The tile phase takes the water from each pixel with lava, but not the sea.

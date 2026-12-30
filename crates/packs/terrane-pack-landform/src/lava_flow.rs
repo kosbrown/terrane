@@ -173,7 +173,7 @@ static PARAMS: &[ParamSpec] = &[
         Unit::Ratio,
     )
     .group("Surface")
-    .help("How high lava fills the craters of the vents. 1 fills them up to the lowest gap of the rim, so the lake meets the flow there. If the gap goes down to the floor, any value above 0 covers the floor with lava up to the flow. Needs the Vents input."),
+    .help("How high lava fills the craters of the vents. 1 fills them up to the lowest gap of the rim, so the lake meets the flow there. If the gap goes down to the floor, any value above 0 only fills the hollows behind the flow with lava. Needs the Vents input."),
     num(
         "roughness",
         "Roughness",
@@ -223,7 +223,8 @@ pub static SPEC: NodeSpec = NodeSpec {
     primary: Some(("height", "height")),
     cost: NodeCost {
         ns_per_px: 1500.0,
-        mem_layers: 12,
+        // up to 111 bytes per cell of the solve (test `the_declared_memory_covers_the_solve`)
+        mem_layers: 28,
     },
     ..NodeSpec::new("landform.lava_flow", "Lava Flow", "landform")
 };
@@ -1755,6 +1756,48 @@ mod tests {
         assert!(far > 2500.0 && far < 1.3 * 5000.0, "{far}");
         let reach = st.region.rect();
         assert!(reach.size().x > 16_000.0 && b.left == 0.0);
+    }
+
+    /// The arrays of one cell that live at the same time, by their types.
+    #[test]
+    fn the_declared_memory_covers_the_solve() {
+        use std::mem::size_of;
+        fn each<T>(_: &[T]) -> usize {
+            size_of::<T>()
+        }
+        let g = Ground {
+            w: 0,
+            h: 0,
+            cell: 1.0,
+            bed: vec![],
+            critical: vec![],
+            wall: vec![],
+            dam: 0.0,
+            sea: 0.0,
+            length: 1.0,
+            warm: 1.0,
+        };
+        let c = Craters {
+            wall: vec![],
+            lake: vec![],
+            spill: None,
+            open: vec![],
+        };
+        let l = simulate(&g, &[], |_| Ok(())).unwrap();
+        let lava = [&l.thick, &l.dist, &l.still, &l.peak, &l.passed].map(|v| each(v));
+        let ground = each(&g.bed) + each(&g.critical) + each(&g.wall);
+        let craters = each(&c.wall) + each(&c.lake) + each(&c.open);
+        // the smooth ground and its copy in f64
+        let kept = lava.iter().sum::<usize>() + ground + craters + size_of::<f32>() + size_of::<f64>();
+        // `gain`, `seen` and `listed` of `simulate`; after it, the cells of the state
+        let work = size_of::<[f64; 3]>() + size_of::<u32>() + size_of::<bool>();
+        let state = size_of::<[f32; 6]>();
+        let declared = 4 * usize::from(SPEC.cost.mem_layers);
+        let need = kept + work.max(state);
+        assert!(
+            (need..=need + 8).contains(&declared),
+            "{declared} for {need}"
+        );
     }
 
     #[test]

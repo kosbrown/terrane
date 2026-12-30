@@ -15,6 +15,9 @@
 //!   water level up to [`ABOVE_M`] above it counts as a part of the hollow. Lava below the water
 //!   level that is not in the hollow lies on the other side of a pass, and does not count: a
 //!   flow that dams a lake and runs on downhill does not take its water.
+//!   A hollow on an island in a lava lake is dry, too ([`on_lava_island`]): the small crater in the
+//!   middle of a caldera. The lava around the island must be level, so a lake between two flows
+//!   that split and join on a slope stays.
 //! - **Lava ends a stream.** [`sinks`] gives the cells where running water ends: all lava outside
 //!   the lakes, and in a dry hollow also the ground below the lava surface. The water behind
 //!   them does not come out on the other side.
@@ -28,6 +31,9 @@ pub const LAVA_INSIDE: f32 = 0.5;
 pub const LEVEL_M: f32 = 0.1;
 /// Lava that touches a hollow and stands at most this far above its level belongs to it (m).
 pub const ABOVE_M: f32 = 5.0;
+/// The share of the shore of a lava lake that is level, up to [`ABOVE_M`] from its middle height.
+/// The end of a flow can stand higher.
+const LEVEL_SHARE: f64 = 0.8;
 
 /// Counts of one hollow.
 #[derive(Clone, Copy)]
@@ -126,7 +132,71 @@ pub fn dry_pools(
             }
         }
     }
+    let island = on_lava_island(h, lava, pool, &dry, grid);
+    for (d, i) in dry.iter_mut().zip(island) {
+        *d |= i;
+    }
     dry
+}
+
+/// The pools on ground that a lava lake closes in on all sides, for the pools that are not
+/// `dry` yet.
+fn on_lava_island(h: &[f32], lava: &[bool], pool: &[u32], dry: &[bool], grid: Grid) -> Vec<bool> {
+    let mut island = vec![false; dry.len()];
+    // the ground that is joined to the edge of the world is no island
+    let mut seen = vec![false; h.len()];
+    let mut stack: Vec<u32> = Vec::new();
+    let (w, rows) = (grid.w, grid.h);
+    for i in 0..h.len() as u32 {
+        let (x, y) = grid.xy(i);
+        let edge = x == 0 || y == 0 || x + 1 == w || y + 1 == rows;
+        if edge && !lava[i as usize] {
+            seen[i as usize] = true;
+            stack.push(i);
+        }
+    }
+    while let Some(i) = stack.pop() {
+        for j in (0..8).filter_map(|k| grid.neighbour(i, k)) {
+            if !lava[j as usize] && !seen[j as usize] {
+                seen[j as usize] = true;
+                stack.push(j);
+            }
+        }
+    }
+    let mut shore: Vec<f32> = Vec::new();
+    let mut found: Vec<usize> = Vec::new();
+    for s in 0..h.len() {
+        let open = |i: usize| pool[i] != 0 && !dry[(pool[i] - 1) as usize];
+        if seen[s] || lava[s] || !open(s) {
+            continue;
+        }
+        shore.clear();
+        found.clear();
+        seen[s] = true;
+        stack.push(s as u32);
+        while let Some(i) = stack.pop() {
+            if open(i as usize) {
+                found.push((pool[i as usize] - 1) as usize);
+            }
+            for j in (0..8).filter_map(|k| grid.neighbour(i, k)) {
+                if lava[j as usize] {
+                    shore.push(h[j as usize]);
+                } else if !seen[j as usize] {
+                    seen[j as usize] = true;
+                    stack.push(j);
+                }
+            }
+        }
+        let mid = shore.len() / 2;
+        let level = *shore.select_nth_unstable_by(mid, f32::total_cmp).1;
+        let flat = shore.iter().filter(|v| (*v - level).abs() <= ABOVE_M);
+        if flat.count() as f64 >= LEVEL_SHARE * shore.len() as f64 {
+            for &id in &found {
+                island[id] = true;
+            }
+        }
+    }
+    island
 }
 
 /// The lowest and the highest water level of a pool beside its `starts` (one level for a lake;
@@ -260,6 +330,46 @@ mod tests {
             dry_pools(&dam, &lava, (&pool, 1), &[9.0; 10], grid),
             [false]
         );
+    }
+
+    /// A cone with a small crater stands in a ring of lava; `lava_at` is the height of the lava.
+    #[test]
+    fn a_crater_on_an_island_in_a_lava_lake_is_dry() {
+        let n = 31usize;
+        let grid = Grid { w: 31, h: 31 };
+        let run = |gap: bool, lava_at: fn(usize) -> f32| {
+            let mut h = vec![0.0f32; n * n];
+            let mut lava = vec![false; n * n];
+            for i in 0..n * n {
+                let (x, y) = ((i % n) as f32 - 15.0, (i / n) as f32 - 15.0);
+                let d = (x * x + y * y).sqrt();
+                // crater floor 50 m, its rim 80 m, the lava from 8 to 12 cells
+                h[i] = if d < 4.0 {
+                    50.0 + 7.5 * d
+                } else {
+                    110.0 - 7.5 * d
+                };
+                if (8.0..12.0).contains(&d) && !(gap && x > 0.0 && y.abs() < 2.0) {
+                    lava[i] = true;
+                    h[i] = lava_at(i % n);
+                }
+            }
+            let level: Vec<f32> = (0..n * n)
+                .map(|i| {
+                    let (x, y) = ((i % n) as f32 - 15.0, (i / n) as f32 - 15.0);
+                    if x * x + y * y < 16.0 { 78.0 } else { f32::NAN }
+                })
+                .collect();
+            let (pool, count) = pools(&h, &level, grid);
+            assert_eq!(count, 1);
+            dry_pools(&h, &lava, (&pool, count), &level, grid)[0]
+        };
+        assert!(run(false, |_| 40.0));
+        // the end of a flow lies on a part of the shore
+        assert!(run(false, |x| if x > 25 { 60.0 } else { 40.0 }));
+        // the ground goes on through the lava, or the lava is a flow on a slope
+        assert!(!run(true, |_| 40.0));
+        assert!(!run(false, |x| 40.0 + 4.0 * x as f32));
     }
 
     #[test]
