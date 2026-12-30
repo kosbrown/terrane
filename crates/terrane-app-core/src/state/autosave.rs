@@ -162,6 +162,21 @@ impl Autosaver {
     }
 }
 
+/// Save `doc` into a new folder for temporary files, when the autosave folder cannot be written
+/// and this run cannot go on. Only this user can read the folder.
+pub fn save_elsewhere(doc: &Document) -> std::io::Result<PathBuf> {
+    use std::os::unix::fs::DirBuilderExt;
+    let now = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let dir = std::env::temp_dir().join(format!("terrane-{}-{now}", std::process::id()));
+    std::fs::DirBuilder::new().mode(0o700).create(&dir)?;
+    let path = autosave_path(&dir, doc.name());
+    let saved = doc.project.save(&path);
+    saved.map_err(|e| std::io::Error::other(e.to_string()))?;
+    Ok(path)
+}
+
 /// An autosave file found at start.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Recoverable {
@@ -198,6 +213,16 @@ pub fn recoverable(dir: &Path) -> Vec<Recoverable> {
 /// Open an autosave as an unsaved document (no file path, marked dirty), with the load
 /// warnings.
 pub fn recover(path: &Path) -> Result<(Document, Vec<String>), String> {
+    reopen(path, None, true)
+}
+
+/// Open an autosave as the document of `project`, so that Save does not ask for a name;
+/// `unsaved`: it had changes that are not in that file.
+pub fn reopen(
+    path: &Path,
+    project: Option<PathBuf>,
+    unsaved: bool,
+) -> Result<(Document, Vec<String>), String> {
     let loaded =
         Project::load(path).map_err(|e| format!("cannot recover {}: {e}", path.display()))?;
     let mut warnings = loaded.report.warnings.clone();
@@ -208,8 +233,10 @@ pub fn recover(path: &Path) -> Result<(Document, Vec<String>), String> {
             .iter()
             .map(|p| format!("{p:?}")),
     );
-    let mut doc = Document::from_project(loaded.project, None);
-    doc.mark_dirty();
+    let mut doc = Document::from_project(loaded.project, project);
+    if unsaved {
+        doc.mark_dirty();
+    }
     Ok((doc, warnings))
 }
 

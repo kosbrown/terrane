@@ -4,6 +4,7 @@
 //! host creates itself (software adapters first, no X server needed). The viewport image is the
 //! same [`ViewportDriver`] scene the window shows. Used by tests and by `terrane-app --offscreen`.
 
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::path::Path;
 
 use egui_kittest::Harness;
@@ -229,6 +230,21 @@ fn open_compute(args: &Args, core: &AppCore) -> Option<ComputeHandles> {
     open.handles
 }
 
+/// Run the first frames. After a loss of the device this run ends as the window's does.
+fn step_or_leave(h: &mut KittestHost, args: &Args) {
+    for _ in 0..args.settle_frames() {
+        let stepped = catch_unwind(AssertUnwindSafe(|| h.step(1)));
+        if let Some(message) = h.state().driver.lost().get() {
+            let empty = AppCore::new(Vec::new(), HostInfo::default());
+            let core = std::mem::replace(&mut h.state_mut().core, empty);
+            crate::recover::leave(core, args, &message);
+        }
+        if let Err(panic) = stepped {
+            resume_unwind(panic);
+        }
+    }
+}
+
 /// `--offscreen`: run the shell in the kittest host, do the one-shot outputs, return the exit
 /// code.
 pub fn run(args: &Args, host: HostInfo) -> i32 {
@@ -246,7 +262,7 @@ pub fn run(args: &Args, host: HostInfo) -> i32 {
             return 1;
         }
     };
-    h.step(args.settle_frames() as usize);
+    step_or_leave(&mut h, args);
     let mut code = 0;
     if args.measure_frame_time {
         match h.measure(60) {
@@ -392,7 +408,5 @@ mod tests {
                 .iter()
                 .any(|b| b.label.starts_with(DEVICE_LOST_MESSAGE))
         );
-        // Still renders without a crash.
-        let _ = h.render().expect("render after loss");
     }
 }

@@ -771,7 +771,7 @@ pub(crate) fn save_prefs(state: &mut AppState) {
     let Some(dir) = state.config_dir.clone() else {
         return;
     };
-    let prefs = state.prefs.clone();
+    let prefs = state.prefs_to_store();
     if let Some(io) = state.io() {
         let t = io.submit(move || prefs.save(&dir));
         state.io_jobs.push(IoJob::Prefs(t));

@@ -20,6 +20,7 @@ use std::time::{Duration, Instant};
 
 use terrane_core::eval::threads::{IoThreads, IoTicket};
 use terrane_core::field::Field;
+use terrane_core::gpu::types::ComputePolicy;
 use terrane_core::graph::{Edge, NodeId, PortRef};
 use terrane_core::project::format::{Loaded, ProjectError, SaveReport};
 use terrane_core::registry::Registry;
@@ -394,6 +395,9 @@ pub struct AppState {
     pub log_dir: Option<PathBuf>,
     /// The user knows that the log file cannot be written.
     log_error_told: bool,
+    /// The compute choice of the prefs file while this run is on the CPU by itself
+    /// ([`AppState::cpu_for_this_run`]).
+    compute_to_store: Option<ComputePolicy>,
     /// The document revision whose names are in `private`.
     private_revision: u64,
     registry: Arc<Registry>,
@@ -466,6 +470,7 @@ impl AppState {
             debug: None,
             log_dir: None,
             log_error_told: false,
+            compute_to_store: None,
             private_revision: 0,
             registry,
             queue: Vec::new(),
@@ -522,6 +527,10 @@ impl AppState {
         self.bridge.set_prefs(&p.perf, &p.preview);
         self.autosave
             .configure(p.autosave.enabled, p.autosave.interval_s);
+        if p.perf.compute != ComputePolicy::CpuOnly {
+            // the user chose another one
+            self.compute_to_store = None;
+        }
         self.prefs = p;
     }
 
@@ -716,6 +725,36 @@ impl AppState {
     pub fn is_opening(&self) -> bool {
         let open = |j: &IoJob| matches!(j, IoJob::Open { .. });
         self.io_jobs.iter().any(open)
+    }
+
+    /// The project file that is being read, or whose turn comes at the end of this frame.
+    pub fn opening(&self) -> Option<PathBuf> {
+        let read = self.io_jobs.iter().rev().find_map(|j| match j {
+            IoJob::Open { path, .. } => Some(path),
+            _ => None,
+        });
+        let queued = self.queue.iter().rev().find_map(|a| match a {
+            Action::Open(path) => Some(path),
+            _ => None,
+        });
+        queued.or(read).cloned()
+    }
+
+    /// Calculate on the CPU in this run; the user's choice stays in the prefs file.
+    pub fn cpu_for_this_run(&mut self) {
+        let mut p = self.prefs.clone();
+        let chosen = std::mem::replace(&mut p.perf.compute, ComputePolicy::CpuOnly);
+        self.set_prefs_inner(p);
+        self.compute_to_store = Some(chosen);
+    }
+
+    /// The prefs as they go to the file.
+    pub(crate) fn prefs_to_store(&self) -> Prefs {
+        let mut p = self.prefs.clone();
+        if let Some(chosen) = self.compute_to_store {
+            p.perf.compute = chosen;
+        }
+        p
     }
 
     /// Replace the document: clears undo, selection, pin and view; schedules a preview.

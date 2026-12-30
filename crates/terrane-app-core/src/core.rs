@@ -719,13 +719,23 @@ impl AppCore {
         if self.lost.message.is_none()
             && let Some(m) = &gpu.device_lost
         {
-            self.lost.message = Some(m.clone());
-            self.lost.autosave = Some(if self.custom_autosave {
+            let _ = self.save_after_loss(m);
+        }
+    }
+
+    /// Autosave the document because the display device is lost; the same result at each call.
+    pub fn save_after_loss(&mut self, message: &str) -> Result<PathBuf, String> {
+        self.lost.message.get_or_insert_with(|| message.into());
+        let saved = self.lost.autosave.get_or_insert_with(|| {
+            if self.custom_autosave {
                 self.autosave.autosave("graphics device lost")
             } else {
-                self.app.autosave.save_now(&self.app.doc)
-            });
-        }
+                let doc = &self.app.doc;
+                let saved = self.app.autosave.save_now(doc);
+                saved.or_else(|e| crate::state::autosave::save_elsewhere(doc).map_err(|_| e))
+            }
+        });
+        saved.clone()
     }
 
     fn device_lost_banner(&mut self, ui: &mut Ui) {

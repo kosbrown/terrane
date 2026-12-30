@@ -106,13 +106,41 @@ pub struct Args {
     #[arg(long, hide = true, value_name = "N[:panels|:paint],...", value_delimiter = ',',
         value_parser = SimulatedLoss::parse)]
     pub simulate_device_loss: Vec<SimulatedLoss>,
-    /// Panic at the start, on the thread of the window (test).
-    #[arg(long, hide = true)]
-    pub simulate_crash: bool,
+    /// Panic on the thread of the window (test): at the start, or after N frames.
+    #[arg(long, hide = true, value_name = "N", num_args = 0..=1, require_equals = true,
+        default_missing_value = "0")]
+    pub simulate_crash: Option<u32>,
     /// Measure the viewport frame time of the 150k-triangle test scene at 800 x 500, print it as
     /// JSON and quit.
     #[arg(long, hide = true)]
     pub measure_frame_time: bool,
+    #[command(flatten)]
+    pub after: AfterReset,
+}
+
+/// What Terrane tells the program that it starts after a graphics reset (`crate::recover`).
+#[derive(clap::Args, Clone, Debug, Default, PartialEq, Eq)]
+pub struct AfterReset {
+    /// The number of resets in a row; 0 at a normal start.
+    #[arg(
+        long = "after-resets",
+        hide = true,
+        value_name = "N",
+        default_value_t = 0
+    )]
+    pub resets: u32,
+    /// The time of the last one, in Unix seconds.
+    #[arg(long = "reset-at", hide = true, value_name = "S", default_value_t = 0)]
+    pub at: u64,
+    /// The saved work.
+    #[arg(long = "reset-work", hide = true, value_name = "FILE")]
+    pub work: Option<PathBuf>,
+    /// The project file of that work.
+    #[arg(long = "reset-project", hide = true, value_name = "FILE")]
+    pub project: Option<PathBuf>,
+    /// The work has changes that are not in the project file.
+    #[arg(long = "reset-unsaved", hide = true)]
+    pub unsaved: bool,
 }
 
 /// Where in the frame a simulated loss happens.

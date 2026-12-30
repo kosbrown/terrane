@@ -41,6 +41,8 @@ pub fn all() -> Vec<Box<dyn Panel>> {
     put(&mut v, Box::new(crate::live_link::LiveLinkPanel::new()));
     // Help > Check for updates, and the check at start
     put(&mut v, Box::new(crate::update::UpdatePanel::default()));
+    // the toast after a graphics reset
+    put(&mut v, Box::new(crate::recover::RecoverPanel));
     // the sidebar with the colour library's Colors tab (A10) in place of its placeholder
     terrane_panel_colors::with_colors(terrane_panel_sidebar::with_shell(v))
 }

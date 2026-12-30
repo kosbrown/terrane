@@ -95,6 +95,8 @@ pub struct ComputeRequest {
     pub adapter: Option<String>,
     /// `--gpu-allow-software`.
     pub allow_software: bool,
+    /// Open no device: this run is on the CPU after graphics resets.
+    pub off: bool,
     /// The window's adapter name: used when the user chose none.
     pub window_adapter: Option<String>,
     /// The pool for the CPU parts of kernels (`gx.cpu`); the GPU lane when `None`.
@@ -124,6 +126,7 @@ impl ComputeRequest {
         Self {
             adapter: args.gpu_adapter.clone(),
             allow_software: args.gpu_allow_software,
+            off: crate::recover::on_cpu(args),
             window_adapter,
             eval_pool: None,
             store_dir: None,
@@ -167,6 +170,14 @@ fn node_registry() -> Registry {
 /// returns no handles and a note.
 pub fn open_compute(req: &ComputeRequest) -> ComputeOpen {
     let mut notes = Vec::new();
+    if req.off {
+        notes.push("compute: CPU after graphics resets".into());
+        return ComputeOpen {
+            handles: None,
+            notes,
+            selftest: None,
+        };
+    }
     let env = AdapterChoice::from_env();
     let allow = req.allow_software || env.allow_software;
     let user_selector = match req.adapter.as_deref() {

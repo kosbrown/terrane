@@ -6,6 +6,7 @@
 //! requests (window title, screenshot, close). `--screenshot` and `--dump-ui` act after
 //! `--frames` frames (default 5) and then close the window unless a script runs.
 
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -17,7 +18,9 @@ use terrane_panel_viewport::backend;
 use terrane_ui_kit::theme::ThemeSettings;
 
 use crate::cli::{Args, LossPlace, MIN_WINDOW};
-use crate::gpu::{ComputeRequest, MEASURE_SIZE, ViewportDriver, measure_frame_time, open_compute};
+use crate::gpu::{
+    ComputeRequest, LostSignal, MEASURE_SIZE, ViewportDriver, measure_frame_time, open_compute,
+};
 use crate::kittest_host::viewport_json;
 use crate::native_dialog::{DialogEvent, NativeDialogs};
 use crate::record::{ScriptSession, WindowShots, prepare_core, window_after_frame};
@@ -66,6 +69,8 @@ struct WindowApp {
     compute: Option<ComputeHandles>,
     args: Args,
     frames: u32,
+    /// The frame number for `--simulate-device-loss`: a script ends first.
+    loss_frame: u32,
     want: Option<[u32; 2]>,
     title: String,
     shot: Shot,
@@ -74,6 +79,8 @@ struct WindowApp {
     dumped: bool,
     measured: bool,
     exit: Arc<AtomicI32>,
+    /// The lost signal, once the app has ended normally.
+    ended: Arc<Mutex<Option<LostSignal>>>,
     /// A2: `--script` / `--record-frames`.
     session: Option<ScriptSession>,
     shots: WindowShots,
@@ -86,6 +93,16 @@ struct WindowApp {
 }
 
 impl WindowApp {
+    /// After a loss of the display device: save, and start Terrane again.
+    fn leave_if_lost(&mut self) {
+        let lost = self.driver.as_ref().and_then(|d| d.lost().get());
+        if let Some(message) = lost {
+            let empty = AppCore::new(Vec::new(), HostInfo::default());
+            let core = std::mem::replace(&mut self.core, empty);
+            crate::recover::leave(core, &self.args, &message);
+        }
+    }
+
     fn fail(&self, msg: String) {
         crate::log::error(&msg);
         self.exit.store(1, Ordering::SeqCst);
@@ -154,6 +171,17 @@ impl WindowApp {
     }
 }
 
+/// egui panics when it draws with a lost device. The panic drops the app before the painter, so
+/// the work is saved here, and the painter is never dropped. Any other panic goes on.
+impl Drop for WindowApp {
+    fn drop(&mut self) {
+        let ended = self.ended.lock().is_ok_and(|e| e.is_some());
+        if std::thread::panicking() && !ended {
+            self.leave_if_lost();
+        }
+    }
+}
+
 impl eframe::App for WindowApp {
     /// A2: the script runs between frames, where the `HitRegistry` holds the last pass of the
     /// previous frame (egui may run a discarded sizing pass first), then injects this frame's
@@ -183,17 +211,32 @@ impl eframe::App for WindowApp {
         }
     }
 
+    fn on_exit(&mut self) {
+        if let (Some(d), Ok(mut ended)) = (&self.driver, self.ended.lock()) {
+            *ended = Some(d.lost().clone());
+        }
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.frames += 1;
+        if self.args.simulate_crash.is_some_and(|n| self.frames > n) {
+            panic!("Simulated crash (--simulate-crash)");
+        }
+        if self.session.as_ref().is_none_or(|s| s.code.is_some()) {
+            self.loss_frame += 1;
+        }
         let mut gpu = GpuHandles {
             compute: self.compute.clone(),
             ..GpuHandles::none()
         };
         if let (Some(d), Some(rs)) = (&mut self.driver, frame.wgpu_render_state()) {
-            simulate_loss(&self.args, self.frames, LossPlace::Start, &rs.device);
+            simulate_loss(&self.args, self.loss_frame, LossPlace::Start, &rs.device);
             d.prepare(rs, self.want, &mut gpu);
-            simulate_loss(&self.args, self.frames, LossPlace::Panels, &rs.device);
+            simulate_loss(&self.args, self.loss_frame, LossPlace::Panels, &rs.device);
+        }
+        if gpu.device_lost.is_some() {
+            self.leave_if_lost();
         }
         while let Some((id, event)) = self.dialogs.try_event() {
             match event {
@@ -202,6 +245,8 @@ impl eframe::App for WindowApp {
             }
         }
         self.core.ui(ui, &gpu);
+        // the paint of this frame would panic
+        self.leave_if_lost();
         if let Some(r) = self.session.as_ref().and_then(|s| s.runner.as_ref()) {
             r.paint(&ctx);
         }
@@ -234,8 +279,9 @@ impl eframe::App for WindowApp {
             self.title = title;
         }
         self.one_shots(&ctx, frame, &gpu);
+        self.leave_if_lost();
         if let Some(rs) = frame.wgpu_render_state() {
-            simulate_loss(&self.args, self.frames, LossPlace::Paint, &rs.device);
+            simulate_loss(&self.args, self.loss_frame, LossPlace::Paint, &rs.device);
         }
     }
 }
@@ -273,77 +319,92 @@ pub fn run(args: Args, host: HostInfo, notes: &mut Vec<String>) -> i32 {
     };
     let exit = Arc::new(AtomicI32::new(0));
     let exit2 = exit.clone();
+    let ended = Arc::new(Mutex::new(None::<LostSignal>));
+    let ended2 = ended.clone();
     let log = Arc::new(Mutex::new(Vec::<String>::new()));
     let log2 = log.clone();
-    let r = eframe::run_native(
-        "terrane",
-        options,
-        Box::new(move |cc| {
-            let mut core = AppCore::new(crate::render_bridge::panels(), core_host);
-            if let Some(rs) = &cc.wgpu_render_state {
-                crate::render_bridge::install(&mut core, rs);
-            }
-            core.set_theme(theme_settings(&args));
-            let mut core = prepare_core(core, &args);
-            core.app_mut().bridge.watch_memory();
-            if args.dump_ui.is_some() || args.script.is_some() {
-                core.enable_accesskit(&cc.egui_ctx);
-            }
-            let mut session = session;
-            if let Some(r) = session.as_mut().and_then(|s| s.runner.as_mut()) {
-                r.set_time_origin(cc.egui_ctx.input(|i| i.time));
-                r.attach(&mut core);
-            }
-            let (driver, window_adapter) = match &cc.wgpu_render_state {
-                Some(rs) => {
-                    let d = ViewportDriver::new(rs);
-                    let i = rs.adapter.get_info();
-                    if let Ok(mut l) = log2.lock() {
-                        l.push(format!(
-                            "window: {} ({:?}, {:?}), surface {:?}",
-                            i.name, i.backend, i.device_type, rs.target_format
-                        ));
-                    }
-                    (Some(d), Some(i.name))
+    let window = || {
+        eframe::run_native(
+            "terrane",
+            options,
+            Box::new(move |cc| {
+                let mut core = AppCore::new(crate::render_bridge::panels(), core_host);
+                if let Some(rs) = &cc.wgpu_render_state {
+                    crate::render_bridge::install(&mut core, rs);
                 }
-                None => (None, None),
-            };
-            if let Some(d) = &driver {
-                let wake = terrane_ui_kit::pace::waker(&cc.egui_ctx);
-                backend::connect(core.extensions(), wake, d.lost().check());
-            }
-            let app = core.app();
-            let ram = Some(app.bridge.budget());
-            let request = ComputeRequest::for_app(&args, &app.prefs.perf, window_adapter, ram);
-            let open = open_compute(&request);
-            // The background self-test applies its results itself; the handle is not joined.
-            drop(open.selftest);
-            if let Ok(mut l) = log2.lock() {
-                l.extend(open.notes);
-            }
-            Ok(Box::new(WindowApp {
-                core,
-                driver,
-                compute: open.handles,
-                args,
-                frames: 0,
-                want: None,
-                title: String::new(),
-                shot: Arc::new(Mutex::new(None)),
-                shot_path: None,
-                shot_asked: false,
-                dumped: false,
-                measured: false,
-                exit: exit2,
-                session,
-                shots: WindowShots::default(),
-                rs: None,
-                last_gpu: GpuHandles::none(),
-                closing: false,
-                dialogs: NativeDialogs::new(),
-            }))
-        }),
-    );
+                core.set_theme(theme_settings(&args));
+                let mut core = prepare_core(core, &args);
+                core.app_mut().bridge.watch_memory();
+                if args.dump_ui.is_some() || args.script.is_some() {
+                    core.enable_accesskit(&cc.egui_ctx);
+                }
+                let mut session = session;
+                if let Some(r) = session.as_mut().and_then(|s| s.runner.as_mut()) {
+                    r.set_time_origin(cc.egui_ctx.input(|i| i.time));
+                    r.attach(&mut core);
+                }
+                let (driver, window_adapter) = match &cc.wgpu_render_state {
+                    Some(rs) => {
+                        let d = ViewportDriver::new(rs);
+                        let i = rs.adapter.get_info();
+                        if let Ok(mut l) = log2.lock() {
+                            l.push(format!(
+                                "window: {} ({:?}, {:?}), surface {:?}",
+                                i.name, i.backend, i.device_type, rs.target_format
+                            ));
+                        }
+                        (Some(d), Some(i.name))
+                    }
+                    None => (None, None),
+                };
+                if let Some(d) = &driver {
+                    let wake = terrane_ui_kit::pace::waker(&cc.egui_ctx);
+                    backend::connect(core.extensions(), wake, d.lost().check());
+                }
+                let app = core.app();
+                let ram = Some(app.bridge.budget());
+                let request = ComputeRequest::for_app(&args, &app.prefs.perf, window_adapter, ram);
+                let open = open_compute(&request);
+                // The background self-test applies its results itself; the handle is not joined.
+                drop(open.selftest);
+                if let Ok(mut l) = log2.lock() {
+                    l.extend(open.notes);
+                }
+                Ok(Box::new(WindowApp {
+                    core,
+                    driver,
+                    compute: open.handles,
+                    args,
+                    frames: 0,
+                    loss_frame: 0,
+                    want: None,
+                    title: String::new(),
+                    shot: Arc::new(Mutex::new(None)),
+                    shot_path: None,
+                    shot_asked: false,
+                    dumped: false,
+                    measured: false,
+                    exit: exit2,
+                    ended: ended2,
+                    session,
+                    shots: WindowShots::default(),
+                    rs: None,
+                    last_gpu: GpuHandles::none(),
+                    closing: false,
+                    dialogs: NativeDialogs::new(),
+                }))
+            }),
+        )
+    };
+    let r = catch_unwind(AssertUnwindSafe(window)).unwrap_or_else(|panic| {
+        // The end of a window with a lost device can panic too. The app has ended by then, so
+        // that is no crash.
+        let ended = ended.lock().ok().and_then(|e| e.clone());
+        if ended.is_some_and(|signal| signal.get().is_some()) {
+            return Ok(());
+        }
+        resume_unwind(panic)
+    });
     if let Ok(l) = log.lock() {
         notes.extend(l.iter().cloned());
     }
