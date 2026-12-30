@@ -32,6 +32,13 @@
 //!   water where that surface is above the ground. This smooths lakes over rough ground, for
 //!   example a painted lake on a noisy plain.
 //!
+//! **Lava** (optional mask, rules in [`crate::lava`]): a hollow that is a lava crater holds no
+//! water, no lake and no stream lies on lava, and running water ends at its edge. The hollows are
+//! judged at S on the lakes of the priority-flood (Below level and Smooth over mask: on the pools
+//! of their water). A second priority-flood with the lava as outlets then gives the routing, so
+//! no water runs over the pass of a dry hollow. The tile phase keeps lava pixels dry. Without
+//! lava every output has the same bits as before.
+//!
 //! Reduced (plan): static fill, no time-stepped flow.
 
 use crate::common::{
@@ -39,6 +46,7 @@ use crate::common::{
     on_region, par_pixels, sim_res_param,
 };
 use crate::flood::{self, Body, BodyKind, CANDS, Cands, Coarse, DILATE};
+use crate::lava::{self, LAVA_INSIDE};
 use glam::DVec2;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
@@ -259,7 +267,9 @@ pub static SPEC: NodeSpec = NodeSpec {
            water collects. Lakes end at their real shore and fill only up to their lowest \
            pass. A dam raises a lake, and its overflow runs on as a stream. Closed lake shapes \
            force a lake inside each shape. Flood picks other ways to place water: the hollow \
-           under one point, all ground below a level, or a smooth surface over a painted mask.",
+           under one point, all ground below a level, or a smooth surface over a painted mask. \
+           Connect Lava to keep water off the lava: a hollow with lava at its deepest point or \
+           on half of its area stays dry.",
     params: PARAMS,
     inputs: &[
         InputSpec::new("height", "Height", PortKind::Height),
@@ -269,6 +279,7 @@ pub static SPEC: NodeSpec = NodeSpec {
         InputSpec::new("rain", "Rain", PortKind::Mask).optional(),
         InputSpec::new("lake_shapes", "Lake shapes", PortKind::Path).optional(),
         InputSpec::new("flood_mask", "Flood mask", PortKind::Mask).optional(),
+        InputSpec::new("lava", "Lava", PortKind::Mask).optional(),
         InputSpec::new("masks", "Masks", PortKind::Masks).optional(),
     ],
     outputs: &[
@@ -407,6 +418,11 @@ pub struct WaterState {
     pub overflows: Vec<Vec<DVec2>>,
     /// Smooth over mask: the Laplace water surface at S (the ground outside the mask).
     pub flood_surface: Option<Arc<Field>>,
+    /// Below level and Smooth over mask with lava: the cells of S in or beside a pool that stays
+    /// dry.
+    pub dry_pools: Option<Arc<Vec<bool>>>,
+    /// Hollows that hold no water because of their lava.
+    pub lava_hollows: usize,
 }
 
 impl SimState for WaterState {
@@ -415,6 +431,7 @@ impl SimState for WaterState {
         n * (4 + 4 * flood::CANDS as u64 + 1 + 4)
             + self.flow.bytes()
             + self.flood_surface.as_ref().map_or(0, |f| f.bytes())
+            + self.dry_pools.as_ref().map_or(0, |d| d.len() as u64)
     }
 }
 
@@ -537,10 +554,15 @@ fn prepare_impl(ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError> {
         }
     }
     let h_field = Field::from_vec(FieldKind::Height, pr, 1, &h)?;
-    let shapes = shape_lakes(ctx.paths("lake_shapes"), &h_field, s.shape_depth)?;
+    let mut shapes = shape_lakes(ctx.paths("lake_shapes"), &h_field, s.shape_depth)?;
+    let lava = lava_cells(ctx, pr);
+    if let Some(l) = &lava {
+        shapes.retain(|shape| !mostly_lava(shape, l, pr, grid));
+    }
     ctx.cancelled()?;
     // Forced lakes are carved and act as outlets, together with the sea.
-    let mut outlet_mask = carve_shape_lakes(&mut h, &shapes, s.shape_depth, pr, grid);
+    let mut outlet_mask =
+        carve_shape_lakes(&mut h, &shapes, s.shape_depth, (pr, grid), lava.as_deref());
     let sea = match s.sea_level {
         Some(l) => sea_cells(&h, grid, l),
         None => vec![false; n],
@@ -554,7 +576,11 @@ fn prepare_impl(ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError> {
     ctx.progress(0.3);
     ctx.cancelled()?;
     let world = ctx.world().rect;
-    let keep = kept_lakes(ctx, &fl, &s, (pr, world), &sea);
+    let dry = match &lava {
+        Some(l) => lava::dry_pools(&h, l, (&fl.lake, fl.lakes.len()), &fl.filled, grid),
+        None => vec![false; fl.lakes.len()],
+    };
+    let keep = kept_lakes(ctx, &fl, &s, (pr, world), &sea, &dry);
     let mut table = body_table(&fl, &keep, &h, &sea, grid, &s);
     if let Some(d) = &dam {
         for &(b, _, outlet) in &table.deepest {
@@ -565,12 +591,39 @@ fn prepare_impl(ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError> {
     let cand = candidates(&table.label, grid);
     ctx.progress(0.5);
     ctx.cancelled()?;
-    // Routing, drainage area and streams.
-    let rain = mask_on(ctx.field("rain"), pr, 1.0);
+    // Routing, drainage area and streams. With lava the water runs on its own filled surface,
+    // where the lava is an outlet.
+    let lava_fill = match &lava {
+        Some(l) => {
+            let sinks = lava::sinks(&h, l, &fl.lake, &keep, &dry);
+            for (o, s) in outlet_mask.iter_mut().zip(sinks) {
+                *o |= s;
+            }
+            Some(priority_flood(&h, grid, &Outlets::edges_and_mask(&outlet_mask))?.filled)
+        }
+        None => None,
+    };
+    let outlets = Outlets::edges_and_mask(&outlet_mask);
+    let routing = lava_fill.as_deref().unwrap_or(&fl.filled);
+    let dry_pools = match &lava {
+        Some(l) => dry_pool_cells(&s, &h, l, flood_surface.as_deref(), grid),
+        None => None,
+    };
+    ctx.cancelled()?;
+    let mut rain = mask_on(ctx.field("rain"), pr, 1.0);
+    if dry.contains(&true) {
+        // no stream starts from the ground of a dry hollow
+        let rain = rain.get_or_insert_with(|| vec![1.0; n]);
+        for (r, &l) in rain.iter_mut().zip(&fl.lake) {
+            if l != 0 && dry[(l - 1) as usize] {
+                *r = 0.0;
+            }
+        }
+    }
     let res = (ctx.world().rect.size().x / pr.px).round().max(1.0) as u32;
     let factor = (res / ROUTING_BASE_RES).max(1);
     let key = HashKey::for_region(ctx.seed(), &pr, factor);
-    let (recv, _) = route(&fl.filled, grid, &outlets, &Router::Rho8(key))?;
+    let (recv, _) = route(routing, grid, &outlets, &Router::Rho8(key))?;
     let acc = recv.accumulate(&recv.stack()?, rain.as_deref())?;
     let thr = (s.stream_area_m2 / (pr.px * pr.px)).max(MIN_STREAM_CELLS) as f32;
     let streams = extract(&recv, &acc, thr, &pr)?;
@@ -593,7 +646,7 @@ fn prepare_impl(ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError> {
     };
     let cancel = ctx.cancel_handle();
     let flow = flow_map(
-        &fl.filled,
+        routing,
         (&recv, &outlets),
         rain.as_deref(),
         thr,
@@ -614,6 +667,10 @@ fn prepare_impl(ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError> {
     ctx.stat("lakes", lakes as f64);
     ctx.stat("dam_lakes", dam_lakes as f64);
     ctx.stat("shape_lakes", shapes.len() as f64);
+    let lava_hollows = dry.iter().filter(|d| **d).count();
+    if lava.is_some() {
+        ctx.stat("lava_hollows", lava_hollows as f64);
+    }
     ctx.stat(
         "sea_share",
         sea.iter().filter(|v| **v).count() as f64 / n as f64,
@@ -635,17 +692,70 @@ fn prepare_impl(ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError> {
         dam_lakes,
         overflows: overflows.into_iter().map(|o| o.points).collect(),
         flood_surface,
+        dry_pools,
+        lava_hollows,
     }))
 }
 
-/// Carve the forced lakes of `shapes` into `h` (on region `pr` of grid `grid`). Returns the
-/// carved cells: they are outlets of the flood.
+/// The lava cells of the `lava` input on `pr`; `None` without the input or without any lava.
+fn lava_cells(ctx: &PrepareCtx, pr: Region) -> Option<Vec<bool>> {
+    let mask = mask_on(ctx.field("lava"), pr, 0.0)?;
+    let cells: Vec<bool> = mask.iter().map(|m| *m >= LAVA_INSIDE).collect();
+    cells.contains(&true).then_some(cells)
+}
+
+/// True when at least half of the cells inside the lake shape are lava: it holds no lake.
+fn mostly_lava(shape: &ShapeLake, lava: &[bool], pr: Region, grid: Grid) -> bool {
+    let (mut cells, mut hot) = (0u64, 0u64);
+    for (i, &l) in lava.iter().enumerate() {
+        let (x, y) = grid.xy(i as u32);
+        if shape.grid.inside(pr.pixel_center(x as i64, y as i64)) {
+            cells += 1;
+            hot += l as u64;
+        }
+    }
+    hot > 0 && 2 * hot >= cells
+}
+
+/// Below level (not joined to the edge) and Smooth over mask place their water per pixel. The
+/// cells of S whose nearest pool of that water stays dry because of its lava; `None` for the
+/// other options and when no pool stays dry.
+fn dry_pool_cells(
+    s: &Settings,
+    h: &[f32],
+    lava: &[bool],
+    surface: Option<&Field>,
+    grid: Grid,
+) -> Option<Arc<Vec<bool>>> {
+    let level: Vec<f32> = match (s.flood, surface) {
+        (
+            Flood::BelowLevel {
+                level,
+                joined_to_edge: false,
+            },
+            _,
+        ) => vec![level; h.len()],
+        (Flood::SmoothOverMask, Some(z)) => z.data().to_vec(),
+        _ => return None,
+    };
+    let (pool, n) = lava::pools(h, &level, grid);
+    let dry = lava::dry_pools(h, lava, (&pool, n), &level, grid);
+    if !dry.contains(&true) {
+        return None;
+    }
+    let near = candidates(&pool, grid);
+    let cells = near.iter().map(|c| c[0] != 0 && dry[(c[0] - 1) as usize]);
+    Some(Arc::new(cells.collect()))
+}
+
+/// Carve the forced lakes of `shapes` into `h` (on the region and grid `pr`, `grid`), but not
+/// into `lava`. Returns the carved cells: they are outlets of the flood.
 fn carve_shape_lakes(
     h: &mut [f32],
     shapes: &[ShapeLake],
     depth: f64,
-    pr: Region,
-    grid: Grid,
+    (pr, grid): (Region, Grid),
+    lava: Option<&[bool]>,
 ) -> Vec<bool> {
     let n = grid.len();
     let mut carved_mask = vec![false; n];
@@ -656,6 +766,9 @@ fn carve_shape_lakes(
     let carved = par::map_chunks(n, CHUNK, |range| {
         range
             .map(|i| {
+                if lava.is_some_and(|l| l[i]) {
+                    return None;
+                }
                 let (x, y) = grid.xy(i as u32);
                 let p = pr.pixel_center(x as i64, y as i64);
                 shape_bed(shapes, depth, p, hr[i]).map(|(_, b)| b)
@@ -970,26 +1083,38 @@ fn add_level_body(
     }
 }
 
-/// Which priority-flood lakes become water bodies, indexed by lake id - 1.
+/// Which priority-flood lakes become water bodies, indexed by lake id - 1. The lakes of `dry`
+/// (hollows with lava) never do.
 fn kept_lakes(
     ctx: &mut PrepareCtx,
     fl: &Flooded,
     s: &Settings,
     (pr, world): (Region, DRect),
     sea: &[bool],
+    dry: &[bool],
 ) -> Vec<bool> {
     let cell_m2 = pr.px * pr.px;
     match s.flood {
         Flood::FillBasins => fl
             .lakes
             .iter()
-            .map(|lk| {
-                !(lk.max_depth() < s.min_depth || (lk.cells as f64) * cell_m2 < s.min_area_m2)
+            .zip(dry)
+            .map(|(lk, dry)| {
+                !(*dry
+                    || lk.max_depth() < s.min_depth
+                    || (lk.cells as f64) * cell_m2 < s.min_area_m2)
             })
             .collect(),
         Flood::FromPoint(p) => {
             let mut keep = vec![false; fl.lakes.len()];
-            match point_lake(fl, (pr, world), sea, p) {
+            let id = point_lake(fl, (pr, world), sea, p).and_then(|id| {
+                if dry[(id - 1) as usize] {
+                    Err("lies in a hollow with lava")
+                } else {
+                    Ok(id)
+                }
+            });
+            match id {
                 Ok(id) => keep[(id - 1) as usize] = true,
                 Err(why) => ctx.warn(format!(
                     "Water Bodies: the flood point ({:.0} m, {:.0} m) {why}, so no lake fills. \
@@ -1112,12 +1237,14 @@ pub fn halo_px() -> u32 {
     SHORE_MAX_PX + 1 + flood::halo_px()
 }
 
-/// The terrain (with the dam) and the forced-lake beds on `hr`: `(bed, shape index + 1)`.
+/// The terrain (with the dam) and the forced-lake beds on `hr`: `(bed, shape index + 1)`. The
+/// ground stays as it is where there is `lava`.
 fn beds(
     ctx: &EvalCtx,
     st: &WaterState,
     s: &Settings,
     hr: Region,
+    lava: Option<&[bool]>,
 ) -> Result<(Vec<f32>, Vec<u32>), NodeError> {
     let mut h = height_on(input(ctx, "height")?, hr);
     if let Some(d) = ctx.field("dam") {
@@ -1131,6 +1258,9 @@ fn beds(
         let res = par::map_chunks(h.len(), 4096, |range| {
             range
                 .map(|i| {
+                    if lava.is_some_and(|l| l[i]) {
+                        return None;
+                    }
                     let p = hr.pixel_center((i % w) as i64, (i / w) as i64);
                     shape_bed(&st.shapes, s.shape_depth, p, h[i])
                 })
@@ -1195,29 +1325,47 @@ fn eval_impl(ctx: &mut EvalCtx) -> Result<(), NodeError> {
         .global::<WaterState>()
         .ok_or_else(|| NodeError::Contract("water.water_bodies: no prepare state".into()))?;
     let hr = input(ctx, "height")?.region;
+    let lava: Option<Vec<bool>> =
+        mask_on(ctx.field("lava"), hr, 0.0).map(|m| m.iter().map(|v| *v >= LAVA_INSIDE).collect());
     if !ctx.level().is_final {
         // A refine level below the request: only the height is read later (cheap).
-        let (h, _) = beds(ctx, st, &s, hr)?;
+        let (h, _) = beds(ctx, st, &s, hr, lava.as_deref())?;
         return set_preview_outputs(ctx, crop_vec(&h, hr, r)?);
     }
     let band = s.band_at(r.px);
     let bp = band_halo_px(band, r.px) + 1;
     let area = r.expand_px(bp);
-    let (bed, shape) = beds(ctx, st, &s, hr)?;
+    let (bed, shape) = beds(ctx, st, &s, hr, lava.as_deref())?;
     ctx.cancelled()?;
     let cancel = ctx.cancel_handle();
-    let fw = flood::fine_water(&st.coarse, &bed, hr, area, cancel.as_deref())?;
+    let mut fw = flood::fine_water(&st.coarse, &bed, hr, area, cancel.as_deref())?;
     ctx.cancelled()?;
+    let lava_a = match &lava {
+        Some(l) => Some(crop_vec(l, hr, area)?),
+        None => None,
+    };
+    let is_lava = |i: usize| lava_a.as_ref().is_some_and(|l| l[i]);
     let bed_a = crop_vec(&bed, hr, area)?;
     let shape_a = crop_vec(&shape, hr, area)?;
     let bodies = &st.coarse.bodies;
     let n_bodies = bodies.len() as u32;
+    // Lava dries every body but the sea, which covers the lava below its level.
+    if lava_a.is_some() {
+        for (i, b) in fw.body.iter_mut().enumerate() {
+            if *b != 0 && is_lava(i) && bodies[(*b - 1) as usize].kind != BodyKind::Sea {
+                *b = 0;
+            }
+        }
+    }
     let aw = area.w as usize;
     let px = r.px;
     let [ox, oy] = area.offset_of(&r).map_or([0, 0], |o| o);
     let (ox, oy) = (ox as usize, oy as usize);
     let flood_a = flood_levels(ctx, st, &s, area, &bed_a)?;
-    let flood_at = |i: usize| flood_a.as_ref().map(|f| f[i]).filter(|z| !z.is_nan());
+    let flood_at = |i: usize| {
+        let z = flood_a.as_ref().map(|f| f[i]);
+        z.filter(|z| !z.is_nan() && !is_lava(i))
+    };
     let flood_id = (n_bodies + 1 + st.shapes.len() as u32) as f32;
     // Standing water on the area (for the shore distance) and per pixel values on `r`.
     let standing: Vec<f32> = (0..bed_a.len())
@@ -1263,7 +1411,7 @@ fn eval_impl(ctx: &mut EvalCtx) -> Result<(), NodeError> {
             v.lake = 1.0;
             v.kind = TYPE_LAKE;
             v.id = flood_id;
-        } else if let Some(g) = &st.streams {
+        } else if let Some(g) = st.streams.as_ref().filter(|_| !is_lava(ai)) {
             let p = r.pixel_center(x as i64, y as i64);
             if let Some(nr) = g.nearest(p) {
                 let q = nr.attr as f64;
@@ -1293,7 +1441,16 @@ fn eval_impl(ctx: &mut EvalCtx) -> Result<(), NodeError> {
     let depth = field_of(FieldKind::Height, r, col(&|q| q.depth))?;
     let fresh = field_of(FieldKind::Mask, r, col(&|q| q.lake.max(q.stream)))?;
     let sea = field_of(FieldKind::Mask, r, col(&|q| q.sea))?;
-    let flow = field_of(FieldKind::Mask, r, on_region(&st.flow, r, false))?;
+    let mut flow = on_region(&st.flow, r, false);
+    if lava_a.is_some() {
+        for (i, f) in flow.iter_mut().enumerate() {
+            let ai = (i / r.w as usize + oy) * aw + i % r.w as usize + ox;
+            if is_lava(ai) && v[i].sea == 0.0 {
+                *f = 0.0;
+            }
+        }
+    }
+    let flow = field_of(FieldKind::Mask, r, flow)?;
     let masks = mask_set(
         ctx.masks("masks"),
         r,
@@ -1343,12 +1500,26 @@ fn flood_levels(
     let per_pixel = |f: &(dyn Fn(usize) -> f32 + Sync)| -> Vec<f32> {
         par::map_chunks(bed.len(), 4096, |range| range.map(f).collect::<Vec<f32>>()).concat()
     };
+    let dry = |i: usize| {
+        st.dry_pools.as_ref().is_some_and(|d| {
+            let c = st.coarse.region;
+            let p = area.pixel_center((i % w) as i64, (i / w) as i64);
+            let [ox, oy] = c.world_px();
+            let x = ((p.x / c.px).floor() as i64 - ox).clamp(0, c.w as i64 - 1);
+            let y = ((p.y / c.px).floor() as i64 - oy).clamp(0, c.h as i64 - 1);
+            d[(y * c.w as i64 + x) as usize]
+        })
+    };
     match s.flood {
         Flood::BelowLevel {
             level,
             joined_to_edge: false,
         } => Ok(Some(per_pixel(&|i| {
-            if bed[i] < level { level } else { f32::NAN }
+            if bed[i] < level && !dry(i) {
+                level
+            } else {
+                f32::NAN
+            }
         }))),
         Flood::SmoothOverMask => {
             let (Some(surface), Some(mask)) = (
@@ -1358,7 +1529,7 @@ fn flood_levels(
                 return Ok(None);
             };
             Ok(Some(per_pixel(&|i| {
-                if mask[i] < MASK_INSIDE {
+                if mask[i] < MASK_INSIDE || dry(i) {
                     return f32::NAN;
                 }
                 let p = area.pixel_center((i % w) as i64, (i / w) as i64);
@@ -1379,7 +1550,7 @@ impl Node for WaterBodies {
     }
     fn halo_m(&self, _p: &Params, px: f64, input: &str) -> f64 {
         match input {
-            "height" | "dam" | "flood_mask" => halo_px() as f64 * px,
+            "height" | "dam" | "flood_mask" | "lava" => halo_px() as f64 * px,
             _ => 0.0,
         }
     }

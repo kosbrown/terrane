@@ -730,3 +730,13 @@ approval. The rows of the three nodes are in "Nodes by pack".
 | Glow, Hot Color, Cool Color, Cracks, Crust Scale | Settings of Lava Tint | proposed |
 | Lava, Heat | Inputs of Lava Tint (Color is reused) | proposed |
 | "Lava Flow: the Vents mask is empty, so there is no lava."; "Lava Flow: Width is too small for this Length and Simulation resolution. The flows are N m wide." | Notices of Lava Flow | proposed |
+
+## Lava in Water Bodies
+
+The owner asked on 2026-12-30 that lava keeps the water away. The names of this section wait for
+approval.
+
+| Name | Where | Status |
+|---|---|---|
+| Lava | Input of Water Bodies (a mask) | proposed |
+| "Water Bodies: the flood point (<x> m, <y> m) lies in a hollow with lava, so no lake fills. Move the point into a hollow." | Warning of Water Bodies with Flood = From point | proposed |
