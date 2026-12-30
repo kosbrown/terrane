@@ -440,6 +440,14 @@ With a Crater lake below 1, Water Bodies after this node can fill the rest of th
 water. Use 1 when you want no water there. At the start value of 0.3 you see the crater wall, and
 the small cone in a caldera; 1 hides both.
 
+**Open craters.** If the gap in the rim goes down to the crater floor (a Breach near 1), the crater
+cannot hold a lava lake. The first flow then closes the gap. With any Crater lake above 0 the lava
+also covers the low ground behind the flow, up to the height where it runs out, so no empty hollow
+stays there. This lava is never higher than the place where it runs out. Other hollows of the
+crater floor, away from the lava, stay as they are. A Vents mask in a valley is not a crater, so the
+floor of the valley gets no such lava. With Crater lake 0 there is no lava on the crater floor, and
+Water Bodies can make a lake behind the flow.
+
 **Length and Width.** Lava leaves a part of its volume in its edges, and it winds around bumps. So
 a narrow flow ends earlier. With a Length of 5,000 m on a steep cone, the farthest lava is about
 3,300 m from the rim (in a straight line) with a Width of 300 m, and about 2,800 m with a Width of
@@ -493,7 +501,7 @@ effect length: A higher value lets the lava run farther before it is cold. On ge
 effect width: A higher value makes wide flows. A low value gives thin tongues of lava with less lava in them, so they end earlier. Make Thickness lower too. It takes more time.
 effect thickness: A higher value makes the lava stand higher above the ground. Thick lava also fills small valleys.
 effect runny: A low value gives thick, short flows with blocks on them. A high value gives thin, long flows with ropes on them.
-effect crater_lake: Only with a wire on Vents. A higher value fills the crater higher with lava. With 0 the crater has no lava lake. With 1 the lake is full and meets the lava that runs out. A high value hides the small cone of a caldera.
+effect crater_lake: Only with a wire on Vents. A higher value fills the crater higher with lava. With 0 the crater has no lava lake. With 1 the lake is full and meets the lava that runs out. A high value hides the small cone of a caldera. If the gap in the rim goes down to the floor, any value above 0 covers the low ground behind the first flow with lava.
 effect roughness: A higher value makes the lava more uneven. You see it only from near. With 0 the lava is smooth.
 effect seed: Starts the flows at other places on the rim. They also split at other places. A higher value is not better.
 effect sim_res: The size of the grid for the flow. A higher value helps only for flows narrower than 2.5 pixels and takes more time. 0 uses the setting of the build.

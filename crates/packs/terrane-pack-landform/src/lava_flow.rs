@@ -17,6 +17,9 @@
 //!   uneven yield strength, both world-locked noise, make the flows split and join. Lava only
 //!   moves from a higher surface to a lower one, and no volume is made or lost: what leaves the
 //!   grid or stops at the sea is in the [`Budget`].
+//! - A crater whose gap goes down to its floor holds no lava lake, and the first flow would close
+//!   it like a dam. There the lava covers the floor behind the flow up to the way out (when
+//!   Crater lake is above 0). Like a lava lake, this lava is not in the volume of the flows.
 //! - Tile phase, pointwise per pixel: the thickness, distance, heat and bed of the solve are
 //!   sampled with a cubic B-spline at a point shifted by fine noise (uneven edges), the thickness
 //!   gets a steep front, fills the small hollows of the fine ground and carries ropes and blocks.
@@ -38,6 +41,7 @@ use terrane_core::field::{Field, FieldKind, Unit};
 use terrane_core::node::{ConformanceCfg, GlobalState, Node, SimState};
 use terrane_core::noise::fbm::{Basis, Fbm, FbmMode, FbmPlan};
 use terrane_core::noise::value::NoiseKey;
+use terrane_core::ops::flow::priority_flood::{Grid, Outlets, priority_flood};
 use terrane_core::ops::resample::{Filter, resample};
 use terrane_core::ops::{fmath, hash, par};
 use terrane_core::params::{ParamKind, ParamSpec, Params};
@@ -87,6 +91,16 @@ const DAM: f64 = 5.0;
 const TRIES: i64 = 16;
 /// Heat of a lava lake: it has a thin crust, so it is cooler than the vent of a flow.
 const LAKE_HEAT: f32 = 0.7;
+/// A crater is open when the lowest gap is at most this share of the height of its rim above the
+/// floor: no lava lake fits in, and the lava that closes the gap also covers the floor. Between
+/// the two values the level of the floor goes over to that of a lake.
+const OPEN_GAP: [f32; 2] = [0.1, 0.15];
+/// Two thirds of the rim of an open crater are at least this share of its middle height. On a
+/// slope, which is no crater, the lower side of a vents mask has no rim. In a valley, which is
+/// no crater either, the ground around the mask is higher than its edge ([`around_height`]).
+const WALLS: f64 = 0.3;
+/// Cells around a lava floor that get its level too, so that the fine ground draws its shore.
+const SHORE_CELLS: usize = 2;
 /// Lava under the sea level ages this many times faster with the distance.
 const SEA_COOLING: f64 = 5.0;
 /// Longest time after the last feed, in units of the length.
@@ -159,7 +173,7 @@ static PARAMS: &[ParamSpec] = &[
         Unit::Ratio,
     )
     .group("Surface")
-    .help("How high lava fills the craters of the vents. 1 fills them up to the lowest gap of the rim, so the lake meets the flow there. Needs the Vents input."),
+    .help("How high lava fills the craters of the vents. 1 fills them up to the lowest gap of the rim, so the lake meets the flow there. If the gap goes down to the floor, any value above 0 covers the floor with lava up to the flow. Needs the Vents input."),
     num(
         "roughness",
         "Roughness",
@@ -586,6 +600,9 @@ struct Craters {
     lake: Vec<f64>,
     /// The lowest place inside the mask where a full lake runs over.
     spill: Option<usize>,
+    /// Per cell how open its crater is ([`OPEN_GAP`]) and the level of its lake. Empty when no
+    /// crater is open.
+    open: Vec<[f32; 2]>,
 }
 
 /// Groups the cells of the vents mask. In each group a lake would rise from the floor until it
@@ -596,6 +613,7 @@ fn craters(w: usize, h: usize, bed: &[f64], inside: &[bool], share: f64) -> Crat
         wall: inside.to_vec(),
         lake: vec![f64::NAN; n],
         spill: None,
+        open: Vec::new(),
     };
     // cells to the edge of the mask; 0 is not seen yet
     let mut depth = vec![0u32; n];
@@ -626,8 +644,28 @@ fn craters(w: usize, h: usize, bed: &[f64], inside: &[bool], share: f64) -> Crat
         };
         let o = overflow(w, h, bed, inside, floor, &mut flood);
         let low = o.basin.iter().map(|&i| bed[i]).fold(o.level, f64::min);
+        let level = low + share * (o.level - low);
         // at the edge of the mask there is no way out to open
         if let Some(i) = o.spill.filter(|&i| depth[i] > 1) {
+            let mut rim: Vec<f64> = group
+                .iter()
+                .filter(|&&i| depth[i] == 1)
+                .map(|&i| bed[i])
+                .collect();
+            rim.sort_unstable_by(f64::total_cmp);
+            // a third of the rim is lower than `side`, half of it is lower than `crest`
+            let [side, crest] = [rim.len() / 3, rim.len() / 2].map(|k| rim[k] - low);
+            let gap = ((o.level - low) / crest) as f32;
+            let walls = crest > 0.0 && side > WALLS * crest;
+            if share > 0.0
+                && walls
+                && gap < OPEN_GAP[1]
+                && around_height(w, h, bed, &group, &depth) <= rim[rim.len() / 2]
+            {
+                c.open.resize(n, [0.0; 2]);
+                let open = 1.0 - fmath::smoothstep(OPEN_GAP[0], OPEN_GAP[1], gap);
+                group.iter().for_each(|&i| c.open[i] = [open, level as f32]);
+            }
             if o.level < lowest {
                 (lowest, c.spill) = (o.level, Some(i));
             }
@@ -647,11 +685,118 @@ fn craters(w: usize, h: usize, bed: &[f64], inside: &[bool], share: f64) -> Crat
         }
         if share > 0.0 && o.level > low {
             for &i in group.iter().filter(|i| c.wall[**i]) {
-                c.lake[i] = low + share * (o.level - low);
+                c.lake[i] = level;
             }
         }
     }
     c
+}
+
+/// Covers the floor of the open craters with lava, so that no empty hollow stays behind the
+/// flows that close the way out: in each hollow that a flow touches the lava rises until it is
+/// level with the way out. `top` is the ground with the lava of the flows, `thick` that lava.
+fn floor_open_craters(
+    r: Region,
+    c: &mut Craters,
+    top: &[f32],
+    thick: &[f64],
+) -> Result<(), NodeError> {
+    if c.open.is_empty() {
+        return Ok(());
+    }
+    let grid = Grid::of(&r)?;
+    let flood = priority_flood(top, grid, &Outlets::EDGES)?;
+    // per hollow: its cells in an open crater, how open that is, and the level of its lake
+    let mut hollows = vec![(0u32, [0.0f32; 2]); flood.lakes.len()];
+    for (o, &id) in c.open.iter().zip(&flood.lake) {
+        if id != 0 && o[0] > 0.0 {
+            let h = &mut hollows[id as usize - 1];
+            h.0 += 1;
+            if o[0] > h.1[0] {
+                h.1 = *o;
+            }
+        }
+    }
+    let mut ring: Vec<u32> = Vec::new();
+    let mut level = vec![f64::NAN; top.len()];
+    for (l, (cells, [open, lake])) in flood.lakes.iter().zip(hollows) {
+        // a wide hollow outside, with only an end of it in the crater, is no crater floor
+        if cells == 0 || 2 * cells < l.cells {
+            continue;
+        }
+        // never above its own way out: a hollow lower in the gap may lie far below the lake
+        let full = f64::from((lake + open * (l.level - lake)).min(l.level));
+        let first = ring.len();
+        let mut k = first;
+        let mut touched = false;
+        ring.push(l.entry);
+        level[l.entry as usize] = full;
+        while k < ring.len() {
+            let i = ring[k];
+            for n in (0..8).filter_map(|d| grid.neighbour(i, d)) {
+                touched |= thick[n as usize] > 0.0;
+                if flood.lake[n as usize] == l.id && level[n as usize].is_nan() {
+                    level[n as usize] = full;
+                    ring.push(n);
+                }
+            }
+            k += 1;
+        }
+        if !touched {
+            for i in ring.drain(first..) {
+                level[i as usize] = f64::NAN;
+            }
+        }
+    }
+    // the shore: only cells that stand higher than the floor
+    let mut from = 0;
+    for _ in 0..SHORE_CELLS {
+        let end = ring.len();
+        for k in from..end {
+            let i = ring[k];
+            let l = level[i as usize];
+            for n in (0..8).filter_map(|d| grid.neighbour(i, d)) {
+                if level[n as usize].is_nan() && f64::from(top[n as usize]) >= l {
+                    level[n as usize] = l;
+                    ring.push(n);
+                }
+            }
+        }
+        from = end;
+    }
+    for i in ring {
+        // a lava lake keeps its level (`max` drops the NaN of a cell without a lake)
+        let i = i as usize;
+        c.lake[i] = c.lake[i].max(level[i]);
+    }
+    Ok(())
+}
+
+/// The middle height of the ground around a group of vent cells, as far from its edge as the
+/// edge is from its middle. Around a crater it is lower than the rim; the sides of a valley go on
+/// upwards. `depth` holds the cells to the edge of the group.
+fn around_height(w: usize, h: usize, bed: &[f64], group: &[usize], depth: &[u32]) -> f64 {
+    let mut seen = vec![false; bed.len()];
+    group.iter().for_each(|&i| seen[i] = true);
+    let radius = group.iter().map(|&i| depth[i]).max().unwrap_or(0);
+    let mut ring: Vec<usize> = (group.iter().copied()).filter(|&i| depth[i] == 1).collect();
+    for _ in 0..radius {
+        let mut next = Vec::new();
+        for j in ring.iter().flat_map(|&i| around(w, h, i)) {
+            if !seen[j] {
+                seen[j] = true;
+                next.push(j);
+            }
+        }
+        // the end of the grid
+        if next.is_empty() {
+            break;
+        }
+        ring = next;
+    }
+    let mut z: Vec<f64> = ring.iter().map(|&i| bed[i]).collect();
+    z.sort_unstable_by(f64::total_cmp);
+    z.get(z.len() / 2).copied().unwrap_or(f64::INFINITY)
 }
 
 /// The lowest cell of a group that is not near its edge. `None` when the group has no edge.
@@ -1057,7 +1202,7 @@ fn prepare_impl(ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError> {
     }
     ctx.cancelled()?;
     let reach = (0.6 * s.width / r.px).ceil() as usize;
-    let (starts, craters) = match inside {
+    let (starts, mut craters) = match inside {
         None => (Some(summit_starts(w, h, &bed, &s, r.px)), None),
         Some(m) => {
             let c = craters(w, h, &bed, &m, s.crater_lake);
@@ -1080,6 +1225,12 @@ fn prepare_impl(ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError> {
             c.cancelled()
         })?
     };
+    if let Some(c) = &mut craters {
+        let top: Vec<f32> = (smooth.data().iter().zip(&lava.thick))
+            .map(|(b, t)| b + *t as f32)
+            .collect();
+        floor_open_craters(r, c, &top, &lava.thick)?;
+    }
     let volume_m3 = lava.thick.iter().sum::<f64>() * r.px * r.px;
     ctx.stat("lava_volume_m3", volume_m3);
     ctx.stat("steps", lava.steps as f64);
@@ -1756,6 +1907,131 @@ mod tests {
         let [_, _, lava, ..] = tile(&st, &p, line, open);
         // no bare ground between the lake and the flow
         assert!(lava.iter().all(|v| *v > 0.5), "{lava:?}");
+    }
+
+    /// [`cone`] with a flat crater floor and a gap in the south that goes down to it. The
+    /// floor falls 8 m from the gap to the far wall.
+    fn open_cone(x: f64, y: f64) -> f64 {
+        let (dx, dy) = (x - 8192.0, y - 8192.0);
+        let floor = cone(8192.0, 8192.0) + 20.0 - 0.01 * dy.max(-400.0);
+        let h = cone(x, y).max(floor);
+        let out = 0.05 * (dy + 400.0).min(0.0);
+        if dy < 0.0 && dx.abs() < 250.0 {
+            h.min(floor + out)
+        } else {
+            h
+        }
+    }
+
+    #[test]
+    fn a_flow_that_closes_an_open_crater_covers_its_floor() {
+        // the crater and the start of the flow, in pixels of 16 m
+        let area = Region::on_grid(16.0, 448, 400, 128, 160);
+        let grid = Grid::of(&area).unwrap();
+        // the hollow behind the flow: its share of the crater and its depth
+        let hollow = |height: &[f32]| {
+            let f = priority_flood(height, grid, &Outlets::EDGES).unwrap();
+            let (mut all, mut deep, mut most) = (0, 0, 0.0f32);
+            for (i, (a, b)) in f.filled.iter().zip(height).enumerate() {
+                let p = area.pixel_center((i % 128) as i64, (i / 128) as i64);
+                if crater(p.x, p.y) > 0.5 {
+                    all += 1;
+                    deep += usize::from(a - b > 1.0);
+                    most = most.max(a - b);
+                }
+            }
+            (deep as f64 / all as f64, most)
+        };
+        let run = |res: u32, lake: f64, seed: u64| {
+            let p = float("crater_lake", lake)
+                .with("flows", ParamValue::Int(2))
+                .with("seed", ParamValue::Seed(seed));
+            let st = state(res, &p, open_cone, Some(&crater));
+            assert!(st.budget.fed > 0.0 && st.volume_m3 <= st.budget.fed * (1.0 + 1e-9));
+            tile(&st, &p, area, open_cone)
+        };
+        let mid = 112 * 128 + 64;
+        for seed in [0, 1] {
+            let mut levels = Vec::new();
+            for res in [512, 1024] {
+                // without a lake the plug leaves an empty bowl
+                let [_, height, ..] = run(res, 0.0, seed);
+                let (share, depth) = hollow(&height);
+                assert!(share > 0.1 && depth > 20.0, "{res}: {share} {depth}");
+                for lake in [0.05, 1.0] {
+                    let [bed, height, lava, _, thick] = run(res, lake, seed);
+                    let (share, depth) = hollow(&height);
+                    assert!(share < 0.02 && depth < 5.0, "{res} {lake}: {share} {depth}");
+                    assert!(lava[mid] > 0.99 && (height[mid] - height[mid + 9]).abs() < 0.01);
+                    // no higher than the lava of the flow, and nowhere a spire
+                    assert!(height[mid] - bed[mid] < 5.0 * 25.0);
+                    assert!(thick.iter().all(|t| *t < 10.0 * 25.0));
+                    levels.push(height[mid] - bed[mid]);
+                }
+            }
+            let (lo, hi) =
+                (levels.iter().copied()).fold((f32::MAX, 0.0f32), |(a, b), v| (a.min(v), b.max(v)));
+            assert!(hi - lo < 15.0, "{levels:?}");
+        }
+    }
+
+    #[test]
+    fn a_lava_floor_never_stands_above_its_own_way_out() {
+        // a gap that falls 5 m per cell, with a lava dam across it: a hollow lies behind the
+        // dam, far below the level of the crater
+        let r = Region::on_grid(16.0, 0, 0, 40, 40);
+        let n = 40 * 40;
+        let dam = |i: usize| i / 40 == 12;
+        let top: Vec<f32> = (0..n)
+            .map(|i| {
+                let walls = 30.0 * ((i % 40) as f32 - 20.0).abs();
+                100.0 + 5.0 * (i / 40) as f32 + walls + if dam(i) { 22.0 } else { 0.0 }
+            })
+            .collect();
+        let thick: Vec<f64> = (0..n).map(|i| if dam(i) { 22.0 } else { 0.0 }).collect();
+        let filled = priority_flood(&top, Grid::of(&r).unwrap(), &Outlets::EDGES)
+            .unwrap()
+            .filled;
+        // open and half open, the lake of the crater above and below the hollow
+        for (open, lake) in [(1.0, 300.0), (0.5, 300.0), (1.0, 50.0)] {
+            let mut c = Craters {
+                wall: vec![true; n],
+                lake: vec![f64::NAN; n],
+                spill: None,
+                open: vec![[open, lake]; n],
+            };
+            floor_open_craters(r, &mut c, &top, &thick).unwrap();
+            let mut floor = 0;
+            for (i, l) in c.lake.iter().enumerate().filter(|(_, l)| l.is_finite()) {
+                assert!(*l <= f64::from(filled[i]), "{l} over {}", filled[i]);
+                floor += usize::from(*l > f64::from(top[i]) + 1.0);
+            }
+            assert!(floor > 3, "{floor}");
+        }
+    }
+
+    #[test]
+    fn only_a_gap_down_to_the_floor_opens_a_crater() {
+        for res in [256, 512] {
+            let r = whole(res);
+            let open = |h: fn(f64, f64) -> f64, share: f64| {
+                let bed: Vec<f64> = (field(FieldKind::Height, r, h).data().iter())
+                    .map(|v| f64::from(*v))
+                    .collect();
+                let mask = field(FieldKind::Mask, r, crater);
+                let inside: Vec<bool> = mask.data().iter().map(|v| *v > 0.5).collect();
+                craters(r.w as usize, r.h as usize, &bed, &inside, share).open
+            };
+            assert!(open(cone, 0.3).is_empty());
+            assert!(open(open_cone, 0.0).is_empty());
+            // a vent on a slope or on level ground has no walls
+            assert!(open(|x, y| 0.3 * x + 0.1 * y, 0.3).is_empty());
+            assert!(open(|_, _| 50.0, 0.3).is_empty());
+            // the sides of a valley are walls too, but the ground behind them goes on upwards
+            assert!(open(|x, y| 0.02 * y + 0.35 * (x - 8192.0).abs(), 0.3).is_empty());
+            assert!(open(|x, y| 0.15 * y + 0.35 * (x - 8192.0).abs(), 0.3).is_empty());
+            assert!(open(open_cone, 0.3).iter().any(|o| o[0] > 0.99));
+        }
     }
 
     #[test]
