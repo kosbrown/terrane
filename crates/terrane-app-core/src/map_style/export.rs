@@ -21,7 +21,7 @@ use terrane_core::io::image_out::{ExrPrecision, FieldEncoding, encode_field};
 use terrane_core::project::resources::write_atomic;
 
 use super::relief;
-use super::water_look::{PAINT_BYTES_PER_PX, WaterMaps, WaterSources, paint};
+use super::water_look::{PAINT_BYTES_PER_PX, WaterMaps, WaterSources, keep_lava, paint};
 use crate::generate::{HeightJob, evaluate_field, spawn_job};
 use crate::import::{OUTPUT_TYPE, writes};
 use crate::panel::PanelId;
@@ -228,10 +228,11 @@ pub fn export_color_image(
     spawn_job(move |token| {
         let region = opts.world.grid_region(settings.size_px);
         let pixels = u64::from(region.w) * u64::from(region.h);
-        // the water first: only its maps stay while the colour is evaluated
+        // the water first: only its maps and the lava stay while the colour is evaluated
         let maps = match water {
             Some(w) => {
-                let memory = reserve(&engine, pixels * MAPS_BYTES_PER_PX);
+                let bytes = MAPS_BYTES_PER_PX + MASK_BYTES_PER_PX * w.lava.len() as u64;
+                let memory = reserve(&engine, pixels * bytes);
                 let maps = water_maps(&engine, &snap, &w, settings.size_px, &opts, token)?;
                 Some((maps, memory))
             }
@@ -246,17 +247,23 @@ pub fn export_color_image(
         let mut f = evaluate_field(&engine, &snap, &source, settings.size_px, &opts, token)?;
         let waves = maps.is_some();
         // the charge for the image, once the cache does not have it
-        let _image = if let Some((maps, _memory)) = maps {
+        let _image = if let Some(((maps, lava), _memory)) = maps {
             forget(&engine, &snap, &source, settings.size_px, &opts)?;
             let image = reserve(&engine, f.bytes());
             let _work = reserve(&engine, pixels * PAINT_BYTES_PER_PX);
+            // a copy without waves, for the lava
+            let before = (!lava.is_empty()).then(|| (f.clone(), reserve(&engine, f.bytes())));
             let colour = Arc::make_mut(&mut f);
+            let lava: Vec<&Field> = lava.iter().map(Arc::as_ref).collect();
+            let mut work = || {
+                paint(colour, &maps, token);
+                if let Some((before, _copy)) = &before {
+                    keep_lava(colour, before, &lava);
+                }
+            };
             match opts.threads {
-                Some(n) => engine
-                    .pool_for(n)
-                    .map_err(|e| e.to_string())?
-                    .install(|| paint(colour, &maps, token)),
-                None => paint(colour, &maps, token),
+                Some(n) => engine.pool_for(n).map_err(|e| e.to_string())?.install(work),
+                None => work(),
             }
             Some(image)
         } else {
@@ -298,6 +305,8 @@ fn with_relief(
 
 /// Bytes per pixel of [`WaterMaps`].
 const MAPS_BYTES_PER_PX: u64 = 5;
+/// Bytes per pixel of a mask.
+const MASK_BYTES_PER_PX: u64 = 4;
 
 /// Charge `bytes` of the export's own memory to the engine's budget, so that the engine gives
 /// that much of its cache back. The export runs even when they do not fit.
@@ -322,7 +331,7 @@ fn forget(
     Ok(())
 }
 
-/// The water of `sources` on the pixels of the image.
+/// The water of `sources` on the pixels of the image, and the lava that stays over it.
 fn water_maps(
     engine: &Engine,
     snap: &GraphSnapshot,
@@ -330,10 +339,9 @@ fn water_maps(
     res: u32,
     opts: &EvalOpts,
     token: &CancelToken,
-) -> Result<WaterMaps, String> {
-    let field = |node: NodeId, port: &str| {
-        evaluate_field(engine, snap, &PortRef::new(node, port), res, opts, token)
-    };
+) -> Result<(WaterMaps, Vec<Arc<Field>>), String> {
+    let of = |port: &PortRef| evaluate_field(engine, snap, port, res, opts, token);
+    let field = |node: NodeId, port: &str| of(&PortRef::new(node, port));
     let depth = field(sources.bodies, "water_depth")?;
     let kind = field(sources.bodies, "water_type")?;
     let streams = field(sources.bodies, "streams")?;
@@ -343,7 +351,9 @@ fn water_maps(
         .map(|&n| field(n, "water"))
         .collect::<Result<Vec<_>, _>>()?;
     let channels: Vec<&Field> = channels.iter().map(Arc::as_ref).collect();
-    WaterMaps::from_fields(&depth, &kind, &streams, &channels)
+    let maps = WaterMaps::from_fields(&depth, &kind, &streams, &channels)?;
+    let lava = sources.lava.iter().map(of).collect::<Result<_, _>>()?;
+    Ok((maps, lava))
 }
 
 #[cfg(test)]
@@ -384,9 +394,11 @@ mod tests {
             let water = WaterSources {
                 bodies: water.bodies,
                 channels,
+                lava: vec![],
             };
             let token = CancelToken::new();
-            let m = water_maps(&engine, &snap, &water, 128, &opts, &token).expect("maps");
+            let maps = water_maps(&engine, &snap, &water, 128, &opts, &token);
+            let (m, _) = maps.expect("maps");
             assert!(m.kind.contains(&DRY));
             m.kind.iter().filter(|&&k| k == RIVER).count()
         };

@@ -34,6 +34,8 @@ use super::{
 pub const NO_WATER: &str = "Add Water Bodies first.";
 /// Type id of the River Channel node.
 const RIVER_CHANNEL_TYPE: &str = "water.river_channel";
+/// Type id of the Lava Tint node.
+const LAVA_TINT_TYPE: &str = "color.lava_tint";
 
 /// The nodes whose water the export paints.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -42,6 +44,8 @@ pub struct WaterSources {
     pub bodies: NodeId,
     /// The River Channel nodes above the colour (`water`).
     pub channels: Vec<NodeId>,
+    /// The lava masks of the Lava Tint nodes above the colour: lava stays over the water.
+    pub lava: Vec<PortRef>,
 }
 
 /// The water of the colour `colour`, or why there is none to paint. `style` is the map style
@@ -82,12 +86,22 @@ pub fn sources_for(
             })
         })
         .ok_or(NO_WATER)?;
+    let lava = edges
+        .iter()
+        .filter(|e| e.to.port == "lava" && above.contains(&e.to.node))
+        .filter(|e| of_type(&e.to.node, LAVA_TINT_TYPE))
+        .map(|e| e.from.clone())
+        .collect();
     let mut channels: Vec<NodeId> = above
         .into_iter()
         .filter(|n| of_type(n, RIVER_CHANNEL_TYPE))
         .collect();
     channels.sort_unstable();
-    Ok(WaterSources { bodies, channels })
+    Ok(WaterSources {
+        bodies,
+        channels,
+        lava,
+    })
 }
 
 /// The node of `start` and every node whose result it uses, the nearest first. A muted node is
@@ -275,6 +289,35 @@ pub fn paint(colour: &mut Field, maps: &WaterMaps, cancel: &CancelToken) {
         for (k, y) in rows.enumerate() {
             let out = &mut band[k * row_len..(k + 1) * row_len];
             look.paint_row(&planes, y as usize, k, &mut scratch, out);
+        }
+    });
+}
+
+/// Put the lava of `before` (the image without waves) back over the water of `colour`: lakes and
+/// rivers do not run over lava. `lava` has the masks of the lava; a field of another size
+/// changes nothing.
+pub fn keep_lava(colour: &mut Field, before: &Field, lava: &[&Field]) {
+    let size = (colour.w(), colour.h());
+    let fits = |f: &Field, channels: u8| (f.w(), f.h()) == size && f.channels == channels;
+    if !fits(colour, 4) || !fits(before, 4) || !lava.iter().all(|f| fits(f, 1)) {
+        return;
+    }
+    let w = size.0 as usize;
+    par::for_rows_mut(colour, |rows, band| {
+        let first = rows.start as usize * w;
+        for (k, px) in band.chunks_exact_mut(4).enumerate() {
+            // max of NaN and 0 is 0
+            let m = lava.iter().fold(0.0_f32, |m, f| m.max(f.data()[first + k]));
+            if m > 0.0 {
+                let old = &before.data()[(first + k) * 4..][..3];
+                if m >= 1.0 {
+                    px[..3].copy_from_slice(old);
+                    continue;
+                }
+                for (c, o) in px.iter_mut().zip(old) {
+                    *c += (o - *c) * m;
+                }
+            }
         }
     });
 }
@@ -1200,6 +1243,28 @@ mod tests {
     }
 
     #[test]
+    fn the_lava_of_every_lava_tint_above_the_colour_is_found() {
+        let (mut g, ids) = graph(
+            &[
+                (WATER_BODIES_TYPE, None),
+                ("landform.lava_flow", None),
+                (LAVA_TINT_TYPE, None),
+                (LAVA_TINT_TYPE, None),
+            ],
+            &[(0, 2, "color"), (1, 2, "lava"), (1, 3, "lava")],
+        );
+        let reg = registry();
+        let colour = PortRef::new(ids[2], "color");
+        // the second Lava Tint does not feed the colour
+        let found = sources_for(&g, &reg, &colour, None).expect("water");
+        assert_eq!(found.lava, vec![PortRef::new(ids[1], "out")]);
+        // a muted Lava Tint passes the colour on and draws no lava (needs the installed node)
+        g.nodes.get_mut(&ids[2]).expect("node").bypass = true;
+        let found = sources_for(&g, &reg, &colour, None).expect("water");
+        assert!(found.lava.is_empty());
+    }
+
+    #[test]
     fn a_colour_without_water_uses_the_water_of_the_height() {
         let nodes = [
             ("basic.noise", None),
@@ -1228,6 +1293,7 @@ mod tests {
             let want = WaterSources {
                 bodies: ids[1],
                 channels: vec![],
+                lava: vec![],
             };
             let colour = PortRef::new(ids[4], "color");
             assert_eq!(sources_for(&g, &reg, &colour, None), Ok(want), "{wires:?}");
@@ -1255,6 +1321,7 @@ mod tests {
         let want = WaterSources {
             bodies: ids[2],
             channels: vec![ids[1]],
+            lava: vec![],
         };
         assert_eq!(sources_for(&g, &reg, &colour, None), Ok(want));
         // the other Water Bodies does not read a height Output, so it does not count
@@ -1324,6 +1391,42 @@ mod tests {
             pool.install(|| painted(w, h, &m))
         };
         assert!(run(1).bits_eq(&run(4)));
+    }
+
+    #[test]
+    fn lava_stays_over_the_water() {
+        let n = 128;
+        let before = image(n, n);
+        let mut f = painted(n, n, &maps(n, n, island));
+        let wet = f.clone();
+        let r = Region::on_grid(16.0, 0, 0, n as u32, n as u32);
+        // lava on the left half, half of it on the next 8 columns; NaN is no lava
+        let lava = Field::from_fn(FieldKind::Mask, r, |x, _, _| match x {
+            0..64 => 1.0,
+            64..72 => 0.5,
+            72..80 => f32::NAN,
+            _ => 0.0,
+        });
+        keep_lava(&mut f, &before, &[&lava]);
+        for y in 0..n {
+            for x in 0..n {
+                let (now, dry, water) = (rgb(&f, x, y), rgb(&before, x, y), rgb(&wet, x, y));
+                match x {
+                    0..64 => assert_eq!(now, dry, "lava at {x}, {y}"),
+                    64..72 => {
+                        for c in 0..3 {
+                            assert!((now[c] - 0.5 * (dry[c] + water[c])).abs() < 1e-6);
+                        }
+                    }
+                    _ => assert_eq!(now, water, "no lava at {x}, {y}"),
+                }
+            }
+        }
+        // a mask of another size changes nothing
+        let mut same = wet.clone();
+        let small = Field::filled(FieldKind::Mask, Region::on_grid(16.0, 0, 0, 8, 8), 1.0);
+        keep_lava(&mut same, &before, &[&small]);
+        assert_eq!(same.data(), wet.data());
     }
 
     #[test]
