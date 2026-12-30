@@ -29,9 +29,11 @@ All notable changes to Terrane are in this file. The format follows
   join, get raised edges and stop when they are cold. Lava can also fill the crater. Connect Crater
   of Volcano to Vents; a new Lava Flow after a Volcano does this by itself.
 - **Water Bodies** has a new input, **Lava**: no lake or stream lies on the lava, and a crater with a
-  lava lake stays dry. A new Water Bodies after a Lava Flow connects it by itself.
+  lava lake stays dry. A new Water Bodies after a Lava Flow connects it by itself, and so does the
+  Water Bodies of a map style.
 - **Lava Tint**, a new node that colors the lava: bright near the crater, then a dark crust with
-  glowing cracks. A new Lava Tint finds Lava and Heat of Lava Flow by itself.
+  glowing cracks. A new Lava Tint finds Lava and Heat of Lava Flow by itself. In a color image with
+  Show waves the lava stays visible on the water.
 
 ### Changed
 
@@ -42,7 +44,8 @@ All notable changes to Terrane are in this file. The format follows
 
 - **Lakes have their true shape.** Hydraulic Erosion put the sand of a river in thin walls through
   the lake. The walls made straight lines, dry holes and a rough shore. Now the sand covers the
-  bed of the lake. Lakes in your projects can change a little.
+  bed of the lake. Lakes in your projects can change a little. An unfinished file build with
+  Hydraulic Erosion from an earlier version must start again.
 - **Long lists have a scroll bar.** The list of palettes was taller than the window, so you could not
   select the last palettes. Now you can use the mouse wheel, the scroll bar or the arrow keys. The
   menu Presets has a scroll bar, too, when you have many presets.

@@ -3,7 +3,7 @@
 //! evaluated on the whole world at the chosen size and the final quality on a worker thread and
 //! written atomically: PNG and WebP as 8-bit sRGB, EXR as linear half floats. The world-wide
 //! simulations (water, flow) solve at the context resolution of the built-in build profile of
-//! that size ([`context_res_for`]), so the export needs the memory of that build, not more. The
+//! that size ([`context_res_for`]), so the export needs the memory of that build. Waves need about 20 bytes per pixel more. The
 //! command line does the same with `terrane eval <file> --node <Output> --res <size> --out
 //! <file>` (which solves at a context resolution of 4096).
 
@@ -22,7 +22,7 @@ use terrane_core::project::resources::write_atomic;
 
 use super::relief;
 use super::water_look::{
-    DRY, PAINT_BYTES_PER_PX, WaterMaps, WaterSources, keep_lava, paint,
+    DRY, LAVA_BYTES_PER_PX, LavaPixels, PAINT_BYTES_PER_PX, WaterMaps, WaterSources, paint,
 };
 use crate::generate::{HeightJob, evaluate_field, spawn_job};
 use crate::import::{OUTPUT_TYPE, writes};
@@ -255,15 +255,14 @@ pub fn export_color_image(
             forget(&engine, &snap, &source, settings.size_px, &opts)?;
             let image = reserve(&engine, f.bytes());
             let _work = reserve(&engine, pixels * PAINT_BYTES_PER_PX);
-            // a copy without waves, for the lava
-            let before = (!lava.is_empty()).then(|| (f.clone(), reserve(&engine, f.bytes())));
+            // the pixels with lava as they are without waves
+            let masks: Vec<&Field> = lava.iter().map(Arc::as_ref).collect();
+            let before = LavaPixels::of(&f, &masks);
+            let _before = reserve(&engine, before.len() as u64 * LAVA_BYTES_PER_PX);
             let colour = Arc::make_mut(&mut f);
-            let lava: Vec<&Field> = lava.iter().map(Arc::as_ref).collect();
             let mut work = || {
                 paint(colour, &maps, token);
-                if let Some((before, _copy)) = &before {
-                    keep_lava(colour, before, &lava);
-                }
+                before.put_back(colour);
             };
             match opts.threads {
                 Some(n) => engine.pool_for(n).map_err(|e| e.to_string())?.install(work),

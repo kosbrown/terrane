@@ -26,10 +26,8 @@ use terrane_core::world::WorldInfo;
 
 use super::natural::OCCLUSION_TYPE;
 use super::old_map::RELIEF_SHADE_TYPE;
-use super::water_look::nearest_first;
-use super::{
-    CONSTANT_TYPE, FINISHED_LOOK, MAP_SHEET_TYPE, NO_HEIGHT_OUTPUT, WATER_BODIES_TYPE, height_end,
-};
+use super::water_look::{height_of, nearest_first};
+use super::{CONSTANT_TYPE, FINISHED_LOOK, MAP_SHEET_TYPE, NO_HEIGHT_OUTPUT, WATER_BODIES_TYPE};
 use crate::import::PALETTE_MAP_TYPE;
 
 /// Type id of the Light Bake node.
@@ -78,7 +76,7 @@ pub fn height_for(
     if above.iter().any(lit) {
         return Err(FINISHED_LOOK);
     }
-    height_end(g).ok_or(NO_HEIGHT_OUTPUT)
+    height_of(g, reg, source).ok_or(NO_HEIGHT_OUTPUT)
 }
 
 /// How much the shade exaggerates the slopes of `height`: the slopes of the land (all ground

@@ -27,7 +27,7 @@ use terrane_core::world::WorldInfo;
 
 use super::{
     CONSTANT_TYPE, FINISHED_LOOK, MAP_SHEET_TYPE, MapStyleKind, StyleInputs, WATER_BODIES_TYPE,
-    WaterPorts, height_end, recipe, srgb,
+    WaterPorts, height_ends, natural::WATER_TINT_TYPE, recipe, srgb,
 };
 
 /// Why the switch is off in a document without water.
@@ -44,7 +44,8 @@ pub struct WaterSources {
     pub bodies: NodeId,
     /// The River Channel nodes above the colour (`water`).
     pub channels: Vec<NodeId>,
-    /// The lava masks of the Lava Tint nodes above the colour: lava stays over the water.
+    /// The lava masks of the Lava Tint nodes above the colour: lava stays over the water. A Water
+    /// Tint after a Lava Tint draws its water over the lava, so that lava is not in the list.
     pub lava: Vec<PortRef>,
 }
 
@@ -76,7 +77,7 @@ pub fn sources_for(
         .find(|n| of_type(n, WATER_BODIES_TYPE))
         .or_else(|| {
             // the node nearest to the end of the height chain: in the chain, or on a branch
-            let chain = nearest_first(g, reg, &edges, &height_end(g)?);
+            let chain = nearest_first(g, reg, &edges, &height_of(g, reg, colour)?);
             chain.into_iter().find_map(|n| {
                 if of_type(&n, WATER_BODIES_TYPE) {
                     return Some(n);
@@ -89,10 +90,15 @@ pub fn sources_for(
             })
         })
         .ok_or(NO_WATER)?;
+    let under_water: BTreeSet<NodeId> = above
+        .iter()
+        .filter(|n| of_type(n, WATER_TINT_TYPE))
+        .flat_map(|n| nearest_first(g, reg, &edges, &PortRef::new(*n, "color")))
+        .collect();
     let lava = edges
         .iter()
         .filter(|e| e.to.port == "lava" && above.contains(&e.to.node))
-        .filter(|e| of_type(&e.to.node, LAVA_TINT_TYPE))
+        .filter(|e| of_type(&e.to.node, LAVA_TINT_TYPE) && !under_water.contains(&e.to.node))
         .map(|e| e.from.clone())
         .collect();
     let mut channels: Vec<NodeId> = above
@@ -139,6 +145,24 @@ pub(super) fn nearest_first(
         }
     }
     out
+}
+
+/// The height that belongs to the colour `colour`: of the heights that the height Outputs write,
+/// the one that the colour reads, or that has the nearest node in common with it. A project can
+/// have more than one terrain. Without a common node it is the first one ([`height_end`]).
+pub(super) fn height_of(g: &GraphDoc, reg: &Registry, colour: &PortRef) -> Option<PortRef> {
+    let edges = g.edges_with_links();
+    let above = nearest_first(g, reg, &edges, colour);
+    // how far the common node is from the colour and from the height
+    let far = |height: &PortRef| {
+        let chain = nearest_first(g, reg, &edges, height);
+        above
+            .iter()
+            .enumerate()
+            .find_map(|(i, n)| Some((i, chain.iter().position(|c| c == n)?)))
+            .unwrap_or((usize::MAX, usize::MAX))
+    };
+    height_ends(g).min_by_key(far)
 }
 
 /// True when nodes of the style `kind` are in `above` and the style draws its own water. The
@@ -301,33 +325,63 @@ pub fn paint(colour: &mut Field, maps: &WaterMaps, cancel: &CancelToken) {
     });
 }
 
-/// Put the lava of `before` (the image without waves) back over the water of `colour`: lakes and
-/// rivers do not run over lava. `lava` has the masks of the lava; a field of another size
-/// changes nothing.
-pub fn keep_lava(colour: &mut Field, before: &Field, lava: &[&Field]) {
-    let size = (colour.w(), colour.h());
-    let fits = |f: &Field, channels: u8| (f.w(), f.h()) == size && f.channels == channels;
-    if !fits(colour, 4) || !fits(before, 4) || !lava.iter().all(|f| fits(f, 1)) {
-        return;
-    }
-    let w = size.0 as usize;
-    par::for_rows_mut(colour, |rows, band| {
-        let first = rows.start as usize * w;
-        for (k, px) in band.chunks_exact_mut(4).enumerate() {
+/// Bytes that [`LavaPixels`] needs for each pixel with lava.
+pub const LAVA_BYTES_PER_PX: u64 = size_of::<LavaPixel>() as u64;
+
+/// A pixel with lava: its place in the image, its colour without waves and its share of lava.
+#[derive(Clone, Copy)]
+struct LavaPixel {
+    at: u32,
+    rgb: [f32; 3],
+    lava: f32,
+}
+
+/// The lava of the image before [`paint`]: lakes and rivers do not run over lava. Only the
+/// pixels with lava are kept, because a copy of the whole image needs 1 GB at 8192 pixels.
+pub struct LavaPixels(Vec<LavaPixel>);
+
+impl LavaPixels {
+    /// The pixels of the RGBA image `colour` where one of the masks `lava` is above 0. A mask of
+    /// another size gives no lava.
+    pub fn of(colour: &Field, lava: &[&Field]) -> Self {
+        let size = (colour.w(), colour.h());
+        let fits = |f: &Field, channels: u8| (f.w(), f.h()) == size && f.channels == channels;
+        if lava.is_empty() || !fits(colour, 4) || !lava.iter().all(|f| fits(f, 1)) {
+            return Self(Vec::new());
+        }
+        let pixels = colour.data().chunks_exact(4).enumerate();
+        let kept = pixels.filter_map(|(i, px)| {
             // max of NaN and 0 is 0
-            let m = lava.iter().fold(0.0_f32, |m, f| m.max(f.data()[first + k]));
-            if m > 0.0 {
-                let old = &before.data()[(first + k) * 4..][..3];
-                if m >= 1.0 {
-                    px[..3].copy_from_slice(old);
-                    continue;
-                }
-                for (c, o) in px.iter_mut().zip(old) {
-                    *c += (o - *c) * m;
-                }
+            let m = lava.iter().fold(0.0_f32, |m, f| m.max(f.data()[i]));
+            (m > 0.0).then(|| LavaPixel {
+                at: i as u32,
+                rgb: [px[0], px[1], px[2]],
+                lava: m.min(1.0),
+            })
+        });
+        Self(kept.collect())
+    }
+
+    /// The number of pixels with lava.
+    #[allow(clippy::len_without_is_empty)]
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    /// Put the lava back over the water of `colour`, the painted image.
+    pub fn put_back(&self, colour: &mut Field) {
+        let data = colour.data_mut();
+        for p in &self.0 {
+            let px = &mut data[p.at as usize * 4..][..3];
+            if p.lava >= 1.0 {
+                px.copy_from_slice(&p.rgb);
+                continue;
+            }
+            for (c, o) in px.iter_mut().zip(p.rgb) {
+                *c += (o - *c) * p.lava;
             }
         }
-    });
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -1272,6 +1326,78 @@ mod tests {
         assert!(found.lava.is_empty());
     }
 
+    /// Order Palette Map, Lava Tint, Water Tint: the user's water lies over the lava.
+    #[test]
+    fn lava_under_a_later_water_tint_does_not_come_back_over_the_waves() {
+        let nodes = [
+            (WATER_BODIES_TYPE, None),
+            ("landform.lava_flow", None),
+            (LAVA_TINT_TYPE, None),
+            (WATER_TINT_TYPE, None),
+            (LAVA_TINT_TYPE, None),
+        ];
+        let wires = [
+            (1, 2, "lava"),
+            (2, 3, "color"),
+            (0, 3, "water_depth"),
+            (3, 4, "color"),
+            (1, 4, "lava"),
+        ];
+        let (g, ids) = graph(&nodes, &wires);
+        let reg = registry();
+        let lava = |i: usize| {
+            let colour = PortRef::new(ids[i], "color");
+            sources_for(&g, &reg, &colour, None).expect("water").lava
+        };
+        assert_eq!(lava(3), []);
+        // a second Lava Tint after the water shows its lava
+        assert_eq!(lava(4), [PortRef::new(ids[1], "out")]);
+    }
+
+    #[test]
+    fn the_height_of_a_colour_is_that_of_its_own_terrain() {
+        let nodes = [
+            ("basic.noise", None),
+            ("basic.noise", None),
+            ("erosion.thermal_erosion", None),
+            ("color.palette_map", None),
+            ("color.palette_map", None),
+            ("color.palette_map", None),
+        ];
+        // terrain A is node 0; terrain B is node 1 and its erosion 2
+        let (mut g, ids) = graph(
+            &nodes,
+            &[(1, 2, "height"), (0, 3, "value"), (2, 4, "value")],
+        );
+        for i in [0, 2] {
+            let out = g.add_node(crate::import::output_node("h", "height", [0.0, 0.0]));
+            g.connect(Edge {
+                from: PortRef::new(ids[i], "out"),
+                to: PortRef::new(out, "height"),
+                slot: 0,
+            })
+            .expect("wire");
+        }
+        let reg = registry();
+        let height = |g: &GraphDoc, i: usize| {
+            let from = height_of(g, &reg, &PortRef::new(ids[i], "out")).expect("height");
+            ids.iter().position(|n| *n == from.node)
+        };
+        assert_eq!(height(&g, 3), Some(0));
+        assert_eq!(height(&g, 4), Some(2));
+        // no height of its own: the first one
+        assert_eq!(height(&g, 5), Some(0));
+        // a colour of the ground before the erosion belongs to the same terrain
+        g.edges.retain(|e| e.to.node != ids[4]);
+        g.connect(Edge {
+            from: PortRef::new(ids[1], "out"),
+            to: PortRef::new(ids[4], "value"),
+            slot: 0,
+        })
+        .expect("wire");
+        assert_eq!(height(&g, 4), Some(2));
+    }
+
     #[test]
     fn a_colour_without_water_uses_the_water_of_the_height() {
         let nodes = [
@@ -1415,7 +1541,9 @@ mod tests {
             72..80 => f32::NAN,
             _ => 0.0,
         });
-        keep_lava(&mut f, &before, &[&lava]);
+        let kept = LavaPixels::of(&before, &[&lava]);
+        assert_eq!(kept.len(), 72 * n, "only the pixels with lava");
+        kept.put_back(&mut f);
         for y in 0..n {
             for x in 0..n {
                 let (now, dry, water) = (rgb(&f, x, y), rgb(&before, x, y), rgb(&wet, x, y));
@@ -1433,7 +1561,7 @@ mod tests {
         // a mask of another size changes nothing
         let mut same = wet.clone();
         let small = Field::filled(FieldKind::Mask, Region::on_grid(16.0, 0, 0, 8, 8), 1.0);
-        keep_lava(&mut same, &before, &[&small]);
+        LavaPixels::of(&before, &[&small]).put_back(&mut same);
         assert_eq!(same.data(), wet.data());
     }
 

@@ -210,6 +210,38 @@ fn the_relief_switch_is_on_and_says_why_it_is_not_available() {
 }
 
 #[test]
+fn enter_on_a_switch_exports_with_the_choice_on_the_screen() {
+    let d = tempfile::tempdir().expect("tmp");
+    let ctx = Context::default();
+    let mut c = island_core(d.path(), &ctx);
+    c.app_mut().queue(Action::ExportColorImage);
+    wait_for(&ctx, &mut c, |p| p["sheet"] == true);
+    for _ in 0..SETTLE_FRAMES {
+        step(&ctx, &mut c, window());
+    }
+    // a click gives the switch the focus of the keyboard only after Tab
+    let focused = |ctx: &Context| {
+        let id = ctx.memory(|m| m.focused());
+        id.and_then(|id| ctx.read_response(id)).map(|r| r.rect)
+    };
+    let switch = find(&ctx, RELIEF_LABEL, HitRole::Toggle).expect("the switch");
+    let on_switch = |ctx: &Context| focused(ctx).is_some_and(|r| switch.rect.contains(r.center()));
+    for _ in 0..20 {
+        if on_switch(&ctx) {
+            break;
+        }
+        key(&ctx, &mut c, Key::Tab);
+    }
+    assert!(on_switch(&ctx), "Tab reaches the switch");
+    key(&ctx, &mut c, Key::Space);
+    assert_eq!(export_probe(&mut c)["relief"], false, "Space changes it");
+    key(&ctx, &mut c, Key::Enter);
+    let p = wait_for(&ctx, &mut c, |p| p["browsing"] == true);
+    assert_eq!(p["sheet"], false);
+    assert_eq!(p["relief"], false, "Enter does not");
+}
+
+#[test]
 fn show_waves_keeps_its_choice_and_is_disabled_for_a_finished_look() {
     let d = tempfile::tempdir().expect("tmp");
     let ctx = Context::default();

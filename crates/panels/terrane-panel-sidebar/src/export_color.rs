@@ -384,10 +384,13 @@ fn sheet_body(ui: &mut Ui, settings: &mut ExportSettings, blocked: Blocked, worl
     let caption = |ui: &mut Ui, text: &str| {
         ui.add(egui::Label::new(TextRole::Caption.rich(text).color(t.text_secondary)).wrap());
     };
+    // Enter presses the Export button of the sheet: it must not change a switch that has the
+    // focus in the same moment. Space changes it.
+    let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
     ui.add_enabled_ui(blocked.relief.is_none(), |ui| {
         // the choice of the user stays while the switch is not available
         let mut on = settings.relief && blocked.relief.is_none();
-        if controls::checkbox(ui, &mut on, RELIEF_LABEL).changed() {
+        if controls::checkbox(ui, &mut on, RELIEF_LABEL).changed() && !enter {
             settings.relief = on;
         }
     });
@@ -395,7 +398,7 @@ fn sheet_body(ui: &mut Ui, settings: &mut ExportSettings, blocked: Blocked, worl
     ui.add_enabled_ui(blocked.waves.is_none(), |ui| {
         // the choice of the user stays while the switch is not available
         let mut on = settings.waves && blocked.waves.is_none();
-        if controls::checkbox(ui, &mut on, WAVES_LABEL).changed() {
+        if controls::checkbox(ui, &mut on, WAVES_LABEL).changed() && !enter {
             settings.waves = on;
         }
     });

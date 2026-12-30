@@ -398,9 +398,14 @@ pub fn style_for(project: &Project, node: NodeId) -> Option<MapStyleRecord> {
 
 /// The port whose height the height Output writes (the end of the height chain).
 pub fn height_end(g: &GraphDoc) -> Option<PortRef> {
+    height_ends(g).next()
+}
+
+/// The heights that the height Outputs write, in the order of their wires.
+fn height_ends(g: &GraphDoc) -> impl Iterator<Item = PortRef> + '_ {
     g.edges
         .iter()
-        .find(|e| e.to.port == "height" && is_output_writing(g, e.to.node, "height"))
+        .filter(|e| e.to.port == "height" && is_output_writing(g, e.to.node, "height"))
         .map(|e| e.from.clone())
 }
 

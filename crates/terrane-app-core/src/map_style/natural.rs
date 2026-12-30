@@ -546,6 +546,8 @@ pub fn sea_depth_m(world: &WorldInfo) -> f64 {
 fn land_colours(beach: f64) -> NodeDoc {
     let mut n = palette_map_node();
     let p: &mut Params = &mut n.params;
+    // `beach` and the lines are shares of this range
+    p.set("range", ParamValue::Enum("world".into()));
     p.set(
         "palette",
         ParamValue::PaletteRef(Some(LAND_PALETTE.to_string())),
@@ -684,6 +686,24 @@ mod tests {
         assert_eq!(beach_share(&w), 0.0);
         w.height_range = (5.0, 5.0);
         assert_eq!(beach_share(&w), 0.0);
+    }
+
+    /// The sand is a share of the range of the palette: with another range it covers land.
+    #[test]
+    fn the_sand_and_its_range_belong_together() {
+        let mut i = inputs(16384.0);
+        i.world.height_range = (-1000.0, 2000.0);
+        i.world.sea_level = 0.0;
+        let chain = natural(&i);
+        let n = (chain.nodes.iter())
+            .find(|n| n.params.get("beach").is_some())
+            .expect("the land colours");
+        assert_eq!(
+            n.params.get("range"),
+            Some(&ParamValue::Enum("world".into()))
+        );
+        let sand_ends = -1000.0 + 3000.0 * float(n, "beach");
+        assert!((-100.0..0.0).contains(&sand_ends), "{sand_ends} m");
     }
 
     #[test]

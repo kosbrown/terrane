@@ -757,6 +757,7 @@ approval. The rows of the three nodes are in "Nodes by pack".
 | Height, Volcano, Crater | Outputs of Volcano (its input is Base) | proposed |
 | Flows, Length, Width, Thickness, Runny, Crater lake, Roughness, Seed, Simulation resolution | Settings of Lava Flow | proposed |
 | Vents; Lava, Heat, Lava thickness | Input and outputs of Lava Flow (Height is reused) | proposed |
+| Geometry, Crater, Surface; Flow, Surface, Simulation; Colors, Crust | Groups of the settings of Volcano; Lava Flow; Lava Tint | proposed |
 | Glow, Hot Color, Cool Color, Cracks, Crust Scale | Settings of Lava Tint | proposed |
 | Lava, Heat | Inputs of Lava Tint (Color is reused) | proposed |
 | "Lava Flow: the Vents mask is empty, so there is no lava."; "Lava Flow: Width is too small for this Length and Simulation resolution. The flows are N m wide." | Notices of Lava Flow | proposed |
