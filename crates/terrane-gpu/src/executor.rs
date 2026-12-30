@@ -12,7 +12,7 @@
 //! (`recover.rs`), and device-level faults can be injected (`fault.rs`).
 
 use crate::adapter::AdapterChoice;
-use crate::device::{GpuDevice, LayoutKey, OpenError};
+use crate::device::{GpuDevice, LayoutKey, OpenError, panic_text};
 use crate::error::{scoped, worse};
 use crate::fault::{FaultInjector, FaultKind, FaultSite};
 use crate::pool::{GpuPool, Lease};
@@ -528,7 +528,7 @@ impl WgpuExecutor {
                 mapped_at_creation: false,
             }))
         })?;
-        self.watchdog.arm();
+        let armed = self.watchdog.arm_for_job();
         let mut gx = LaneCtx {
             exec: self,
             dev: dev.clone(),
@@ -546,18 +546,14 @@ impl WgpuExecutor {
             gx.exec.watchdog.check()
         }))
         .unwrap_or_else(|p| {
-            let msg = p
-                .downcast_ref::<&str>()
-                .map(|s| (*s).to_string())
-                .or_else(|| p.downcast_ref::<String>().cloned())
-                .unwrap_or_else(|| "unknown panic".into());
             Err(GpuError::Validation(format!(
-                "panic on the GPU lane: {msg}"
+                "panic on the GPU lane: {}",
+                panic_text(p.as_ref())
             )))
         });
         // Finish the queue so no work of this job outlives it.
         let fin = dev.wait(None);
-        self.watchdog.disarm();
+        drop(armed);
         drop(gx);
         match (r, fin) {
             (Ok(()), Ok(())) => Ok(()),
@@ -648,7 +644,11 @@ fn apply_fault(exec: &WgpuExecutor, dev: &GpuDevice, kind: FaultKind) -> Result<
             exec.cancel_current();
             Ok(())
         }
-        FaultKind::Corrupt | FaultKind::PanicInPoll => Ok(()),
+        FaultKind::PanicInPoll => {
+            dev.panic_in_poll();
+            Ok(())
+        }
+        FaultKind::Corrupt => Ok(()),
     }
 }
 

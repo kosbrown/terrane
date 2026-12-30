@@ -32,6 +32,7 @@ use terrane_core::gpu::types::{GpuCaps, GpuError, GpuExecutor, GpuJob, GpuStatus
 use terrane_core::registry::Registry;
 use terrane_gpu::adapter::{AdapterChoice, AdapterSelector};
 use terrane_gpu::calibrate;
+use terrane_gpu::device::poll;
 use terrane_gpu::executor::{ExecutorOptions, WgpuExecutor};
 use terrane_gpu::selftest::{self, SelfTestReport};
 use terrane_gpu::store::GpuStore;
@@ -759,12 +760,7 @@ impl Scene {
     ) -> Result<Duration, String> {
         let t0 = Instant::now();
         let idx = self.render(device, queue).ok_or("no target")?;
-        device
-            .poll(wgpu::PollType::Wait {
-                submission_index: Some(idx),
-                timeout: Some(WAIT),
-            })
-            .map_err(|e| format!("wait: {e}"))?;
+        wait_for(device, idx)?;
         Ok(t0.elapsed())
     }
 
@@ -808,12 +804,7 @@ impl Scene {
         buf.map_async(wgpu::MapMode::Read, .., move |r| {
             let _ = tx.send(r);
         });
-        device
-            .poll(wgpu::PollType::Wait {
-                submission_index: Some(idx),
-                timeout: Some(WAIT),
-            })
-            .map_err(|e| format!("wait: {e}"))?;
+        wait_for(device, idx)?;
         match rx.recv_timeout(WAIT) {
             Ok(Ok(())) => {}
             Ok(Err(e)) => return Err(format!("map: {e}")),
@@ -830,6 +821,17 @@ impl Scene {
         buf.unmap();
         Ok(out)
     }
+}
+
+/// Wait for a submission of the window's device; a loss is an error here, not a panic.
+fn wait_for(device: &wgpu::Device, index: wgpu::SubmissionIndex) -> Result<(), String> {
+    let wait = wgpu::PollType::Wait {
+        submission_index: Some(index),
+        timeout: Some(WAIT),
+    };
+    poll(device, wait)
+        .map(|_| ())
+        .map_err(|e| format!("wait: {e}"))
 }
 
 /// The viewport image of a host: the scene on the host's egui-wgpu device, registered as a
