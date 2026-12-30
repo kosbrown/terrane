@@ -915,7 +915,7 @@ impl ViewportPanel {
         f: &FrameInfo,
     ) {
         if self.view.globe_shown() {
-            self.navigate_globe(ui, response, cx, slot, f);
+            self.navigate_globe(ui, response, slot, f);
             return;
         }
         let mut cam = self.ctrl.camera;
@@ -949,7 +949,6 @@ impl ViewportPanel {
         &mut self,
         ui: &mut Ui,
         response: &egui::Response,
-        cx: &mut AppCtx<'_>,
         slot: Option<&BackendSlot>,
         f: &FrameInfo,
     ) {
