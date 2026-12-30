@@ -381,7 +381,7 @@ ISLAND_WITH_CLIMATE = {
                  "The sea at the world's sea level, plus lakes inland."),
             node("colour", "color.palette_map",
                  "Natural colours with beaches near the sea level.",
-                 mode="natural", range="land"),
+                 mode="natural", range="world"),
             node("tint", "color.water_tint",
                  "Colours the sea and the lakes by their depth."),
         ]),

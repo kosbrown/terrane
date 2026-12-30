@@ -54,7 +54,7 @@ sea: water.water_bodies
 
 colour: color.palette_map
   mode = natural
-  range = land
+  range = world
   at 912 356
   note "Natural colours with beaches near the sea level."
 

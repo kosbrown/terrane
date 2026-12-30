@@ -361,7 +361,7 @@
           },
           "range": {
             "t": "Enum",
-            "v": "land"
+            "v": "world"
           }
         },
         "pos": [
