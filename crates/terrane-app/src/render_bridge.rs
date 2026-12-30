@@ -1033,6 +1033,15 @@ struct Fill {
     busy: bool,
 }
 
+/// The message of a job that panicked.
+const PANICKED: &str = "a viewport job panicked";
+
+/// The result of `job`; a panic is an error. The jobs that the view waits for use it: without a
+/// result of their own kind the view would wait for ever.
+fn no_panic<T>(job: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    std::panic::catch_unwind(AssertUnwindSafe(job)).unwrap_or_else(|_| Err(PANICKED.into()))
+}
+
 /// What the engine bridge says about its preview requests.
 #[derive(Clone, Copy, Debug)]
 struct PreviewNow {
@@ -1241,7 +1250,7 @@ impl RenderBridge {
         let wake = self.wake.clone();
         let run = move || {
             let d = std::panic::catch_unwind(AssertUnwindSafe(job))
-                .unwrap_or_else(|_| Done::Panicked("a viewport job panicked".into()));
+                .unwrap_or_else(|_| Done::Panicked(PANICKED.into()));
             let _ = tx.send(d);
             // The next job of a picture starts in a frame, so do not wait for one.
             if let Some(wake) = wake {
@@ -1962,9 +1971,10 @@ impl RenderBridge {
         let drape = self.drape.clone().filter(|_| self.preparing_base);
         self.spawn(move || Done::Prepared {
             epoch,
-            result: prepare_scene_draped(&shown, &port, drape.as_deref(), &caps, k).map(|scene| {
+            result: no_panic(|| {
+                let scene = prepare_scene_draped(&shown, &port, drape.as_deref(), &caps, k)?;
                 let pages = scene.height_pages();
-                (Arc::new(scene), pages)
+                Ok((Arc::new(scene), pages))
             }),
         });
     }
@@ -2208,12 +2218,10 @@ impl RenderBridge {
             epoch,
             scene: serial,
             key,
-            result: light_maps(
-                &h,
-                SunDir::new(key.sun.0, key.sun.1),
-                key.softness,
-                key.want,
-            ),
+            result: no_panic(|| {
+                let sun = SunDir::new(key.sun.0, key.sun.1);
+                light_maps(&h, sun, key.softness, key.want)
+            }),
         });
     }
 
@@ -2244,8 +2252,8 @@ impl RenderBridge {
         });
     }
 
-    /// Uploads queued pages, after the first one at most [`UPLOAD_TEXELS_PER_FRAME`] texels, so a large rung arrives over a few frames
-    /// instead of stalling one.
+    /// Uploads queued pages, after the first one at most [`UPLOAD_TEXELS_PER_FRAME`] texels, so a
+    /// large rung arrives over a few frames instead of stalling one.
     fn upload_some(&mut self) {
         let mut texels_sent = 0usize;
         loop {
@@ -4062,6 +4070,31 @@ mod tests {
         let s = b.status();
         assert_eq!((s.res, s.busy()), (Some(512), false));
         assert_eq!(s.color_pages, s.pages_total);
+    }
+
+    #[test]
+    fn gpu_the_view_does_not_wait_for_a_job_that_panicked() {
+        let Some(mut b) = bridge_with(Some(small_caps())) else {
+            return;
+        };
+        let _ = shown(&mut b, terrain(256));
+        // the light maps
+        let key = b.light_key.take().expect("light maps");
+        (b.light_job, b.light) = (Some(key), LightMapState::Computing);
+        assert!(b.status().busy());
+        b.apply_light(b.epoch, b.scene_serial, key, no_panic(|| panic!("light")));
+        assert!(!b.pump() && !b.status().busy(), "{:?}", b.status());
+        assert!(b.error.as_ref().is_some_and(|e| e.contains(PANICKED)));
+        // the terrain
+        b.preparing = b.shown_key.take();
+        assert!(b.pump(), "it waits for the terrain");
+        b.apply_prepared(b.epoch, no_panic(|| panic!("terrain")));
+        assert!(!b.pump() && !b.status().busy(), "{:?}", b.status());
+        assert_eq!(b.message.as_deref(), Some(PANICKED));
+        // the next picture comes
+        b.show_rung(2, 256, &Data::Field(Arc::new(terrain(256))));
+        settle(&mut b);
+        assert!(b.scene_bounds().is_some() && b.message.is_none());
     }
 
     #[test]

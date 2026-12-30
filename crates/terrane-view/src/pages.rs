@@ -745,7 +745,7 @@ mod tests {
                 let region = Region::on_grid(1.0, 0, 0, w, h);
                 let l = TerrainLayout::fitted(region, DEFAULT_PAGE_PX, 16384).expect("layout");
                 assert!(l.page_count() <= MOST_PAGES, "{w} x {h}: {l:?}");
-                assert!(l.page_px.is_power_of_two() && l.page_px % BLOCK_PX == 0);
+                assert!(l.page_px.is_power_of_two() && l.page_px.is_multiple_of(BLOCK_PX));
                 // small pages of the caller stay
                 let small = TerrainLayout::fitted(region, 64, 16384).expect("layout");
                 assert_eq!(small.page_px, 64);
