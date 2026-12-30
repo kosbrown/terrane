@@ -292,6 +292,7 @@ pub fn run(args: &Args, host: HostInfo) -> i32 {
             code = c;
         }
     }
+    h.state_mut().core.end_work(true);
     code
 }
 

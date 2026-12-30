@@ -757,8 +757,10 @@ impl AppState {
         p
     }
 
-    /// Replace the document: clears undo, selection, pin and view; schedules a preview.
+    /// Replace the document: clears undo, selection, pin and view; schedules a preview. The autosave
+    /// of the document before goes away, because the user has agreed to discard it.
     pub fn replace_document(&mut self, doc: Document) {
+        self.autosave.discard();
         self.doc = doc;
         self.note_private();
         self.documents_replaced += 1;
@@ -877,6 +879,11 @@ impl AppState {
                 self.toast(Status::Warning, m);
             }
         }
+    }
+
+    /// The time until the autosave needs a frame.
+    pub(crate) fn next_autosave_look(&self) -> Option<Duration> {
+        self.autosave.next_look(self.clock, &self.doc)
     }
 
     /// After the panels: run the queued actions, then send a pending preview request.

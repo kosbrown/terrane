@@ -114,6 +114,9 @@ pub struct Args {
     /// JSON and quit.
     #[arg(long, hide = true)]
     pub measure_frame_time: bool,
+    /// Offer unsaved work also in a run that a program drives (test).
+    #[arg(long, hide = true)]
+    pub offer_work: bool,
     #[command(flatten)]
     pub after: AfterReset,
 }

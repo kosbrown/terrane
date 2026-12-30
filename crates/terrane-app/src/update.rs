@@ -539,7 +539,7 @@ fn update_failed(cx: &mut AppCtx<'_>, e: &Failure) {
 /// Whether the start of the app is over: no splash, no About window or Welcome sheet, no
 /// tutorial or its offer (their cards sit where the toasts are). Read from the probes these
 /// windows publish.
-fn is_quiet(probes: &ScriptProbes) -> bool {
+pub fn is_quiet(probes: &ScriptProbes) -> bool {
     let welcome = probes.get("welcome").unwrap_or(&Value::Null);
     let on = |v: &Value, key: &str| v.get(key).and_then(Value::as_bool).unwrap_or(false);
     let tutorial = probes.get("tutorial").unwrap_or(&Value::Null);

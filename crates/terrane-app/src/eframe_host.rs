@@ -212,6 +212,8 @@ impl eframe::App for WindowApp {
     }
 
     fn on_exit(&mut self) {
+        let automated = crate::startup::is_automation(&self.args);
+        self.core.end_work(automated);
         if let (Some(d), Ok(mut ended)) = (&self.driver, self.ended.lock()) {
             *ended = Some(d.lost().clone());
         }

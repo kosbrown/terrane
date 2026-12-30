@@ -8,6 +8,8 @@
 //! The hosts never drop their egui painter on this way: wgpu waits for the dead card there and
 //! can panic a second time.
 //!
+//! [`RecoverPanel`] also offers the unsaved work of a run that ended without its normal end.
+//!
 //! Resets that follow each other within [`IN_A_ROW_S`] count: after the second the new run
 //! calculates on the CPU, after the third Terrane does not start again.
 
@@ -17,16 +19,20 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use egui::{Context, Ui};
+use terrane_app_core::action::Action;
+use terrane_app_core::automation::probes::ScriptProbes;
 use terrane_app_core::core::AppCore;
 use terrane_app_core::ctx::{DEVICE_LOST_MESSAGE, policy_name};
-use terrane_app_core::panel::{AppCtx, Panel, PanelId, Slot};
+use terrane_app_core::panel::{AppCtx, Panel, PanelId, Slot, ToastEvents};
 use terrane_app_core::state::autosave;
+use terrane_app_core::state::autosave::record::{left_over, stop_offering};
 use terrane_core::eval::threads::ThreadSetting;
 use terrane_ui_kit::theme::ThemeMode;
 use terrane_ui_kit::tokens::Status;
+use terrane_ui_kit::widgets::toast::ToastEvent;
 
 use crate::cli::{AfterReset, Args, LossPlace, SimulatedLoss};
-use crate::update::install::Restart;
+use crate::update::{install::Restart, is_quiet};
 
 /// A reset this many seconds after the one before it counts as the next in a row.
 const IN_A_ROW_S: u64 = 600;
@@ -37,6 +43,11 @@ const STOP_AT: u32 = 3;
 /// Longest time for the end of the core; a thread that waits for the dead card can hold it.
 const END_WAIT: Duration = Duration::from_secs(5);
 
+/// The pass in which the start looks for unsaved work (the windows of the start are known then).
+const FIRST_PASS: u32 = 3;
+
+const UNSAVED_WORK: &str = "Terrane found unsaved work from the last time.";
+const RECOVER: &str = "Recover";
 const RESET_ONCE: &str = "The graphics card was reset. Terrane started again with your work.";
 const RESET_AGAIN: &str = "The graphics card was reset again. Terrane now calculates on the CPU.";
 
@@ -139,6 +150,7 @@ fn this_program() -> Restart {
 
 fn save_and_decide(core: &mut AppCore, args: &Args, message: &str) -> Next {
     if core.app().ui.quit {
+        core.end_work(false);
         return Next::Quit;
     }
     let now = unix_now();
@@ -150,6 +162,7 @@ fn save_and_decide(core: &mut AppCore, args: &Args, message: &str) -> Next {
     // The document that is still being read is the one the user wants. Changes in the open one come
     // first: the question about them can still wait in the queue.
     if let Some(file) = core.app().opening().filter(|_| !core.app().doc.is_dirty()) {
+        core.app_mut().autosave.discard();
         return decide(args, after, Some(file));
     }
     let saved = core.save_after_loss(message);
@@ -222,6 +235,7 @@ fn arguments(args: &Args, after: AfterReset, file: Option<PathBuf>) -> Vec<OsStr
         simulate_device_loss,
         simulate_crash: _,
         measure_frame_time,
+        offer_work: _,
         after: _,
     } = args;
     let mut a = Line::default();
@@ -308,9 +322,15 @@ fn loss_text(l: SimulatedLoss) -> String {
 /// In the core's extensions: this run starts after a graphics reset.
 struct Restarted(&'static str);
 
+/// In the core's extensions: this start looks for unsaved work.
+struct OfferWork;
+
 /// Open the work that [`leave`] saved, in a core whose state is in place.
 pub fn resume(core: &mut AppCore, args: &Args) {
     if args.after.resets == 0 {
+        if args.offer_work || !crate::startup::is_automation(args) {
+            core.extensions().insert(OfferWork);
+        }
         return;
     }
     let text = if on_cpu(args) {
@@ -325,9 +345,8 @@ pub fn resume(core: &mut AppCore, args: &Args) {
 }
 
 fn open_work(core: &mut AppCore, work: &Path, project: Option<PathBuf>, unsaved: bool) {
-    match autosave::reopen(work, project, unsaved) {
-        Ok((doc, warnings)) => {
-            core.app_mut().replace_document(doc);
+    match autosave::recover_after_restart(core.app_mut(), work, project, unsaved) {
+        Ok(warnings) => {
             for w in warnings {
                 core.toasts().push(Status::Warning, w);
             }
@@ -341,9 +360,57 @@ fn open_work(core: &mut AppCore, work: &Path, project: Option<PathBuf>, unsaved:
     }
 }
 
-/// Shows the toast after a graphics reset. It has no face of its own.
+/// Shows the toast after a graphics reset, and offers unsaved work at the start. It has no face
+/// of its own.
 #[derive(Default)]
-pub struct RecoverPanel;
+pub struct RecoverPanel {
+    passes: u32,
+    /// The toast with the offer, and the autosave.
+    offer: Option<(u64, PathBuf)>,
+}
+
+impl RecoverPanel {
+    /// The offer waits until the windows of the start have closed.
+    fn offer_at_start(&mut self, ctx: &Context, cx: &mut AppCtx<'_>) {
+        if cx.ext.get::<OfferWork>().is_none() {
+            return;
+        }
+        self.passes = self.passes.saturating_add(1);
+        if self.passes < FIRST_PASS {
+            ctx.request_repaint();
+            return;
+        }
+        if !cx.ext.get::<ScriptProbes>().is_some_and(is_quiet) {
+            return;
+        }
+        cx.ext.remove::<OfferWork>();
+        if let Some(r) = cx.app.autosave.dir().and_then(|d| left_over(&d)) {
+            let actions = vec![RECOVER.into()];
+            let id = cx
+                .toasts
+                .push_actions(Status::Info, UNSAVED_WORK, actions, None);
+            self.offer = Some((id, r.autosave));
+        }
+    }
+
+    fn take_answer(&mut self, cx: &mut AppCtx<'_>) {
+        let Some((id, _)) = &self.offer else { return };
+        let mut events = cx.ext.get::<ToastEvents>().into_iter().flat_map(|e| &e.0);
+        let recover = events.find_map(|e| match e {
+            ToastEvent::Action(i, _) => (i == id).then_some(true),
+            ToastEvent::Closed(i) | ToastEvent::Expired(i) => (i == id).then_some(false),
+        });
+        let Some(recover) = recover else { return };
+        let Some((_, work)) = self.offer.take() else {
+            return;
+        };
+        if recover {
+            cx.app.queue(Action::Recover(work));
+        } else if let Some(dir) = cx.app.autosave.dir() {
+            stop_offering(&dir, &work);
+        }
+    }
+}
 
 impl Panel for RecoverPanel {
     fn id(&self) -> PanelId {
@@ -357,12 +424,14 @@ impl Panel for RecoverPanel {
     }
     fn ui(&mut self, _ui: &mut Ui, _cx: &mut AppCtx<'_>) {}
 
-    fn tick(&mut self, _ctx: &Context, cx: &mut AppCtx<'_>) {
+    fn tick(&mut self, ctx: &Context, cx: &mut AppCtx<'_>) {
         if let Some(Restarted(text)) = cx.ext.remove::<Restarted>() {
             // it stays until the user has seen it: a reset can come while nobody is there
             cx.toasts
                 .push_actions(Status::Warning, text, Vec::new(), None);
         }
+        self.take_answer(cx);
+        self.offer_at_start(ctx, cx);
     }
 }
 
@@ -445,6 +514,12 @@ mod tests {
             let new = args(&new.iter().filter_map(|a| a.to_str()).collect::<Vec<_>>());
             assert_eq!(new.after.work.is_some(), dirty);
             assert_eq!(new.file.is_none(), dirty);
+            drop(core);
+            // with changes: the work is only read, not taken, by this look
+            assert_eq!(autosave::record::left_over(dir.path()).is_some(), dirty);
+            if dirty {
+                stop_offering(dir.path(), &new.after.work.expect("work"));
+            }
         }
     }
 
