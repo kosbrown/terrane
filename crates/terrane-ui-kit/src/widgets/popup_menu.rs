@@ -3,11 +3,13 @@
 //! by pop-up menus, context menus and the toolbar overflow.
 //!
 //! Keyboard: Tab focuses the button, Enter or Space opens the list with focus on the current
-//! option, Up and Down move, Enter picks, Escape closes.
+//! option, Up and Down move, Enter picks, Escape closes. A list that is taller than the room
+//! above or below the button gets a scroll bar; it opens at the current option and follows the
+//! keyboard.
 
 use egui::{
-    Align2, Color32, CornerRadius, Id, Key, Popup, PopupCloseBehavior, Rect, Response, Role, Sense,
-    Stroke, StrokeKind, Ui, Vec2, Widget, WidgetInfo,
+    Align, Align2, Color32, CornerRadius, Id, Key, Popup, PopupCloseBehavior, Rect, Response, Role,
+    ScrollArea, Sense, Stroke, StrokeKind, Ui, Vec2, Widget, WidgetInfo,
 };
 
 use crate::fonts::TextRole;
@@ -150,6 +152,21 @@ impl Widget for MenuItem {
     }
 }
 
+/// Room between a long list and the edge of the window, with the frame of the list.
+const LIST_MARGIN: f32 = 20.0;
+/// Width of the scroll bar of a long list.
+const SCROLL_BAR_WIDTH: f32 = 8.0;
+/// A list keeps at least this height, also beside a button in the middle of a very low window.
+const MIN_LIST_HEIGHT: f32 = 4.0 * metrics::CONTROL_HEIGHT_DENSE;
+
+/// The most height of the list of a button at `button` in the window `screen`: the larger room,
+/// above or below the button.
+fn list_height(button: Rect, screen: Rect) -> f32 {
+    let below = screen.bottom() - button.bottom();
+    let above = button.top() - screen.top();
+    (below.max(above) - LIST_MARGIN).max(MIN_LIST_HEIGHT)
+}
+
 /// A drop-down that picks one of `options` into `selected`.
 pub struct PopupMenu<'a> {
     label: String,
@@ -262,15 +279,28 @@ impl Widget for PopupMenu<'_> {
             let focus_first = ui
                 .data_mut(|d| d.remove_temp::<bool>(focus_key))
                 .unwrap_or(false);
-            for (i, opt) in self.options.iter().enumerate() {
-                let r = ui.add(MenuItem::new(*opt).checked(i == *self.selected));
-                if focus_first && i == *self.selected {
-                    r.request_focus();
-                }
-                if r.clicked() {
-                    picked = Some(i);
-                }
-            }
+            // the bar has its own room beside the rows: it is always in view when it is needed
+            ui.spacing_mut().scroll = egui::style::ScrollStyle {
+                foreground_color: true, // the fill of a button is too dark for the handle
+                bar_width: SCROLL_BAR_WIDTH,
+                ..egui::style::ScrollStyle::solid()
+            };
+            ScrollArea::vertical()
+                .max_height(list_height(rect, ui.ctx().content_rect()))
+                .show(ui, |ui| {
+                    for (i, opt) in self.options.iter().enumerate() {
+                        let r = ui.add(MenuItem::new(*opt).checked(i == *self.selected));
+                        if focus_first && i == *self.selected {
+                            r.request_focus();
+                            r.scroll_to_me(Some(Align::Center));
+                        } else if r.gained_focus() {
+                            r.scroll_to_me(None);
+                        }
+                        if r.clicked() {
+                            picked = Some(i);
+                        }
+                    }
+                });
         });
         if shown.is_some() && (picked.is_some() || escape) {
             Popup::close_id(ui.ctx(), popup_id);
