@@ -203,14 +203,14 @@ impl Reserve for Budget {
     }
 }
 
-/// Half of the machine's RAM (plan 2.4: default 50 %), from `/proc/meminfo`;
-/// [`FALLBACK_LIMIT`] when it cannot be read.
+/// Half of the machine's RAM (plan 2.4: default 50 %), or of the memory that the control group of
+/// this process may use ([`crate::eval::memory`]); [`FALLBACK_LIMIT`] when it cannot be read.
 pub fn default_limit() -> u64 {
-    std::fs::read_to_string("/proc/meminfo")
-        .ok()
-        .and_then(|s| parse_mem_total(&s))
-        .map(|total| total / 2)
-        .unwrap_or(FALLBACK_LIMIT)
+    let total = || parse_mem_total(&std::fs::read_to_string("/proc/meminfo").ok()?);
+    crate::eval::memory::Memory::read()
+        .map(|m| m.total)
+        .or_else(total)
+        .map_or(FALLBACK_LIMIT, |total| total / 2)
 }
 
 /// `MemTotal` of a `/proc/meminfo` text in bytes.
