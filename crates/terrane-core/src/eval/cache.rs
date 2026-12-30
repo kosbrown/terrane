@@ -94,7 +94,17 @@ pub type Outputs = BTreeMap<String, Data>;
 #[derive(Clone, Debug)]
 pub enum CacheValue {
     Outputs(Arc<Outputs>),
-    State(GlobalState),
+    State(GlobalState, Arc<Messages>),
+}
+
+/// What a `prepare` told the user. A request that takes the state from the cache tells it again,
+/// because it is still true.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Messages {
+    pub warnings: Vec<String>,
+    /// (largest pixels without the warning, text): see `EvalCtx::warn_unless_finer`.
+    pub coarse_warnings: Vec<(f64, String)>,
+    pub stats: Vec<(&'static str, f64)>,
 }
 
 impl CacheValue {
@@ -102,20 +112,20 @@ impl CacheValue {
     pub fn bytes(&self) -> u64 {
         match self {
             CacheValue::Outputs(o) => o.values().map(Data::bytes).sum(),
-            CacheValue::State(s) => s.bytes(),
+            CacheValue::State(s, _) => s.bytes(),
         }
     }
 
     pub fn as_outputs(&self) -> Option<&Arc<Outputs>> {
         match self {
             CacheValue::Outputs(o) => Some(o),
-            CacheValue::State(_) => None,
+            CacheValue::State(..) => None,
         }
     }
 
     pub fn as_state(&self) -> Option<&GlobalState> {
         match self {
-            CacheValue::State(s) => Some(s),
+            CacheValue::State(s, _) => Some(s),
             CacheValue::Outputs(_) => None,
         }
     }
@@ -538,7 +548,7 @@ mod tests {
                 10
             }
         }
-        let v = CacheValue::State(GlobalState::new(S));
+        let v = CacheValue::State(GlobalState::new(S), Arc::default());
         assert_eq!(v.bytes(), 10);
         assert!(v.as_state().is_some() && v.as_outputs().is_none());
         let o = outputs(2);

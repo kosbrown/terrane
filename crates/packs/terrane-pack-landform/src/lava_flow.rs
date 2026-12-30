@@ -1622,6 +1622,9 @@ impl Node for LavaFlow {
             ..ConformanceCfg::for_locality(SPEC.locality)
         }
     }
+    fn eval_only_params(&self) -> &'static [&'static str] {
+        &["roughness"]
+    }
     fn prepare(&self, ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError> {
         prepare_impl(ctx)
     }

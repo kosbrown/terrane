@@ -413,13 +413,13 @@ impl UnitRecord {
     }
 
     /// A unit taken from the cache.
-    fn hit(timing: StepTiming, span: ExecSpan) -> Self {
+    fn hit(timing: StepTiming, span: ExecSpan, local: EvalReport) -> Self {
         Self {
             status: NodeStatus::Cached,
             error: None,
             timing: Some(timing),
             span: Some(span),
-            local: EvalReport::default(),
+            local,
             computed: false,
             hit: true,
         }
@@ -537,7 +537,11 @@ impl Shared {
                     cached: true,
                     time: t.elapsed(),
                 };
-                self.record(u, UnitRecord::hit(timing, span), lane);
+                let mut local = EvalReport::default();
+                if let CacheValue::State(_, messages) = &value {
+                    local.repeat(st.node, messages);
+                }
+                self.record(u, UnitRecord::hit(timing, span, local), lane);
                 Ok(StepOut::Value(Held {
                     value,
                     pin: Some((self.engine.cache().clone(), key)),

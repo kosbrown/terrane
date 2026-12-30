@@ -7,13 +7,14 @@ use crate::ctx::Quality;
 use crate::data::{Resource, ResourceId};
 use crate::error::NodeError;
 use crate::eval::backend::{GpuNotice, JobSize};
+use crate::eval::cache::Messages;
 use crate::eval::progress::ProgressHook;
 use crate::eval::sched::CancelFlag;
 use crate::gpu::types::{GpuError, GpuSetup};
 use crate::graph::NodeId;
 use crate::region::Region;
 use crate::world::WorldInfo;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -289,6 +290,8 @@ pub struct EvalReport {
     /// The entries of `warnings` that go away when the node also has pixels of this size (metres)
     /// or less ([`EvalReport::settle_warnings`]).
     coarse_warnings: Vec<(NodeId, f64, String)>,
+    /// The warnings that come from the cache ([`EvalReport::repeat`]).
+    repeated: BTreeSet<(NodeId, String)>,
     /// The smallest pixels of each node in the plans of the request, in metres.
     finest_px: BTreeMap<NodeId, f64>,
     pub stats: Vec<(NodeId, &'static str, f64)>,
@@ -345,12 +348,41 @@ impl EvalReport {
 
     /// Add the warnings of `from`, a report of another part of the same request.
     pub(crate) fn merge_warnings(&mut self, from: &mut EvalReport) {
-        self.warnings.append(&mut from.warnings);
+        for w in std::mem::take(&mut from.warnings) {
+            if !(from.repeated.contains(&w) && self.warnings.contains(&w)) {
+                self.warnings.push(w);
+            }
+        }
+        self.repeated.append(&mut from.repeated);
         self.coarse_warnings.append(&mut from.coarse_warnings);
         for (node, px) in std::mem::take(&mut from.finest_px) {
             self.note_px(node, px);
         }
         self.settle_warnings();
+    }
+
+    /// Tell what the `prepare` of `node` told, when its state comes from the cache. A message that
+    /// the report has already stays single.
+    pub(crate) fn repeat(&mut self, node: NodeId, m: &Messages) {
+        for w in &m.warnings {
+            let entry = (node, w.clone());
+            if !self.warnings.contains(&entry) {
+                self.warnings.push(entry.clone());
+            }
+            self.repeated.insert(entry);
+        }
+        for (limit_px, w) in &m.coarse_warnings {
+            let entry = (node, w.clone());
+            if !self.warnings.contains(&entry) {
+                self.warn_unless_finer(node, *limit_px, w.clone());
+            }
+            self.repeated.insert(entry);
+        }
+        for (key, v) in &m.stats {
+            if !self.stats.iter().any(|(n, k, _)| *n == node && k == key) {
+                self.stats.push((node, key, *v));
+            }
+        }
     }
 
     /// Take out the warnings about large pixels of nodes that have small pixels too.
