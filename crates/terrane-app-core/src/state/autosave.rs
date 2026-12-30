@@ -235,7 +235,8 @@ impl Autosaver {
             dir,
             generation,
             run: self.run.clone(),
-            project: doc.path.clone(),
+            // the next start can be in another folder
+            project: doc.path.as_ref().and_then(|p| std::path::absolute(p).ok()),
             unsaved: doc.is_dirty(),
         }
     }
@@ -635,6 +636,20 @@ mod tests {
         drop(claim);
         assert_eq!(left_over(dir.path()), None);
         assert!(file.exists());
+    }
+
+    /// `terrane v.terrane`, and the next start is in another folder.
+    #[test]
+    fn a_record_names_the_whole_path_of_the_project() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let mut s = state(dir.path());
+        s.doc = valley();
+        s.doc.path = Some("v.terrane".into());
+        s.autosave.save_now(&s.doc).expect("save");
+        drop(s);
+        let project = left_over(dir.path()).expect("offered").project;
+        let here = std::env::current_dir().expect("folder");
+        assert_eq!(project, Some(here.join("v.terrane")));
     }
 
     /// The project was saved after the autosave: Save must ask before it writes old work there.
