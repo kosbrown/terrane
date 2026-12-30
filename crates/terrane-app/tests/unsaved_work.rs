@@ -59,18 +59,17 @@ impl Window {
         let child = c.stdout(Stdio::null()).stderr(Stdio::null()).spawn();
         let mut child = child.expect("xvfb-run");
         let end = Instant::now() + Duration::from_secs(60);
-        loop {
-            if let Some(r) = record(d) {
-                let process = r["process"].as_u64().expect("process");
-                return Self { child, process };
-            }
-            if Instant::now() > end {
-                let _ = child.kill();
-                let _ = child.wait();
-                panic!("no autosave");
-            }
+        let mut found = None;
+        while found.is_none() && Instant::now() < end {
             std::thread::sleep(Duration::from_millis(100));
+            found = record(d);
         }
+        let Some(process) = found.and_then(|r| r["process"].as_u64()) else {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("no autosave");
+        };
+        Self { child, process }
     }
 
     /// End it as a crash does: no code of the program runs.
