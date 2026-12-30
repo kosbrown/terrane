@@ -332,9 +332,10 @@ impl Pattern {
         })
     }
 
-    /// Fills `row` for the pixel centers in `row.at` (moves them). `fine`: some pixel shows fine
-    /// cracks. Lines that are faded to their mean are not computed.
-    fn fill(&self, row: &mut RowPattern, fine: bool) {
+    /// Fills `row` for the pixel centers in `row.at` (moves them). `heat` is the temperature of
+    /// each pixel; the patches change it in place. Lines that are faded to their mean, and fine
+    /// cracks that no pixel of the row shows, are not computed.
+    fn fill(&self, row: &mut RowPattern, heat: &mut [f32]) {
         let n = row.at.len();
         for v in [&mut row.d, &mut row.df] {
             v.clear();
@@ -345,6 +346,11 @@ impl Pattern {
             v.resize(n, 0.0);
             plan.eval_many(&row.at, v);
         }
+        for (t, n) in heat.iter_mut().zip(&row.n[1]) {
+            *t = patchy(*t, n * (1.0 - self.lines[0].fade));
+        }
+        // after the patches: they can lift lava over the start of the fine cracks
+        let fine = heat.iter().any(|t| LavaSettings::fine_share(*t) > 0.0);
         for (i, w) in row.at.iter_mut().enumerate() {
             *w = w.displaced([self.bend * row.n[0][i], self.bend * row.n[1][i]]);
         }
@@ -399,6 +405,7 @@ impl Node for LavaTint {
             // The pixels with lava of one row: index, cover, temperature.
             let mut hit: Vec<(usize, f32, f32)> = Vec::with_capacity(w);
             let mut row = RowPattern::default();
+            let mut patched: Vec<f32> = Vec::with_capacity(w);
             for (y, line) in rows.zip(band.chunks_exact_mut(w.max(1) * 4)) {
                 if cancel.as_ref().is_some_and(|c| c.load(Ordering::Relaxed)) {
                     return;
@@ -422,8 +429,9 @@ impl Node for LavaTint {
                         hit.iter()
                             .map(|h| WPos::new(grid.center_of(grid.ix0 + h.0 as i64), wy)),
                     );
-                    let fine = hit.iter().any(|h| LavaSettings::fine_share(h.2) > 0.0);
-                    p.fill(&mut row, fine);
+                    patched.clear();
+                    patched.extend(hit.iter().map(|h| h.2));
+                    p.fill(&mut row, &mut patched);
                 }
                 for (i, &(x, m, t)) in hit.iter().enumerate() {
                     let mut c = if s.cracks < 1.0 {
@@ -433,8 +441,7 @@ impl Node for LavaTint {
                     };
                     if let Some(p) = &pattern {
                         let tone = 1.0 + 0.6 * row.n[0][i];
-                        let t = patchy(t, row.n[1][i] * (1.0 - p.lines[0].fade));
-                        let k = s.cracked(t, (row.d[i], row.df[i]), tone, &p.lines, &ramp);
+                        let k = s.cracked(patched[i], (row.d[i], row.df[i]), tone, &p.lines, &ramp);
                         for (c, k) in c.iter_mut().zip(k) {
                             *c = k * s.cracks + *c * (1.0 - s.cracks);
                         }
@@ -609,6 +616,36 @@ mod tests {
         assert_eq!(whole.crop(&tr).unwrap().data(), tile.data());
     }
 
+    /// Hot lava in the same row does not change the color of cool lava.
+    #[test]
+    fn cool_lava_does_not_depend_on_the_other_lava_of_the_row() {
+        let p = Params::defaults(PARAMS);
+        let (whole, tile) = (
+            Region::on_grid(8.0, 0, 0, 256, 64),
+            Region::on_grid(8.0, 0, 0, 128, 64),
+        );
+        for heat in [0.2, 0.3, 0.34, 0.36] {
+            let color = |r: Region| {
+                // hot from column 128 on
+                let hot = Field::from_fn(
+                    FieldKind::Mask,
+                    r,
+                    |x, _, _| if x < 128 { heat } else { 0.9 },
+                );
+                let mut b = MemBackend::new(&SPEC, r)
+                    .with_params(&p)
+                    .unwrap()
+                    .input("color", Field::filled(FieldKind::Color, r, 0.25))
+                    .input("lava", Field::filled(FieldKind::Mask, r, 1.0))
+                    .input("heat", hot);
+                b.run(&LavaTint).unwrap();
+                b.output_field("color").unwrap().as_ref().clone()
+            };
+            let (a, b) = (color(whole).crop(&tile).unwrap(), color(tile));
+            assert!(a.bits_eq(&b), "heat {heat}");
+        }
+    }
+
     #[test]
     fn mean_cover_matches_the_pattern() {
         let s = settings();
@@ -619,7 +656,7 @@ mod tests {
             row.at = (0..200)
                 .map(|x| WPos::from_metres(x * 17, y * 17))
                 .collect();
-            p.fill(&mut row, false);
+            p.fill(&mut row, &mut []);
             all.extend_from_slice(&row.d);
         }
         for i in 1..=12 {

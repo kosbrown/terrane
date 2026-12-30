@@ -84,6 +84,16 @@ fn cases() -> Vec<Case> {
         shown: vec![vec![("breach", number(0.8))]],
     });
     v.push(Case {
+        type_id: "color.lava_tint",
+        ground: Some("lava"),
+        // plates of 1 and 4 km on pixels of 128 m
+        base: vec![],
+        setting: "crust_scale",
+        values: [number(1000.0), number(4000.0)],
+        hidden: vec![vec![("cracks", number(0.0))]],
+        shown: vec![vec![], vec![("cracks", number(0.3))]],
+    });
+    v.push(Case {
         type_id: "water.water_bodies",
         ground: Some("height"),
         base: vec![],
