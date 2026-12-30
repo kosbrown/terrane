@@ -6,12 +6,15 @@
 //! - **Lava is dry.** No lake and no stream lies on a lava pixel. The sea does: lava that stays
 //!   below the sea level is sea bed, and lava that rises above it is land, by its height alone.
 //! - **A lava hollow is dry.** [`dry_pools`] looks at each hollow with the water it would hold.
-//!   The hollow stays dry when lava covers at least half of its area, or at least half of its
-//!   deepest part (the lowest [`DEEP_SHARE`] of its depth). The first test finds a full crater
-//!   with a narrow ring around the lava, the second a low lava lake far below the rim. Both
-//!   compare areas inside one hollow, so they do not depend on the size of the cells. Lava that
-//!   touches the hollow and stands at most [`ABOVE_M`] above its water level counts as a part
-//!   of it: a lava lake at the level of the rim stands just above the water of the ring.
+//!   The hollow stays dry when its deepest point is lava, or when lava covers at least half of
+//!   its area. Lava that collects in a crater is level and covers the lowest ground, so the
+//!   first test finds every lava lake, however low it is and however soft the edge of its mask
+//!   is. A flow that ends in a lake lies on the ground: its thickness lifts it above the lowest
+//!   ground beside it, and the lake stays. The second test finds a full crater with a narrow
+//!   ring around the lava. There the lava stands just above the water, so touching lava from the
+//!   water level up to [`ABOVE_M`] above it counts as a part of the hollow. Lava below the water
+//!   level that is not in the hollow lies on the other side of a pass, and does not count: a
+//!   flow that dams a lake and runs on downhill does not take its water.
 //! - **Lava ends a stream.** [`sinks`] gives the cells where running water ends: all lava outside
 //!   the lakes, and in a dry hollow also the ground below the lava surface. The water behind
 //!   them does not come out on the other side.
@@ -20,19 +23,20 @@ use terrane_core::ops::flow::priority_flood::Grid;
 
 /// A lava mask value at or above this is lava.
 pub const LAVA_INSIDE: f32 = 0.5;
-/// The deepest part of a hollow: this share of its greatest depth, from the bottom.
-pub const DEEP_SHARE: f32 = 0.1;
+/// Lava at most this far above the deepest point of a hollow covers that point (m): the surface
+/// of a lava lake is only level up to small steps.
+pub const LEVEL_M: f32 = 0.1;
 /// Lava that touches a hollow and stands at most this far above its level belongs to it (m).
 pub const ABOVE_M: f32 = 5.0;
 
 /// Counts of one hollow.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy)]
 struct Count {
     cells: u64,
     lava: u64,
-    max_depth: f32,
-    deep: u64,
-    deep_lava: u64,
+    /// The lowest height of all cells and of the lava cells.
+    bottom: f32,
+    lava_bottom: f32,
 }
 
 /// Which pools of water a lava hollow holds, indexed by pool id - 1. `pool` is the pool id per
@@ -45,13 +49,24 @@ pub fn dry_pools(
     level: &[f32],
     grid: Grid,
 ) -> Vec<bool> {
-    let mut counts = vec![Count::default(); n];
+    let mut counts = vec![
+        Count {
+            cells: 0,
+            lava: 0,
+            bottom: f32::INFINITY,
+            lava_bottom: f32::INFINITY,
+        };
+        n
+    ];
     for (i, &p) in pool.iter().enumerate() {
         if p != 0 {
             let c = &mut counts[(p - 1) as usize];
             c.cells += 1;
-            c.lava += lava[i] as u64;
-            c.max_depth = c.max_depth.max(level[i] - h[i]);
+            c.bottom = c.bottom.min(h[i]);
+            if lava[i] {
+                c.lava += 1;
+                c.lava_bottom = c.lava_bottom.min(h[i]);
+            }
         }
     }
     // the lava cells beside each pool that belong to it, as `(pool, cell)`
@@ -60,16 +75,11 @@ pub fn dry_pools(
         if p == 0 {
             continue;
         }
-        let c = &mut counts[(p - 1) as usize];
-        if level[i] - h[i] >= (1.0 - DEEP_SHARE) * c.max_depth {
-            c.deep += 1;
-            c.deep_lava += lava[i] as u64;
-        }
         for k in 0..8 {
             if let Some(j) = grid.neighbour(i as u32, k)
                 && lava[j as usize]
                 && pool[j as usize] != p
-                && h[j as usize] <= level[i] + ABOVE_M
+                && (level[i]..=level[i] + ABOVE_M).contains(&h[j as usize])
             {
                 starts.push((p, j));
             }
@@ -77,10 +87,11 @@ pub fn dry_pools(
     }
     starts.sort_unstable();
     starts.dedup();
-    let half = |c: &Count, more: u64| {
-        2 * (c.lava + more) >= c.cells + more || 2 * c.deep_lava >= c.deep.max(1)
-    };
-    let mut dry: Vec<bool> = counts.iter().map(|c| c.cells > 0 && half(c, 0)).collect();
+    let half = |c: &Count, more: u64| 2 * (c.lava + more) >= c.cells + more;
+    let mut dry: Vec<bool> = counts
+        .iter()
+        .map(|c| c.lava > 0 && (c.lava_bottom <= c.bottom + LEVEL_M || half(c, 0)))
+        .collect();
     // Count the touching lava. The search of a pool stops as soon as there is enough of it.
     let mut seen = vec![0u32; pool.len()];
     let mut stack: Vec<u32> = Vec::new();
@@ -90,7 +101,8 @@ pub fn dry_pools(
         if dry[id] {
             continue;
         }
-        let top = pool_level(s, pool, level, grid) + ABOVE_M;
+        let (low, top) = pool_level(s, pool, level, grid);
+        let near = low..=top + ABOVE_M;
         let mut more = 0;
         stack.clear();
         for &(_, i) in s {
@@ -106,7 +118,7 @@ pub fn dry_pools(
             for k in 0..8 {
                 if let Some(j) = grid.neighbour(i, k) {
                     let ju = j as usize;
-                    if seen[ju] != p && lava[ju] && pool[ju] != p && h[ju] <= top {
+                    if seen[ju] != p && lava[ju] && pool[ju] != p && near.contains(&h[ju]) {
                         seen[ju] = p;
                         stack.push(j);
                     }
@@ -117,20 +129,21 @@ pub fn dry_pools(
     dry
 }
 
-/// The highest water level of a pool beside its `starts` (one level for a lake; the smooth
-/// surface over a mask has more).
-fn pool_level(starts: &[(u32, u32)], pool: &[u32], level: &[f32], grid: Grid) -> f32 {
-    let mut top = f32::NEG_INFINITY;
+/// The lowest and the highest water level of a pool beside its `starts` (one level for a lake;
+/// the smooth surface over a mask has more).
+fn pool_level(starts: &[(u32, u32)], pool: &[u32], level: &[f32], grid: Grid) -> (f32, f32) {
+    let (mut low, mut top) = (f32::INFINITY, f32::NEG_INFINITY);
     for &(p, i) in starts {
         for k in 0..8 {
             if let Some(j) = grid.neighbour(i, k)
                 && pool[j as usize] == p
             {
+                low = low.min(level[j as usize]);
                 top = top.max(level[j as usize]);
             }
         }
     }
-    top
+    (low, top)
 }
 
 /// The cells where running water ends: lava that is not in a lake that stays (`keep`), and in
@@ -217,6 +230,13 @@ mod tests {
         // low lava lake: 2 of 8 cells, but the whole bottom
         let bowl = [9.0, 8.0, 4.0, 2.0, 0.0, 0.0, 2.0, 4.0, 8.0, 9.0];
         assert!(dry(&bowl, &[0, 0, 0, 0, 1, 1, 0, 0, 0, 0], 8.5));
+        // the same with one cell of lava, and with a lake that is not quite level
+        assert!(dry(&bowl, &[0, 0, 0, 0, 1, 0, 0, 0, 0, 0], 8.5));
+        let rough = [9.0, 8.0, 4.0, 2.0, 0.05, 0.0, 2.0, 4.0, 8.0, 9.0];
+        assert!(dry(&rough, &[0, 0, 0, 0, 1, 0, 0, 0, 0, 0], 8.5));
+        // the end of a flow lies on the floor, higher than the ground beside it
+        let end = [9.0, 8.0, 4.0, 2.0, 1.0, 0.0, 2.0, 4.0, 8.0, 9.0];
+        assert!(!dry(&end, &[0, 0, 1, 1, 1, 0, 0, 0, 0, 0], 8.5));
         // a tongue on the side
         assert!(!dry(&bowl, &[0, 1, 1, 0, 0, 0, 0, 0, 0, 0], 8.5));
         // no lava
@@ -231,6 +251,15 @@ mod tests {
         // a flow front far above the water is not a part of the hollow
         let front = [20.0, 5.0, 5.0, 30.0, 31.0, 32.0];
         assert!(!dry(&front, &[0, 0, 0, 1, 1, 1], 9.0));
+        // lava that dams the lake and runs down on the other side is not either
+        let dam = [20.0, 5.0, 5.0, 9.0, 8.0, 7.0, 6.0, 5.5, 5.2, 5.1];
+        let lava = [0, 0, 0, 1, 1, 1, 1, 1, 1, 1].map(|v| v == 1);
+        let pool = [0, 1, 1, 0, 0, 0, 0, 0, 0, 0];
+        let grid = Grid { w: 10, h: 1 };
+        assert_eq!(
+            dry_pools(&dam, &lava, (&pool, 1), &[9.0; 10], grid),
+            [false]
+        );
     }
 
     #[test]

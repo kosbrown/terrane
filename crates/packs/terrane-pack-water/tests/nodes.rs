@@ -1097,6 +1097,17 @@ fn wet_px(e: &MemBackend, at: impl Fn(f64, f64) -> bool) -> usize {
     n
 }
 
+/// The pixels of lakes where `at` holds.
+fn lake_px(e: &MemBackend, at: impl Fn(f64, f64) -> bool) -> usize {
+    let lakes = out(e, "lakes");
+    let r = lakes.region;
+    let wet = lakes.data().iter().enumerate().filter(|(i, v)| {
+        let p = r.pixel_center((i % r.w as usize) as i64, (i / r.w as usize) as i64);
+        **v > 0.0 && at(p.x, p.y)
+    });
+    wet.count()
+}
+
 fn from_mid(x: f64, y: f64) -> f64 {
     ((x - MID) * (x - MID) + (y - MID) * (y - MID)).sqrt()
 }
@@ -1106,8 +1117,12 @@ fn from_mid(x: f64, y: f64) -> f64 {
 #[test]
 fn a_lava_crater_holds_no_water_and_does_not_overflow() {
     for s in [128, 256] {
-        // (gap, lava level, soft edge): low lake, half full, at the pass, above it, no gap
+        // (gap, lava level, soft edge): very low lake, half full, at the pass, above it, no gap
         for (gap, level, soft) in [
+            (700.0, 405.0, 1.0),
+            (700.0, 420.0, 1.0),
+            (700.0, 430.0, 20.0),
+            (700.0, 440.0, 20.0),
             (700.0, 440.0, 1.0),
             (700.0, 550.0, 1.0),
             (700.0, 700.0, 1.0),
@@ -1195,6 +1210,118 @@ fn an_ordinary_lake_keeps_its_water_beside_a_flow() {
         let gap = |x: f64, y: f64| x - MID > 2100.0 && x - MID < 6000.0 && (y - MID).abs() < 600.0;
         assert!(wet_px(&e, gap) > 10, "S {s}: no overflow");
         assert_tiles_equal_whole(&run, &g, r);
+    }
+}
+
+/// A flow comes down to the floor of an ordinary crater lake and ends in its middle: it stands
+/// higher than the ground beside it, so the lake stays.
+#[test]
+fn a_flow_that_ends_on_the_floor_of_a_lake_does_not_dry_it() {
+    for s in [128, 256, 512] {
+        // (thickness, half width, how far the flow runs over the middle)
+        for (thick, half, past) in [(3.0, 150.0, 0.0), (15.0, 300.0, 0.0), (15.0, 300.0, 200.0)] {
+            let ground = volcano(700.0);
+            let tongue = move |x: f64, y: f64| {
+                (x - MID).abs() < half && y - MID > -past && from_mid(x, y) < 3000.0
+            };
+            let mut run = Run::new(s, move |x, y| {
+                ground(x, y) + if tongue(x, y) { thick } else { 0.0 }
+            });
+            let lake = |x: f64, y: f64| from_mid(x, y) < 1600.0 && !tongue(x, y);
+            let old = wet_px(&run.eval(&run.prepare(), whole_map()), lake);
+            run.lava = Some(Arc::new(move |x, y| tongue(x, y) as u8 as f64));
+            let e = run.eval(&run.prepare(), whole_map());
+            let what = format!("S {s}, thick {thick}, half {half}, past {past}");
+            assert!(old > 1000, "{what}");
+            assert_eq!(wet_px(&e, lake), old, "{what}");
+            assert_eq!(wet_px(&e, tongue), 0, "{what}");
+        }
+    }
+}
+
+/// A flow dams a valley and runs on downhill. However long and wide it is, the lake behind it
+/// keeps its water: the lava below the pass is not a part of its hollow.
+#[test]
+fn a_lake_behind_a_dam_of_lava_keeps_its_water() {
+    for s in [128, 256, 512] {
+        for (tail, half) in [
+            (0.0, 300.0),
+            (1000.0, 1500.0),
+            (4000.0, 300.0),
+            (4000.0, 1500.0),
+        ] {
+            let bar = |x: f64, y: f64| (8000.0..8600.0).contains(&x) && (y - MID).abs() < 2500.0;
+            let runs = move |x: f64, y: f64| {
+                (8600.0..8600.0 + tail).contains(&x) && (y - MID).abs() < half
+            };
+            let mut run = Run::new(s, move |x, y| {
+                let lava = if bar(x, y) {
+                    30.0
+                } else if runs(x, y) {
+                    20.0
+                } else {
+                    0.0
+                };
+                valley(x, y) + lava
+            });
+            let lakes = |run: &Run| {
+                let e = run.eval(&run.prepare(), whole_map());
+                lake_px(&e, |x, _| x < 8000.0)
+            };
+            let old = lakes(&run);
+            run.lava = Some(Arc::new(move |x, y| (bar(x, y) || runs(x, y)) as u8 as f64));
+            let what = format!("S {s}, tail {tail}, half width {half}");
+            assert!(old > 500, "{what}");
+            assert_eq!(lakes(&run), old, "{what}");
+        }
+    }
+}
+
+/// The lake behind a dam follows the same rule: lava that collects at the wall keeps it dry, a
+/// flow from the side does not.
+#[test]
+fn a_dam_lake_with_lava_at_its_bottom_is_dry() {
+    for s in [128, 256] {
+        let mut run = Run::new(s, valley);
+        run.dam = Some(Arc::new(|x: f64, y: f64| {
+            if (7900.0..8100.0).contains(&x) && (y - MID).abs() < 2000.0 {
+                60.0
+            } else {
+                0.0
+            }
+        }));
+        let behind = |x: f64, y: f64| (5000.0..7880.0).contains(&x) && (y - MID).abs() < 1500.0;
+        let old = wet_px(&run.eval(&run.prepare(), whole_map()), behind);
+        assert!(old > 300, "S {s}: {old}");
+        // a level pool of lava at the wall
+        let pool = |x: f64, y: f64| {
+            if x < 7900.0 && (y - MID).abs() < 2000.0 {
+                (195.0 - valley(x, y)).max(0.0)
+            } else {
+                0.0
+            }
+        };
+        let mut hot = Run::new(s, move |x, y| valley(x, y) + pool(x, y));
+        hot.dam = run.dam.clone();
+        hot.lava = Some(Arc::new(move |x, y| pool(x, y).min(1.0)));
+        let g = hot.prepare();
+        assert_eq!(g.get::<WaterState>().unwrap().dam_lakes, 0, "S {s}");
+        let e = hot.eval(&g, whole_map());
+        assert_eq!(lake_px(&e, behind), 0, "S {s}");
+        assert_eq!(wet_px(&e, |x, y| pool(x, y) >= 0.5), 0, "S {s}");
+        assert_tiles_equal_whole(&hot, &g, whole_map());
+        // a flow 10 m thick from the side
+        let side = |x: f64, y: f64| (6500.0..7100.0).contains(&x) && y - MID > 300.0;
+        let mut run2 = Run::new(s, move |x, y| {
+            valley(x, y) + if side(x, y) { 10.0 } else { 0.0 }
+        });
+        run2.dam = run.dam.clone();
+        run2.lava = Some(Arc::new(move |x, y| side(x, y) as u8 as f64));
+        let e = run2.eval(&run2.prepare(), whole_map());
+        let free = |x: f64, y: f64| behind(x, y) && !side(x, y);
+        let old = lake_px(&run.eval(&run.prepare(), whole_map()), free);
+        assert_eq!(lake_px(&e, free), old, "S {s}");
+        assert_eq!(wet_px(&e, side), 0, "S {s}");
     }
 }
 

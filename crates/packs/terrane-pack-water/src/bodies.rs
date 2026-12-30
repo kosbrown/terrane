@@ -268,8 +268,8 @@ pub static SPEC: NodeSpec = NodeSpec {
            pass. A dam raises a lake, and its overflow runs on as a stream. Closed lake shapes \
            force a lake inside each shape. Flood picks other ways to place water: the hollow \
            under one point, all ground below a level, or a smooth surface over a painted mask. \
-           Connect Lava to keep water off the lava: a hollow with lava on half of its area or \
-           on its deepest part stays dry.",
+           Connect Lava to keep water off the lava: a hollow with lava at its deepest point or \
+           on half of its area stays dry.",
     params: PARAMS,
     inputs: &[
         InputSpec::new("height", "Height", PortKind::Height),
@@ -610,7 +610,16 @@ fn prepare_impl(ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError> {
         None => None,
     };
     ctx.cancelled()?;
-    let rain = mask_on(ctx.field("rain"), pr, 1.0);
+    let mut rain = mask_on(ctx.field("rain"), pr, 1.0);
+    if dry.contains(&true) {
+        // no stream starts from the ground of a dry hollow
+        let rain = rain.get_or_insert_with(|| vec![1.0; n]);
+        for (r, &l) in rain.iter_mut().zip(&fl.lake) {
+            if l != 0 && dry[(l - 1) as usize] {
+                *r = 0.0;
+            }
+        }
+    }
     let res = (ctx.world().rect.size().x / pr.px).round().max(1.0) as u32;
     let factor = (res / ROUTING_BASE_RES).max(1);
     let key = HashKey::for_region(ctx.seed(), &pr, factor);

@@ -177,9 +177,12 @@ Inputs:
 - **Lava** (optional mask, for example the lava of a lava flow node): values of 0.5 and more are
   lava. The Height must already have the lava on it.
   - No lake and no stream lies on lava.
-  - A hollow with lava on half of its area or on its deepest part stays dry: a crater with a lava
-    lake gets no ring of water around the lava, no water on it, and no stream over the rim.
-  - Another lake that a flow only touches keeps its level and its water beside the lava.
+  - A hollow with lava at its deepest point or on half of its area stays dry: a crater with a lava
+    lake gets no ring of water around the lava, no water on it, and no stream over the rim. This
+    is also so when the lava lake is small and lies far below the rim.
+  - Another lake that a flow only touches, or that lies behind a dam of lava, keeps its level and
+    its water beside the lava. A crater with no lava lake is such a lake, also when the end of a
+    flow lies in it: raise Crater lake of the Lava Flow node to make it dry.
   - A stream that reaches lava ends at its edge and does not come out on the other side.
   - The sea covers lava that stays below the sea level: this lava is sea bed. Lava that rises
     above the sea level is land.
@@ -275,12 +278,13 @@ How it works:
    and the bilinear Laplace surface above the fine ground).
 
 With **Lava**, `prepare` looks at each hollow of the priority flood (Below level and Smooth over
-mask: at each pool of their water). It counts the cells of the hollow, and the lava cells that
-touch it up to 5 m above its water level: a lava lake at the level of the rim belongs to its
-crater. The hollow stays dry when at least half of these cells are lava, or at least half of the
-cells in the lowest tenth of its depth. Both are shares of areas, so the size of a cell does not
-change them. A lava lake of about a tenth of the depth of a round crater is enough. A second
-priority flood has as outlets all lava outside the lakes, and the ground of each dry hollow
+mask: at each pool of their water). The hollow stays dry when its lowest lava is not higher than
+its lowest ground (up to 0.1 m): lava that collects in a crater is level and covers the lowest
+ground, but the end of a flow stands on the floor of a lake and is higher than the ground beside
+it. The hollow also stays dry when at least half of its cells are lava. This count takes in the
+lava cells that touch it from its water level up to 5 m above it: a lava lake at the level of the
+rim belongs to its crater, but a flow that runs on downhill from the pass does not. No rain falls
+in a dry hollow, so no stream starts in it. A second priority flood has as outlets all lava outside the lakes, and the ground of each dry hollow
 up to the middle height of its lava. The streams and the `flow` map follow this second surface.
 The tile phase takes the water from each pixel with lava, but not the sea.
 
@@ -302,7 +306,7 @@ Limits:
 - Below level joined to the edge is joined at S: low ground joined to the edge only through a
   channel narrower than a simulation cell counts as enclosed.
 - With Lava, a strip of lava that is narrower than one simulation cell does not stop a stream: the
-  stream has a gap there.
+  stream has a gap there. A lava lake smaller than one cell does not dry its crater.
 - Where lava below the level of a lake lies in the lake, the water stands beside it with a step.
   With Below level joined to the edge, low ground in an open crater gets water like at a coast.
 
@@ -359,7 +363,7 @@ port dam: A wall in metres that the node adds to the ground. The lake behind it 
 port rain: Changes only the streams and the Flow mask. Dark areas give less water to them. The lakes do not change.
 port lake_shapes: Each closed line becomes a lake. The node cuts the high ground inside it.
 port flood_mask: The area of the lake. It works only when Flood is Smooth over mask.
-port lava: Where lava lies. No lake or stream lies on it, and a crater with lava in it stays dry. The sea covers lava that is below its level.
+port lava: Where lava lies. No lake or stream lies on it, and a crater with a lava lake stays dry. The sea covers lava that is below its level.
 port masks: A mask set from an earlier node. The node adds its own masks to it.
 port height: The ground with the dam and the beds of drawn lakes. The water is not in this height.
 port water_surface: The level of the water, and the ground where it is dry.
