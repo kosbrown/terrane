@@ -105,6 +105,7 @@
     {"from": {"type": "landform.volcano", "port": "height"}, "to": {"type": "erosion.hydraulic_erosion", "port": "height"}, "why": "Water cuts valleys into the sides of the volcano."},
     {"from": {"type": "erosion.hydraulic_erosion", "port": "height"}, "to": {"type": "landform.lava_flow", "port": "height"}, "why": "Fresh lava runs down the valleys that the water made."},
     {"from": {"type": "landform.lava_flow", "port": "height"}, "to": {"type": "water.water_bodies", "port": "height"}, "why": "The sea and the lakes lie around the lava."},
+    {"from": {"type": "landform.lava_flow", "port": "lava"}, "to": {"type": "water.water_bodies", "port": "lava"}, "why": "Water stays off the lava."},
     {"from": {"type": "landform.lava_flow", "port": "height"}, "to": {"type": "color.palette_map", "port": "value"}, "why": "Palette Map colors the ground around the lava."},
     {"from": {"type": "landform.lava_flow", "port": "lava"}, "to": {"type": "color.lava_tint", "port": "lava"}, "why": "Lava Tint colors only the lava."},
     {"from": {"type": "landform.lava_flow", "port": "heat"}, "to": {"type": "color.lava_tint", "port": "heat"}, "why": "Hot lava glows, and cold lava is dark."},
@@ -151,6 +152,7 @@
     {"type": "color.water_tint", "port": "water_depth"},
     {"type": "color.water_tint", "port": "water_type"},
     {"type": "landform.lava_flow", "port": "vents"},
+    {"type": "water.water_bodies", "port": "lava"},
     {"type": "color.lava_tint", "port": "heat"}
   ],
   "follow": [

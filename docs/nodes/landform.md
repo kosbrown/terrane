@@ -482,7 +482,7 @@ Tips:
 
 - Connect Height and Crater of Volcano to Height and Vents.
 - Put erosion before this node, because fresh lava has no valleys yet.
-- Connect Lava and Heat to Lava Tint to give the lava its color.
+- Connect Lava and Heat to Lava Tint for the color, and Lava to Water Bodies for a dry crater.
 - Use fewer flows or a larger Width when it is slow.
 <!-- /guide-tips -->
 
@@ -500,7 +500,7 @@ effect sim_res: The size of the grid for the flow. A higher value helps only for
 port height: The ground that the lava runs on. Use the ground after the erosion.
 port vents: The craters that the lava comes out of. Connect Crater of Volcano. Without a wire the lava starts at the highest point.
 port height: The ground with the lava on it.
-port lava: White where lava is. Connect it to Lava of Lava Tint.
+port lava: White where lava is. Connect it to Lava of Lava Tint and to Lava of Water Bodies.
 port heat: White where the lava is hot, near the vent and in the middle of a flow. Connect it to Heat of Lava Tint.
 port lava_thickness: The thickness of the lava, in metres.
 when: Use it after a volcano, when you want fresh lava on its sides. Use it before Water Bodies and before the color.

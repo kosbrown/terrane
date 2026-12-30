@@ -39,7 +39,8 @@
 //! - A **control** ([`is_control`]): an optional input that changes the shape a node makes, such
 //!   as Hardness, Rain and Area. A wire there would change the terrain without a request.
 //!   A control in the list `only` of the chains table is not in this rule: it takes a wire from
-//!   an entry of the table, such as the Crater of Volcano for the Vents of Lava Flow.
+//!   an entry of the table, such as the Crater of Volcano for the Vents of Lava Flow, and the
+//!   Lava of Lava Flow for the Lava of Water Bodies.
 //! - The framework mask input, inputs of kind Masks, and inputs that take many wires.
 //!   A selected node may connect to one of the last two: a bundle goes to Mask Split.
 //! - An input with two equal sources: the same match, as many wires away, and neither of them

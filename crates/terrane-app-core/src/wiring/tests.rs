@@ -229,6 +229,48 @@ fn lava_flow_gets_the_crater_of_the_volcano() {
     );
 }
 
+/// The lava goes to Water Bodies by itself, also when erosion is between the two nodes. Without a
+/// Lava Flow the input stays open, although a mask fits.
+#[test]
+fn water_bodies_gets_the_lava_of_the_lava_flow() {
+    let lava = "lava <- landform.lava_flow:lava";
+    let volcano = [
+        "landform.volcano:height -> landform.lava_flow:height",
+        "landform.volcano:crater -> landform.lava_flow:vents",
+    ];
+    let g = Graph::new(&[VOLCANO, LAVA_FLOW], &volcano);
+    is(
+        g.add(WATER, LAVA_FLOW),
+        &["height <- landform.lava_flow:height", lava],
+        Some("Connected: Height, Lava."),
+    );
+    let g = Graph::new(
+        &[VOLCANO, LAVA_FLOW, HYDRAULIC],
+        &[
+            volcano[0],
+            volcano[1],
+            "landform.lava_flow:height -> erosion.hydraulic_erosion:height",
+        ],
+    );
+    is(
+        g.add(WATER, HYDRAULIC),
+        &["height <- erosion.hydraulic_erosion:height", lava],
+        Some("Connected: Height, Lava."),
+    );
+    // a crater without lava and the mask of a slope are not lava
+    let g = Graph::new(
+        &[VOLCANO, SLOPE],
+        &["landform.volcano:height -> datamaps.slope:height"],
+    );
+    is(
+        g.add(WATER, VOLCANO),
+        &["height <- landform.volcano:height"],
+        None,
+    );
+    let (wires, _) = g.add(WATER, SLOPE);
+    assert!(wires.iter().all(|w| !w.starts_with("lava")), "{wires:?}");
+}
+
 #[test]
 fn lava_tint_gets_the_color_and_the_lava() {
     let lava = [
@@ -241,6 +283,7 @@ fn lava_tint_gets_the_color_and_the_lava() {
             "landform.volcano:height -> landform.lava_flow:height",
             "landform.volcano:crater -> landform.lava_flow:vents",
             "landform.lava_flow:height -> water.water_bodies:height",
+            "landform.lava_flow:lava -> water.water_bodies:lava",
             "water.water_bodies:height -> color.palette_map:value",
         ],
     );

@@ -174,8 +174,9 @@ Inputs:
   to Lake shape depth below the level where the terrain is higher.
 - **Flood mask** (optional mask): the area of Flood = Smooth over mask (values of 0.5 and
   more are inside).
-- **Lava** (optional mask, for example the lava of a lava flow node): values of 0.5 and more are
-  lava. The Height must already have the lava on it.
+- **Lava** (optional mask, for example Lava of Lava Flow): values of 0.5 and more are lava. The
+  Height must already have the lava on it. A new Water Bodies after a Lava Flow connects this input
+  by itself, and so does the Water Bodies node that a map style adds.
   - No lake and no stream lies on lava.
   - A hollow with lava at its deepest point or on half of its area stays dry: a crater with a lava
     lake gets no ring of water around the lava, no water on it, and no stream over the rim. This
@@ -363,7 +364,7 @@ port dam: A wall in metres that the node adds to the ground. The lake behind it 
 port rain: Changes only the streams and the Flow mask. Dark areas give less water to them. The lakes do not change.
 port lake_shapes: Each closed line becomes a lake. The node cuts the high ground inside it.
 port flood_mask: The area of the lake. It works only when Flood is Smooth over mask.
-port lava: Where lava lies. No lake or stream lies on it, and a crater with a lava lake stays dry. The sea covers lava that is below its level.
+port lava: Where lava lies. Connect Lava of Lava Flow. No lake or stream lies on it, and a crater with a lava lake stays dry. The sea covers lava that is below its level.
 port masks: A mask set from an earlier node. The node adds its own masks to it.
 port height: The ground with the dam and the beds of drawn lakes. The water is not in this height.
 port water_surface: The level of the water, and the ground where it is dry.

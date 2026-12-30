@@ -38,6 +38,7 @@ use crate::edits::{Edit, FrameDoc, Transaction};
 use crate::import::{OUTPUT_TYPE, output_node, writes};
 use crate::refine::{FRAMES_SETTING, NODE_STEP_X, ROW_STEP_Y, frame_rect, frames_of};
 use crate::state::AppState;
+use crate::wiring::{Match, Wiring};
 
 /// Document setting that records the applied style ([`MapStyleRecord`]).
 pub const MAP_STYLE_SETTING: &str = "map.style";
@@ -436,7 +437,7 @@ pub fn plan(project: &Project, reg: &Registry, kind: MapStyleKind) -> Result<Sty
     let origin = b.free_origin();
     let water = match water_node(&b.graph, &height) {
         Some(w) => w,
-        None => b.add_water(&height, origin)?,
+        None => b.add_water(&height, origin, reg)?,
     };
     let inputs = StyleInputs {
         height: height.clone(),
@@ -506,6 +507,16 @@ fn water_node(g: &GraphDoc, height: &PortRef) -> Option<NodeId> {
         .filter(|e| e.from == *height && e.to.port == "height")
         .map(|e| e.to.node)
         .find(|n| is_water(*n))
+}
+
+/// The nearest lava before input `to` of a Water Bodies node: an output that the chains table
+/// names for this input. A muted node has no lava, so it does not count.
+fn lava_source(g: &GraphDoc, reg: &Registry, to: &PortRef) -> Option<PortRef> {
+    Wiring::new(g, reg)
+        .sources_for(to, &[])
+        .into_iter()
+        .find(|s| s.rank == Match::Chain && s.upstream && !g.nodes[&s.from.node].bypass)
+        .map(|s| s.from)
 }
 
 fn is_output_writing(g: &GraphDoc, node: NodeId, port: &str) -> bool {
@@ -609,13 +620,23 @@ impl Builder {
     }
 
     /// A Water Bodies node on a branch from `height` at `origin` (its height output is not
-    /// wired: the height Output keeps the chain's height).
-    fn add_water(&mut self, height: &PortRef, origin: [f32; 2]) -> Result<NodeId, String> {
+    /// wired: the height Output keeps the chain's height). Its Lava input takes the lava of a
+    /// Lava Flow in the chain.
+    fn add_water(
+        &mut self,
+        height: &PortRef,
+        origin: [f32; 2],
+        reg: &Registry,
+    ) -> Result<NodeId, String> {
         let mut node = NodeDoc::new(WATER_BODIES_TYPE);
         node.pos = origin;
         node.note = Some("The sea, lakes and rivers for the map colours.".into());
         let id = self.add_node(node);
         self.connect(height.clone(), PortRef::new(id, "height"))?;
+        let to = PortRef::new(id, "lava");
+        if let Some(lava) = lava_source(&self.graph, reg, &to) {
+            self.connect(lava, to)?;
+        }
         self.added.push(id);
         Ok(id)
     }
