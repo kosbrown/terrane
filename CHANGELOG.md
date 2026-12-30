@@ -9,13 +9,16 @@ All notable changes to Terrane are in this file. The format follows
 ### Added
 
 - **The color image shows the mountains.** Export color image has the switch Show relief. It is on at
-  first. It adds light and shade to the image, so that the mountains look high. Turn it off when
-  you use the image in a game engine or in Blender.
+  first. It adds light and shade to the image, so that the mountains look high. The natural land
+  colors then go from the sea level to the highest ground, as with the range Land heights. A
+  range that you set to Manual stays. Turn it off to keep your own colors, or when you use the
+  image in a game engine or in Blender. The switch is not available with a map style, with a Map
+  Sheet or with colors that have light in them. The project does not change.
 - **Waves and foam in the color image.** Export color image has the switch Show waves. It is on at
   first. The image then has waves on the sea and on large lakes, and foam along the coast. The sea,
   the lakes and the rivers also get new blue colors. Turn it off to keep your own water colors, or
-  when you want a plain image for a game engine or Blender. Old map and Inverse grey keep their own
-  water. The project does not change.
+  when you want a plain image for a game engine or Blender. Old map, Inverse grey and a Map Sheet
+  keep their own water, so the switch is not available with them. The project does not change.
 - **Palette Map has the range Land heights.** It gives green plains and white peaks on most maps.
 - **The list of palettes shows the colors.** Each palette has a small strip with its colors before its
   name.

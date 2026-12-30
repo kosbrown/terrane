@@ -58,6 +58,8 @@ pub const NO_HEIGHT_OUTPUT: &str = "Add a height output first.";
 pub const FINISHED_LOOK: &str = "These colors already have a finished look.";
 /// Type id of the Water Bodies node (the sea, lakes, rivers and their depth).
 pub const WATER_BODIES_TYPE: &str = crate::generate::WATER_BODIES_TYPE;
+/// Type id of the Map Sheet node: a finished map with its own shade, water and labels.
+const MAP_SHEET_TYPE: &str = "carto.map_sheet";
 /// Type id of the Constant node (the full mask of [`StyleChain::fill_mask_gaps`]).
 pub const CONSTANT_TYPE: &str = "basic.constant";
 /// The variadic mask input of Color Layers.

@@ -8,7 +8,8 @@
 //! | Size    [ 1024 px | 2048 px | 4096 px | 8192 px ]                |
 //! | Format  [ PNG | WebP | EXR ]                                     |
 //! | [x] Show relief                                                  |
-//! | Shades the mountains. Turn it off for a game engine or Blender.  |
+//! | Shades the mountains and spreads the land colors. Turn it off    |
+//! | for a game engine or Blender.                                    |
 //! | [x] Show waves                                                   |
 //! | Paints the water with waves and foam. Turn it off for a game     |
 //! | engine or Blender.                                               |
@@ -58,7 +59,8 @@ pub const SIZE_LABEL: &str = "Size";
 pub const FORMAT_LABEL: &str = "Format";
 /// The switch of the relief shade, and the line under it.
 pub const RELIEF_LABEL: &str = "Show relief";
-pub const RELIEF_LINE: &str = "Shades the mountains. Turn it off for a game engine or Blender.";
+pub const RELIEF_LINE: &str =
+    "Shades the mountains and spreads the land colors. Turn it off for a game engine or Blender.";
 /// The switch of the water look, and the line under it.
 pub const WAVES_LABEL: &str = "Show waves";
 pub const WAVES_LINE: &str =
@@ -130,14 +132,10 @@ impl ExportColorPanel {
         let preferred = cx.app.selection.nodes().iter().next().copied();
         let colour = colour_source(&project.graph, preferred)?;
         let style = applied(project);
-        let water = sources_for(
-            &project.graph,
-            cx.app.bridge.engine().registry(),
-            &colour,
-            style.as_ref().map(|r| r.kind),
-        );
+        let reg = cx.app.bridge.engine().registry();
+        let water = sources_for(&project.graph, reg, &colour, style.as_ref().map(|r| r.kind));
         let styled = style.map_or_else(Vec::new, |r| r.nodes);
-        let height = relief::height_for(&project.graph, &colour, &styled);
+        let height = relief::height_for(&project.graph, reg, &colour, &styled);
         Some(Sources {
             colour,
             height,

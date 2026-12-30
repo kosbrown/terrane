@@ -31,6 +31,7 @@ use terrane_core::project::format::Project;
 use terrane_core::registry::Registry;
 use terrane_panel_graph::GraphPanel;
 use terrane_panel_viewport::ViewportPanel;
+use terrane_panel_viewport::options_bar::NAVIGATE_HINTS;
 use terrane_ui_kit::hit::{HitEntry, HitRegistry};
 use terrane_ui_kit::theme::{ThemeMode, tokens};
 
@@ -231,10 +232,17 @@ fn in_status(name: &str, nodes: usize, done: usize, mode: ThemeMode, size: Vec2,
     let r = a.squares().unwrap().rect;
     let others = |v: &[HitEntry]| -> Vec<(String, Rect)> {
         let v = v.iter().filter(|e| bar.contains(e.center()));
-        v.filter(|e| !e.label.ends_with(" nodes") && e.role.name() != "pane")
+        // the bar hides the mouse help while it has the squares
+        let help = |e: &HitEntry| e.label == NAVIGATE_HINTS;
+        v.filter(|e| !e.label.ends_with(" nodes") && e.role.name() != "pane" && !help(e))
             .map(|e| (e.label.clone(), e.rect))
             .collect()
     };
+    let help = |v: &[HitEntry]| v.iter().any(|e| e.label == NAVIGATE_HINTS);
+    assert!(
+        !help(&a.hits()),
+        "{name}: the squares have the place of the mouse help"
+    );
     let with = others(&a.hits());
     assert!(with.iter().any(|(l, _)| l == "Issues"), "{with:?}");
     // the size of the cache in the first text changes; the squares themselves move nothing

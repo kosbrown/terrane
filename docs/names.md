@@ -697,8 +697,9 @@ The texts are in `crates/panels/terrane-panel-sidebar/src/export_color.rs`,
 |---|---|---|
 | Land heights | Choice of the setting Range of Palette Map | proposed |
 | Show relief | Check box of the sheet "Export color image" | proposed |
-| "Shades the mountains. Turn it off for a game engine or Blender." | Line below the check box | proposed |
-| "These colors already have a finished look." | The same line for a map style and for colors with light in them: the check box is disabled | proposed |
+| "Shades the mountains and spreads the land colors. Turn it off for a game engine or Blender." | Line below the check box | proposed |
+| "These colors already have a finished look." | The same line for a map style, for a Map Sheet and for colors with light in them: the check box is disabled | proposed |
+| "Add a height output first." | The same line when the project has no height output: the check box is disabled. The text is approved for the section Map style | proposed |
 | `relief` | Argument of `file.export_color_image_to` (true or false), key of the probe `/panels/export_color` and of its `last` | proposed |
 
 ## Waves in the color image
@@ -713,7 +714,7 @@ and `crates/terrane-app-core/src/map_style/water_look.rs`.
 | "Paints the water with waves and foam. Turn it off for a game engine or Blender." | Line below the check box | proposed |
 | "Add Water Bodies first." | The same line when the project has no water: the check box is disabled | proposed |
 | `waves` | Argument of `file.export_color_image_to` (true or false), key of the probe `/panels/export_color` and of its `last` | proposed |
-| "These colors already have a finished look." | The same line as for Show relief, for Old map and Inverse grey: the check box is disabled | proposed |
+| "These colors already have a finished look." | The same line as for Show relief, for Old map, Inverse grey and a Map Sheet: the check box is disabled | proposed |
 | "Export the color image at once: `path`, optional `size`, `format`, `relief` and `waves`." | Help text of `file.export_color_image_to` | proposed |
 
 ## Debug mode

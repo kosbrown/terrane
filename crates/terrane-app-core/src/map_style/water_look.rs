@@ -26,8 +26,8 @@ use terrane_core::registry::Registry;
 use terrane_core::world::WorldInfo;
 
 use super::{
-    CONSTANT_TYPE, FINISHED_LOOK, MapStyleKind, StyleInputs, WATER_BODIES_TYPE, WaterPorts,
-    height_end, recipe, srgb,
+    CONSTANT_TYPE, FINISHED_LOOK, MAP_SHEET_TYPE, MapStyleKind, StyleInputs, WATER_BODIES_TYPE,
+    WaterPorts, height_end, recipe, srgb,
 };
 
 /// Why the switch is off in a document without water.
@@ -49,7 +49,8 @@ pub struct WaterSources {
 }
 
 /// The water of the colour `colour`, or why there is none to paint. `style` is the map style
-/// applied to the document; it counts only when its nodes feed the colour. Water behind a
+/// applied to the document; it counts only when its nodes feed the colour. A Map Sheet above the
+/// colour is a finished look, too: it draws its own water. Water behind a
 /// muted node counts only when the node passes it on.
 pub fn sources_for(
     g: &GraphDoc,
@@ -59,14 +60,16 @@ pub fn sources_for(
 ) -> Result<WaterSources, &'static str> {
     let edges = g.edges_with_links();
     let above = nearest_first(g, reg, &edges, colour);
-    if style.is_some_and(|kind| has_finished_look(g, &above, kind)) {
-        return Err(FINISHED_LOOK);
-    }
     let of_type = |n: &NodeId, type_id: &str| {
         g.nodes
             .get(n)
             .is_some_and(|d| d.type_id == type_id && !d.bypass)
     };
+    if above.iter().any(|n| of_type(n, MAP_SHEET_TYPE))
+        || style.is_some_and(|kind| has_finished_look(g, &above, kind))
+    {
+        return Err(FINISHED_LOOK);
+    }
     let bodies = above
         .iter()
         .copied()
@@ -107,7 +110,12 @@ pub fn sources_for(
 /// The node of `start` and every node whose result it uses, the nearest first. A muted node is
 /// not in the list. As in the engine, it passes only the first wire of its primary input on,
 /// and only to its primary output.
-fn nearest_first(g: &GraphDoc, reg: &Registry, edges: &[Edge], start: &PortRef) -> Vec<NodeId> {
+pub(super) fn nearest_first(
+    g: &GraphDoc,
+    reg: &Registry,
+    edges: &[Edge],
+    start: &PortRef,
+) -> Vec<NodeId> {
     let mut seen = BTreeSet::new();
     let mut todo = VecDeque::from([start]);
     let mut out = Vec::new();

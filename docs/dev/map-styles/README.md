@@ -23,7 +23,7 @@ are not in the repository.
 | Map style buttons | Three buttons: **Natural**, **Old map** and **Inverse grey**. One click gives the colour Output a finished map look. It is one undo step. The height chain does not change. |
 | Where the buttons are | Inspector, section **Map style** (under Refine on an Import node or a generated chain, on a colour Output, and on each node of the applied style). Also the **Terrain** menu and the command palette (`terrain.map_style_natural`, `terrain.map_style_old_map`, `terrain.map_style_inverse_grey`). |
 | Apply again | A click on a style replaces the nodes of the style that is applied. There are no duplicates. Colour nodes that you made stay in the graph, without wires, in the frame "Earlier colors". |
-| Export color image | **File > Export color image...** (and the button in the Map style section). Size 1024, 2048, 4096 or 8192 px. PNG and WebP are 8-bit sRGB. EXR is linear half float. The image is the colour Output seen from the top, one pixel for each world pixel. **Show relief** (on at first) adds light and shade to the mountains; a map style has its own shade, so the switch is not available with one. **Show waves** (on at first) paints the sea, the lakes and the rivers with new blue colours, waves and foam. The document does not change. |
+| Export color image | **File > Export color image...** (and the button in the Map style section). Size 1024, 2048, 4096 or 8192 px. PNG and WebP are 8-bit sRGB. EXR is linear half float. The image is the colour Output seen from the top, one pixel for each world pixel. **Show relief** (on at first) adds light and shade to the mountains. It also changes land colours: a Palette Map in the mode Natural that reads a height uses the range Land heights in the image, also when the document has Auto or World heights; Manual stays. The sea and the lakes get no shade. A map style, a Map Sheet, a Relief Shade and a Light Bake have their own shade, so the switch is not available with one that is not muted. **Show waves** (on at first) paints the sea, the lakes and the rivers with new blue colours, waves and foam. Old map, Inverse grey and a Map Sheet have their own water, so the switch is not available with them. The document does not change. |
 | New node Relief Shade (`render.relief_shade`) | A fast map relief shade for any colour: light direction and elevation, one or three lights, strength, ambient, highlight, an optional occlusion input and a shadow colour. Halo 1 px, maskable. |
 | New node Value Lines (`carto.value_lines`) | A line mask: lines of equal value (contours, depth lines), or lines at set distances from the edge of a mask (coast line, ripple lines). |
 | Water Tint presets | Two new presets: **Night Sea** and **Bright Lake**. The old presets and the defaults do not change. |
@@ -69,10 +69,11 @@ All of these names are in [`docs/names.md`](../../names.md). The owner approved 
   "&lt;w&gt; x &lt;h&gt; pixels.", **Export...**, "Making the image...", "Saved &lt;file&gt;.",
   "Cannot export the image: &lt;reason&gt;", "There is no color output to export. Apply a map
   style first.", the default file name `<document>-color.png`.
-- Export, added after 1.1.5 (status "proposed"): **Show relief**, "Shades the
-  mountains. Turn it off for a game engine or Blender.", **Show waves**, "Paints the water with waves and
-  foam. Turn it off for a game engine or Blender.", "Add Water Bodies first.", "These colors
-  already have a finished look.".
+- Export, added after 1.1.5 (status "proposed"): **Show relief**, "Shades the mountains and
+  spreads the land colors. Turn it off for a game engine or Blender.", **Show waves**, "Paints
+  the water with waves and foam. Turn it off for a game engine or Blender.", "Add Water Bodies
+  first.", "These colors already have a finished look.". "Add a height output first." (approved
+  for the Map style section) is also the reason under **Show relief**.
 - Ids: `map.style`, `terrain.map_style_*`, `file.export_color_image`,
   `file.export_color_image_to`, `export_color`.
 
