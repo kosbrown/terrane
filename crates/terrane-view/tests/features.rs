@@ -25,7 +25,7 @@ use terrane_view::overlay::DEFAULT_MASK_COLOR;
 use terrane_view::points::{PointLayer, PointZ, SOFTWARE_POINT_LIMIT};
 use terrane_view::reference::ReferenceImage;
 use terrane_view::renderer::{Caps, OffscreenTarget, ViewRenderer, ViewSettings};
-use terrane_view::water::WaterInput;
+use terrane_view::water::{WaterInput, WaterKinds};
 
 use common::{
     FORMAT, GoldenSet, Gpu, SIZE, WORLD_M, diff, gpu, height, iso, light_maps, region, render,
@@ -96,6 +96,142 @@ fn lake(h: &Field, level: f32) -> Field {
 
 fn range(h: &Field) -> (f32, f32) {
     h.min_max(0).expect("range")
+}
+
+/// A coast with a sea (type 3), a lake (2), a salt lake (4) and a river (1) into the sea:
+/// ground, depth, types.
+fn salt_and_fresh_scene() -> (Field, Field, Field) {
+    let r = region();
+    let (mut ground, mut depth, mut types) = (
+        terrain_low(r),
+        Field::new(FieldKind::Height, r),
+        Field::new(FieldKind::Scalar, r),
+    );
+    let bowl = |x: f32, y: f32, c: (f32, f32), rad: f32| {
+        1.0 - ((x - c.0).powi(2) + (y - c.1).powi(2)).sqrt() / rad
+    };
+    for y in 0..r.h {
+        for x in 0..r.w {
+            let (fx, fy) = (x as f32, y as f32);
+            let base = 500.0 + 0.25 * ground.get_clamped(x.into(), y.into(), 0);
+            let coast = 70.0 + 14.0 * (fy * 0.045).sin();
+            let (lake, salt_lake) = (
+                bowl(fx, fy, (165.0, 175.0), 42.0),
+                bowl(fx, fy, (175.0, 70.0), 42.0),
+            );
+            let river_y = 175.0 + 12.0 * ((fx - 122.0) * 0.07).sin();
+            let (h, d, t) = if fx < coast {
+                let h = base - 12.0 * (coast - fx);
+                (h.min(499.0), 0.0, 3.0)
+            } else if lake > 0.0 {
+                (500.0 - 250.0 * lake, 250.0 * lake, 2.0)
+            } else if salt_lake > 0.0 {
+                (500.0 - 250.0 * salt_lake, 250.0 * salt_lake, 4.0)
+            } else if fx < 135.0 && (fy - river_y).abs() < 2.0 {
+                (base - 40.0, 25.0, 1.0)
+            } else {
+                (base, 0.0, 0.0)
+            };
+            let d = if t == 3.0 { 500.0 - h } else { d };
+            ground.set(x, y, 0, h);
+            depth.set(x, y, 0, d);
+            types.set(x, y, 0, t);
+        }
+    }
+    (ground, depth, types)
+}
+
+fn terrain_low(r: terrane_core::region::Region) -> Field {
+    let mut h = height(Terrain::Rolling);
+    let (lo, hi) = range(&h);
+    assert_eq!(h.region, r);
+    for v in h.data_mut() {
+        *v = 1000.0 * (*v - lo) / (hi - lo);
+    }
+    h
+}
+
+/// Relative luminance of an sRGB pixel (0 ... 1).
+fn luminance(p: [u8; 4]) -> f32 {
+    let lin = |v: u8| (f32::from(v) / 255.0).powf(2.2);
+    0.2126 * lin(p[0]) + 0.7152 * lin(p[1]) + 0.0722 * lin(p[2])
+}
+
+/// Salt and fresh water have their own colour where the water says its kind, at the same depth
+/// and apart in lightness too. `TERRANE_WATER_KINDS_DIR=<dir>` writes the pictures.
+#[test]
+fn salt_and_fresh_water_look_apart() {
+    let g = gpu();
+    let caps = Caps {
+        msaa: 1,
+        ..Caps::hardware().with_page_px(128)
+    };
+    let mut r = renderer_with(&g, caps);
+    let (h, depth, types) = salt_and_fresh_scene();
+    r.set_terrain_field(&h).expect("terrain");
+    let (ao, lit) = light_maps(&h, sun());
+    r.set_light_maps(Some(&ao), Some(&lit));
+    let all = |v: f32| Field::filled(FieldKind::Scalar, h.region, v);
+    let (sea, fresh) = (all(3.0), all(1.0));
+    for (mode, name) in [
+        (DisplayMode::Lit, "lit"),
+        (DisplayMode::Topographic, "topographic"),
+    ] {
+        let s = with_mode(mode);
+        let mut cam = iso(&r);
+        cam.elevation_deg = 60.0;
+        cam.frame(r.scene_bounds(), SIZE[0] as f64 / SIZE[1] as f64);
+        let mut shot = |kinds: Option<&Field>| {
+            r.set_water(Some(WaterInput {
+                kinds: kinds.map(WaterKinds::Types),
+                ..WaterInput::new(&depth, &h)
+            }));
+            if let (Ok(dir), true) = (
+                std::env::var("TERRANE_WATER_KINDS_DIR"),
+                kinds.is_none_or(|k| k.data() == types.data()),
+            ) {
+                let size = [1280, 800];
+                let t = terrane_view::renderer::OffscreenTarget::new(&g.device, FORMAT, size);
+                r.render(&cam, &s, &t.view, t.size);
+                let px = t.read_rgba8(&g.device, &g.queue).expect("readback");
+                let png = terrane_testkit::images::encode_png(size[0], size[1], 4, &px);
+                let kind = if kinds.is_some() { "after" } else { "before" };
+                std::fs::write(format!("{dir}/{name}-{kind}.png"), png.expect("png"))
+                    .expect("write");
+            }
+            render(&g, &mut r, &cam, &s)
+        };
+        let (plain, salt, sweet, mixed) = (
+            shot(None),
+            shot(Some(&sea)),
+            shot(Some(&fresh)),
+            shot(Some(&types)),
+        );
+        // The same pixel is the same depth: it is salt or fresh in the mixed picture.
+        let (mut as_salt, mut as_fresh, mut lighter) = (0, 0, 0);
+        for y in 0..SIZE[1] {
+            for x in 0..SIZE[0] {
+                let (a, b, m) = (pixel(&salt, x, y), pixel(&sweet, x, y), pixel(&mixed, x, y));
+                if a == b {
+                    assert_eq!(m, a, "{name}: no water at {x} {y}");
+                    continue;
+                }
+                as_salt += u32::from(m == a);
+                as_fresh += u32::from(m == b);
+                lighter += u32::from(luminance(b) > 1.25 * luminance(a));
+            }
+        }
+        assert!(
+            as_salt > 1000 && as_fresh > 500,
+            "{name}: {as_salt} {as_fresh}"
+        );
+        assert!(
+            lighter * 10 > (as_salt + as_fresh) * 9,
+            "{name}: fresh water is lighter ({lighter} of {})",
+            as_salt + as_fresh
+        );
+        assert!(plain != mixed);
+    }
 }
 
 #[test]

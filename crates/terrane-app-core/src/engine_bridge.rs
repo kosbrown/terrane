@@ -399,6 +399,8 @@ fn warning_key(signature: u64, world: &WorldInfo) -> u64 {
 
 /// Port id of a water depth output (plan 2.2, standard output names).
 pub const WATER_DEPTH_PORT: &str = "water_depth";
+/// Port id of a water type output: 0 dry, 1 river, 2 fresh lake, 3 sea, 4 salt lake.
+pub const WATER_TYPE_PORT: &str = "water_type";
 
 /// The outputs of the viewed node to ask for next to `target` when View > Water is on (HA1):
 /// when `target` is a height output, the node's `water_depth` output (a height), else its first
@@ -431,6 +433,18 @@ pub fn holds_water(port: &str, d: &Data) -> bool {
         Data::Masks(m) => m.maps.contains_key(WATER_DEPTH_PORT),
         _ => false,
     }
+}
+
+/// The water type output next to the water depth `water` ([`water_outputs`]): the 3D view shows
+/// salt and fresh water apart with it.
+pub fn water_type_of(g: &GraphDoc, reg: &Registry, water: &PortRef) -> Option<PortRef> {
+    let spec = reg.spec(&g.nodes.get(&water.node)?.type_id)?;
+    (water.port == WATER_DEPTH_PORT
+        && spec
+            .outputs
+            .iter()
+            .any(|o| o.id == WATER_TYPE_PORT && o.kind == PortKind::Scalar))
+    .then(|| PortRef::new(water.node, WATER_TYPE_PORT))
 }
 
 /// The output shown for a node: its primary output, else its first output.
@@ -873,9 +887,15 @@ impl EngineBridge {
                 self.color_from,
             ));
         }
-        self.water_wanted.then(|| ViewPair {
-            water: view_pair::water_of(g, &self.registry, viewed),
-            ..ViewPair::default()
+        self.water_wanted.then(|| {
+            let water = view_pair::water_of(g, &self.registry, viewed);
+            ViewPair {
+                water_type: water
+                    .as_ref()
+                    .and_then(|w| water_type_of(g, &self.registry, w)),
+                water,
+                ..ViewPair::default()
+            }
         })
     }
 
@@ -897,10 +917,14 @@ impl EngineBridge {
             .filter(|c| *c != target)
             .cloned()
             .collect();
-        match &pair.water {
-            Some(w) if self.water_wanted && w.node == target.node => also.push(w.port.clone()),
-            Some(w) if self.water_wanted => companions.push(w.clone()),
-            _ => {}
+        if self.water_wanted {
+            for w in pair.water.iter().chain(&pair.water_type) {
+                if w.node == target.node {
+                    also.push(w.port.clone());
+                } else {
+                    companions.push(w.clone());
+                }
+            }
         }
         (also, companions)
     }
@@ -1198,9 +1222,12 @@ impl EngineBridge {
             .request_view
             .clone()
             .unwrap_or_else(|| (target.clone(), None));
-        let water = pair.as_ref().and_then(|p| p.water.as_ref());
-        let (water, mut companions): (Vec<_>, Vec<_>) =
-            companions.into_iter().partition(|(p, _)| Some(p) == water);
+        let water = pair
+            .as_ref()
+            .map(|p| [p.water.as_ref(), p.water_type.as_ref()]);
+        let (water, mut companions): (Vec<_>, Vec<_>) = companions
+            .into_iter()
+            .partition(|(p, _)| water.is_some_and(|w| w.contains(&Some(p))));
         also.extend(water.into_iter().map(|(p, d)| (p.port, d)));
         if let Some(l) = &self.latest
             && res > DIRECT_MAX_PX
@@ -1717,6 +1744,7 @@ mod tests {
                 OutputSpec::new("height", "Height", PortKind::Height),
                 OutputSpec::new("water_depth", "Water depth", PortKind::Height),
                 OutputSpec::new("lakes", "Lakes", PortKind::Mask),
+                OutputSpec::new("water_type", "Water type", PortKind::Scalar),
             ],
             ..NodeSpec::new("t.lake", "Lake", "t")
         };
@@ -1732,6 +1760,7 @@ mod tests {
                 ctx.set("height", Field::filled(FieldKind::Height, r, v));
                 ctx.set("water_depth", Field::filled(FieldKind::Height, r, 2.0));
                 ctx.set("lakes", Field::filled(FieldKind::Mask, r, 1.0));
+                ctx.set("water_type", Field::filled(FieldKind::Scalar, r, 2.0));
                 Ok(())
             }
         }
@@ -1858,6 +1887,13 @@ mod tests {
             terrane_core::field::FieldKind::Height,
             terrane_core::region::Region::on_grid(1.0, 0, 0, 2, 2),
         ));
+        let of = |n, p: &str| water_type_of(g, reg, &PortRef::new(n, p));
+        assert_eq!(
+            of(lake, WATER_DEPTH_PORT),
+            Some(PortRef::new(lake, WATER_TYPE_PORT))
+        );
+        assert_eq!(of(lake, "lakes"), None);
+        assert_eq!(of(dry, WATER_DEPTH_PORT), None);
         assert!(holds_water(WATER_DEPTH_PORT, &Data::Field(f.clone())));
         assert!(!holds_water("height", &Data::Field(f)));
     }
@@ -1895,8 +1931,9 @@ mod tests {
         assert!(b.wait_idle(WAIT));
         let l = b.latest().expect("a rung");
         assert_eq!(l.target.port, "height");
-        assert_eq!(l.also.len(), 1);
+        assert_eq!(l.also.len(), 2);
         assert_eq!(l.also[0].0, WATER_DEPTH_PORT);
+        assert_eq!(l.also[1].0, WATER_TYPE_PORT);
         assert!(matches!(&l.also[0].1, Data::Field(f) if f.get(0, 0, 0) == Some(2.0)));
         assert_eq!(
             lake::RUNS.load(Ordering::SeqCst),
@@ -2273,6 +2310,11 @@ mod tests {
                 l.also.iter().any(|(p, d)| holds_water(p, d)),
                 "color {color}"
             );
+            assert!(
+                l.also.iter().any(|(p, _)| p == WATER_TYPE_PORT),
+                "the type comes with the depth, color {color}"
+            );
+            assert!(l.companions.is_empty(), "color {color}");
             assert_eq!(b.water_source(), Some(lake), "color {color}");
             let runs = b.node_status(lake).map(|s| s.runs);
             assert_eq!(runs, Some(1), "one rung, no extra run for the water");
