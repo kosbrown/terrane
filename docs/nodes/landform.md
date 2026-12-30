@@ -443,8 +443,10 @@ the small cone in a caldera; 1 hides both.
 **Open craters.** If the gap in the rim goes down to the crater floor (a Breach near 1), the crater
 cannot hold a lava lake. The first flow then closes the gap. With any Crater lake above 0 the lava
 also covers the low ground behind the flow, up to the height where it runs out, so no empty hollow
-stays there. Other hollows of the crater floor, away from the lava, stay as they are. With 0 there
-is no lava on the floor, and Water Bodies can make a lake behind the flow.
+stays there. This lava is never higher than the place where it runs out. Other hollows of the
+crater floor, away from the lava, stay as they are. A Vents mask in a valley is not a crater, so the
+floor of the valley gets no such lava. With Crater lake 0 there is no lava on the crater floor, and
+Water Bodies can make a lake behind the flow.
 
 **Length and Width.** Lava leaves a part of its volume in its edges, and it winds around bumps. So
 a narrow flow ends earlier. With a Length of 5,000 m on a steep cone, the farthest lava is about
