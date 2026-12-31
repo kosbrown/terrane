@@ -2425,7 +2425,7 @@ mod tests {
             .expect("Layers chip");
         assert_eq!(
             chip.value.as_deref(),
-            Some("Shape, Color, Light, Points and curves")
+            Some("Shape, Color, Light, Water, Points and curves")
         );
     }
 
@@ -2551,7 +2551,7 @@ mod tests {
             .and_then(|e| e.value.clone());
         assert_eq!(
             chip_value.as_deref(),
-            Some("Shape, Color, Points and curves, Contour overlay")
+            Some("Shape, Color, Water, Points and curves, Contour overlay")
         );
         // the view is saved in the document without an undo step
         let saved = &core.app().doc.project.settings[VIEW_SETTINGS_KEY];
@@ -2603,6 +2603,30 @@ mod tests {
         run(&ctx, &mut core, vec![]);
         assert_eq!(layer_probe(&mut core, ViewLayer::Light), true);
         assert_eq!(probe(&mut core)["mode"], "Lit");
+    }
+
+    /// A project keeps the Water switch it was saved with; one without a saved view has it on.
+    #[test]
+    fn water_is_on_except_where_a_project_saved_it_off() {
+        let ctx = Context::default();
+        let (mut core, _) = core_with(None);
+        for (name, saved, on) in [
+            ("off", Some(json!({"mode": "lit", "water": false})), false),
+            ("none", None, true),
+            ("on", Some(json!({"mode": "lit", "water": true})), true),
+        ] {
+            let mut doc = terrane_app_core::state::document::Document::default();
+            if let Some(view) = saved {
+                doc.project.settings.insert(VIEW_SETTINGS_KEY.into(), view);
+            }
+            doc.path = Some(PathBuf::from(format!("/tmp/{name}.terrane")));
+            core.app_mut().doc = doc;
+            for _ in 0..2 {
+                run(&ctx, &mut core, vec![]);
+            }
+            assert_eq!(layer_probe(&mut core, ViewLayer::Water), on, "{name}");
+            assert!(!core.app().history.can_undo());
+        }
     }
 
     #[test]

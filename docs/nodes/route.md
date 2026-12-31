@@ -225,7 +225,8 @@ Main routes (Trade Links has a wire, and Small tracks is off):
 1. The node first builds all roads as above. So it knows how much trade each place has.
 2. It selects the most important places by people and trade, also trade by boat: about 8 on a world
    of 16 km and about 22 on 200 km. No two of them are side by side, and each part of the land gets
-   one. When there are not more places than that, all of them get a road.
+   one. When there are not more places than that, all of them get a road. On many separate islands
+   or lakes, the best ones each get one way between two places.
    Places that you put on the map follow the same rule: a large town usually gets a main route, but
    a hamlet needs Small tracks.
 3. The shortest net joins these places. A few more roads come where the way round is too long: 1.6
@@ -237,11 +238,12 @@ Main routes (Trade Links has a wire, and Small tracks is off):
 
 Boat routes (Trade Links has a wire with links by boat):
 
-1. Boats use the sea, lakes and wide rivers. A river is wide enough from 1/500 of the side of the
-   map: 33 m on 16 km and 400 m on 200 km. It is never less than 10 m.
+1. Boats use the sea, lakes and wide rivers. A river is wide enough from 1/500 of the longer side
+   of the map: 33 m on 16 km and 400 m on 200 km. It is never less than 10 m.
 2. A route begins and ends at the shore nearest to its place, at most 5 % of the side of the map
    away. The walks to the shore are together shorter than the straight way. The two places must
-   have the same water, and a boat does not cross land. If not, the link has no route.
+   have the same water, and a boat does not cross land, also not a strip that is thinner than a cell of
+   the search grid. If not, the link has no route.
    The statistics give the number of these links (`boat_links_without_water`).
 3. Water near the shore costs up to 3 times as much, so the routes keep away from the coast.
 4. The rest is as for the roads: routes share their ways, Small tracks shows all of them, and the
@@ -270,7 +272,8 @@ Limits:
   road; Route Grade smooths the profile, not the plan.
 - The roads are found on the whole-world height at the context resolution. A preview at a lower
   resolution can give slightly different roads than the final build. The places of Settlements do
-  not change.
+  not change. A larger build can show more small lakes than the preview.
+  So a boat can then take another way, for example round the other side of an island.
 - A small town can get two short roads to the same main road when the way over the first
   junction is a long detour (the model builds what the detour rule asks for).
 - There are no tunnels, and no bridge is built into the terrain: water and steep ground are only

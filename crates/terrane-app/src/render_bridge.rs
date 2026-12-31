@@ -3417,6 +3417,14 @@ mod tests {
         })
     }
 
+    /// The default look with the Water layer off.
+    fn no_water() -> ViewOptions {
+        ViewOptions {
+            water: false,
+            ..ViewOptions::default()
+        }
+    }
+
     fn lake(f: &Field) -> Field {
         let r = f.region;
         Field::from_fn(FieldKind::Height, r, |x, y, _| {
@@ -3429,7 +3437,7 @@ mod tests {
     fn v2_options_map_onto_the_renderer() {
         let s = view_settings(&ViewOptions::default(), 0.0, 0.0);
         assert_eq!(s.display.mode, RenderMode::Lit);
-        assert!(!s.display.water && !s.display.reference && !s.display.tiling.repeat);
+        assert!(s.display.water && !s.display.reference && !s.display.tiling.repeat);
         for (m, r) in [
             (DisplayMode::MaskOverlay, RenderMode::MaskOverlay),
             (DisplayMode::ContourOverlay, RenderMode::ContourOverlay),
@@ -3500,7 +3508,7 @@ mod tests {
     #[test]
     fn overlays_are_recognised() {
         let f = Arc::new(terrain(32));
-        let v = ViewOptions::default();
+        let v = no_water();
         let water = ViewOptions { water: true, ..v };
         let mask_mode = ViewOptions {
             mode: DisplayMode::MaskOverlay,
@@ -3632,10 +3640,7 @@ mod tests {
         };
         let also = vec![(WATER_DEPTH_PORT.to_string(), depth.clone())];
         assert!(water_of(&also, &water).is_some());
-        assert!(
-            water_of(&also, &ViewOptions::default()).is_none(),
-            "Water off"
-        );
+        assert!(water_of(&also, &no_water()).is_none(), "Water off");
         assert!(water_of(&[("lakes".into(), depth)], &water).is_none());
         assert!(water_of(&[], &water).is_none());
     }
@@ -3698,7 +3703,7 @@ mod tests {
         let f = terrain(256);
         let bounds = shown(&mut b, f.clone());
         let cam = CameraState::isometric(bounds, 1.6);
-        let lit = shot(&mut b, cam, ViewOptions::default());
+        let lit = shot(&mut b, cam, no_water());
         let stats = |b: &RenderBridge| b.renderer.as_ref().unwrap().feature_stats();
         let height = Data::Field(Arc::new(f.clone()));
         let also = vec![(
@@ -3707,10 +3712,11 @@ mod tests {
         )];
         // Water off: the water depth next to the height is not drawn
         b.show_output_with(2, 256, "height", 1, &height, &also);
-        let _ = shot(&mut b, cam, ViewOptions::default());
+        let _ = shot(&mut b, cam, no_water());
         assert_eq!(stats(&b).water_nodes, 0);
         assert_eq!(b.status().water_nodes, 0);
         // Water on: drawn on the height
+        let dry_bytes = b.status().texture_bytes;
         let water = ViewOptions {
             water: true,
             ..ViewOptions::default()
@@ -3718,6 +3724,8 @@ mod tests {
         b.set_view(&water);
         b.show_output_with(3, 256, "height", 1, &height, &also);
         let wet = shot(&mut b, cam, water);
+        // one texture instead of the empty one of one pixel
+        assert_eq!(b.status().texture_bytes, dry_bytes - 4 + 256 * 256 * 4);
         assert!(stats(&b).water_nodes > 0);
         assert!(b.status().water_nodes > 0, "the probe counts it");
         assert!(mean_diff(&lit, &wet) > 0.2, "water changes the image");
@@ -3726,8 +3734,8 @@ mod tests {
         let _ = shot(&mut b, cam, water);
         assert!(stats(&b).water_nodes > 0);
         // off: gone; on again: the latest rung's water comes back
-        b.set_view(&ViewOptions::default());
-        let _ = shot(&mut b, cam, ViewOptions::default());
+        b.set_view(&no_water());
+        let _ = shot(&mut b, cam, no_water());
         assert_eq!(stats(&b).water_nodes, 0);
         b.set_view(&water);
         b.show_output_with(3, 256, "height", 1, &height, &also);
@@ -3737,6 +3745,11 @@ mod tests {
         b.show_output_with(4, 256, "height", 1, &height, &[]);
         let dry = shot(&mut b, cam, water);
         assert_eq!(stats(&b).water_nodes, 0);
+        assert_eq!(
+            b.status().texture_bytes,
+            dry_bytes,
+            "no memory for water that is not there"
+        );
         assert!(mean_diff(&lit, &dry) < 0.05, "the dry terrain again");
         assert!(b.status().error.is_none() && b.status().message.is_none());
     }

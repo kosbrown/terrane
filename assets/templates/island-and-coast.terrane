@@ -410,7 +410,10 @@
         ],
         "title": "Outputs"
       }
-    ]
+    ],
+    "viewport.view": {
+      "water": false
+    }
   },
   "version": 1,
   "world": {

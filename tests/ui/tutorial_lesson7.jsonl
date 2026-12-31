@@ -73,7 +73,9 @@
 {"wait": {"seconds": 3}}
 {"screenshot": "step08.png"}
 {"caption": "8. Iron tools", "seconds": 2}
-{"click": {"label": "Iron"}}
+{"click": {"label": "Start level", "role": "menu_button", "pane": "inspector"}}
+{"wait": {"until": {"label": "Iron", "role": "menu_item"}}, "timeout": 5}
+{"click": {"label": "Iron", "role": "menu_item"}}
 {"wait": {"until": {"state": "/panels/tutorial/step", "eq": 9}}, "timeout": 60}
 {"wait": {"idle": true}, "timeout": 900}
 {"wait": {"seconds": 3}}

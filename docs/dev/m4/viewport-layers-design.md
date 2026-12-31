@@ -229,8 +229,8 @@ moves into it.
 
 ## 3. Default: a template opens coloured in 3D
 
-- `ViewLayers::default()` = Shape, Color, Light, Points and curves on; Water, Mask overlay,
-  Contour overlay off. Display mode Lit.
+- `ViewLayers::default()` = Shape, Color, Light, Points and curves on; Mask overlay,
+  Contour overlay off. Water is on too since 1.2.7. Display mode Lit.
 - `ViewportPanel::sync_document` today keeps the old document's view when the new document has
   no saved view. It must reset to `ViewOptions::default()` then. Templates have no saved view,
   so every template opens on Lit + Shape + Color + Light with zero clicks.
