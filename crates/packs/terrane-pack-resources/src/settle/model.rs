@@ -2,6 +2,7 @@
 //! of ten years. The public fields of [`History`] keep their names: `draw` reads them.
 
 use super::numbers::{STEP_YEARS, built_ha};
+use super::own::{self, OwnPlace};
 use super::step::{Sim, Town};
 use super::walk::metres_of;
 use crate::geology::OrePlace;
@@ -12,7 +13,6 @@ use glam::DVec2;
 use terrane_core::error::NodeError;
 use terrane_core::ops::fmath;
 use terrane_core::params::Params;
-use terrane_core::paths::PathSet;
 
 /// What people know. The numbers are those of the column `level`.
 pub const LEVEL_FIRST_FARMERS: u8 = 2;
@@ -43,7 +43,10 @@ pub struct SettleSettings {
     pub start_level: u8,
     pub trade: bool,
     pub outside: f64,
-    pub drawn_places: PathSet,
+    /// The setting My places.
+    pub my_places: Vec<OwnPlace>,
+    /// No history: only My places are on the map.
+    pub only_my_places: bool,
     /// The next four are no settings of the node in 1.2.7; tests may change them.
     pub max_places: usize,
     pub bad_years: f64,
@@ -61,7 +64,8 @@ impl Default for SettleSettings {
             start_level: LEVEL_FIRST_FARMERS,
             trade: true,
             outside: 0.3,
-            drawn_places: PathSet::default(),
+            my_places: Vec::new(),
+            only_my_places: false,
             max_places: 2000,
             bad_years: 0.5,
             wood_use: 1.0,
@@ -84,7 +88,8 @@ impl SettleSettings {
             },
             trade: p.bool("trade")?,
             outside: p.float("outside")?,
-            drawn_places: p.paths("drawn_places")?.clone(),
+            my_places: own::read(p)?,
+            only_my_places: p.choice("come_from")? == "mine",
             ..Self::default()
         })
     }
@@ -123,9 +128,10 @@ pub struct Place {
     pub built_ha: f64,
     /// Direction of the main street.
     pub yaw_deg: f32,
-    pub drawn: bool,
-    /// The width of its knot in Drawn places; 1 is a usual group.
-    pub width: f32,
+    /// The most people that the land and the trade feed; 0 for a ruin.
+    pub can_feed: f64,
+    /// The row in My places.
+    pub row: Option<u32>,
 }
 
 /// Two places that trade.
@@ -382,8 +388,12 @@ fn place_of(sim: &Sim, t: &Town) -> Place {
         scarce: t.scarce,
         built_ha: built_ha(people),
         yaw_deg: street_direction(sim, t.block),
-        drawn: t.drawn,
-        width: t.width,
+        can_feed: if t.people > 0.0 {
+            t.can_feed * people / t.people
+        } else {
+            0.0
+        },
+        row: t.row,
     }
 }
 

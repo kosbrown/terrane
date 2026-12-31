@@ -173,6 +173,12 @@ pub mod column {
     /// 2 First farmers, 3 Bronze, 4 Iron (1 and 5 are reserved).
     pub const LEVEL: &str = "level";
     pub const AROUND: &str = "around";
+    /// The most people that the land and the trade feed; 0 for a ruin.
+    pub const CAN_FEED: &str = "can_feed";
+    /// The row in My places, from 0; not known = the place began by itself.
+    pub const ROW: &str = "row";
+    /// The place that the first people came from, as its number in these points, from 0.
+    pub const MOTHER: &str = "mother";
 }
 
 /// Rock kinds (output Rock Kind).
@@ -284,8 +290,8 @@ pub mod notice {
     pub fn n14_limit(places: usize) -> String {
         format!("The limit of {places} places is reached.")
     }
-    pub fn n16_drawn_places(n: usize) -> String {
-        format!("{n} drawn places are in water or outside the world. They are not used.")
+    pub fn n16_my_places(n: usize) -> String {
+        format!("{n} of My places are in water or outside the world. They are not used.")
     }
 }
 

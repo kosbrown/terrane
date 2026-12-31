@@ -17,6 +17,7 @@ use crate::settle::model::{
     Ground, History, LEVEL_FIRST_FARMERS, NEED_NONE, Place, SettleSettings, simulate,
 };
 use crate::settle::numbers as n;
+use crate::settle::own::{self, OwnPlace};
 use crate::ways::{WaySettings, ways};
 use std::sync::Arc;
 use terrane_core::ctx::{ActionCtx, EvalCtx, PrepareCtx};
@@ -26,7 +27,7 @@ use terrane_core::field::{Field, FieldKind, Unit};
 use terrane_core::node::{
     ActionResult, ConformanceCfg, GlobalState, InputPlan, Node, ParamEdit, SimState,
 };
-use terrane_core::params::{ParamKind, ParamSpec, ParamValue, Params};
+use terrane_core::params::{ParamKind, ParamSpec, Params};
 use terrane_core::paths::{CurveKind, Knot, PathCurve, PathSet};
 use terrane_core::points::{NOT_KNOWN, Point, PointSet};
 use terrane_core::region::Region;
@@ -41,6 +42,12 @@ static LEVELS: &[(&str, &str)] = &[
 ];
 
 static SHOW: &[(&str, &str)] = &[("settlements", "Settlements"), ("need", "Scarcest need")];
+
+// PROPOSED word: docs/dev/v127/P6.md
+static COME_FROM: &[(&str, &str)] = &[("history", "History"), ("mine", "My places only")];
+
+// PROPOSED word: docs/dev/v127/P6.md
+static DRAW_AS: &[(&str, &str)] = &[("houses", "Houses and fields"), ("dots", "Dots")];
 
 static PARAMS: &[ParamSpec] = &[
     stepped(
@@ -62,7 +69,7 @@ static PARAMS: &[ParamSpec] = &[
             default: 0,
         },
     )
-    .help("Number of places in year 0, drawn places too. 0 sets it from the size of the land."),
+    .help("Number of places in year 0, My places too. 0 sets it from the size of the land."),
     ParamSpec::new("seed", "Seed", ParamKind::Seed)
         .help("Another seed makes other choices between places that are nearly equal."),
     number("growth", "Growth", (0.0, 3.0), (0.0, 3.0), 1.0, Unit::None)
@@ -102,17 +109,25 @@ static PARAMS: &[ParamSpec] = &[
     .group("Trade")
     .help("Metals and salt that come from beyond the map. 0 brings nothing."),
     ParamSpec::new(
-        "drawn_places",
-        "Drawn places",
-        // the founding year, the kept year and the mother of a kept place are in `attrs`; the
-        // action writes them, so the inspector does not name them
-        ParamKind::Paths {
-            closed: None,
-            per_knot: &[],
+        "come_from",
+        "Places come from",
+        ParamKind::Enum {
+            options: COME_FROM,
+            default: "history",
         },
     )
     .group("Places")
-    .help("Draw places on the map. People settle there first. Other places come by themselves."),
+    .help("With My places only, no place begins by itself."),
+    ParamSpec::new(
+        own::MY_PLACES,
+        "My places",
+        ParamKind::Table {
+            columns: own::COLUMNS,
+            max_rows: own::MAX_ROWS,
+        },
+    )
+    .group("Places")
+    .help("Places that you put on the map. You can set their number of people."),
     ParamSpec::new(
         "show",
         "Show",
@@ -123,6 +138,16 @@ static PARAMS: &[ParamSpec] = &[
     )
     .group("Map")
     .help("What the Map output shows."),
+    ParamSpec::new(
+        "draw_as",
+        "Draw as",
+        ParamKind::Enum {
+            options: DRAW_AS,
+            default: "houses",
+        },
+    )
+    .group("Map")
+    .help("Dots show one round mark for each place, without houses and fields."),
 ];
 
 /// Id of the action Keep places.
@@ -139,8 +164,8 @@ pub static SPEC: NodeSpec = NodeSpec {
     actions: &[ActionSpec {
         id: KEEP_PLACES,
         label: "Keep places",
-        help: "Writes all places of this year to Drawn places, also ruins. After this, a change \
-               of the ground moves none of them.",
+        help: "Writes all places of this year to My places, also ruins. After this, a change of \
+               the ground moves none of them.",
         needs: ActionNeeds {
             inputs_res: Some(1024),
             ..ActionNeeds::NOTHING
@@ -291,10 +316,11 @@ impl Node for Settlements {
     fn run_action(&self, id: &str, ctx: &mut ActionCtx) -> Result<ActionResult, NodeError> {
         match id {
             KEEP_PLACES => {
-                let kept = kept_places(&Run::of(ctx)?.history);
+                let run = Run::of(ctx)?;
+                let kept = kept_places(&run.history, &run.settings.my_places);
                 Ok(ActionResult::ParamEdits(vec![ParamEdit {
-                    param: "drawn_places".into(),
-                    value: ParamValue::Paths(kept),
+                    param: own::MY_PLACES.into(),
+                    value: own::write(&kept),
                 }]))
             }
             _ => Err(NodeError::Contract(format!(
@@ -334,26 +360,43 @@ impl Run {
     }
 }
 
-/// Drawn places with all places of a history, also ruins, in the order in which they began. The
-/// numbers of a knot are read by the simulation: its own number from 1 on, the founding year, the
-/// year of the action, and the number of its mother (0 = none). One curve for each place, so that a person can move one alone.
-pub fn kept_places(h: &History) -> PathSet {
-    let curve = |(i, p): (usize, &Place)| PathCurve {
-        knots: vec![Knot {
-            width: p.width,
-            attrs: [
-                i as f32 + 1.0,
-                p.founded,
-                h.year,
-                p.mother.map_or(0.0, |m| m as f32 + 1.0),
-            ],
-            ..Knot::at(p.pos)
-        }],
-        ..PathCurve::default()
-    };
-    PathSet {
-        paths: h.places.iter().enumerate().map(curve).collect(),
+/// My places with all places of a history, also ruins, in the order in which they began. After them
+/// come the rows of `before` that are not in the history: deleted ones, places in water, and places
+/// that begin later.
+pub fn kept_places(h: &History, before: &[OwnPlace]) -> Vec<OwnPlace> {
+    let row_of = |p: &Place| p.row.map(|r| r as usize).filter(|r| *r < before.len());
+    let mut new_number = vec![0; before.len()];
+    let mut out: Vec<OwnPlace> = Vec::with_capacity(h.places.len());
+    for (i, p) in h.places.iter().enumerate() {
+        let number = i as u32 + 1;
+        let old = row_of(p).map(|r| {
+            new_number[r] = number;
+            before[r]
+        });
+        out.push(OwnPlace {
+            founded: p.founded as u32,
+            kept: h.year as u32,
+            kept_people: p.people,
+            number,
+            mother: p.mother.map_or(0, |m| m + 1),
+            ..old.unwrap_or(OwnPlace::at(p.pos))
+        });
     }
+    let left = || (0..before.len()).filter(|r| !h.places.iter().any(|p| row_of(p) == Some(*r)));
+    for (k, r) in left().filter(|r| before[*r].number > 0).enumerate() {
+        new_number[r] = (h.places.len() + k) as u32 + 1;
+    }
+    for r in left() {
+        let mother = (before.iter())
+            .position(|b| b.number == before[r].mother)
+            .filter(|_| before[r].mother > 0);
+        out.push(OwnPlace {
+            number: new_number[r],
+            mother: mother.map_or(0, |m| new_number[m]),
+            ..before[r]
+        });
+    }
+    out
 }
 
 /// What the simulation reads, from the wires.
@@ -431,7 +474,7 @@ fn notice_of(read: &ReadGround, h: &History, s: &SettleSettings) -> Option<Strin
         return Some(notice::n11_nobody(most_scarce(h)));
     }
     if h.drawn_in_water() > 0 {
-        return Some(notice::n16_drawn_places(h.drawn_in_water()));
+        return Some(notice::n16_my_places(h.drawn_in_water()));
     }
     if h.limit_reached() {
         return Some(notice::n14_limit(s.max_places));
@@ -513,6 +556,11 @@ fn points_of(h: &History, land: &Land) -> PointSet {
     out.extra
         .set(column::LEVEL, column(&|p| f32::from(p.level)));
     out.extra.set(column::AROUND, column(&|p| p.around as f32));
+    out.extra
+        .set(column::CAN_FEED, column(&|p| p.can_feed as f32));
+    let number = |v: Option<u32>| v.map_or(NOT_KNOWN, |v| v as f32);
+    out.extra.set(column::ROW, column(&|p| number(p.row)));
+    out.extra.set(column::MOTHER, column(&|p| number(p.mother)));
     out
 }
 
