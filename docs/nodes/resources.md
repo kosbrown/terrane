@@ -451,7 +451,7 @@ port trade_links: Lines between places that trade. They are not roads. Connect t
 port people_per_km2: People on each square kilometer.
 port masks: All masks from before, and the new ones.
 when: Use it after Resource Map to fill your map with villages and towns.
-not: Do not use it to place one village by hand only. Path can draw a place without a history.
+not: Do not use it for real history. The years here go much faster than in real history.
 similar resources.resource_map: Shows where people can live, but places no village.
 similar route.road_network: Makes the roads between the places.
 look: The villages are on good ground near fresh water. Large places are far from each other, with small ones between them.

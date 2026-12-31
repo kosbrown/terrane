@@ -1,5 +1,8 @@
 # Words of 1.2.7: page for the owner
 
+**Replaced by [`approve.md`](approve.md).** The owner reads that page. This page is the older list; the
+source files still name it.
+
 State: 31 December 2026. All words here are **PROPOSED**: not approved. The build uses them. No release has them before the owner says yes.
 How to answer: "all yes", or the number and your word. Start with part 1; it is the most important.
 Stored ids and class numbers are in PLAN.md, section 4. Before the release an id can still change. After it, only the shown text can change.

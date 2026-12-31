@@ -809,8 +809,7 @@ approval.
 ## Resources and settlements (1.2.7)
 
 The four nodes of the pack `resources` and the new inputs of Road Network. The page for the owner
-with each number and each help text is `docs/dev/v127/words.md`; its help texts (parts 2, 4 and 5)
-wait for approval too. The colors are in `docs/dev/v127/PLAN.md`.
+with each number and each text is `docs/dev/v127/approve.md`; its texts wait for approval too. The colors are in `docs/dev/v127/PLAN.md`.
 
 | Name | Where | Status |
 |---|---|---|
@@ -869,9 +868,13 @@ wait for approval too. The colors are in `docs/dev/v127/PLAN.md`.
 | Map, Masks | Outputs | approved |
 | Places, Buildings, Fields, Forest Left, Trade Links, People per km2 | Outputs | proposed |
 | Years, Seed | Settings | approved |
-| First places, Growth, Smallest distance, Start level, Trade, Outside trade, Drawn places, Show | Settings | proposed |
+| First places, Growth, Smallest distance, Start level, Trade, Outside trade, Places come from, My places, Show, Draw as | Settings | proposed |
 | First farmers, Bronze, Iron | Choices of Start level | proposed |
 | Settlements, Scarcest need | Choices of Show | proposed |
+| History, My places only | Choices of Places come from | proposed |
+| Houses and fields, Dots | Choices of Draw as | proposed |
+| X, Y, Kind, People | Columns of My places | proposed |
+| By itself, Hamlet, Village, Town, City, Deleted | Choices of Kind in My places | proposed |
 | Growth, Level, Trade, Places, Map | Groups of the settings | proposed |
 | Keep places | Button | proposed |
 | Hamlet, Village, Town, City, Ruin | Sizes of the places | proposed |
@@ -894,7 +897,7 @@ wait for approval too. The colors are in `docs/dev/v127/PLAN.md`.
 | "Each place stands for about {n} villages, because the world is large." | Settlements | proposed |
 | "The limit of {2000} places is reached." | Settlements | proposed |
 | "No metal here, so people stay at First farmers. Raise Outside trade, or raise Ore amount in Mineral Deposits." | Settlements | proposed |
-| "{n} drawn places are in water or outside the world. They are not used." | Settlements | proposed |
+| "{n} of My places are in water or outside the world. They are not used." | Settlements | proposed |
 | "{n} points are not towns, so they get no road." | Road Network | proposed |
 | "Rock and ore do not fit together. Connect Masks of Mineral Deposits too." | Resource Map | proposed |
 | "No ore places. Connect Resource Places of Resource Map to Mineral Places." | Settlements | proposed |
@@ -920,6 +923,6 @@ wait for approval too. The colors are in `docs/dev/v127/PLAN.md`.
 | Name | Where | Status |
 |---|---|---|
 | Volcano Island | Template; its Output file name is `color` | proposed |
-| Make a volcano | Lesson (`volcano`); its texts are in `docs/dev/v127/words.md`, part 5 | proposed |
-| Make a color map | Lesson (`color-map`); its texts are in `docs/dev/v127/words.md`, part 5 | proposed |
+| Make a volcano | Lesson (`volcano`); its texts are in `docs/dev/v127/approve.md`, part 10 | proposed |
+| Make a color map | Lesson (`color-map`); its texts are in `docs/dev/v127/approve.md`, part 10 | proposed |
 | "Nine lessons, about n min." | Caption on the Welcome sheet (before: "Five lessons, about n min.") | proposed |
