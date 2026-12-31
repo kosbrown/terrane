@@ -586,6 +586,9 @@ fn water_tint() -> NodeDoc {
     p.set("river", ParamValue::Enum("clear".into()));
     p.set("lake", ParamValue::Enum("bright_lake".into()));
     p.set("sea", ParamValue::Enum("night_sea".into()));
+    // the style draws all lakes in one blue, and its own numbers give the depth of the sea
+    p.set("salt_lake", ParamValue::Enum("bright_lake".into()));
+    p.set("depth_shading", ParamValue::Float(0.0));
     p.set("clarity", ParamValue::Float(SEA_CLARITY));
     p.set("turbidity", ParamValue::Float(0.0));
     p.set("shore", ParamValue::Float(0.0));
@@ -732,6 +735,11 @@ mod tests {
             tint.params.get("lake"),
             Some(&ParamValue::Enum("bright_lake".into()))
         );
+        assert_eq!(
+            tint.params.get("salt_lake"),
+            Some(&ParamValue::Enum("bright_lake".into()))
+        );
+        assert_eq!(float(tint, "depth_shading"), 0.0);
     }
 
     /// The lakes: the last Color Layers lays one blue on the `lakes` mask and then a thin
