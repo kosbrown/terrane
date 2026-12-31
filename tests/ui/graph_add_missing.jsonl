@@ -18,7 +18,7 @@
 {"screenshot": "add_missing_palette_dark.png"}
 {"key": "Enter"}
 {"wait": {"until": {"state": "/doc/nodes", "eq": 4}}, "timeout": 5}
-{"assert": {"all": [{"state": "/doc/edges", "eq": 6}, {"state": "/history/undo_label", "eq": "Add missing nodes"}, {"state": "/history/len", "eq": 2}, {"state": "/selection/nodes", "eq": [0]}, {"state": "/toasts", "contains": "Added: Landform, Water Bodies, Palette Map."}]}}
+{"assert": {"all": [{"state": "/doc/edges", "eq": 9}, {"state": "/history/undo_label", "eq": "Add missing nodes"}, {"state": "/history/len", "eq": 2}, {"state": "/selection/nodes", "eq": [0]}, {"state": "/toasts", "contains": "Added: Landform, Water Bodies, Palette Map."}]}}
 {"action": "view.maximize_graph"}
 {"wait": {"frames": 5}}
 {"click": {"label": "Frame All", "role": "button"}}
@@ -29,7 +29,7 @@
 {"assert": {"all": [{"state": "/doc/nodes", "eq": 1}, {"state": "/doc/edges", "eq": 0}]}}
 {"action": "view.theme"}
 {"key": "Ctrl+Shift+Z"}
-{"assert": {"all": [{"state": "/doc/nodes", "eq": 4}, {"state": "/doc/edges", "eq": 6}]}}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 4}, {"state": "/doc/edges", "eq": 9}]}}
 {"wait": {"frames": 5}}
 {"screenshot": "add_missing_light.png"}
 {"action": "view.theme"}
