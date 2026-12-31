@@ -10,8 +10,14 @@ pub const STEP_YEARS: f64 = 10.0;
 
 /// The reach is at least this many cells of the work grid.
 pub const REACH_MIN_CELLS: f64 = 3.0;
-/// The smallest distance between two places, in reaches (A).
+/// The usual distance between two places, in reaches (A).
 pub const DISTANCE_REACHES: f64 = 1.2;
+/// The distance changes with the land: this much of it on the best land, and on the poorest (A).
+pub const DISTANCE_BEST: f64 = 0.7;
+pub const DISTANCE_POOR: f64 = 1.5;
+/// How much the value of a site and its pull count for the distance (A).
+pub const DISTANCE_VALUE: f64 = 0.7;
+pub const DISTANCE_PULL: f64 = 0.7;
 /// Ground for each place in distances squared, when places lie at random (coverage 0.547) (A).
 pub const RANDOM_PACKING: f64 = 1.45;
 /// The reach (m) that the numbers of a village are made for.
@@ -23,10 +29,10 @@ pub const VILLAGE_KM2: f64 = 12.6;
 
 /// A walk on the grade g is `exp(3.5 |g|)` times as long: Tobler 1993, without the direction (A).
 pub const GRADE_COST: f64 = 3.5;
-/// A walk goes from cell to cell in 8 directions. All cells within a cost make an octagon with
-/// 0.9 of the area of the circle. Steps that are shorter by this factor, the square root of
-/// `2 sqrt(2) / pi`, give the area of the circle again.
-pub const OCTAGON: f64 = 0.948_85;
+/// A walk goes from cell to cell in 16 directions. All cells within a cost make a shape with
+/// 0.972 of the area of the circle. Steps that are shorter by this factor, the square root of it,
+/// give the area of the circle again.
+pub const DIRECTIONS_16: f64 = 0.985_92;
 /// A way on water costs this much of a way on level ground (A).
 pub const WATER_COST: f64 = 0.2;
 /// To go on or off a boat (m of level ground) (A).
@@ -66,13 +72,39 @@ pub fn field_people_km2(level: u8) -> f64 {
     }
 }
 
+/// Sown ground for one person in a year (hectares) (A). The rest of the ground that feeds a person
+/// is fallow: 85 % with first farmers, 70 % with bronze, 55 % with iron.
+pub const SOWN_HA_PERSON: f64 = 0.5;
+
+/// The share of the fields that is sown in one year at a level.
+pub fn sown_share(level: u8) -> f64 {
+    (SOWN_HA_PERSON * field_people_km2(level) / 100.0).min(1.0)
+}
+
+// ---- The pull of a site ----------------------------------------------------------------------
+
+/// A river pulls from the first number on, and in full from the second one: the ground that
+/// drains to it, in circles of the reach (A).
+pub const RIVER_CIRCLES: (f64, f64) = (0.5, 6.0);
+/// The pull of a large river, of an open shore and of a bay, a river mouth, a harbour or a pass (A).
+pub const PULL_RIVER: f64 = 0.6;
+pub const PULL_SHORE: f64 = 0.35;
+/// What an easy way across a river adds (A).
+pub const PULL_CROSSING: f64 = 0.4;
+/// Land around a shore, as a share of a circle: 0.5 is a straight one, a bay has more (A).
+pub const BAY_LAND: (f64, f64) = (0.52, 0.72);
+/// The circle for a bay, and how far each pull goes, in reaches (A).
+pub const BAY_REACHES: f64 = 0.7;
+pub const PULL_REACHES: f64 = 0.5;
+
 // ---- People ----------------------------------------------------------------------------------
 
 /// The most growth in a year at the setting Growth 1. Early farmers: 1 to 2 %.
 pub const GROWTH: f64 = 0.015;
 /// People above the limit leave or die at this rate in a year (A).
 pub const SHRINK: f64 = 0.03;
-/// People who found a place with the reach of a village, and the smallest group (A).
+/// People who found a village, and the smallest group (A). A place that stands for many villages
+/// begins with a group for each of them.
 pub const GROUP: f64 = 40.0;
 pub const GROUP_MIN: f64 = 5.0;
 /// A place ends below this share of a group.
@@ -82,8 +114,9 @@ pub const END_GROUPS: f64 = 0.5;
 
 /// Wood in a full forest (m3 in each hectare) (A).
 pub const WOOD_M3_HA: f64 = 200.0;
-/// Fields take this share of the forest of their ground (A).
+/// Fields in use take this share of the forest of their ground, fallow land this one (A).
 pub const FIELDS_CLEAR: f64 = 0.8;
+pub const FALLOW_CLEARS: f64 = 0.5;
 /// Wood that people cut at most in a year, as a share of what is there (A).
 pub const CUT_A_YEAR: f64 = 0.04;
 /// Growth of a small forest in a year: at best 3 m3 for each hectare (A).
@@ -104,6 +137,8 @@ pub const SITE_MIN: f64 = 0.5;
 pub const SITE_WATER: f64 = 0.3;
 pub const SITE_WAYS: f64 = 0.3;
 pub const SITE_METALS: f64 = 0.2;
+/// A bay, a river, its mouth, a crossing or a pass makes a site better, by at most this share (A).
+pub const SITE_PULL: f64 = 1.0;
 /// The water beside a site counts in full up to the first distance and not at all from the
 /// second one, in reaches (A).
 pub const SITE_WATER_REACHES: (f64, f64) = (0.1, 0.5);
@@ -111,7 +146,7 @@ pub const SITE_WATER_REACHES: (f64, f64) = (0.1, 0.5);
 pub const SITE_CHANCE: f64 = 0.1;
 /// A place sends a group when it has this share of its limit and this many groups (A).
 pub const SEND_AT_LIMIT: f64 = 0.7;
-pub const SEND_GROUPS: f64 = 3.0;
+pub const SEND_GROUPS: f64 = 2.0;
 /// A group looks at this many of the best sites (A).
 pub const SITES_COMPARED: usize = 64;
 /// Free food at a site, in groups: what it needs, and what counts as plenty (A). Water, wood and
@@ -122,7 +157,7 @@ pub const FREE_FOOD_PLENTY: f64 = 4.0;
 pub const RUIN_REACHES: f64 = 0.3;
 /// First places: one for this many villages of ground (A), and the most of them.
 pub const FIRST_PLACE_VILLAGES: f64 = 10.0;
-pub const FIRST_PLACES_MAX: f64 = 12.0;
+pub const FIRST_PLACES_MAX: f64 = 150.0;
 
 /// Built ground in hectares of `people` in one place.
 pub fn built_ha(people: f64) -> f64 {

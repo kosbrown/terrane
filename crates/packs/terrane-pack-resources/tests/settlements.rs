@@ -22,7 +22,7 @@ use terrane_pack_resources::settle::ground::WorkGround;
 use terrane_pack_resources::settle::model::{
     History, LEVEL_FIRST_FARMERS, LEVEL_IRON, NEED_FOOD, NEED_WATER, NEED_WOOD, SettleSettings,
 };
-use terrane_pack_resources::settle::numbers::{WOOD_REACHES, built_ha};
+use terrane_pack_resources::settle::numbers::{DIRECTIONS_16, WOOD_REACHES, built_ha};
 use terrane_pack_resources::settle::walk::{Walks, cost_of, metres_of};
 use terrane_pack_resources::settlements::{SPEC, SettleState, Settlements};
 
@@ -114,7 +114,7 @@ fn villages_fill_the_good_plain() {
     let h = site.run(&quiet(800.0), 1);
     let n = h.places.len();
     assert!((20..=32).contains(&n), "{n} places");
-    assert!(nearest(&h)[0] >= 2400.0);
+    assert!(nearest(&h)[0] >= 0.7 * 2400.0);
     let people: Vec<f64> = h.places.iter().map(|p| p.people).collect();
     assert!(h.stats.largest <= 4.0 * median(people));
 }
@@ -198,11 +198,15 @@ fn a_place_shrinks_when_its_old_forest_is_used() {
 fn small_long_and_large_worlds() {
     let of = |w: TestWorld, years: f64| hand_made(w.land(), |_, _| GOOD).run(&quiet(years), 1);
     let small = of(worlds::small(), 800.0);
-    assert!((2..=8).contains(&small.places.len()));
+    assert!(
+        (2..=8).contains(&small.places.len()),
+        "{}",
+        small.places.len()
+    );
     assert!(small.places.iter().all(|p| p.people <= 60.0));
 
     let long = of(worlds::long(), 400.0);
-    assert!(nearest(&long)[0] >= 2400.0);
+    assert!(nearest(&long)[0] >= 0.7 * 2400.0);
 
     let large = of(worlds::large(), 400.0);
     assert!(large.villages_for_each_place() > 1.5);
@@ -270,7 +274,7 @@ fn places_stand_on_building_ground_and_far_enough_from_each_other() {
             assert!(site.land.land[c]);
             assert!(ground.site_ground[h.grid.block_of(c)] >= 0.498);
         }
-        assert!(nearest(&h)[0] >= 2400.0);
+        assert!(nearest(&h)[0] >= 0.7 * 2400.0);
         let share = h.field_share.iter().zip(&ground.fields);
         assert!(share.into_iter().all(|(used, can)| used <= can));
     }
@@ -454,7 +458,7 @@ fn neighbours_have_the_shortest_way_between_them() {
     let far = pairs.iter().find(|p| (p.a, p.b) == (1, 2)).unwrap();
     assert!(!near.by_boat);
     let px = g.grid.region.px;
-    assert!((metres_of(near.cost) / (20.0 * px) - 0.95).abs() < 0.05);
+    assert!((metres_of(near.cost) / (20.0 * px) - DIRECTIONS_16).abs() < 0.02);
     assert!(far.cost > near.cost);
 }
 
@@ -481,6 +485,8 @@ fn a_boat_crosses_a_lake_but_the_other_shore_is_not_owned() {
 
 // ---- The node --------------------------------------------------------------------------------
 
+const NODE_SEED: u64 = 11;
+
 /// A backend with the mask set that Resource Map would give for `site`.
 fn node(w: &TestWorld, site: &Site, params: &[(&str, ParamValue)]) -> MemBackend {
     let r = site.land.region;
@@ -496,6 +502,7 @@ fn node(w: &TestWorld, site: &Site, params: &[(&str, ParamValue)]) -> MemBackend
     let height = Field::from_vec(FieldKind::Height, r, 1, &site.land.h).unwrap();
     MemBackend::new(&SPEC, r)
         .with_world(w.info.clone())
+        .with_seed(NODE_SEED)
         .with_params(&p)
         .unwrap()
         .input("height", height)
@@ -513,14 +520,17 @@ fn the_node_reads_the_keys_of_resource_map() {
     let w = natural(1);
     let site = estimate(w.land());
     let mut b = node(&w, &site, &[("trade", ParamValue::Bool(false))]);
-    let (history, places, seed) = run(&mut b, |s| (s.history.clone(), s.places.clone(), s.seed));
+    let (history, places) = run(&mut b, |s| (s.history.clone(), s.places.clone()));
     let s = SettleSettings {
         trade: false,
         ..SettleSettings::default()
     };
     let mut same = estimate(w.land());
     terrane_pack_resources::settle::ground::through_the_codes(&mut same.resources);
-    assert!(*history == same.run(&s, seed));
+    // the seed of the node with the setting Seed 0
+    let seed = terrane_core::ops::hash::combine_seeds(NODE_SEED, 0);
+    let direct = same.run(&s, seed);
+    assert!(*history == direct);
     assert_eq!(b.warnings().len(), 1);
     assert!(b.warnings()[0].starts_with("No ore places."));
 
@@ -683,11 +693,19 @@ fn twenty_seeds() {
     let out = std::path::PathBuf::from(out);
     let mut curves = String::from("world,level,seed,year,people,places,ruins,largest,w,f,o,b,l\n");
     let mut places = String::from("world,level,seed,year,x,y,people,founded,ended,scarce\n");
-    let mut distances = String::from("world,level,seed,land_km2,median_m\n");
+    let mut distances =
+        String::from("world,level,seed,land_km2,median_m,spread,near_land,near_people,ratio\n");
     for (name, w) in [("wet", natural(1)), ("dry", natural_dry(1))] {
         let site = estimate(w.land_at(1024));
         let land_km2 = site.land.land.iter().filter(|l| **l).count() as f64
             * (site.land.px * site.land.px * 1e-6);
+        let water: Vec<bool> = (0..site.land.len())
+            .map(|i| site.land.sea[i] || (site.land.stream[i] && site.land.area_km2[i] >= 8.0))
+            .collect();
+        let near = settle_worlds::distance(&site.land, &water, 1500.0);
+        let near: Vec<bool> = near.iter().map(|d| *d <= 1000.0).collect();
+        let land = || (0..near.len()).filter(|&i| site.land.land[i]);
+        let near_land = land().filter(|&i| near[i]).count() as f64 / land().count() as f64;
         for (level, start_level) in [("farmers", LEVEL_FIRST_FARMERS), ("iron", LEVEL_IRON)] {
             let s = |years| SettleSettings {
                 years,
@@ -706,10 +724,23 @@ fn twenty_seeds() {
                     )
                     .unwrap();
                 }
+                let d = nearest(&h);
+                let mean = d.iter().sum::<f64>() / d.len() as f64;
+                let spread = d.iter().map(|v| (v - mean) * (v - mean)).sum::<f64>();
+                let spread = (spread / d.len() as f64).sqrt() / mean;
+                // people and places within 1 km of the coast or of a river
+                let is_near = |p: DVec2| near[site.land.cell_of(p).unwrap()];
+                let living = || h.places.iter().filter(|p| p.ended.is_none());
+                let all: f64 = living().map(|p| p.people).sum();
+                let beside = living().filter(|p| is_near(p.pos));
+                let (n, people) = beside.fold((0.0, 0.0), |(n, s), p| (n + 1.0, s + p.people));
+                let others = (all - people) / (living().count() as f64 - n);
                 writeln!(
                     distances,
-                    "{name},{level},{seed},{land_km2},{}",
-                    median(nearest(&h))
+                    "{name},{level},{seed},{land_km2},{},{spread},{near_land},{},{}",
+                    median(d),
+                    people / all,
+                    people / n / others
                 )
                 .unwrap();
             }

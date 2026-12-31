@@ -123,6 +123,10 @@ pub struct WorkGround {
     pub water: Vec<bool>,
     pub stream: Vec<bool>,
     pub boat: Vec<bool>,
+    /// The most ground that drains to a stream in the block (km2); 0 without a stream.
+    pub drains_km2: Vec<f32>,
+    /// A harbour, a pass or a boat river, 0 to 1.
+    pub gate: Vec<f32>,
     /// A stream or a fresh lake in the block.
     pub fresh: Vec<bool>,
     pub height: Vec<f32>,
@@ -171,6 +175,17 @@ impl WorkGround {
             .map(|i| land.stream[i] || (land.lake[i] && !land.salt_lake[i]))
             .collect();
         cancel()?;
+        let drains: Vec<f32> = land
+            .area_km2
+            .iter()
+            .zip(&land.stream)
+            .map(|(km2, stream)| if *stream { *km2 } else { 0.0 })
+            .collect();
+        let w = g.ways;
+        let gate: Vec<f32> = (0..land.len())
+            .map(|i| w.harbour[i].max(w.pass[i]).max(w.boat[i]))
+            .collect();
+        cancel()?;
         let on_land = |v: &[f32]| -> Vec<f32> {
             let v: Vec<f32> = v
                 .iter()
@@ -196,6 +211,8 @@ impl WorkGround {
                 .iter()
                 .map(|v| *v >= BOAT_MIN)
                 .collect(),
+            drains_km2: grid.max(&drains),
+            gate: grid.max(&gate),
             fresh: any(&fresh),
             height: grid.mean(&land.h),
             fields: grid.mean(&res.fields),

@@ -6,19 +6,19 @@
 
 use super::ground::{WorkGround, rounded};
 use super::model::{
-    Ground, LEVEL_IRON, NEED_BUILDING, NEED_FOOD, NEED_LAND, NEED_WATER, NEED_WOOD, SettleSettings,
-    YearView,
+    Ground, LEVEL_FIRST_FARMERS, LEVEL_IRON, NEED_BUILDING, NEED_FOOD, NEED_LAND, NEED_WATER,
+    NEED_WOOD, SettleSettings, YearView,
 };
 use super::numbers as n;
+use super::site::Sites;
 use super::walk::{Owners, Walks, cost_of, metres_of};
-use crate::land::{Cancel, down, reach_m};
+use crate::land::{Cancel, reach_m};
 use glam::DVec2;
 use terrane_core::error::NodeError;
 use terrane_core::ops::fmath;
 use terrane_core::ops::hash::hash_unit;
 
-/// Salts of the random numbers.
-const SALT_SITE: u32 = 0x5e77_1e01;
+/// Salt of the random numbers.
 const SALT_HARVEST: u32 = 0x5e77_1e02;
 /// km2 to hectares.
 const HA: f64 = 100.0;
@@ -87,7 +87,10 @@ pub struct Sim<'a> {
     walks: Walks,
     /// How far people walk for food (m).
     pub reach: f64,
+    /// The usual distance between two places (m); `sites` changes it with the land.
     distance: f64,
+    /// Villages that a full place stands for.
+    villages: f64,
     /// People who found a place.
     group: f64,
     pub year: f64,
@@ -100,9 +103,11 @@ pub struct Sim<'a> {
     wood: Vec<f64>,
     /// Peat of each block in years of full use.
     peat_years: Vec<f64>,
+    /// Ground that is sown in this year.
     pub field_share: Vec<f32>,
-    /// Value of each block as a site: at the levels below Iron, and at Iron.
-    site: [Vec<f64>; 2],
+    /// The share of the forest that fields and fallow land leave.
+    open_to_wood: Vec<f32>,
+    pub sites: Sites,
     /// Blocks that are too near to a living place.
     too_near: Vec<bool>,
     drawn: Vec<Drawn>,
@@ -132,25 +137,28 @@ impl<'a> Sim<'a> {
             / n::DISTANCE_REACHES;
         let reach = auto.max(packed);
         let village = fmath::powi64(reach / n::VILLAGE_REACH_M, 2);
+        // the distance of the user is the smallest one; the usual one lies between the best land
+        // and the poorest
         let distance = if s.distance > 0.0 {
-            s.distance
+            s.distance / n::DISTANCE_BEST
         } else {
             n::DISTANCE_REACHES * reach
         };
         let walks = Walks::new(&ground);
         cancel()?;
-        let wood = ground.wood.iter().map(|w| full_wood(*w, 0.0)).collect();
+        let wood = ground.wood.iter().map(|w| full_wood(*w)).collect();
         let blocks = ground.len();
         let mut sim = Self {
             owners: walks.owners([], cancel)?,
-            site: site_values(&ground, reach, seed),
+            sites: Sites::new(&ground, reach, seed),
             s,
             seed,
             cancel,
             walks,
             reach,
             distance,
-            group: (n::GROUP * village).clamp(n::GROUP_MIN, n::GROUP),
+            villages: village.max(1.0),
+            group: (n::GROUP * village).max(n::GROUP_MIN),
             year: 0.0,
             towns: Vec::new(),
             own: Vec::new(),
@@ -158,6 +166,7 @@ impl<'a> Sim<'a> {
             wood,
             peat_years: vec![n::PEAT_YEARS; blocks],
             field_share: vec![0.0; blocks],
+            open_to_wood: vec![1.0; blocks],
             too_near: vec![false; blocks],
             drawn: Vec::new(),
             town_of_knot: Vec::new(),
@@ -166,6 +175,7 @@ impl<'a> Sim<'a> {
             limit_reached: false,
             ground,
         };
+        sim.count_food_of_sites();
         sim.read_drawn(g);
         sim.first_places(village)?;
         sim.refresh()?;
@@ -339,26 +349,33 @@ impl<'a> Sim<'a> {
 
     // ---- Use of the ground -------------------------------------------------------------------
 
-    /// Each place works the nearest fields until all its people have food.
+    /// Each place works the nearest fields until all its people have food. A part of the fields is
+    /// sown, the rest is fallow in this year.
     fn use_fields(&mut self) {
-        let mut field_share = std::mem::take(&mut self.field_share);
-        field_share.fill(0.0);
-        for (i, t) in self.towns.iter().enumerate().filter(|(_, t)| t.lives()) {
-            let mut hungry = t.people;
-            for o in self.own_within(i, 1.0) {
+        self.field_share.fill(0.0);
+        self.open_to_wood.fill(1.0);
+        for i in 0..self.towns.len() {
+            let t = &self.towns[i];
+            if !t.lives() {
+                continue;
+            }
+            let (mut hungry, level) = (t.people, t.level);
+            let sown = n::sown_share(level);
+            let cleared = n::FIELDS_CLEAR * sown + n::FALLOW_CLEARS * (1.0 - sown);
+            for k in 0..self.own_within(i, 1.0).len() {
                 if hungry <= 0.0 {
                     break;
                 }
-                let b = o.block as usize;
-                let food = self.food(b, t.level, 1.0);
+                let b = self.own[i][k].block as usize;
+                let food = self.food(b, level, 1.0);
                 if food > 0.0 {
-                    let share = (hungry / food).min(1.0);
-                    field_share[b] = (f64::from(self.ground.fields[b]) * share) as f32;
+                    let fields = f64::from(self.ground.fields[b]) * (hungry / food).min(1.0);
+                    self.field_share[b] = (fields * sown) as f32;
+                    self.open_to_wood[b] = (1.0 - fields * cleared) as f32;
                     hungry -= food;
                 }
             }
         }
-        self.field_share = field_share;
     }
 
     /// People cut wood and burn peat; the forest grows.
@@ -431,7 +448,7 @@ impl<'a> Sim<'a> {
     fn grow_wood(&mut self, years: f64) {
         let grow = fmath::exp64(n::REGROWTH * years);
         for (b, wood) in self.wood.iter_mut().enumerate() {
-            let full = full_wood(self.ground.wood[b], self.field_share[b]);
+            let full = full_wood(self.ground.wood[b]) * f64::from(self.open_to_wood[b]);
             if full <= 0.0 {
                 *wood = 0.0;
                 continue;
@@ -441,18 +458,19 @@ impl<'a> Sim<'a> {
         }
     }
 
-    /// The share of the forest that is still there, 0 where no forest can grow.
+    /// The share of the forest that is still there; 1 where no wood was cut, also where no
+    /// forest can grow.
     pub fn forest_left(&self) -> Vec<f32> {
         self.wood
             .iter()
             .zip(&self.ground.wood)
-            .zip(&self.field_share)
-            .map(|((wood, can), fields)| {
-                let full = full_wood(*can, 0.0);
+            .zip(&self.open_to_wood)
+            .map(|((wood, can), open)| {
+                let full = full_wood(*can);
                 if full > 0.0 {
-                    (wood.min(full_wood(*can, *fields)) / full) as f32
+                    (wood.min(full * f64::from(*open)) / full) as f32
                 } else {
-                    0.0
+                    1.0
                 }
             })
             .collect()
@@ -509,22 +527,28 @@ impl<'a> Sim<'a> {
         self.too_near.fill(false);
         for i in 0..self.towns.len() {
             if self.towns[i].lives() {
-                self.keep_away_from(self.towns[i].pos);
+                self.keep_away_from(self.towns[i].pos, self.towns[i].block);
             }
         }
     }
 
-    /// No new place nearer to `p` than the distance setting.
-    fn keep_away_from(&mut self, p: DVec2) {
+    /// The smallest distance between places in two blocks (m).
+    fn apart(&self, a: usize, b: usize) -> f64 {
+        self.distance * (self.sites.spacing[a] + self.sites.spacing[b]) / 2.0
+    }
+
+    /// No new place too near to `p`, a place in `block`.
+    fn keep_away_from(&mut self, p: DVec2, block: usize) {
         let grid = &self.ground.grid;
         let (w, h) = (i64::from(grid.w), i64::from(grid.h));
         let r = grid.region;
-        let first = ((p - self.distance - r.origin) / r.px).floor();
-        let last = ((p + self.distance - r.origin) / r.px).ceil();
+        let far = self.distance * n::DISTANCE_POOR;
+        let first = ((p - far - r.origin) / r.px).floor();
+        let last = ((p + far - r.origin) / r.px).ceil();
         for y in (first.y as i64).max(0)..=(last.y as i64).min(h - 1) {
             for x in (first.x as i64).max(0)..=(last.x as i64).min(w - 1) {
                 let b = (y * w + x) as usize;
-                self.too_near[b] |= self.ground.spot[b].distance(p) < self.distance;
+                self.too_near[b] |= self.ground.spot[b].distance(p) < self.apart(block, b);
             }
         }
     }
@@ -537,7 +561,7 @@ impl<'a> Sim<'a> {
             [(self.towns.len() as u16, t.block)],
             self.cancel,
         )?;
-        self.keep_away_from(t.pos);
+        self.keep_away_from(t.pos, t.block);
         self.towns.push(t);
         self.own_is_old = true;
         Ok(())
@@ -623,6 +647,20 @@ impl<'a> Sim<'a> {
         full
     }
 
+    /// A site at the edge of good land is worth less than one in the middle of it.
+    fn count_food_of_sites(&mut self) {
+        let free = FreeGround::of(self, LEVEL_FIRST_FARMERS);
+        let plenty = n::FREE_FOOD_PLENTY * self.group;
+        for b in 0..self.ground.len() {
+            if self.sites.value.iter().any(|v| v[b] > 0.0) {
+                let share = (free.around(b, self.reach)[0] / plenty).min(1.0);
+                for v in &mut self.sites.value {
+                    v[b] *= share;
+                }
+            }
+        }
+    }
+
     fn first_places(&mut self, village: f64) -> Result<(), NodeError> {
         self.drawn_places()?;
         let auto = self.ground.land_km2 / (n::FIRST_PLACE_VILLAGES * n::VILLAGE_KM2 * village);
@@ -634,24 +672,25 @@ impl<'a> Sim<'a> {
             return Ok(());
         }
         let level = self.s.start_level.min(self.s.highest_level);
-        while self.towns.len() < wanted {
-            if self.is_full() {
+        // the free ground only gets less, so a site that failed once stays out
+        let sites = self.best_sites(0..self.ground.len() as u32, level);
+        let mut free = FreeGround::of(self, level);
+        for (_, b) in sites {
+            if self.towns.len() >= wanted || self.is_full() {
                 break;
             }
-            let free = FreeGround::of(self, level);
-            let all = 0..self.ground.len() as u32;
-            let mut sites = self.best_sites(all, level).into_iter();
-            let Some((_, b)) = sites.find(|(_, b)| self.feeds(*b, &free).is_some()) else {
-                break;
-            };
+            if self.too_near[b] || self.feeds(b, &free).is_none() {
+                continue;
+            }
             self.found(self.town(self.ground.spot[b], b, self.group))?;
+            free = FreeGround::of(self, level);
         }
         Ok(())
     }
 
     /// The sites among `blocks` that no place is too near to, the best one first.
     fn best_sites(&self, blocks: impl Iterator<Item = u32>, level: u8) -> Vec<(f64, usize)> {
-        let site = &self.site[usize::from(level >= LEVEL_IRON)];
+        let site = &self.sites.value[usize::from(level >= LEVEL_IRON)];
         let mut sites: Vec<(f64, usize)> = blocks
             .map(|b| b as usize)
             .filter(|&b| site[b] > 0.0 && !self.too_near[b])
@@ -719,7 +758,7 @@ impl<'a> Sim<'a> {
         let mut near = self
             .walks
             .within(self.towns[mother].block, limit, self.cancel)?;
-        near.retain(|b| self.site.iter().any(|s| s[*b as usize] > 0.0));
+        near.retain(|b| self.sites.value.iter().any(|s| s[*b as usize] > 0.0));
         Ok(near)
     }
 
@@ -732,8 +771,8 @@ impl<'a> Sim<'a> {
         let material = n::BUILDING_PEOPLE * f64::from(g.building_value[block]) / n::BUILDING_ENOUGH;
         let lives = food >= enough
             && wood_m3 >= enough * self.wood_need(block)
-            && f64::from(g.drink[block]) >= enough
-            && material >= enough;
+            && f64::from(g.drink[block]) * self.villages >= enough
+            && material * self.villages >= enough;
         lives.then_some(food / self.group)
     }
 
@@ -759,14 +798,14 @@ impl<'a> Sim<'a> {
         let ruin = self
             .towns
             .iter()
-            .filter(|t| !t.lives() && t.pos.distance(spot) <= near && !self.is_too_near(t.pos))
+            .filter(|t| !t.lives() && t.pos.distance(spot) <= near && !self.is_too_near(t))
             .min_by(|a, b| a.pos.distance(spot).total_cmp(&b.pos.distance(spot)));
         ruin.map_or((spot, block), |t| (t.pos, t.block))
     }
 
-    fn is_too_near(&self, p: DVec2) -> bool {
+    fn is_too_near(&self, ruin: &Town) -> bool {
         let mut living = self.towns.iter().filter(|t| t.lives());
-        living.any(|t| t.pos.distance(p) < self.distance)
+        living.any(|t| t.pos.distance(ruin.pos) < self.apart(t.block, ruin.block))
     }
 
     /// Numbers of the present year, for the curves.
@@ -820,72 +859,9 @@ pub fn people_after(people: f64, limit: f64, rate: f64, years: f64) -> f64 {
     }
 }
 
-/// Wood in a full forest of a block (m3 in each hectare).
-fn full_wood(can_grow: f32, field_share: f32) -> f64 {
-    n::WOOD_M3_HA * f64::from(can_grow) * (1.0 - n::FIELDS_CLEAR * f64::from(field_share))
-}
-
-/// Distance from each block to the nearest fresh water in metres, within 8 %: two passes with
-/// the steps 1 and `sqrt(2)`.
-fn distance_to_water(g: &WorkGround) -> Vec<f64> {
-    let (w, h) = (g.grid.w as usize, g.grid.h as usize);
-    let px = g.grid.region.px;
-    let side = px * std::f64::consts::SQRT_2;
-    let mut d: Vec<f64> = g
-        .fresh
-        .iter()
-        .map(|f| if *f { 0.0 } else { f64::INFINITY })
-        .collect();
-    let mut pass = |order: &mut dyn Iterator<Item = usize>, back: isize| {
-        for i in order {
-            let (x, y) = ((i % w) as isize, (i / w) as isize);
-            for (dx, dy, m) in [(1, 0, px), (1, 1, side), (0, 1, px), (-1, 1, side)] {
-                let (x, y) = (x - dx * back, y - dy * back);
-                if (0..w as isize).contains(&x) && (0..h as isize).contains(&y) {
-                    d[i] = d[i].min(d[y as usize * w + x as usize] + m);
-                }
-            }
-        }
-    };
-    pass(&mut (0..w * h), 1);
-    pass(&mut (0..w * h).rev(), -1);
-    d
-}
-
-/// How good each block is for a new place, below Iron and at Iron; 0 = no place here.
-fn site_values(g: &WorkGround, reach: f64, seed: u64) -> [Vec<f64>; 2] {
-    let water = distance_to_water(g);
-    let (w, h) = (g.grid.w as usize, g.grid.h as usize);
-    let (near, far) = n::SITE_WATER_REACHES;
-    // coal helps only people at Iron
-    [&g.wood_value, &g.firewood_value].map(|wood| {
-        (0..g.len())
-            .map(|b| {
-                let (x, y) = (b % w, b / w);
-                let at_edge = x == 0 || y == 0 || x + 1 == w || y + 1 == h;
-                let can_build = rounded(f64::from(g.site_ground[b])) >= n::SITE_MIN
-                    && rounded(f64::from(g.area[b])) >= n::SITE_MIN;
-                if at_edge || !can_build || !g.land[b] {
-                    return 0.0;
-                }
-                let least = [
-                    g.water_value[b],
-                    g.food_value[b],
-                    wood[b],
-                    g.building_value[b],
-                    g.land_value[b],
-                ]
-                .into_iter()
-                .fold(f32::INFINITY, f32::min);
-                let value = f64::from(least)
-                    * (1.0 + n::SITE_METALS * f64::from(g.metals[b]))
-                    * (1.0 + n::SITE_WATER * down(water[b], near * reach, far * reach))
-                    * (1.0 + n::SITE_WAYS * f64::from(g.ways[b]));
-                let chance = f64::from(hash_unit(seed, SALT_SITE, x as i64, y as i64, 0));
-                rounded(value) * (1.0 - n::SITE_CHANCE + 2.0 * n::SITE_CHANCE * chance)
-            })
-            .collect()
-    })
+/// Wood in a full forest without fields (m3 in each hectare).
+fn full_wood(can_grow: f32) -> f64 {
+    n::WOOD_M3_HA * f64::from(can_grow)
 }
 
 /// The food and the wood of all ground that no place uses, as sums along the rows.

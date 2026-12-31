@@ -7,7 +7,7 @@
 
 use super::ground::WorkGround;
 use super::model::NO_OWNER;
-use super::numbers::{BOARD_M, GRADE_COST, OCTAGON, STREAM_CROSSING_M, WATER_COST};
+use super::numbers::{BOARD_M, DIRECTIONS_16, GRADE_COST, STREAM_CROSSING_M, WATER_COST};
 use crate::land::Cancel;
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap};
@@ -23,8 +23,27 @@ const STEP_MAX_DM: f64 = 5.0e7;
 /// Ask for a cancel each time after this many blocks.
 const CANCEL_EVERY: usize = 4096;
 
-/// The first four directions; the other four are their opposites.
-const FORWARD: [(i64, i64); 4] = [(1, 0), (0, 1), (1, 1), (-1, 1)];
+/// The first eight directions; the other eight are their opposites. The last four pass between
+/// two blocks, see [`BETWEEN`].
+const FORWARD: [(i64, i64); 8] = [
+    (1, 0),
+    (0, 1),
+    (1, 1),
+    (-1, 1),
+    (2, 1),
+    (1, 2),
+    (-1, 2),
+    (-2, 1),
+];
+/// The directions from this one on are the long ones.
+const LONG: usize = 4;
+/// The two blocks that each long direction passes between.
+const BETWEEN: [[(i64, i64); 2]; 4] = [
+    [(1, 0), (1, 1)],
+    [(0, 1), (1, 1)],
+    [(0, 1), (-1, 1)],
+    [(-1, 0), (-1, 1)],
+];
 
 /// `metres` as a cost.
 pub fn cost_of(metres: f64) -> u32 {
@@ -42,9 +61,9 @@ pub struct Walks {
     h: i64,
     blocks: usize,
     /// On foot from each block in each direction of [`FORWARD`].
-    foot: [Vec<u32>; 4],
-    /// By boat, straight and diagonal.
-    sail: [u32; 2],
+    foot: [Vec<u32>; 8],
+    /// By boat: straight, diagonal and long.
+    sail: [u32; 3],
     board: u32,
     on_foot: Vec<bool>,
     by_boat: Vec<bool>,
@@ -100,21 +119,42 @@ impl Owners {
 impl Walks {
     pub fn new(g: &WorkGround) -> Self {
         let (w, h) = (i64::from(g.grid.w), i64::from(g.grid.h));
-        let step_m = g.grid.region.px * OCTAGON;
+        let step_m = g.grid.region.px * DIRECTIONS_16;
         let length = |(dx, dy): (i64, i64)| ((dx * dx + dy * dy) as f64).sqrt();
-        let foot = FORWARD.map(|d| {
-            let straight_m = g.grid.region.px * length(d);
+        let foot = std::array::from_fn(|k| {
+            let d = FORWARD[k];
+            // a long step has two parts: to the line between two blocks, and on
+            let parts = if k < LONG { 1.0 } else { 2.0 };
+            let straight_m = g.grid.region.px * length(d) / parts;
+            let part_m = |from: (f64, bool), to: (f64, bool)| {
+                let grade = ((to.0 - from.0) / straight_m).abs();
+                let m = step_m * length(d) / parts * fmath::exp64((GRADE_COST * grade).min(50.0));
+                if from.1 == to.1 {
+                    m
+                } else {
+                    m + STREAM_CROSSING_M / 2.0
+                }
+            };
+            let at = |i: usize| (f64::from(g.height[i]), g.stream[i]);
             (0..g.len())
                 .map(|i| {
                     let Some(j) = neighbour(w, h, i, d).filter(|j| g.land[i] && g.land[*j]) else {
                         return NO_WAY;
                     };
-                    let grade = (f64::from(g.height[j]) - f64::from(g.height[i])) / straight_m;
-                    let mut m =
-                        step_m * length(d) * fmath::exp64((GRADE_COST * grade.abs()).min(50.0));
-                    if g.stream[i] != g.stream[j] {
-                        m += STREAM_CROSSING_M / 2.0;
-                    }
+                    let m = if k < LONG {
+                        part_m(at(i), at(j))
+                    } else {
+                        let beside = BETWEEN[k - LONG].map(|d| neighbour(w, h, i, d));
+                        let [Some(a), Some(b)] = beside else {
+                            return NO_WAY;
+                        };
+                        if !(g.land[a] && g.land[b]) {
+                            return NO_WAY;
+                        }
+                        let (a, b) = (at(a), at(b));
+                        let middle = ((a.0 + b.0) / 2.0, a.1 || b.1);
+                        part_m(at(i), middle) + part_m(middle, at(j))
+                    };
                     (m * DM).round().min(STEP_MAX_DM) as u32
                 })
                 .collect()
@@ -124,7 +164,8 @@ impl Walks {
             h,
             blocks: g.len(),
             foot,
-            sail: [1.0, std::f64::consts::SQRT_2].map(|l| cost_of(step_m * l * WATER_COST)),
+            sail: [FORWARD[0], FORWARD[2], FORWARD[LONG]]
+                .map(|d| cost_of(step_m * length(d) * WATER_COST)),
             board: cost_of(BOARD_M),
             on_foot: g.land.clone(),
             by_boat: g
@@ -149,21 +190,31 @@ impl Walks {
                 let Some(j) = neighbour(self.w, self.h, block, d) else {
                     continue;
                 };
-                let sail = self.sail[usize::from(k >= 2)];
+                let sail = self.sail[[0, 1, 2, 2][k / 2]];
                 if !sailing {
                     let cost = self.foot[k][if from.is_none() { block } else { j }];
                     if cost != NO_WAY {
                         f(j, cost, false);
-                    } else if self.by_boat[j] {
+                    } else if k < LONG && self.by_boat[j] {
                         f(j + n, self.board + sail, true);
                     }
                 } else if self.by_boat[j] {
-                    f(j + n, sail, true);
-                } else if self.on_foot[j] {
+                    if k < LONG || self.is_water_beside(block, k, from.is_some()) {
+                        f(j + n, sail, true);
+                    }
+                } else if k < LONG && self.on_foot[j] {
                     f(j, self.board + sail, true);
                 }
             }
         }
+    }
+
+    /// A boat fits between the two blocks that a long step passes, `back` = in the other direction.
+    fn is_water_beside(&self, block: usize, k: usize, back: bool) -> bool {
+        BETWEEN[k - LONG].into_iter().all(|(dx, dy)| {
+            let d = if back { (-dx, -dy) } else { (dx, dy) };
+            neighbour(self.w, self.h, block, d).is_some_and(|j| self.by_boat[j])
+        })
     }
 
     /// Lets the labels in `heap` spread as long as they are better, up to the cost `limit`.
@@ -232,6 +283,34 @@ impl Walks {
             }
         }
         self.spread(&mut o.label, heap, NO_WAY - 1, cancel)
+    }
+
+    /// The cost of the walk from each block of land to the edge of the map, also by boat.
+    pub fn to_the_edge(&self, cancel: Cancel) -> Result<Vec<u32>, NodeError> {
+        let mut o = Owners {
+            label: vec![NOBODY; 2 * self.blocks],
+        };
+        let start = Label {
+            cost: 0,
+            place: 0,
+            over_water: false,
+        };
+        let mut heap = BinaryHeap::new();
+        for b in 0..self.blocks {
+            let (x, y) = (b as i64 % self.w, b as i64 / self.w);
+            if x > 0 && y > 0 && x + 1 < self.w && y + 1 < self.h {
+                continue;
+            }
+            for (state, open) in [(b, self.on_foot[b]), (b + self.blocks, self.by_boat[b])] {
+                if open {
+                    o.label[state] = start;
+                    heap.push(Reverse((start, state as u32)));
+                }
+            }
+        }
+        self.spread(&mut o.label, heap, NO_WAY - 1, cancel)?;
+        o.label.truncate(self.blocks);
+        Ok(o.label.into_iter().map(|l| l.cost).collect())
     }
 
     /// The blocks of land up to the cost `limit` from `block`, also over water, in the order of

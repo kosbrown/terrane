@@ -151,7 +151,8 @@ fn noise(seed: u64, x: f64, y: f64, size: f64) -> f64 {
     sum
 }
 
-/// Sea in the west, a plain, hills, and mountains of about 1500 m in the east. Wet and mild.
+/// Sea with bays in the west, a plain with wide valleys, hills, and mountains of about 1500 m in
+/// the east. Wet and mild.
 pub fn natural(seed: u64) -> TestWorld {
     let mut w = good_plain().bare().climate(900.0, 11.0);
     w.name = "wet";
@@ -159,7 +160,11 @@ pub fn natural(seed: u64) -> TestWorld {
         let far = x / 16_000.0 + 0.10 * noise(seed, x, y, 6000.0);
         let mountain = up(far, 0.55, 1.0);
         let rough = 25.0 + 900.0 * mountain;
-        let plain = 260.0 * (far - 0.16);
+        // 0 in the middle of a valley, 1 between two valleys
+        let bend = y + 3000.0 * noise(seed ^ 5, x, y, 7000.0);
+        let side = 2.0 * ((bend / 6000.0).rem_euclid(1.0) - 0.5).abs();
+        let bays = 40.0 * (side - 0.5) * down((far - 0.16).abs(), 0.05, 0.35);
+        let plain = 260.0 * (far - 0.16) + bays;
         plain + 1100.0 * mountain * mountain + rough * (0.45 + noise(seed ^ 9, x, y, 3500.0)) * 0.5
     });
     w
@@ -205,7 +210,7 @@ fn circle(land: &Land, v: &[f32], radius: f64) -> Vec<f32> {
 }
 
 /// Metres to the nearest cell that is set.
-fn distance(land: &Land, set: &[bool], most: f64) -> Vec<f32> {
+pub fn distance(land: &Land, set: &[bool], most: f64) -> Vec<f32> {
     let v: Vec<f32> = set.iter().map(|s| f32::from(*s)).collect();
     let f = Field::from_vec(FieldKind::Mask, land.region, 1, &v).unwrap();
     let d = edt_banded(&f, land.region, 0.5, most).unwrap();

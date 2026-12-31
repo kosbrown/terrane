@@ -172,14 +172,14 @@ pub static SPEC: NodeSpec = NodeSpec {
 pub struct SettleState {
     pub water: LandWater,
     pub history: Arc<History>,
+    pub plan: draw::Plan,
     pub places: Arc<PointSet>,
     pub links: Arc<PathSet>,
-    pub seed: u64,
 }
 
 impl SimState for SettleState {
     fn bytes(&self) -> u64 {
-        self.water.bytes() + self.history.bytes()
+        self.water.bytes() + self.history.bytes() + self.plan.bytes()
     }
 }
 
@@ -211,10 +211,13 @@ impl Node for Settlements {
         let seed = node_seed(ctx, ctx.p().seed("seed")?);
         let read = ReadGround::from_wires(ctx)?;
         ctx.progress(0.2);
-        let history = {
+        let farm_slope = ResourceSettings::default().farm_slope as f32;
+        let (history, plan) = {
             let cancel = || ctx.cancelled();
-            let progress = |f: f32| ctx.progress(0.2 + 0.8 * f);
-            simulate(&read.ground(), &s, seed, &cancel, &progress)?
+            let progress = |f: f32| ctx.progress(0.2 + 0.7 * f);
+            let history = simulate(&read.ground(), &s, seed, &cancel, &progress)?;
+            let plan = draw::plan(&history, &read.land, farm_slope, seed, &cancel)?;
+            (history, plan)
         };
         if let Some(text) = notice_of(&read, &history, &s) {
             ctx.warn(text);
@@ -224,10 +227,10 @@ impl Node for Settlements {
         }
         Ok(GlobalState::new(SettleState {
             water: LandWater::of(&read.land),
+            plan,
             places: Arc::new(points_of(&history, &read.land)),
             history: Arc::new(history),
             links: Arc::default(),
-            seed,
         }))
     }
 
@@ -242,15 +245,15 @@ impl Node for Settlements {
             .ok_or_else(|| NodeError::Contract("Settlements: no state".into()))?;
         let scene = Scene {
             history: &st.history,
+            plan: &st.plan,
             height: tile_height(ctx)?,
             water: &tile_water(ctx, &st.water),
             world: ctx.world(),
-            farm_slope_percent: ResourceSettings::default().farm_slope as f32,
             show: match ctx.p().choice("show")? {
                 "need" => Show::Need,
                 _ => Show::Settlements,
             },
-            seed: st.seed,
+            cancel: &|| ctx.cancelled(),
         };
         let map = draw::map(&scene, r)?;
         let buildings = Arc::new(draw::buildings(&scene, r)?);
