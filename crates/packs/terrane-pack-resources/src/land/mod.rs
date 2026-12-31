@@ -7,7 +7,7 @@
 //! | Value | Rule |
 //! |---|---|
 //! | Sea | key `sea` above 0.5; without the key, ground below the sea level that is joined to the map edge |
-//! | Lake | with water keys: fresh or salt water above 0.5, no sea, and the hollow is deeper than 0.5 m there; without them a hollow deeper than 1 m |
+//! | Lake | with water keys: salt water above 0.5, and fresh water above 0.5 that [`water::lakes`] takes as a lake and not as a river, no sea; without them a hollow deeper than 1 m |
 //! | Salt lake | a lake with `salt_water` above 0.5; without the key none |
 //! | Stream | with water keys: fresh water above 0.02 and no lake; without them enough flow for 200 people from 0.25 km2 and 100 cells of ground or more (the flow alone makes a stream of nearly every cell of a plain) |
 //! | Rain | Rainfall and Snowfall, 0 to 4000 mm. A small world has one climate: the distance to the mean of the land shrinks with the shorter side (200 km: full, 60 km and less: 30 %) |
@@ -21,6 +21,7 @@
 //! lake and not over the rim, and the lake needs a second flood of the hollows.
 
 pub mod keys;
+pub mod water;
 
 pub use keys::places_from_keys;
 
@@ -45,7 +46,7 @@ const RAIN_MAX_MM: f32 = 4000.0;
 /// A world of this shorter side (m) has the full range of its climate.
 const FULL_CLIMATE_SIDE_M: f64 = 200_000.0;
 const SMALL_CLIMATE_RANGE: f64 = 0.3;
-/// A hollow is a lake from this depth (m): where the masks say water, and without them.
+/// A hollow counts from this depth (m): where the masks say water, and without them.
 const LAKE_DEPTH_WITH_WATER_M: f32 = 0.5;
 const LAKE_DEPTH_M: f32 = 1.0;
 /// Without water keys a stream carries drinking water for this many people.
@@ -355,6 +356,25 @@ fn climate(
     Ok((rain, temp))
 }
 
+/// Adds the value of each cell to all cells downstream.
+fn down_the_stream(
+    stack: &[u32],
+    recv: &[u32],
+    v: &mut [f64],
+    cancel: Cancel,
+) -> Result<(), NodeError> {
+    for (step, &c) in stack.iter().enumerate().rev() {
+        if step.is_multiple_of(CHUNK) {
+            cancel()?;
+        }
+        let (c, to) = (c as usize, recv[c as usize]);
+        if to != NONE {
+            v[to as usize] += v[c];
+        }
+    }
+    Ok(())
+}
+
 /// Reads the ground. `cancel` is asked between all steps and in the long loops.
 pub fn read(i: &LandInput, w: &WorldInfo, cancel: Cancel) -> Result<Land, NodeError> {
     let size = w.rect.size();
@@ -380,15 +400,18 @@ pub fn read(i: &LandInput, w: &WorldInfo, cancel: Cancel) -> Result<Land, NodeEr
     // a set without the kinds of water still says where water is
     let fresh = key(key::FRESH_WATER).or_else(|| key(key::WATER));
     let is_salt = |c: usize| salt.as_ref().is_some_and(|s| s[c] > 0.5);
-    let lake = map_cells(n, cancel, |c| {
+    let hollow = map_cells(n, cancel, |c| {
         let depth = filled[c] - h[c];
         !sea[c]
             && match &fresh {
-                Some(f) => (f[c] > 0.5 || is_salt(c)) && depth > LAKE_DEPTH_WITH_WATER_M,
+                Some(f) => f[c] > 0.5 && !is_salt(c) && depth > LAKE_DEPTH_WITH_WATER_M,
                 None => depth > LAKE_DEPTH_M,
             }
     })?;
-    let salt_lake: Vec<bool> = (0..n).map(|c| lake[c] && is_salt(c)).collect();
+    // no river is salt, so salt water needs no hollow
+    let salt_lake: Vec<bool> = (0..n)
+        .map(|c| !sea[c] && is_salt(c) && (fresh.is_some() || hollow[c]))
+        .collect();
     let (receivers, _) = if salt_lake.contains(&true) {
         let sinks: Vec<bool> = sea.iter().zip(&salt_lake).map(|(a, b)| *a || *b).collect();
         let outlets = Outlets::edges_and_mask(&sinks);
@@ -402,6 +425,28 @@ pub fn read(i: &LandInput, w: &WorldInfo, cancel: Cancel) -> Result<Land, NodeEr
     let stack = receivers.stack()?;
     let recv = receivers.recv;
     cancel()?;
+
+    let cell_km2 = r.px * r.px * 1e-6;
+    let mut area = vec![cell_km2; n];
+    down_the_stream(&stack, &recv, &mut area, cancel)?;
+    let lake = match &fresh {
+        Some(f) => {
+            let other: Vec<bool> = sea.iter().zip(&salt_lake).map(|(a, b)| *a || *b).collect();
+            let wet = map_cells(n, cancel, |c| !other[c] && f[c] > crate::look::STREAM_MIN)?;
+            let lakes = water::lakes(&water::Waters {
+                w: r.w as usize,
+                h: r.h as usize,
+                wet: &wet,
+                hollow: &hollow,
+                other: &other,
+                recv: &recv,
+                area: &area,
+            });
+            // a cell that is mostly dry is the shore
+            map_cells(n, cancel, |c| salt_lake[c] || (lakes[c] && f[c] > 0.5))?
+        }
+        None => hollow,
+    };
     let inside = |c: usize| {
         let (x, y) = grid.xy(c as u32);
         w.rect.contains(r.pixel_center(i64::from(x), i64::from(y)))
@@ -417,10 +462,7 @@ pub fn read(i: &LandInput, w: &WorldInfo, cancel: Cancel) -> Result<Land, NodeEr
         runoff_mm(f64::from(rain[c]), f64::from(temp[c])) as f32
     })?;
 
-    // sums down the stream
-    let cell_km2 = r.px * r.px * 1e-6;
     let mm_km2_to_m3s = 1000.0 / 86_400.0 / 365.0;
-    let mut area = vec![cell_km2; n];
     let mut flow = map_cells(n, cancel, |c| {
         if sea[c] {
             0.0
@@ -428,18 +470,7 @@ pub fn read(i: &LandInput, w: &WorldInfo, cancel: Cancel) -> Result<Land, NodeEr
             f64::from(runoff[c]) * cell_km2 * mm_km2_to_m3s
         }
     })?;
-    for (step, &c) in stack.iter().enumerate().rev() {
-        if step.is_multiple_of(CHUNK) {
-            cancel()?;
-        }
-        let (c, to) = (c as usize, recv[c as usize]);
-        if to == NONE {
-            continue;
-        }
-        let to = to as usize;
-        area[to] += area[c];
-        flow[to] += flow[c];
-    }
+    down_the_stream(&stack, &recv, &mut flow, cancel)?;
     let stream_area = STREAM_AREA_KM2.max(STREAM_AREA_CELLS * cell_km2);
     let stream = map_cells(n, cancel, |c| {
         land[c]
