@@ -466,8 +466,9 @@ fn coordinator(
         if complete {
             tx.send(PreviewEvent::Finished { generation });
             // The blocks that the steps freed are of no use while the app waits for the user. The
-            // next preview starts soon after a newer request, and uses them again.
-            if !is_stale(&token, &sh, generation) {
+            // next preview starts soon after a newer request or in a drag, and uses them again; the
+            // request after the drag comes here.
+            if !req.dragging && !is_stale(&token, &sh, generation) {
                 heap::give_back_free_blocks();
             }
         }

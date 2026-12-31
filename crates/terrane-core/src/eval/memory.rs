@@ -197,10 +197,9 @@ fn run(
     while let Err(RecvTimeoutError::Timeout) = gone.recv_timeout(period) {
         let Some(cache) = cache.upgrade() else { return };
         let Some(mut m) = read() else { continue };
-        // Blocks that finished steps freed count as used memory. When the free memory makes the
-        // cache smaller than the user allows, they go first, and results only after them.
-        let budget = cache.budget();
-        let short = m.cap(budget.used()) < budget.set_limit_value();
+        // Blocks that finished steps freed count as used memory. Near the reserve they go first,
+        // and results only after them.
+        let short = m.available < m.reserve() + m.reserve() / 2;
         if short && trimmed.is_none_or(|t| t.elapsed() >= TRIM_PERIOD) {
             crate::eval::heap::give_back_free_blocks();
             trimmed = Some(Instant::now());

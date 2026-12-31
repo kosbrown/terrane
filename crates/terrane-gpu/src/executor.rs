@@ -19,7 +19,7 @@ use crate::pool::{GpuPool, Lease};
 use crate::readback::{STAGING_BUFFERS, STAGING_BYTES, read_into};
 use crate::recover::{Action, LostCallback, LostEvent, Recovery};
 use crate::watchdog::Watchdog;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::num::NonZeroU64;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -260,8 +260,6 @@ pub struct WgpuExecutor {
     recovery: Mutex<Recovery>,
     lost_callback: Mutex<Option<LostCallback>>,
     strip_rows: AtomicU64,
-    /// The strip height that each program reached ([`WgpuExecutor::set_pacing`]).
-    paced: Mutex<HashMap<PaceKey, u32>>,
     pacing: AtomicBool,
     eval_pool: Option<Arc<EvalPool>>,
     lane: Mutex<()>,
@@ -329,7 +327,6 @@ impl WgpuExecutor {
             strip_rows: AtomicU64::new(u64::from(
                 opts.strip_rows.unwrap_or(DEFAULT_STRIP_ROWS).max(1),
             )),
-            paced: Mutex::new(HashMap::new()),
             pacing: AtomicBool::new(pacing),
             eval_pool: opts.eval_pool,
             lane: Mutex::new(()),
@@ -451,17 +448,10 @@ impl WgpuExecutor {
             .store(u64::from(rows.max(1)), Ordering::Relaxed);
     }
 
-    /// Fit the strip height of each program to its measured time (on for hardware). The strips
-    /// change only how long the card works without a pause, never a result.
+    /// Fit the strip height to the measured time (on for hardware). The strips change only how
+    /// long the card works without a pause, never a result.
     pub fn set_pacing(&self, on: bool) {
         self.pacing.store(on, Ordering::Relaxed);
-    }
-
-    /// The strip height for the next dispatch of a program.
-    fn paced_rows(&self, key: &PaceKey) -> u32 {
-        let paced = self.paced.lock().unwrap_or_else(|p| p.into_inner());
-        let known = paced.get(key).copied();
-        known.unwrap_or_else(|| self.strip_rows())
     }
 
     /// Record whether a benchmark report is stored for this adapter and driver (reported by
@@ -695,14 +685,6 @@ fn apply_fault(exec: &WgpuExecutor, dev: &GpuDevice, kind: FaultKind) -> Result<
         }
         FaultKind::Corrupt => Ok(()),
     }
-}
-
-/// A program on a grid width: its strips of the same height take about the same time.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-struct PaceKey {
-    hash: [u8; 32],
-    entry: &'static str,
-    width: u32,
 }
 
 /// The time that a strip should take. Each strip ends with a wait of the processor, so many
@@ -992,17 +974,10 @@ impl GpuCtx for LaneCtx<'_> {
                 entries: &entries,
             }))
         })?;
-        let key = PaceKey {
-            hash,
-            entry,
-            width: grid[0],
-        };
+        // Each dispatch starts at the set height: the settings of a node can make the same program
+        // much slower than it was before.
+        let mut rows = self.exec.strip_rows();
         let pacing = self.exec.pacing.load(Ordering::Relaxed);
-        let mut rows = if pacing {
-            self.exec.paced_rows(&key)
-        } else {
-            self.exec.strip_rows()
-        };
         let mut row0 = 0;
         while row0 < grid[1] {
             let s = StripUniform {
@@ -1036,18 +1011,12 @@ impl GpuCtx for LaneCtx<'_> {
                 .fetch_max(u64::from(s.rows), Ordering::Relaxed);
             self.last = Some(index);
             self.checkpoint()?;
-            if uploads {
-                continue;
-            }
             let us = t.elapsed().as_micros() as u64;
             self.exec.c.max_strip_us.fetch_max(us, Ordering::Relaxed);
             if pacing {
-                rows = next_rows(rows, s.rows, us);
+                let next = next_rows(rows, s.rows, us);
+                rows = if uploads { next.min(rows) } else { next };
             }
-        }
-        if pacing {
-            let mut paced = self.exec.paced.lock().unwrap_or_else(|p| p.into_inner());
-            paced.insert(key, rows);
         }
         Ok(())
     }
@@ -1105,8 +1074,9 @@ impl GpuCtx for LaneCtx<'_> {
                 self.dev.queue().write_buffer(&lb.buf, 0, &nan);
             }
         }
-        // GP1b: the MAP_READ staging buffer is host memory, charged while it exists.
-        let staging = (lb.words * 4).min(STAGING_BYTES * STAGING_BUFFERS as u64);
+        // GP1b: the MAP_READ staging buffers are host memory, charged while a read uses them.
+        let parts = (lb.words * 4).div_ceil(STAGING_BYTES);
+        let staging = parts.min(STAGING_BUFFERS as u64) * STAGING_BYTES;
         let _staging = self.exec.pool.staging(staging);
         let mut out = Field::new(kind, core);
         read_into(&self.dev, &lb.buf, out.data_mut())?;
