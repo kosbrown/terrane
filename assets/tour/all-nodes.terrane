@@ -2018,17 +2018,6 @@
       },
       {
         "from": {
-          "node": 93,
-          "port": "masks"
-        },
-        "slot": 0,
-        "to": {
-          "node": 136,
-          "port": "masks"
-        }
-      },
-      {
-        "from": {
           "node": 136,
           "port": "masks"
         },
@@ -7426,19 +7415,35 @@
         "bypass": false,
         "id": 135,
         "label": null,
-        "note": "Gets the ground from chapter 8.",
+        "note": "Makes a land with a coast, hills and lakes.",
         "override_res": null,
         "params": {
-          "channel": {
-            "t": "Text",
-            "v": "wet"
+          "amplitude": {
+            "t": "Float",
+            "v": 650.0
+          },
+          "base": {
+            "t": "Float",
+            "v": -300.0
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 6
+          },
+          "period": {
+            "t": "Float",
+            "v": 9000.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 21
           }
         },
         "pos": [
           0.0,
           8390.0
         ],
-        "type": "basic.receive"
+        "type": "basic.noise"
       },
       {
         "bypass": false,

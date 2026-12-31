@@ -489,6 +489,6 @@ similar resources.resource_map: Shows where people can live, but places no villa
 similar route.road_network: Makes the roads between the places.
 look: The villages are on good ground near fresh water. Large places are far from each other, with small ones between them.
 try years: 0
-try years: 400
+try years: 1500
 try show: need
 <!-- /guide-page -->
