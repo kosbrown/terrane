@@ -23,7 +23,8 @@ The name of this update is **First Settlers**. Villages now begin, grow and trad
   150 years they learn to farm, if the ground is good for fields. Bronze, iron and machines need metals, coal
   and time, and each level gets more food from the same fields.
 - **A new look of places on the map.** You can tell a hamlet, a village, a town with its wall and gates, and a
-  city with its keep from each other. Gatherers live in tents around a fire.
+  city with its keep from each other. They are drawn larger than they are. Gatherers live in tents around a
+  fire.
 - **Towns, boats and roads as layers.** Settlements has the new output Town Layer with only the places. Turn
   Draw towns off, and put Town Layer on the map with Color Layers. The template First Village has the layers
   Roads, Boats and Towns: click the eye of a layer to turn it on or off.

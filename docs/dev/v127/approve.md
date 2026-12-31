@@ -512,7 +512,8 @@ Towns. The texts of this part wait for an answer. The build has the new text.
 | N17 | Lesson Find a place for a village, step 6, first line | In the frame People, double-click Settlements. | In the frame Map, double-click Color Layers. In the frame People, click Settlements one time. |
 | N18 | The same lesson, step 8, last line | To see the roads, double-click Color Layers in the frame Map. | Roads connect the important villages. |
 | N19 | The same lesson, step 9, first line | Double-click Settlements, and set Years to 0. | Set Years to 0. |
-| N20 | Lesson From ore to trade routes, step 6, first line | In the frame People, double-click Settlements. | In the frame Map, double-click Color Layers. In the frame People, click Settlements one time. |
-| N21 | The same lesson, step 9, first line | In the frame People, double-click Road Network. | In the frame People, click Road Network one time. |
-| N22 | The same lesson, new step 10, See the boat routes | (none) | In the viewport toolbar, click Layers, and turn Water off. The blue lines on the sea are boat routes. Boats carry goods from place to place. |
-| N23 | The same lesson, new step 11, Hide and show the layers | (none) | In the frame Map, click Color Layers. In the inspector, find the layers Towns, Boats and Roads. Click the eye of each layer two times. Each eye hides or shows one layer of the map. |
+| N20 | Lesson From ore to trade routes, step 2, second line | Click Water two times to turn the water off and on. | Turn Water on. |
+| N21 | Lesson From ore to trade routes, step 6, first line | In the frame People, double-click Settlements. | In the frame Map, double-click Color Layers. In the frame People, click Settlements one time. |
+| N22 | The same lesson, step 9, first line | In the frame People, double-click Road Network. | In the frame People, click Road Network one time. |
+| N23 | The same lesson, new step 10, See the boat routes | (none) | In the viewport toolbar, click Layers, and turn Water off. The blue lines on the sea are boat routes. Boats carry goods from place to place. |
+| N24 | The same lesson, new step 11, Hide and show the layers | (none) | In the frame Map, click Color Layers. In the inspector, find the layers Towns, Boats and Roads. Click the eye of each layer two times. Each eye hides or shows one layer of the map. |

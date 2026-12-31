@@ -833,8 +833,9 @@ FIRST_VILLAGE = {
         "pivot": [8192.0, 8192.0, 200.0], "azimuth_deg": 0.0, "elevation_deg": 62.0,
         "distance": 24000.0, "projection": "orthographic", "fov_y_deg": 45.0,
         "ortho_height": 16200.0},
-        # the color image has shadows of its own, so the view has a high sun and no AO
-        "viewport.view": {"sun_elevation_deg": 65.0, "ao": False, "water": True}},
+        # the color image has shadows and water of its own, so the view has a high sun, no AO and
+        # no water, which would hide the boat routes
+        "viewport.view": {"sun_elevation_deg": 65.0, "ao": False, "water": False}},
     "world": {"rect": (0, 0, 16384, 16384), "height": (-600, 2600), "sea": 0},
     "steps": [
         ("Land", [

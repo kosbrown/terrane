@@ -20,8 +20,7 @@
 {"caption": "2. Salt water and fresh water", "seconds": 2}
 {"click": {"label": "Layers", "role": "button"}}
 {"wait": {"until": {"label": "Water", "role": "toggle"}}, "timeout": 10}
-{"click": {"label": "Water", "role": "toggle"}}
-{"wait": {"until": {"state": "/panels/viewport/view/water", "eq": false}}, "timeout": 30}
+{"assert": {"state": "/panels/viewport/view/water", "eq": false}}
 {"click": {"label": "Water", "role": "toggle"}}
 {"key": "Escape"}
 {"wait": {"until": {"state": "/panels/tutorial/step", "eq": 3}}, "timeout": 60}
