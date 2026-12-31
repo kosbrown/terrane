@@ -46,6 +46,17 @@ pub struct Watchdog {
     s: Mutex<State>,
 }
 
+/// A job is watched; dropping it disarms the watchdog.
+#[derive(Debug)]
+#[must_use = "the watchdog is disarmed when this drops"]
+pub struct Armed<'w>(&'w Watchdog);
+
+impl Drop for Armed<'_> {
+    fn drop(&mut self) {
+        self.0.disarm();
+    }
+}
+
 impl Watchdog {
     /// A disarmed watchdog with `limit` (at least 1 ms).
     pub fn new(limit: Duration) -> Self {
@@ -85,6 +96,12 @@ impl Watchdog {
         s.last = Some(Instant::now());
         s.exempt = false;
         s.fired = false;
+    }
+
+    /// [`Watchdog::arm`] until the returned guard drops, also when the job ends in a panic.
+    pub fn arm_for_job(&self) -> Armed<'_> {
+        self.arm();
+        Armed(self)
     }
 
     /// Stop watching (the job ended).

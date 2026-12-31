@@ -719,13 +719,35 @@ impl AppCore {
         if self.lost.message.is_none()
             && let Some(m) = &gpu.device_lost
         {
-            self.lost.message = Some(m.clone());
-            self.lost.autosave = Some(if self.custom_autosave {
+            let _ = self.save_after_loss(m);
+        }
+    }
+
+    /// The app ends normally. The autosave goes away when the user agreed to that, or when the
+    /// document has no changes; a window that the desktop closed asked nothing, so its work is
+    /// saved for the next start. `discard`: a program drove this run.
+    pub fn end_work(&mut self, discard: bool) {
+        let app = &mut self.app;
+        if discard || app.ui.quit || !app.doc.is_dirty() {
+            app.autosave.discard();
+        } else if let Err(e) = app.autosave.save_now(&app.doc) {
+            crate::debug::log::line(crate::debug::log::Level::Warn, "autosave", || e);
+        }
+    }
+
+    /// Autosave the document because the display device is lost; the same result at each call.
+    pub fn save_after_loss(&mut self, message: &str) -> Result<PathBuf, String> {
+        self.lost.message.get_or_insert_with(|| message.into());
+        let saved = self.lost.autosave.get_or_insert_with(|| {
+            if self.custom_autosave {
                 self.autosave.autosave("graphics device lost")
             } else {
-                self.app.autosave.save_now(&self.app.doc)
-            });
-        }
+                let doc = &self.app.doc;
+                let saved = self.app.autosave.save_now(doc);
+                saved.or_else(|e| crate::state::autosave::save_elsewhere(doc).map_err(|_| e))
+            }
+        });
+        saved.clone()
     }
 
     fn device_lost_banner(&mut self, ui: &mut Ui) {
@@ -1134,6 +1156,10 @@ impl AppCore {
         }
         let before = self.app.clipboard.clone();
         self.app.end_frame();
+        // an autosave needs a frame, also when the user does nothing after the last edit
+        if let Some(wait) = self.app.next_autosave_look() {
+            ctx.request_repaint_after(wait);
+        }
         if self.app.clipboard != before
             && let Some(t) = &self.app.clipboard
         {
@@ -2604,5 +2630,34 @@ mod tests {
         let _ = step(&ctx, press(egui::Key::S, ctrl_alt), &mut core, &gpu);
         let _ = frame(&ctx, &mut core, &gpu);
         assert!(!core.app().ui.sidebar_visible);
+    }
+
+    /// Quit without saving leaves no work; a window that the desktop closes keeps it.
+    #[test]
+    fn the_end_of_a_run_keeps_only_work_that_nobody_gave_up() {
+        use crate::state::autosave::{Autosaver, record::left_over};
+        let dir = tempfile::tempdir().expect("tmp");
+        let offered = |quit: bool, dirty: bool, program: bool| {
+            let mut core = AppCore::new(Vec::new(), HostInfo::default());
+            let app = core.app_mut();
+            app.autosave = Autosaver::new(Some(dir.path().into()), 60);
+            app.doc.mark_dirty();
+            app.autosave.save_now(&app.doc).expect("save");
+            if !dirty {
+                app.doc.mark_saved(None);
+            }
+            app.ui.quit = quit;
+            core.end_work(program);
+            drop(core);
+            let found = left_over(dir.path());
+            if let Some(r) = &found {
+                crate::state::autosave::record::stop_offering(dir.path(), &r.autosave);
+            }
+            found.is_some()
+        };
+        assert!(!offered(true, true, false), "Quit without saving");
+        assert!(!offered(false, false, false), "saved");
+        assert!(!offered(false, true, true), "a script");
+        assert!(offered(false, true, false), "closed by the desktop");
     }
 }

@@ -27,9 +27,13 @@ use terrane_core::gpu::wgsl;
 use terrane_core::node::Node;
 use terrane_core::params::Params;
 use terrane_core::region::Region;
+use terrane_core::registry::Registry;
 use terrane_core::spec::{NodeSpec, OutputSpec};
 use terrane_gpu::adapter::AdapterChoice;
 use terrane_gpu::executor::{ExecutorOptions, WgpuExecutor};
+use terrane_gpu::fault::{DeviceFault, FaultKind, FaultSite};
+use terrane_gpu::selftest::{self, Outcome};
+use terrane_gpu::store::{AdapterKey, GpuStore};
 
 /// What the test kernel does on the device.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -384,4 +388,147 @@ fn a_lost_device_falls_back_and_never_hangs() {
     let strict = setup(exec, true);
     let (r, _) = run(&strict, &SPEC_GOOD);
     assert_eq!(r, Err(RunError::Gpu(GpuError::DeviceLost)));
+}
+
+/// A real reset: wgpu panics in `Device::poll` in place of an error. The job that sees it counts
+/// the loss, the node gets the CPU bits, and the next job runs on a new device.
+#[test]
+fn a_panic_in_the_wait_is_a_lost_device() {
+    for site in [
+        FaultSite::JobStart,
+        FaultSite::Dispatch,
+        FaultSite::Checkpoint,
+        FaultSite::Readback,
+    ] {
+        let exec = open();
+        exec.faults()
+            .inject(DeviceFault::at(site, 1, FaultKind::PanicInPoll));
+        let s = setup(exec.clone(), false);
+        let (r, b) = run(&s, &SPEC_GOOD);
+        r.unwrap();
+        let notices = s.session.notices();
+        println!(
+            "{site:?}: losses {}, notices {:?}, watchdog armed {}",
+            exec.recovery().losses,
+            notices.iter().map(|n| &n.error).collect::<Vec<_>>(),
+            exec.watchdog().is_armed()
+        );
+        assert_eq!(bits(&b), Some(cpu_bits(&SPEC_GOOD)), "{site:?}: CPU bits");
+        assert_eq!(exec.recovery().losses, 1, "{site:?}: seen by this job");
+        assert_eq!(notices.len(), 1, "{site:?}: {notices:?}");
+        assert_eq!(notices[0].error, GpuError::DeviceLost, "{site:?}");
+        assert!(!exec.watchdog().is_armed(), "{site:?}: watchdog off");
+        assert_eq!(exec.pool().stats().in_use_bytes, 0, "{site:?}");
+
+        let (r, b) = run(&setup(exec.clone(), true), &SPEC_GOOD);
+        r.unwrap();
+        assert_eq!(bits(&b), Some(cpu_bits(&SPEC_GOOD)), "{site:?}: new device");
+        assert_eq!(exec.recovery().recreations, 1, "{site:?}");
+    }
+}
+
+/// A reset during the self-test says nothing about the kernel: it is tested again later, and no
+/// failure is stored for this adapter.
+#[test]
+fn a_loss_during_the_selftest_stores_no_failure() {
+    for kind in [FaultKind::PanicInPoll, FaultKind::DeviceLost] {
+        let exec = open();
+        let dir = tempfile::tempdir().unwrap();
+        let store = GpuStore::new(dir.path());
+        let mut nodes = Registry::new();
+        nodes.add(CpuNode(&SPEC_GOOD));
+        let mut kernels = GpuRegistry::for_nodes(&nodes);
+        kernels.attach(&KERNEL_GOOD);
+        exec.faults()
+            .inject(DeviceFault::at(FaultSite::Checkpoint, 1, kind));
+        let dynexec: Arc<dyn GpuExecutor> = exec.clone();
+
+        let report = selftest::run(&dynexec, &nodes, &kernels, Some(&store));
+        let (stored, _) = store.load_or_empty(&AdapterKey::of(exec.caps()));
+        println!(
+            "{kind:?}: outcome {:?}, stored {}",
+            report.results[0].outcome,
+            stored.selftests.len()
+        );
+        assert_eq!(report.results[0].outcome, Outcome::NotTested, "{kind:?}");
+        assert!(stored.selftests.is_empty(), "{kind:?}: {stored:?}");
+
+        let again = selftest::run(&dynexec, &nodes, &kernels, Some(&store));
+        assert_eq!(again.results[0].outcome, Outcome::Passed, "{kind:?}");
+    }
+}
+
+/// A dead card can hold the drop of its device for a long time, and wgpu can panic in it. The job
+/// that saw the loss and the end of the runtime do not wait for it and do not see the panic.
+#[test]
+fn the_drop_of_a_dead_device_stops_no_job() {
+    const HELD: Duration = Duration::from_secs(3);
+    let exec = open();
+    exec.device().panic_in_drop(HELD);
+    exec.faults().inject(DeviceFault::at(
+        FaultSite::Checkpoint,
+        1,
+        FaultKind::DeviceLost,
+    ));
+    let s = setup(exec.clone(), false);
+    let t0 = Instant::now();
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(&s, &SPEC_GOOD)));
+    let took = t0.elapsed();
+    println!("first loss: panics {}, {took:?}", u32::from(r.is_err()));
+    let (r, b) = r.expect("no panic on the GPU lane");
+    r.unwrap();
+    assert_eq!(bits(&b), Some(cpu_bits(&SPEC_GOOD)));
+    assert!(took < HELD, "the job waited for the drop: {took:?}");
+
+    let (r, b) = run(&setup(exec.clone(), true), &SPEC_GOOD);
+    r.unwrap();
+    assert_eq!(bits(&b), Some(cpu_bits(&SPEC_GOOD)), "new device");
+
+    // The second loss turns the runtime off; the end of the program does not wait either.
+    exec.device().panic_in_drop(HELD);
+    exec.faults().inject(DeviceFault::at(
+        FaultSite::Checkpoint,
+        1,
+        FaultKind::DeviceLost,
+    ));
+    assert_eq!(
+        exec.run(0, &mut |gx: &mut dyn GpuCtx| gx.checkpoint()),
+        Err(GpuError::DeviceLost)
+    );
+    assert!(exec.is_off());
+    drop(s);
+    let t0 = Instant::now();
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(exec)));
+    println!("exit: panics {}, {:?}", u32::from(r.is_err()), t0.elapsed());
+    assert!(r.is_ok() && t0.elapsed() < HELD);
+}
+
+/// The device goes away with work in its queue: no panic, and the next job runs on a new device.
+#[test]
+fn a_loss_with_queued_work_gives_a_new_device() {
+    let exec = open();
+    let r = exec.run(0, &mut |gx: &mut dyn GpuCtx| {
+        let b = gx.alloc(1024, 1024, 1)?;
+        let dev = exec.device();
+        let mut enc = dev.device().create_command_encoder(&Default::default());
+        let raw = dev.device().create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: 64 << 20,
+            usage: wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        for _ in 0..20 {
+            enc.clear_buffer(&raw, 0, None);
+        }
+        dev.queue().submit([enc.finish()]);
+        dev.device().destroy();
+        gx.checkpoint()?;
+        gx.readback(b, FieldKind::Height, Region::on_grid(1.0, 0, 0, 1024, 1024))
+            .map(|_| ())
+    });
+    assert_eq!(r, Err(GpuError::DeviceLost));
+    assert_eq!(exec.recovery().losses, 1);
+    let (r, b) = run(&setup(exec.clone(), true), &SPEC_GOOD);
+    r.unwrap();
+    assert_eq!(bits(&b), Some(cpu_bits(&SPEC_GOOD)));
 }

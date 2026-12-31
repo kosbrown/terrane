@@ -14,7 +14,7 @@
 //! | `Unsupported` | the allocation is treated as over the buffer limit | `Unsupported` |
 //! | `Cancel` | the executor's own cancel is raised | `Cancelled` |
 //! | `Corrupt` | (readback only) NaN is written into the buffer before it is read | `NonFinite` from the attempt wrapper (rule A4.1) |
-//! | `PanicInPoll` | (declared, nothing does it yet) the wait for the device panics, as wgpu does after a real loss | `DeviceLost` |
+//! | `PanicInPoll` | from now on every wait for the device panics, as wgpu does after a real loss (`DeviceLost` above never takes that path) | `DeviceLost` (then as for `DeviceLost`) |
 //!
 //! Only out of memory is simulated at the call (lavapipe over-commits and never reports a clean
 //! one); every other kind takes the real device path.

@@ -358,9 +358,8 @@ fn recover_from(state: &mut AppState, p: PathBuf) -> Outcome {
     if !may_discard(state, ConfirmThen::Recover(p.clone())) {
         return Outcome::Done;
     }
-    match crate::state::autosave::recover(&p) {
-        Ok((doc, warnings)) => {
-            state.replace_document(doc);
+    match crate::state::autosave::recover_into(state, &p) {
+        Ok(warnings) => {
             for w in warnings {
                 state.toast(Status::Warning, w);
             }
@@ -771,7 +770,7 @@ pub(crate) fn save_prefs(state: &mut AppState) {
     let Some(dir) = state.config_dir.clone() else {
         return;
     };
-    let prefs = state.prefs.clone();
+    let prefs = state.prefs_to_store();
     if let Some(io) = state.io() {
         let t = io.submit(move || prefs.save(&dir));
         state.io_jobs.push(IoJob::Prefs(t));
@@ -902,7 +901,7 @@ fn saved(state: &mut AppState, path: PathBuf, revision: u64, document: u64) {
         } else {
             state.doc.path = Some(path.clone());
         }
-        state.autosave.discard(&state.doc);
+        state.autosave.saved(&state.doc, revision);
     }
     state.prefs.push_recent(&path);
     save_prefs(state);

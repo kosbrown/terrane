@@ -101,13 +101,13 @@ pub fn read_words(dev: &GpuDevice, src: &wgpu::Buffer, words: u64) -> Result<Vec
     dev.wait(Some(index))?;
     match rx.try_recv() {
         Ok(Ok(())) => {}
-        Ok(Err(e)) => return Err(from_map(&e)),
+        Ok(Err(e)) => return Err(map_error(dev, &e)),
         Err(_) => {
             // the callback runs inside poll; make sure it had its chance
             dev.wait(None)?;
             match rx.try_recv() {
                 Ok(Ok(())) => {}
-                Ok(Err(e)) => return Err(from_map(&e)),
+                Ok(Err(e)) => return Err(map_error(dev, &e)),
                 Err(_) => return Err(GpuError::Validation("readback: map not finished".into())),
             }
         }
@@ -120,6 +120,15 @@ pub fn read_words(dev: &GpuDevice, src: &wgpu::Buffer, words: u64) -> Result<Vec
     };
     staging.unmap();
     Ok(out)
+}
+
+/// A failed map: on a lost device that is the loss, not a fault of the kernel.
+fn map_error(dev: &GpuDevice, e: &wgpu::BufferAsyncError) -> GpuError {
+    if dev.is_lost() {
+        GpuError::DeviceLost
+    } else {
+        from_map(e)
+    }
 }
 
 /// Crop `size` pixels at `origin` out of a buffer of `src_size` pixels with `channels`

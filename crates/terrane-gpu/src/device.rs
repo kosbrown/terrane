@@ -7,9 +7,12 @@
 use crate::adapter::{self, AdapterChoice, AdapterEntry, NoAdapter};
 use crate::caps;
 use crate::error::{ErrorSlot, from_poll, scoped};
+use std::any::Any;
 use std::collections::HashMap;
 use std::fmt;
 use std::num::NonZeroU64;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 use terrane_core::gpu::types::{GpuCaps, GpuError};
@@ -125,6 +128,52 @@ struct Caches {
     pipelines: HashMap<PipeKey, wgpu::ComputePipeline>,
 }
 
+/// Why a [`poll`] did not finish.
+#[derive(Debug)]
+pub enum PollFailed {
+    /// wgpu gave an error (a timeout).
+    Error(wgpu::PollError),
+    /// wgpu panicked, as it does when the driver answers "device lost": the device is of no more
+    /// use. The text is that of the panic.
+    Panicked(String),
+}
+
+impl fmt::Display for PollFailed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            PollFailed::Error(e) => write!(f, "{e}"),
+            PollFailed::Panicked(s) => write!(f, "device lost: {s}"),
+        }
+    }
+}
+
+/// `device.poll`, where a panic of wgpu is an error: for a real loss wgpu panics and does not
+/// return one. Its locks do not poison, so the device can still be dropped after it.
+pub fn poll(
+    device: &wgpu::Device,
+    poll_type: wgpu::PollType,
+) -> Result<wgpu::PollStatus, PollFailed> {
+    catch_poll(|| device.poll(poll_type))
+}
+
+fn catch_poll(
+    poll: impl FnOnce() -> Result<wgpu::PollStatus, wgpu::PollError>,
+) -> Result<wgpu::PollStatus, PollFailed> {
+    match catch_unwind(AssertUnwindSafe(poll)) {
+        Ok(r) => r.map_err(PollFailed::Error),
+        Err(payload) => Err(PollFailed::Panicked(panic_text(payload.as_ref()))),
+    }
+}
+
+/// The text of a caught panic.
+pub(crate) fn panic_text(payload: &(dyn Any + Send)) -> String {
+    payload
+        .downcast_ref::<&str>()
+        .map(|s| (*s).to_string())
+        .or_else(|| payload.downcast_ref::<String>().cloned())
+        .unwrap_or_else(|| "unknown panic".into())
+}
+
 /// The compute device and its caches.
 pub struct GpuDevice {
     adapter: wgpu::Adapter,
@@ -136,6 +185,21 @@ pub struct GpuDevice {
     heap: crate::heap::HeapQuery,
     errors: ErrorSlot,
     caches: Mutex<Caches>,
+    /// Injected fault: every poll panics from now on, as wgpu does after a real loss.
+    poll_panics: AtomicBool,
+    /// Injected fault: the drop waits this long and then panics, as wgpu can do on a dead card
+    /// with work in the queue. Zero = no fault.
+    drop_fault: Mutex<Duration>,
+}
+
+impl Drop for GpuDevice {
+    fn drop(&mut self) {
+        let wait = *self.drop_fault.lock().unwrap_or_else(|p| p.into_inner());
+        if !wait.is_zero() {
+            std::thread::sleep(wait);
+            panic!("Unexpected error while waiting for queue idle on drop (injected)");
+        }
+    }
 }
 
 impl fmt::Debug for GpuDevice {
@@ -187,6 +251,8 @@ impl GpuDevice {
             heap,
             errors,
             caches: Mutex::new(Caches::default()),
+            poll_panics: AtomicBool::new(false),
+            drop_fault: Mutex::new(Duration::ZERO),
         })
     }
 
@@ -232,6 +298,16 @@ impl GpuDevice {
         self.errors.lost().is_some()
     }
 
+    /// Every wait on this device panics from now on (the injected fault `PanicInPoll`).
+    pub(crate) fn panic_in_poll(&self) {
+        self.poll_panics.store(true, Ordering::Relaxed);
+    }
+
+    /// The drop of this device waits `wait` and then panics (fault injection for tests).
+    pub fn panic_in_drop(&self, wait: Duration) {
+        *self.drop_fault.lock().unwrap_or_else(|p| p.into_inner()) = wait;
+    }
+
     /// Longest wait for one submission on this adapter.
     pub fn wait_limit(&self) -> Duration {
         if self.caps.is_software() {
@@ -253,14 +329,27 @@ impl GpuDevice {
         index: Option<wgpu::SubmissionIndex>,
         timeout: Duration,
     ) -> Result<(), GpuError> {
-        let r = self.device.poll(wgpu::PollType::Wait {
-            submission_index: index,
-            timeout: Some(timeout),
+        let r = catch_poll(|| {
+            if self.poll_panics.load(Ordering::Relaxed) {
+                panic!("Error in Device::poll: Parent device is lost (injected)");
+            }
+            self.device.poll(wgpu::PollType::Wait {
+                submission_index: index,
+                timeout: Some(timeout),
+            })
         });
+        if let Err(PollFailed::Panicked(message)) = &r
+            && !self.is_lost()
+        {
+            self.errors.set_lost(message.clone());
+        }
         if self.is_lost() {
             return Err(GpuError::DeviceLost);
         }
-        r.map_err(|e| from_poll(&e))?;
+        r.map_err(|e| match e {
+            PollFailed::Error(e) => from_poll(&e),
+            PollFailed::Panicked(_) => GpuError::DeviceLost,
+        })?;
         match self.errors.take() {
             Some(e) => Err(e),
             None => Ok(()),

@@ -12,7 +12,7 @@
 //! (`recover.rs`), and device-level faults can be injected (`fault.rs`).
 
 use crate::adapter::AdapterChoice;
-use crate::device::{GpuDevice, LayoutKey, OpenError};
+use crate::device::{GpuDevice, LayoutKey, OpenError, panic_text};
 use crate::error::{scoped, worse};
 use crate::fault::{FaultInjector, FaultKind, FaultSite};
 use crate::pool::{GpuPool, Lease};
@@ -364,10 +364,11 @@ impl WgpuExecutor {
 
     /// Losses, re-creations and the off state (GP1b).
     pub fn recovery(&self) -> Recovery {
-        self.recovery
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .clone()
+        self.lock_recovery().clone()
+    }
+
+    fn lock_recovery(&self) -> MutexGuard<'_, Recovery> {
+        self.recovery.lock().unwrap_or_else(|p| p.into_inner())
     }
 
     /// GPU compute is off after the second device loss: every job ends with `DeviceLost`.
@@ -381,7 +382,8 @@ impl WgpuExecutor {
         let old = self.device();
         let message = old.errors().lost().unwrap_or_else(|| "device lost".into());
         self.pool.reset();
-        let mut rec = self.recovery.lock().unwrap_or_else(|p| p.into_inner());
+        // The lock is not held while the new device opens: `status` reads it on the UI thread.
+        let action = self.lock_recovery().on_loss();
         let mut ev = LostEvent {
             message,
             losses: 0,
@@ -389,22 +391,23 @@ impl WgpuExecutor {
             off: false,
             reopen_error: None,
         };
-        if rec.on_loss() == Action::Recreate {
+        if action == Action::Recreate {
             match crate::recover::reopen(&self.choice, old.adapter_entry()) {
                 Ok(new) => {
                     *self.dev.write().unwrap_or_else(|p| p.into_inner()) = Arc::new(new);
-                    rec.recreated();
+                    self.lock_recovery().recreated();
                     ev.recreated = true;
+                    crate::recover::drop_dead_device(old);
                 }
                 Err(e) => {
-                    rec.failed();
+                    self.lock_recovery().failed();
                     ev.reopen_error = Some(e.to_string());
                 }
             }
         }
+        let rec = self.recovery();
         ev.losses = rec.losses;
         ev.off = rec.off;
-        drop(rec);
         let cb = self
             .lost_callback
             .lock()
@@ -528,7 +531,7 @@ impl WgpuExecutor {
                 mapped_at_creation: false,
             }))
         })?;
-        self.watchdog.arm();
+        let armed = self.watchdog.arm_for_job();
         let mut gx = LaneCtx {
             exec: self,
             dev: dev.clone(),
@@ -546,24 +549,29 @@ impl WgpuExecutor {
             gx.exec.watchdog.check()
         }))
         .unwrap_or_else(|p| {
-            let msg = p
-                .downcast_ref::<&str>()
-                .map(|s| (*s).to_string())
-                .or_else(|| p.downcast_ref::<String>().cloned())
-                .unwrap_or_else(|| "unknown panic".into());
             Err(GpuError::Validation(format!(
-                "panic on the GPU lane: {msg}"
+                "panic on the GPU lane: {}",
+                panic_text(p.as_ref())
             )))
         });
         // Finish the queue so no work of this job outlives it.
         let fin = dev.wait(None);
-        self.watchdog.disarm();
+        drop(armed);
         drop(gx);
         match (r, fin) {
             (Ok(()), Ok(())) => Ok(()),
             (Err(a), Ok(())) => Err(a),
             (Ok(()), Err(b)) => Err(b),
             (Err(a), Err(b)) => Err(worse(a, b)),
+        }
+    }
+}
+
+impl Drop for WgpuExecutor {
+    fn drop(&mut self) {
+        let dev = self.device();
+        if dev.is_lost() {
+            crate::recover::drop_dead_device(dev);
         }
     }
 }
@@ -603,10 +611,12 @@ impl GpuExecutor for WgpuExecutor {
         GpuStatus {
             adapter: self.caps.adapter_name.clone(),
             jobs_run: self.c.jobs_run.load(Ordering::Relaxed),
-            // losses acted on, plus a loss seen by the callback and not yet acted on
+            // losses acted on, plus a loss seen by the callback and not yet acted on (while a
+            // new device opens, the lost one is still here but counted: losses > recreations)
             device_losses: {
                 let r = self.recovery();
-                r.losses + u32::from(!r.off && self.device().is_lost())
+                let acted_on = r.off || r.losses > r.recreations;
+                r.losses + u32::from(!acted_on && self.device().is_lost())
             },
             pool_bytes: self.pool.bytes(),
             budget_bytes: self.budget.limit(),
@@ -648,7 +658,11 @@ fn apply_fault(exec: &WgpuExecutor, dev: &GpuDevice, kind: FaultKind) -> Result<
             exec.cancel_current();
             Ok(())
         }
-        FaultKind::Corrupt | FaultKind::PanicInPoll => Ok(()),
+        FaultKind::PanicInPoll => {
+            dev.panic_in_poll();
+            Ok(())
+        }
+        FaultKind::Corrupt => Ok(()),
     }
 }
 

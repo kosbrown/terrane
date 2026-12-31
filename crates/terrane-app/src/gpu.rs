@@ -13,7 +13,7 @@
 //!   CPU; the results take effect at the next backend snapshot (next edit or build).
 //! - [`LostSignal`] and [`install_lost_handler`]: the device-lost callback of the viewport
 //!   device; the host turns the signal into `GpuHandles::device_lost`, and the core autosaves and
-//!   shows the restart banner. `--simulate-device-loss N` raises the same signal.
+//!   shows the restart banner. `--simulate-device-loss N` destroys the device ([`lose_device`]).
 //! - [`Scene`]: the offscreen viewport image of the shell, a 150,152-triangle height field drawn
 //!   with the default Isometric camera (orthographic, azimuth 45, elevation 35.264), the same in
 //!   both hosts; [`measure_frame_time`] times it at 800 x 500 (the software triangle budget of
@@ -32,6 +32,7 @@ use terrane_core::gpu::types::{GpuCaps, GpuError, GpuExecutor, GpuJob, GpuStatus
 use terrane_core::registry::Registry;
 use terrane_gpu::adapter::{AdapterChoice, AdapterSelector};
 use terrane_gpu::calibrate;
+use terrane_gpu::device::poll;
 use terrane_gpu::executor::{ExecutorOptions, WgpuExecutor};
 use terrane_gpu::selftest::{self, SelfTestReport};
 use terrane_gpu::store::GpuStore;
@@ -94,6 +95,8 @@ pub struct ComputeRequest {
     pub adapter: Option<String>,
     /// `--gpu-allow-software`.
     pub allow_software: bool,
+    /// Open no device: this run is on the CPU after graphics resets.
+    pub off: bool,
     /// The window's adapter name: used when the user chose none.
     pub window_adapter: Option<String>,
     /// The pool for the CPU parts of kernels (`gx.cpu`); the GPU lane when `None`.
@@ -123,6 +126,7 @@ impl ComputeRequest {
         Self {
             adapter: args.gpu_adapter.clone(),
             allow_software: args.gpu_allow_software,
+            off: crate::recover::on_cpu(args),
             window_adapter,
             eval_pool: None,
             store_dir: None,
@@ -166,6 +170,14 @@ fn node_registry() -> Registry {
 /// returns no handles and a note.
 pub fn open_compute(req: &ComputeRequest) -> ComputeOpen {
     let mut notes = Vec::new();
+    if req.off {
+        notes.push("compute: CPU after graphics resets".into());
+        return ComputeOpen {
+            handles: None,
+            notes,
+            selftest: None,
+        };
+    }
     let env = AdapterChoice::from_env();
     let allow = req.allow_software || env.allow_software;
     let user_selector = match req.adapter.as_deref() {
@@ -337,6 +349,19 @@ impl LostSignal {
     /// The loss message, if lost.
     pub fn get(&self) -> Option<String> {
         self.0.lock().ok().and_then(|g| g.clone())
+    }
+}
+
+/// Lose the device as a graphics reset does (`--simulate-device-loss`): it is destroyed, and a
+/// poll makes wgpu call the device-lost callback. Whoever draws with it after that panics.
+pub fn lose_device(device: &wgpu::Device) {
+    device.destroy();
+    let wait = wgpu::PollType::Wait {
+        submission_index: None,
+        timeout: Some(WAIT),
+    };
+    if let Err(e) = terrane_gpu::device::poll(device, wait) {
+        crate::log::warn(&format!("--simulate-device-loss: {e}"));
     }
 }
 
@@ -759,12 +784,7 @@ impl Scene {
     ) -> Result<Duration, String> {
         let t0 = Instant::now();
         let idx = self.render(device, queue).ok_or("no target")?;
-        device
-            .poll(wgpu::PollType::Wait {
-                submission_index: Some(idx),
-                timeout: Some(WAIT),
-            })
-            .map_err(|e| format!("wait: {e}"))?;
+        wait_for(device, idx)?;
         Ok(t0.elapsed())
     }
 
@@ -808,12 +828,7 @@ impl Scene {
         buf.map_async(wgpu::MapMode::Read, .., move |r| {
             let _ = tx.send(r);
         });
-        device
-            .poll(wgpu::PollType::Wait {
-                submission_index: Some(idx),
-                timeout: Some(WAIT),
-            })
-            .map_err(|e| format!("wait: {e}"))?;
+        wait_for(device, idx)?;
         match rx.recv_timeout(WAIT) {
             Ok(Ok(())) => {}
             Ok(Err(e)) => return Err(format!("map: {e}")),
@@ -830,6 +845,17 @@ impl Scene {
         buf.unmap();
         Ok(out)
     }
+}
+
+/// Wait for a submission of the window's device; a loss is an error here, not a panic.
+fn wait_for(device: &wgpu::Device, index: wgpu::SubmissionIndex) -> Result<(), String> {
+    let wait = wgpu::PollType::Wait {
+        submission_index: Some(index),
+        timeout: Some(WAIT),
+    };
+    poll(device, wait)
+        .map(|_| ())
+        .map_err(|e| format!("wait: {e}"))
 }
 
 /// The viewport image of a host: the scene on the host's egui-wgpu device, registered as a
@@ -865,7 +891,7 @@ impl ViewportDriver {
         }
     }
 
-    /// The loss signal (the simulation raises it too).
+    /// The loss signal.
     pub fn lost(&self) -> &LostSignal {
         &self.lost
     }
