@@ -109,12 +109,12 @@
       "body": [
         "Double-click Settlements, and set Years to 0.",
         "In the inspector, scroll down to the group Places.",
-        "Below Drawn places, click Edit in viewport.",
+        "Below My places, click Edit in viewport.",
         "Click your place on the map."
       ],
       "target": {"node_type": "resources.settlements"},
       "look_for": "The Settlements node, in the frame People.",
-      "done_when": {"kind": "param_changed", "type": "resources.settlements", "param": "drawn_places"}
+      "done_when": {"kind": "param_changed", "type": "resources.settlements", "param": "my_places"}
     },
     {
       "id": "scarcest",

@@ -51,8 +51,8 @@ fn history(land: &Land, seats: &[Seat]) -> History {
             scarce: (k % 5) as u8,
             built_ha: hectares(*people),
             yaw_deg: 40.0 * k as f32,
-            drawn: false,
-            width: 1.0,
+            can_feed: 0.0,
+            row: None,
         });
     }
     for i in 0..grid.len() {
