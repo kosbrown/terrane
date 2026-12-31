@@ -4,7 +4,7 @@ All notable changes to Terrane are in this file. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The version numbers follow the rule in
 [docs/dev/versions.md](docs/dev/versions.md).
 
-## 1.2.7 - unreleased
+## 1.2.7 - 2026-12-31
 
 The name of this update is **First Settlers**. Villages now begin, grow and trade on your land.
 
