@@ -819,6 +819,7 @@ wait for approval too. The colors are in `docs/dev/v127/PLAN.md`.
 | Resources | Name of the category color, a berry pink | proposed |
 | Resources and settlements | Chapter of the Tour of all nodes | proposed |
 | Trade Links, Lakes and Rivers | Inputs of Road Network | proposed |
+| Small tracks | Setting of Road Network | proposed |
 
 ### Resource Map
 

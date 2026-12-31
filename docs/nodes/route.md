@@ -176,7 +176,7 @@ Inputs, all optional:
   passes are not towns; a notice gives their number.
 - **Height**: the terrain. Without it the ground is flat.
 - **Trade Links** (curves): the links between places from Settlements. Then roads follow these
-  links. Links by boat get no road.
+  links. Links by boat get no road. At first only the main routes are there; see Small tracks.
 - **Lakes and Rivers** (mask, from Water of Water Bodies): roads go around lakes and cross rivers
   seldom.
 
@@ -220,6 +220,19 @@ Only with Trade Links:
 - A new road that is more than 3 times as long as the straight way is built last. It is not built
   when the other roads give a way of at most 2 times its length.
 
+Main routes (Trade Links has a wire, and Small tracks is off):
+
+1. The node first builds all roads as above. So it knows how much trade each place has.
+2. It selects the most important places by people and trade, also trade by boat: about 8 on a world
+   of 16 km and about 22 on 200 km. No two of them are side by side, and each part of the land gets
+   one.
+3. The shortest net joins these places. A few more roads come where the way round is too long: 1.6
+   times with the first value of Detour.
+4. A new road near a main route joins it. Main routes can be two times as steep as Max grade, as
+   for pack animals. They cross rivers up to 3 cells of the search grid wide.
+5. The busiest main routes are 6 m wide and the others 4 m. A village without a road is no fault and
+   gives no notice.
+
 Settings:
 
 - **Drawn towns**: towns drawn in the viewport (see above).
@@ -231,6 +244,8 @@ Settings:
   1). Smaller values make new roads join and follow the old ones. At 1 with Detour 0 every link
   gets its own road.
 - **Max grade**: roads avoid ground steeper than this along their length, in percent.
+- **Small tracks**: also shows the roads to all villages. Off: only the main routes between important
+  places. It works when Trade Links has a wire.
 - **Search grid**: the roads are found on a grid of this many cells across the world (64 to
   1024). Larger values follow the terrain more closely and are slower. Use 1024 for a world of
   200 km.
@@ -265,7 +280,8 @@ effect max_grade: A low value makes long roads with many bends around steep grou
 effect grid_res: A low value gives rough roads that can miss a good way. A high value follows the ground better and takes more time. The ways can change.
 port towns: Points that are towns. The size of a point is the size of the town. You can use it together with Drawn towns.
 port height: The ground for the roads. Without a wire the ground is flat, and the roads are almost straight.
-port trade_links: The links between places, from Settlements. Then roads follow these links, and Neighbours has no effect.
+effect small_tracks: Without it only the main routes between important places are there. With it each village gets its road, and the map is full of roads. It works only with Trade Links.
+port trade_links: The links between places, from Settlements. Then the node makes trade routes, and Neighbours has no effect.
 port lakes_and_rivers: The lakes and rivers, from Water of Water Bodies. Roads go around lakes and cross rivers seldom.
 port roads: The lines of the roads. Connect them to Route of Route Grade.
 when: Use it to connect many towns without drawing each road. Use it before Route Grade.
