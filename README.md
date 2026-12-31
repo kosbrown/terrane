@@ -91,7 +91,8 @@ viewport uses wgpu.
 > After M5, **map styles** add one-click map looks (Natural, Old map, Inverse grey), Export color
 > image and two nodes, Relief Shade and Value Lines (103 nodes in 21 packs); see
 > [`docs/dev/map-styles/README.md`](docs/dev/map-styles/README.md). Version 1.1.3 adds the node
-> Combine Masks, and 1.1.6 adds Volcano, Lava Flow and Lava Tint (107 nodes in 21 packs).
+> Combine Masks, and 1.1.6 adds Volcano, Lava Flow and Lava Tint. Version 1.2.7
+> adds Mineral Deposits, Natural Ways, Resource Map and Settlements (111 nodes in 22 packs).
 > See [Built in M5](#built-in-m5) and [Status](#status).
 
 Contents: [Install](#install) · [Quick start](#quick-start) · [Command-line examples](#command-line-examples)

@@ -1,7 +1,7 @@
 //! The catalog of the node types (`assets/guide/catalog.json`, built into the program): what a
 //! node is for. The node list, its filters and the Node guide read it.
 //!
-//! - **functions**: the eight groups of the node list. The first function of a node is the group
+//! - **functions**: the nine groups of the node list. The first function of a node is the group
 //!   that lists it; a filter finds it under each of its functions.
 //! - **graphs**: the types of graph that a node helps to make. A node is `main` in a type when
 //!   the lesson graph of that type uses it, else `optional`. Import is `main` too, as the other
@@ -207,7 +207,7 @@ mod tests {
     #[test]
     fn the_built_in_catalog_parses() {
         let c = Catalog::parse(CATALOG_JSON).expect("assets/guide/catalog.json parses");
-        assert_eq!(c.functions.len(), 8);
+        assert_eq!(c.functions.len(), 9);
         assert_eq!(Catalog::builtin(), &c);
         assert!(Catalog::parse(&CATALOG_JSON.replacen("1", "2", 1)).is_err());
     }
