@@ -1,4 +1,77 @@
+<div align="center">
+
 # Terrane
+
+**Build worlds from nodes, on Linux.**
+
+[![Latest release](https://img.shields.io/github/v/release/kosbrown/terrane?label=release&color=2f6fe4)](https://github.com/kosbrown/terrane/releases/latest)
+![System: Linux x86-64](https://img.shields.io/badge/system-Linux%20x86--64-171b20)
+![Written in Rust](https://img.shields.io/badge/written%20in-Rust-c9834a)
+![107 nodes](https://img.shields.io/badge/nodes-107-7cc66a)
+
+[**Download**](https://github.com/kosbrown/terrane/releases/latest) · [**Open the live website**](https://kosbrown.github.io/terrane/) · [Quick start](#quick-start) · [Changes](CHANGELOG.md)
+
+<a href="https://kosbrown.github.io/terrane/"><img src="https://raw.githubusercontent.com/kosbrown/terrane/gh-pages/readme/hero.webp" width="100%" alt="Moving picture: a volcano with lava at the sea, then a city in a valley, moving plates, a storm, a cave with a river, and a whole planet cut open"></a>
+
+<sub>Concept drawing of the plan. Click it to open the live version, where you can move the time and the weather yourself.</sub>
+
+</div>
+
+## The app
+
+<img src="https://raw.githubusercontent.com/kosbrown/terrane/gh-pages/readme/app.webp" width="100%" alt="The Terrane window: node list on the left, a volcano in the 3D view, the node graph below, and the settings on the right">
+
+Terrane is a desktop app for people who make terrain: for games, maps, films and books.
+Connect nodes, and see the land change in 3D. Then build it to files, from 1K up to 256K.
+
+| Shape | Color | Build |
+|:--|:--|:--|
+| Erosion, rivers, lakes, sand, snow, ice, volcanoes, roads and paint | Palettes, photo gradients, rock layers, water and three map styles | Heightmaps, meshes, masks, color images, USD scenes and a live link to Blender |
+
+### One land, three maps
+
+| Natural | Old map | Inverse grey |
+|:-:|:-:|:-:|
+| <img src="https://raw.githubusercontent.com/kosbrown/terrane/gh-pages/readme/natural.webp" width="280" alt="Green land in a dark blue sea"> | <img src="https://raw.githubusercontent.com/kosbrown/terrane/gh-pages/readme/oldmap.webp" width="280" alt="The same land in brown ink on paper"> | <img src="https://raw.githubusercontent.com/kosbrown/terrane/gh-pages/readme/inverse.webp" width="280" alt="The same land in dark grey with light rivers"> |
+
+## New in 1.1.6: Ember Tide
+
+**Volcanoes and lava.** Three new nodes make the cone, let the lava flow downhill, and color it.
+
+<img src="https://raw.githubusercontent.com/kosbrown/terrane/gh-pages/readme/volcano3d.webp" width="100%" alt="A volcano in 3D, with lava streams on its sides">
+
+| Steep cone | Wide crater with a lava lake | Small cone |
+|:-:|:-:|:-:|
+| <img src="https://raw.githubusercontent.com/kosbrown/terrane/gh-pages/readme/volcano.webp" width="280" alt="Volcano island from above, with many lava streams"> | <img src="https://raw.githubusercontent.com/kosbrown/terrane/gh-pages/readme/caldera.webp" width="280" alt="Volcano island from above, with a wide crater full of lava"> | <img src="https://raw.githubusercontent.com/kosbrown/terrane/gh-pages/readme/cone.webp" width="280" alt="Volcano island from above, with a small crater"> |
+
+**Color images with depth.** The same land, before and after:
+
+| Mountains stand out | The sea starts to move |
+|:-:|:-:|
+| <img src="https://raw.githubusercontent.com/kosbrown/terrane/gh-pages/readme/relief.webp" width="430" alt="A flat green island before; clear mountains with snow after"> | <img src="https://raw.githubusercontent.com/kosbrown/terrane/gh-pages/readme/waves.webp" width="430" alt="A plain dark sea before; light shores, foam and waves after"> |
+| **Lakes keep their true shape** | **Lava keeps the crater dry** |
+| <img src="https://raw.githubusercontent.com/kosbrown/terrane/gh-pages/readme/lakes.webp" width="430" alt="Two lakes with walls of sand before; clean lakes after"> | <img src="https://raw.githubusercontent.com/kosbrown/terrane/gh-pages/readme/crater.webp" width="430" alt="Test view of the data: blue water in the crater before; orange lava after"> |
+
+All changes of all versions are in the [CHANGELOG](CHANGELOG.md).
+
+## Roadmap
+
+One world, and it grows with each update. There are no dates, because the plan can still change.
+The pictures are concept drawings.
+
+<table>
+<tr><td colspan="2"><img src="https://raw.githubusercontent.com/kosbrown/terrane/gh-pages/readme/r-ember.webp" width="100%" alt="A volcano at the sea, with the rock layers and the magma below"><br><b>1.1.6 Ember Tide</b> · out now<br>Volcanoes, lava, waves, and color images with relief.</td></tr>
+<tr><td width="50%" valign="top"><img src="https://raw.githubusercontent.com/kosbrown/terrane/gh-pages/readme/r-swift.webp" width="100%" alt="The same land, calculated square by square"><br><b>1.1.7 Swift Current</b> · in test<br>Less waiting and less memory. A safe new start when the graphics card has a problem.</td>
+<td width="50%" valign="top"><img src="https://raw.githubusercontent.com/kosbrown/terrane/gh-pages/readme/r-settlers.webp" width="100%" alt="A city with fields in a green valley"><br><b>1.2.7 First Settlers</b> · in work<br>Resources follow the rules of nature. Villages, towns and cities grow in the good places. Trade routes join them.</td></tr>
+<tr><td valign="top"><img src="https://raw.githubusercontent.com/kosbrown/terrane/gh-pages/readme/r-restless.webp" width="100%" alt="An ocean plate goes down below the land"><br><b>1.3.x Restless Ground</b> · planned<br>Tectonic plates. Mountains, volcanoes and ore get a reason.</td>
+<td valign="top"><img src="https://raw.githubusercontent.com/kosbrown/terrane/gh-pages/readme/r-storm.webp" width="100%" alt="Rain and dark clouds over snow mountains"><br><b>1.4.x Storm Glass</b> · planned<br>Weather that moves over your own land: clouds, rain, storms and tides.</td></tr>
+<tr><td valign="top"><img src="https://raw.githubusercontent.com/kosbrown/terrane/gh-pages/readme/r-rivers.webp" width="100%" alt="A cave with a river in the rock below a valley"><br><b>1.5.x Hidden Rivers</b> · planned<br>Water goes into the ground and makes caves.</td>
+<td valign="top"><img src="https://raw.githubusercontent.com/kosbrown/terrane/gh-pages/readme/r-worlds.webp" width="100%" alt="A planet in space, cut open to its glowing core"><br><b>1.6.x Drifting Worlds</b> · planned<br>A whole planet with moving continents and its own weather.</td></tr>
+</table>
+
+---
+
+## About Terrane
 
 **Terrane is a native Linux desktop app for procedural terrain design.**
 You build a terrain from nodes. You import a heightmap, or you generate one in the app.
