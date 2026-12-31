@@ -67,7 +67,7 @@ pub struct Town {
     /// People that others feed for the work of the place itself.
     pub fed_by_jobs: f64,
     /// People that live from its own fields, also those who buy from it.
-    farmed: f64,
+    pub farmed: f64,
     /// The blocks where a group from here can settle; filled at the first use.
     sites: Option<Vec<u32>>,
 }
@@ -80,8 +80,8 @@ impl Town {
     /// People in the place itself: those who live from its work, and one village of the country
     /// around it.
     pub fn central(&self) -> f64 {
-        if self.fixed.is_some() {
-            return self.people;
+        if let Some(people) = self.fixed {
+            return people;
         }
         let work = self.fed_by_jobs.min(self.people);
         work + (self.people - work) / self.villages
@@ -158,7 +158,7 @@ pub struct Sim<'a> {
     /// The place of each kept row, by its own number.
     town_of_kept: BTreeMap<usize, u32>,
     /// Up to this year only places of the user begin.
-    kept_until: f64,
+    kept_until: Option<f64>,
     /// My places that are not on land.
     pub drawn_in_water: usize,
     pub limit_reached: bool,
@@ -227,7 +227,7 @@ impl<'a> Sim<'a> {
             drawn: Vec::new(),
             deleted: Vec::new(),
             town_of_kept: BTreeMap::new(),
-            kept_until: 0.0,
+            kept_until: None,
             drawn_in_water: 0,
             limit_reached: false,
             net: Network::default(),
@@ -780,6 +780,9 @@ impl<'a> Sim<'a> {
             } else {
                 [p.founded, p.kept, p.mother]
             };
+            if p.is_kept() && !is_copy {
+                self.kept_until = Some(self.kept_until.unwrap_or(0.0).max(kept.into()));
+            }
             let on_land = g.land.cell_of(p.pos).filter(|&c| g.land.land[c]);
             if p.is_deleted() {
                 self.deleted
@@ -790,7 +793,6 @@ impl<'a> Sim<'a> {
                 self.drawn_in_water += 1;
                 continue;
             };
-            self.kept_until = self.kept_until.max(kept.into());
             let fixed = p.fixed_people();
             self.drawn.push(Drawn {
                 pos: p.pos,
@@ -837,7 +839,7 @@ impl<'a> Sim<'a> {
         Ok(())
     }
 
-    /// The map without a history: all rows of My places, with their people in the kept year.
+    /// The map without a history: all rows of My places, as they were in the kept year.
     fn only_my_places(&mut self) -> Result<(), NodeError> {
         self.year = (self.s.years / n::STEP_YEARS).floor() * n::STEP_YEARS;
         self.drawn.sort_by_key(|d| std::cmp::Reverse(d.row));
@@ -846,12 +848,26 @@ impl<'a> Sim<'a> {
                 break;
             }
             let row = &self.s.my_places[d.row];
-            let kept = (row.kept > 0).then_some(row.kept_people);
+            let kept = row.is_kept().then_some(row.kept_people);
             let people = d.fixed.or(kept).unwrap_or(n::OWN_PLACE_PEOPLE);
+            // Keep places wrote these people, and nobody changed them
+            let is_same = kept.is_some_and(|k| (k - people).abs() < 0.5);
             let mut t = self.town(d.pos, d.block, people);
             t.founded = d.year;
             t.row = Some(d.row as u32);
             t.fixed = Some(people);
+            if row.is_kept() && row.level > 0 {
+                t.level = (row.level as u8).clamp(LEVEL_FIRST_FARMERS, LEVEL_IRON);
+                t.field_people = match row.field_people > 0.0 {
+                    true => row.field_people,
+                    false => n::field_people_km2(t.level),
+                };
+                if is_same {
+                    t.people = people + row.around;
+                    t.farmed = row.farmed;
+                    t.fed_by_jobs = (t.people - t.farmed).max(0.0);
+                }
+            }
             t.mother = d.mother.and_then(|m| self.town_of_kept.get(&m).copied());
             if people <= 0.0 {
                 t.ended = Some(row.kept.into());
@@ -867,6 +883,25 @@ impl<'a> Sim<'a> {
         self.renew_own()?;
         if self.s.trade {
             self.link_my_places()?;
+        }
+        self.cut_forest_of_my_places()
+    }
+
+    /// The forest after the years of the setting, when each place always had its present people.
+    fn cut_forest_of_my_places(&mut self) -> Result<(), NodeError> {
+        self.use_fields();
+        let people: Vec<f64> = self.towns.iter().map(|t| t.people).collect();
+        let mut year = 0.0;
+        while year < self.year {
+            (self.cancel)()?;
+            self.grow_wood(n::STEP_YEARS / 2.0);
+            for i in 0..self.towns.len() {
+                if self.towns[i].lives() && self.towns[i].founded <= year {
+                    self.cut_wood(i, people[i], &Work::default());
+                }
+            }
+            self.grow_wood(n::STEP_YEARS / 2.0);
+            year += n::STEP_YEARS;
         }
         Ok(())
     }
@@ -901,7 +936,7 @@ impl<'a> Sim<'a> {
             0 => auto.round().clamp(1.0, n::FIRST_PLACES_MAX) as usize,
             given => given as usize,
         };
-        if self.kept_until > 0.0 {
+        if self.kept_until.is_some() {
             return Ok(());
         }
         let level = self.s.start_level.min(self.s.highest_level);
@@ -936,7 +971,7 @@ impl<'a> Sim<'a> {
     /// Full places send a group to a free site.
     fn new_places(&mut self) -> Result<(), NodeError> {
         self.drawn_places()?;
-        if self.year <= self.kept_until {
+        if self.kept_until.is_some_and(|y| self.year <= y) {
             return Ok(());
         }
         let mut mothers: Vec<(f64, usize)> = self

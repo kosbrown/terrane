@@ -380,6 +380,10 @@ pub fn kept_places(h: &History, before: &[OwnPlace]) -> Vec<OwnPlace> {
             kept_people: p.people,
             number,
             mother: p.mother.map_or(0, |m| m + 1),
+            level: p.level.into(),
+            around: p.around,
+            farmed: p.farmed,
+            field_people: p.field_people,
             ..old.unwrap_or(OwnPlace::at(p.pos))
         });
     }
@@ -471,10 +475,11 @@ fn notice_of(read: &ReadGround, h: &History, s: &SettleSettings) -> Option<Strin
     if !read.land.has_land() {
         return Some(notice::N10_NO_LAND.into());
     }
-    if h.places.is_empty() && h.drawn_in_water() == 0 && s.only_my_places {
+    if s.my_places.is_empty() && s.only_my_places {
         return Some(notice::N21_NO_ROWS.into());
     }
-    if h.places.is_empty() && !s.only_my_places {
+    // after Keep places a map is empty only when the user deleted all
+    if h.places.is_empty() && !s.only_my_places && !s.my_places.iter().any(OwnPlace::is_kept) {
         return Some(notice::n11_nobody(most_scarce(h)));
     }
     if h.drawn_in_water() > 0 {
@@ -569,6 +574,9 @@ fn points_of(h: &History, land: &Land) -> PointSet {
     out.extra
         .set(column::LEVEL, column(&|p| f32::from(p.level)));
     out.extra.set(column::AROUND, column(&|p| p.around as f32));
+    out.extra.set(column::FARMED, column(&|p| p.farmed as f32));
+    out.extra
+        .set(column::FIELD_PEOPLE, column(&|p| p.field_people as f32));
     out.extra
         .set(column::CAN_FEED, column(&|p| p.can_feed as f32));
     let number = |v: Option<u32>| v.map_or(NOT_KNOWN, |v| v as f32);
