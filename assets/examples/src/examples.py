@@ -339,7 +339,9 @@ EXAMPLES = {
     "color.water_tint": ex(
         "Tints the colours under the lakes and the sea by water depth.",
         [island(), n("water", "water.water_bodies"), palette(),
-         n("tint", "color.water_tint")],
+         # the values of a node that a user adds; a file keeps the old defaults
+         n("tint", "color.water_tint", river="bright_lake", lake="bright_lake",
+           depth_shading=1.0)],
         ["ground.height -> water.height", "water.height -> colour.value",
          "colour.color -> tint.color", "water.water_depth -> tint.water_depth",
          "water.water_type -> tint.water_type"], ("tint", "color"), world=WORLD_COAST),

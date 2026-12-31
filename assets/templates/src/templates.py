@@ -105,6 +105,10 @@ def output(key, port, file_name, note):
     return node(key, "basic.output", note, port=port, name=file_name)
 
 
+# A file keeps the old defaults of Water Tint. These are the values of a node that a user adds.
+NEW_WATER = {"river": "bright_lake", "lake": "bright_lake", "depth_shading": 1.0}
+
+
 def colour_outputs():
     return [
         output("height_out", "height", "height", "Writes the height map when you build."),
@@ -275,7 +279,7 @@ RIVER_VALLEY = {
             node("depth", "basic.field_math",
                  "Joins the river's water with the lakes' water.", operation="max"),
             node("tint", "color.water_tint",
-                 "Colours the water by its depth."),
+                 "Colours the water by its depth.", **NEW_WATER),
         ]),
         ("Outputs", colour_outputs()),
     ],
@@ -327,7 +331,7 @@ ISLAND_AND_COAST = {
                  "Natural colours with beaches near the sea level.",
                  mode="natural", range="land"),
             node("tint", "color.water_tint",
-                 "Colours the sea and the lakes by their depth."),
+                 "Colours the sea and the lakes by their depth.", **NEW_WATER),
         ]),
         ("Outputs", colour_outputs()),
     ],
@@ -383,7 +387,7 @@ ISLAND_WITH_CLIMATE = {
                  "Natural colours with beaches near the sea level.",
                  mode="natural", range="world"),
             node("tint", "color.water_tint",
-                 "Colours the sea and the lakes by their depth."),
+                 "Colours the sea and the lakes by their depth.", **NEW_WATER),
         ]),
         ("Outputs", colour_outputs() + [
             output("climate_out", "color", "climate",
@@ -485,7 +489,7 @@ IMPORTED_HEIGHTMAP = {
             node("colour", "color.palette_map",
                  "Natural colours from height, slope and the river flow.",
                  mode="natural", range="land"),
-            node("tint", "color.water_tint", "Colours the lakes by their depth."),
+            node("tint", "color.water_tint", "Colours the lakes by their depth.", **NEW_WATER),
         ]),
         ("Outputs", colour_outputs()),
     ],

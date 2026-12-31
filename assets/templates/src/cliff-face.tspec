@@ -5,7 +5,7 @@ world rect 0 0 2048 2048
 world height 0 1024
 world sea 0
 world seed 0
-settings {"graph.frames":[{"id":1,"title":"Shape","rect":[-24.0,-52.0,208.0,276.0],"nodes":[0,1]},{"id":2,"title":"Rock","rect":[280.0,-52.0,512.0,452.0],"nodes":[2,3,4]},{"id":3,"title":"Scree","rect":[584.0,-52.0,816.0,140.0],"nodes":[5]},{"id":4,"title":"Colour","rect":[888.0,-52.0,1120.0,120.0],"nodes":[6]},{"id":5,"title":"Outputs","rect":[1192.0,-52.0,1424.0,376.0],"nodes":[7,8]}]}
+settings {"graph.frames":[{"id":1,"title":"Shape","rect":[-24.0,-52.0,208.0,276.0],"nodes":[0,1]},{"id":2,"title":"Rock","rect":[280.0,-52.0,512.0,452.0],"nodes":[2,3,4]},{"id":3,"title":"Scree","rect":[584.0,-52.0,816.0,140.0],"nodes":[5]},{"id":4,"title":"Colour","rect":[888.0,-52.0,1120.0,180.0],"nodes":[6]},{"id":5,"title":"Outputs","rect":[1192.0,-52.0,1424.0,416.0],"nodes":[7,8]}]}
 
 ground: basic.noise
   seed = 8
@@ -69,7 +69,7 @@ colour_out: basic.output
   port = color
   name = colour
   depth = u8
-  at 1216 196
+  at 1216 216
   note "Writes the colour map when you build."
 
 ground.height -> scarp.base

@@ -1,6 +1,6 @@
 {
   "format": "terrane.project",
-  "generator": "terrane-core 1.1.2",
+  "generator": "terrane-core 1.2.7",
   "graph": {
     "edges": [
       {
@@ -346,7 +346,7 @@
           760.0,
           -52.0,
           992.0,
-          340.0
+          360.0
         ],
         "title": "Water"
       },

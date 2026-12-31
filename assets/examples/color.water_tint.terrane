@@ -1,6 +1,6 @@
 {
   "format": "terrane.project",
-  "generator": "terrane-core 1.0.0",
+  "generator": "terrane-core 1.2.7",
   "graph": {
     "edges": [
       {
@@ -129,7 +129,20 @@
         "label": null,
         "note": "Tints the colours under the lakes and the sea by water depth.",
         "override_res": null,
-        "params": {},
+        "params": {
+          "depth_shading": {
+            "t": "Float",
+            "v": 1.0
+          },
+          "lake": {
+            "t": "Enum",
+            "v": "bright_lake"
+          },
+          "river": {
+            "t": "Enum",
+            "v": "bright_lake"
+          }
+        },
         "pos": [
           780.0,
           0.0

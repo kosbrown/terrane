@@ -5,7 +5,7 @@ world rect 0 0 8192 8192
 world height 0 2048
 world sea 0
 world seed 0
-settings {"graph.frames":[{"id":1,"title":"Shape","rect":[-24.0,-52.0,208.0,372.0],"nodes":[0,1,2]},{"id":2,"title":"Erosion","rect":[280.0,-52.0,512.0,260.0],"nodes":[3]},{"id":3,"title":"River","rect":[584.0,-52.0,816.0,636.0],"nodes":[4,5]},{"id":4,"title":"Colour","rect":[888.0,-52.0,1120.0,452.0],"nodes":[6,7,8]},{"id":5,"title":"Outputs","rect":[1192.0,-52.0,1424.0,416.0],"nodes":[9,10]}]}
+settings {"graph.frames":[{"id":1,"title":"Shape","rect":[-24.0,-52.0,208.0,372.0],"nodes":[0,1,2]},{"id":2,"title":"Erosion","rect":[280.0,-52.0,512.0,260.0],"nodes":[3]},{"id":3,"title":"River","rect":[584.0,-52.0,816.0,656.0],"nodes":[4,5]},{"id":4,"title":"Colour","rect":[888.0,-52.0,1120.0,512.0],"nodes":[6,7,8]},{"id":5,"title":"Outputs","rect":[1192.0,-52.0,1424.0,416.0],"nodes":[9,10]}]}
 
 hills: basic.noise
   seed = 12
@@ -61,11 +61,14 @@ colour: color.palette_map
 
 depth: basic.field_math
   operation = max
-  at 912 136
+  at 912 196
   note "Joins the river's water with the lakes' water."
 
 tint: color.water_tint
-  at 912 292
+  river = bright_lake
+  lake = bright_lake
+  depth_shading = 1.0
+  at 912 352
   note "Colours the water by its depth."
 
 height_out: basic.output
