@@ -30,7 +30,7 @@ use crate::land::{Cancel, Land, down, drinking_people, reach_m, up};
 use crate::names::class;
 use crate::ways::{WayPlace, Ways};
 use glam::DVec2;
-use grid::{Nearest, Size, circle_mean};
+use grid::{Nearest, Size, circle_mean, circle_sum};
 use std::collections::BTreeMap;
 use terrane_core::error::NodeError;
 use terrane_core::ops::flow::priority_flood::Grid;
@@ -554,6 +554,54 @@ fn metals(
     })
 }
 
+/// The ground that [`people_possible`] adds up, cell by cell.
+struct PeopleGround<'a> {
+    /// Food from fields, animals and plants (people for each km2).
+    grown: &'a [f32],
+    /// People for each km2 that the wood and the peat keep warm.
+    burns: &'a [f32],
+    /// How near coal is.
+    coal: &'a [f32],
+    /// 1 on land beside the sea.
+    shore: &'a [f32],
+    fresh_lake: &'a [f32],
+}
+
+/// How many people the land, the shore and the lakes within `r` metres can feed and keep warm.
+///
+/// The food of a place is a mean, so the edges of the map are mirrors there. A number of people is
+/// a sum: only ground of the map counts, and no place has more than the whole map can feed.
+fn people_possible(
+    land: &Land,
+    r: f64,
+    g: &PeopleGround,
+    cancel: Cancel,
+) -> Result<Vec<f64>, NodeError> {
+    let sum = |v: &[f32]| circle_sum(v, size(land), r / land.px, cancel);
+    let cell_km2 = land.px * land.px * 1e-6;
+    let ground = sum(&on_land(land, cancel, |_| 1.0)?)?;
+    let grown = sum(g.grown)?;
+    let burns = sum(g.burns)?;
+    let shore = sum(g.shore)?;
+    let lake = sum(g.fresh_lake)?;
+    let one = |i: usize| {
+        let ground = ground[i] * cell_km2;
+        let shore_km = shore[i] * land.px * 1e-3;
+        let fish = (10.0 * shore_km).min(20.0 * ground) + 6.0 * lake[i] * cell_km2;
+        let food = grown[i] * cell_km2 + fish;
+        let warm = burns[i] * cell_km2 + 200.0 * f64::from(g.coal[i]) * ground;
+        food.min(warm)
+    };
+    let mut out = Vec::with_capacity(land.len());
+    for i in 0..land.len() {
+        if i % 4096 == 0 {
+            cancel()?;
+        }
+        out.push(one(i));
+    }
+    Ok(out)
+}
+
 /// The resources of `land`.
 pub fn resources(
     land: &Land,
@@ -615,7 +663,7 @@ pub fn resources(
 
     // food, in people for each km2
     let columns = size.w;
-    let shore = on_land(land, cancel, |i| {
+    let shore_cells = on_land(land, cancel, |i| {
         let (x, y) = (i % columns, i / columns);
         let sea = (x > 0 && land.sea[i - 1])
             || (x + 1 < columns && land.sea[i + 1])
@@ -623,11 +671,11 @@ pub fn resources(
             || (y + 1 < size.h && land.sea[i + columns]);
         f64::from(u8::from(sea))
     })?;
-    let shore = circle(&shore, r)?;
-    let fresh_lake = cells(land.len(), cancel, |i| {
+    let shore = circle(&shore_cells, r)?;
+    let lake_cells = cells(land.len(), cancel, |i| {
         f64::from(u8::from(land.lake[i] && !land.salt_lake[i]))
     })?;
-    let fresh_lake = circle(&fresh_lake, r)?;
+    let fresh_lake = circle(&lake_cells, r)?;
     let fish = on_land(land, cancel, |i| {
         // a cell of shore has `px` metres of it in `px`^2
         let shore_km = f64s(&shore, i) * 1000.0 / px;
@@ -730,13 +778,21 @@ pub fn resources(
     } else {
         None
     };
-    let km2 = std::f64::consts::PI * r * r * 1e-6;
-    let people = on_land(land, cancel, |i| {
-        if land_value[i] <= 0.2 {
-            return 0.0;
-        }
-        let warm = f64s(&burns_near, i) + 200.0 * f64s(&coal, i);
-        food_of(&grown_near, i).min(warm) * km2 * (2.0 * f64s(&w.value, i)).min(1.0)
+    let people = people_possible(
+        land,
+        r,
+        &PeopleGround {
+            grown: &grown,
+            burns: &burns,
+            coal: &coal,
+            shore: &shore_cells,
+            fresh_lake: &lake_cells,
+        },
+        cancel,
+    )?;
+    let people = on_land(land, cancel, |i| match land_value[i] <= 0.2 {
+        true => 0.0,
+        false => people[i] * (2.0 * f64s(&w.value, i)).min(1.0),
     })?;
     Ok(Resources {
         water: w.value,

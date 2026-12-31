@@ -290,6 +290,13 @@ pub mod notice {
     pub fn n14_limit(places: usize) -> String {
         format!("The limit of {places} places is reached.")
     }
+    // PROPOSED word: docs/dev/v127/P6.md
+    pub const N21_NO_ROWS: &str = "My places is empty. Put a place on the map, or set Places \
+         come from to History.";
+    // PROPOSED word: docs/dev/v127/P6.md
+    pub fn n22_too_many_people(n: usize) -> String {
+        format!("{n} of My places have more people than their land can feed.")
+    }
     pub fn n16_my_places(n: usize) -> String {
         format!("{n} of My places are in water or outside the world. They are not used.")
     }

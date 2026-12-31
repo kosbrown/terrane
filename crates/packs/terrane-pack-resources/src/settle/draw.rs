@@ -15,7 +15,8 @@ pub mod town;
 
 use super::model::{History, NEED_NONE, NO_OWNER};
 use crate::land::{Cancel, Land, WorkGrid, up};
-use crate::look::{self, GROUND, LandWater, Rgb, Water, WaterView, mix, rgb};
+use crate::look::{self, Disc, GROUND, LandWater, Rgb, Water, WaterView, mix, rgb};
+use crate::names::{class, color};
 use fields::{Last, Soil};
 use glam::DVec2;
 use paint::Canvas;
@@ -33,6 +34,8 @@ pub enum Show {
     Settlements,
     /// The scarcest need of each cell.
     Need,
+    /// One round mark for each place.
+    Dots,
 }
 
 /// Outlines, fields, paths and houses of all places. Made once in `prepare`, because a tile sees
@@ -197,6 +200,7 @@ fn pixels_with<T: Send>(
 pub fn map(s: &Scene, r: Region) -> Result<Field, NodeError> {
     let ground = match s.show {
         Show::Settlements => settled_ground(s, r)?,
+        Show::Dots => vec![rgb(GROUND); r.pixel_count() as usize],
         Show::Need => pixels(r, s.cancel, |x, y| {
             need_color(s.history, r.pixel_center(i64::from(x), i64::from(y)))
         })?,
@@ -213,7 +217,34 @@ pub fn map(s: &Scene, r: Region) -> Result<Field, NodeError> {
         }
         picture = canvas.pixels;
     }
+    if s.show == Show::Dots {
+        look::draw_discs(&mut picture, r, &dots(s.history, s.world));
+    }
     look::to_color(r, &picture)
+}
+
+/// The mark of each place, the largest places on top. The size on the ground is a part of the world.
+fn dots(h: &History, world: &WorldInfo) -> Vec<Disc> {
+    let pixel = world.rect.size().x / 1024.0;
+    let mut out: Vec<(u16, Disc)> = (h.places.iter())
+        .map(|p| {
+            let (kind, radius) = match (p.ended, class::of_people(p.people)) {
+                (Some(_), _) => (class::RUIN, 3.5),
+                (_, kind @ class::HAMLET) => (kind, 4.5),
+                (_, kind @ class::VILLAGE) => (kind, 6.5),
+                (_, kind @ class::TOWN) => (kind, 9.5),
+                (_, kind) => (kind, 13.0),
+            };
+            let disc = Disc {
+                pos: p.pos,
+                color: rgb(color::of_class(kind)),
+                radius: radius * pixel,
+            };
+            (if p.ended.is_some() { 0 } else { kind }, disc)
+        })
+        .collect();
+    out.sort_by_key(|d| d.0);
+    out.into_iter().map(|d| d.1).collect()
 }
 
 fn need_color(h: &History, p: DVec2) -> Rgb {

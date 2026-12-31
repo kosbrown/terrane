@@ -147,7 +147,7 @@ static PARAMS: &[ParamSpec] = &[
         },
     )
     .group("Map")
-    .help("Dots show one round mark for each place, without houses and fields."),
+    .help("Dots show one round mark for each place, without houses and fields. The other outputs stay the same."),
 ];
 
 /// Id of the action Keep places.
@@ -273,8 +273,9 @@ impl Node for Settlements {
             height: tile_height(ctx)?,
             water: &tile_water(ctx, &st.water),
             world: ctx.world(),
-            show: match ctx.p().choice("show")? {
-                "need" => Show::Need,
+            show: match (ctx.p().choice("show")?, ctx.p().choice("draw_as")?) {
+                ("need", _) => Show::Need,
+                (_, "dots") => Show::Dots,
                 _ => Show::Settlements,
             },
             cancel: &|| ctx.cancelled(),
@@ -470,7 +471,10 @@ fn notice_of(read: &ReadGround, h: &History, s: &SettleSettings) -> Option<Strin
     if !read.land.has_land() {
         return Some(notice::N10_NO_LAND.into());
     }
-    if h.places.is_empty() {
+    if h.places.is_empty() && h.drawn_in_water() == 0 && s.only_my_places {
+        return Some(notice::N21_NO_ROWS.into());
+    }
+    if h.places.is_empty() && !s.only_my_places {
         return Some(notice::n11_nobody(most_scarce(h)));
     }
     if h.drawn_in_water() > 0 {
@@ -479,8 +483,17 @@ fn notice_of(read: &ReadGround, h: &History, s: &SettleSettings) -> Option<Strin
     if h.limit_reached() {
         return Some(notice::n14_limit(s.max_places));
     }
+    let too_many = (h.places.iter())
+        .filter(|p| p.fixed && p.people > n::TOO_MANY_PEOPLE * p.can_feed)
+        .count();
+    if too_many > 0 {
+        return Some(notice::n22_too_many_people(too_many));
+    }
     if !read.connected {
         return Some(notice::N12_ESTIMATED.into());
+    }
+    if s.only_my_places {
+        return None;
     }
     if !read.has_ore_wire {
         return Some(notice::N20_NO_ORE_PLACES.into());

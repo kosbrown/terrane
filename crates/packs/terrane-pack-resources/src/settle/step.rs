@@ -122,7 +122,7 @@ pub struct Sim<'a> {
     pub(super) s: &'a SettleSettings,
     pub(super) seed: u64,
     pub(super) cancel: Cancel<'a>,
-    walks: Walks,
+    pub(super) walks: Walks,
     /// How far people walk for food (m).
     pub reach: f64,
     /// The usual distance between two places (m); `sites` changes it with the land.
@@ -153,6 +153,8 @@ pub struct Sim<'a> {
     /// The share of the food in the circle around a site that people can walk to.
     on_foot: BTreeMap<usize, f64>,
     drawn: Vec<Drawn>,
+    /// Deleted places: no place begins near them by itself.
+    deleted: Vec<(DVec2, usize)>,
     /// The place of each kept row, by its own number.
     town_of_kept: BTreeMap<usize, u32>,
     /// Up to this year only places of the user begin.
@@ -223,6 +225,7 @@ impl<'a> Sim<'a> {
             too_near: vec![false; blocks],
             on_foot: BTreeMap::new(),
             drawn: Vec::new(),
+            deleted: Vec::new(),
             town_of_kept: BTreeMap::new(),
             kept_until: 0.0,
             drawn_in_water: 0,
@@ -237,7 +240,12 @@ impl<'a> Sim<'a> {
         };
         sim.count_food_of_sites();
         sim.read_drawn(g);
-        sim.first_places(village)?;
+        if s.only_my_places {
+            sim.only_my_places()?;
+        } else {
+            sim.renew_too_near();
+            sim.first_places(village)?;
+        }
         sim.refresh()?;
         Ok(sim)
     }
@@ -660,7 +668,7 @@ impl<'a> Sim<'a> {
         Ok(())
     }
 
-    fn living_blocks(&self) -> Vec<(u16, usize)> {
+    pub(super) fn living_blocks(&self) -> Vec<(u16, usize)> {
         let all = self.towns.iter().enumerate();
         all.filter(|(_, t)| t.lives())
             .map(|(i, t)| (i as u16, t.block))
@@ -674,6 +682,12 @@ impl<'a> Sim<'a> {
                 self.keep_away_from(self.towns[i].pos, self.towns[i].block);
             }
         }
+        let radius = self.deleted_radius();
+        for (pos, block) in std::mem::take(&mut self.deleted) {
+            self.too_near[block] = true;
+            self.mark_near(pos, radius, |_, _| radius);
+            self.deleted.push((pos, block));
+        }
     }
 
     /// The smallest distance between places in two blocks (m).
@@ -681,18 +695,31 @@ impl<'a> Sim<'a> {
         self.distance * (self.sites.spacing[a] + self.sites.spacing[b]) / 2.0
     }
 
+    /// Around a deleted place this far (m) no place begins by itself.
+    fn deleted_radius(&self) -> f64 {
+        self.distance * n::DISTANCE_BEST * n::DELETED_DISTANCES
+    }
+
     /// No new place too near to `p`, a place in `block`.
     fn keep_away_from(&mut self, p: DVec2, block: usize) {
+        self.mark_near(p, self.distance * n::DISTANCE_POOR, |sim, b| {
+            sim.apart(block, b)
+        });
+    }
+
+    /// No new place in the blocks that are nearer to `p` than `least`, which is `far` at most.
+    fn mark_near(&mut self, p: DVec2, far: f64, least: impl Fn(&Self, usize) -> f64) {
         let grid = &self.ground.grid;
         let (w, h) = (i64::from(grid.w), i64::from(grid.h));
         let r = grid.region;
-        let far = self.distance * n::DISTANCE_POOR;
         let first = ((p - far - r.origin) / r.px).floor();
         let last = ((p + far - r.origin) / r.px).ceil();
         for y in (first.y as i64).max(0)..=(last.y as i64).min(h - 1) {
             for x in (first.x as i64).max(0)..=(last.x as i64).min(w - 1) {
                 let b = (y * w + x) as usize;
-                self.too_near[b] |= self.ground.spot[b].distance(p) < self.apart(block, b);
+                if self.ground.spot[b].distance(p) < least(self, b) {
+                    self.too_near[b] = true;
+                }
             }
         }
     }
@@ -746,17 +773,19 @@ impl<'a> Sim<'a> {
     fn read_drawn(&mut self, g: &Ground) {
         let mut numbers = BTreeSet::new();
         for (row, p) in self.s.my_places.iter().enumerate() {
-            if p.is_deleted() {
-                continue;
-            }
             let number = (p.number > 0).then_some(p.number as usize);
-            let is_copy = number.is_some_and(|n| !numbers.insert(n));
+            let is_copy = !p.is_deleted() && number.is_some_and(|n| !numbers.insert(n));
             let [founded, kept, mother] = if is_copy {
                 [0; 3]
             } else {
                 [p.founded, p.kept, p.mother]
             };
             let on_land = g.land.cell_of(p.pos).filter(|&c| g.land.land[c]);
+            if p.is_deleted() {
+                self.deleted
+                    .extend(on_land.map(|c| (p.pos, self.ground.grid.block_of(c))));
+                continue;
+            }
             let Some(cell) = on_land else {
                 self.drawn_in_water += 1;
                 continue;
@@ -804,6 +833,40 @@ impl<'a> Sim<'a> {
                 self.town_of_kept.insert(number, self.towns.len() as u32);
             }
             self.found(t)?;
+        }
+        Ok(())
+    }
+
+    /// The map without a history: all rows of My places, with their people in the kept year.
+    fn only_my_places(&mut self) -> Result<(), NodeError> {
+        self.year = (self.s.years / n::STEP_YEARS).floor() * n::STEP_YEARS;
+        self.drawn.sort_by_key(|d| std::cmp::Reverse(d.row));
+        while let Some(d) = self.drawn.pop() {
+            if self.is_full() {
+                break;
+            }
+            let row = &self.s.my_places[d.row];
+            let kept = (row.kept > 0).then_some(row.kept_people);
+            let people = d.fixed.or(kept).unwrap_or(n::OWN_PLACE_PEOPLE);
+            let mut t = self.town(d.pos, d.block, people);
+            t.founded = d.year;
+            t.row = Some(d.row as u32);
+            t.fixed = Some(people);
+            t.mother = d.mother.and_then(|m| self.town_of_kept.get(&m).copied());
+            if people <= 0.0 {
+                t.ended = Some(row.kept.into());
+            }
+            if let Some(number) = d.number {
+                self.town_of_kept.insert(number, self.towns.len() as u32);
+            }
+            self.towns.push(t);
+        }
+        let living = self.living_blocks();
+        self.owners = self.walks.owners(living, self.cancel)?;
+        self.own_is_old = true;
+        self.renew_own()?;
+        if self.s.trade {
+            self.link_my_places()?;
         }
         Ok(())
     }
@@ -1025,6 +1088,10 @@ impl<'a> Sim<'a> {
     }
 
     fn is_too_near(&self, ruin: &Town) -> bool {
+        let radius = self.deleted_radius();
+        if (self.deleted.iter()).any(|(p, _)| p.distance(ruin.pos) < radius) {
+            return true;
+        }
         let mut living = self.towns.iter().filter(|t| t.lives());
         living.any(|t| t.pos.distance(ruin.pos) < self.apart(t.block, ruin.block))
     }

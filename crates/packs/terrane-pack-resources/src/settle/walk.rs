@@ -56,6 +56,7 @@ pub fn metres_of(cost: u32) -> f64 {
 }
 
 /// The costs of all steps between neighbours.
+#[derive(Clone)]
 pub struct Walks {
     w: i64,
     h: i64,
@@ -247,6 +248,14 @@ impl Walks {
             });
         }
         Ok(())
+    }
+
+    /// The same ground when nobody has a boat.
+    pub fn without_boats(&self) -> Self {
+        Self {
+            by_boat: vec![false; self.blocks],
+            ..self.clone()
+        }
     }
 
     /// The nearest place for each block. `places` are pairs of a number and a block.

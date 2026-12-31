@@ -275,8 +275,8 @@ and land. The weakest of these five sets the total. Metals, salt and easy ways o
 Settings:
 
 - **Show**: what the Map output shows.
-- **Values**: *Within reach* counts the ground around each place. *At the place* shows only the
-  ground itself.
+- **Values**: *Within reach* counts the ground around each place. *At the place* shows the
+  ground itself. Fish and coal always count within reach.
 - **Reach**: how far people walk for food and wood. 0 sets it from the size of the world.
 - **Farm slope** (Rules): steeper ground has no fields, in percent.
 - **Building slope** (Rules): steeper ground has no houses, in degrees.
@@ -298,7 +298,7 @@ Tips:
 <!-- guide-page -->
 how: The node gives each place a value for each need, from 0 to 1. The smallest of water, food, firewood, building material and land sets the total. Good land without water stays weak. Metals, salt and easy ways can only help.
 effect show: Chooses the picture of the Map output. The other outputs do not change. Look at one need after the other to find the weakest one.
-effect values: Within reach counts the ground around each place, so the picture is smooth. At the place shows only the ground itself, with sharp borders. The outputs use Within reach.
+effect values: Within reach counts the ground around each place, so the picture is smooth. At the place shows the ground itself, with sharp borders. Fish and coal always count within reach. The outputs use Within reach.
 effect reach: A high value lets people use ground that is far away. A low value makes the ground near the place more important. 0 sets it from the size of the world.
 effect farm_slope: A high value allows fields on steep ground, so there is more food. A low value keeps the fields on flat ground.
 effect building_slope: A high value allows houses on steep ground. A low value keeps them on flat ground.
@@ -403,8 +403,24 @@ where no village uses the ground.
 
 The button **Keep places** writes all places of this year to My places, also ruins. After this,
 a change of the ground moves none of them.
-You can then move, delete or add single places. After the kept year, new places come by themselves
-again.
+You can then change single places. After the kept year, new places come by themselves again.
+
+**My places.** Each row is one place:
+
+| Kind and People | What the place does |
+|---|---|
+| *By itself*, no number | begins in year 0, then grows and shrinks |
+| *Hamlet*, *Village*, *Town* or *City*, no number | always has 40, 250, 2,000 or 10,000 people |
+| any kind, with a number | always has this many people |
+| *Deleted* | no place begins here by itself, up to half of the smallest distance |
+
+A place with a fixed number never ends. It trades, and it can send people to new places. A notice
+says when places have many more people than their land can feed. The picture is correct in this case
+too.
+
+With *My places only* there is no history. Years then changes nothing but the age of ruins. A place
+*By itself* has the people of the kept year, or 250. Trade Links join all places that people can
+reach, first on land, so that Road Network can make roads.
 
 On the same ground, a preview and a build give the same places. But an erosion node can give other
 ground in the build than in a small preview. Then places move, and their number can change much.

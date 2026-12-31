@@ -87,6 +87,10 @@ fn shares(r: &Resources) -> [&Vec<f32>; 14] {
     ]
 }
 
+fn count_true(v: &[bool]) -> usize {
+    v.iter().filter(|x| **x).count()
+}
+
 fn mean(v: &[f32], of: &[bool]) -> f64 {
     let (mut sum, mut n) = (0.0, 0);
     for (v, _) in v.iter().zip(of).filter(|(_, o)| **o) {
@@ -557,19 +561,22 @@ fn an_output_and_its_key_are_one_map() {
 #[test]
 fn a_tile_is_a_part_of_the_whole() {
     let w = worlds::coast();
-    let whole = w.info.grid_region(300);
-    let tile = Region::on_grid(whole.px, 100, 40, 90, 70);
-    for show in ["total", "water", "metals"] {
-        let (a, b) = (
-            eval(&w, whole, &[("show", show)]),
-            eval(&w, tile, &[("show", show)]),
-        );
-        for port in ["map", "total", "food", "people_possible"] {
-            let (Some(Data::Field(a)), Some(Data::Field(b))) = (a.output(port), b.output(port))
-            else {
-                panic!("no {port}")
-            };
-            assert!(a.crop(&tile).unwrap().bits_eq(b), "{show} {port}");
+    // finer and coarser than S = 128
+    for (res, at) in [(300, [100, 40, 90, 70]), (100, [25, 25, 50, 50])] {
+        let whole = w.info.grid_region(res);
+        let tile = Region::on_grid(whole.px, at[0], at[1], at[2] as u32, at[3] as u32);
+        for show in ["total", "water", "metals"] {
+            let (a, b) = (
+                eval(&w, whole, &[("show", show)]),
+                eval(&w, tile, &[("show", show)]),
+            );
+            for port in ["map", "total", "food", "people_possible"] {
+                let (Some(Data::Field(a)), Some(Data::Field(b))) = (a.output(port), b.output(port))
+                else {
+                    panic!("no {port}")
+                };
+                assert!(a.crop(&tile).unwrap().bits_eq(b), "{res} {show} {port}");
+            }
         }
     }
 }
@@ -706,6 +713,38 @@ fn ore_from_the_keys_has_the_seed_of_the_node_before() {
     assert!(got.len() > 5, "{} ore places", got.len());
     assert_eq!(found_in(&five), got.len());
     assert!(found_in(&zero) * 4 < got.len(), "{}", found_in(&zero));
+}
+
+/// A place cannot have more people than all land, shore and lakes of the map can feed, also when
+/// the reach is larger than the map.
+#[test]
+fn people_count_only_the_land_of_the_map() {
+    for (w, reaches) in [
+        (worlds::good_plain(), [0.0, 8000.0, 16_000.0, 100_000.0]),
+        (worlds::coast(), [0.0, 8000.0, 16_000.0, 100_000.0]),
+        (worlds::small(), [0.0, 1000.0, 2000.0, 5000.0]),
+    ] {
+        let l = w.land_at(128);
+        let sources = Sources::read(&l, &Wires::default(), 0, &|| Ok(())).unwrap();
+        let cell_km2 = l.px * l.px * 1e-6;
+        // the best fields with wild food, the most fish of a shore, and lakes
+        let all_land = count_true(&l.land) as f64 * cell_km2 * (100.0 + 10.0 + 20.0);
+        let lakes = count_true(&l.lake) as f64 * cell_km2 * 6.0;
+        let mut before = 0.0;
+        for reach in reaches {
+            let s = ResourceSettings {
+                reach,
+                ..ResourceSettings::default()
+            };
+            let r = run(&l, &s, &sources.minerals, &sources.ways);
+            let most = r.people.iter().fold(0.0f64, |m, v| m.max(f64::from(*v)));
+            assert!(most <= all_land + lakes, "{} {reach}: {most}", w.name);
+            // the first reach comes from the size of the world, the others grow
+            assert!(most >= 0.99 * before, "{} {reach}: {most} {before}", w.name);
+            before = most;
+        }
+        assert!(before > 0.0, "{}", w.name);
+    }
 }
 
 /// The numbers of the node on the coast world. After a wanted change:

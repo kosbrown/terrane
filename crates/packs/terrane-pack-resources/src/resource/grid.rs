@@ -149,6 +149,58 @@ pub fn circle_mean(v: &[f32], size: Size, r: f64, cancel: Cancel) -> Result<Vec<
     Ok(out)
 }
 
+/// The sum of `v` over the cells of the map in the circle of `r` cells around each cell. Outside
+/// the map there is nothing, so a sum is never more than the sum of the whole map. Under one cell
+/// it is the share of the cell that the circle covers.
+pub fn circle_sum(v: &[f32], size: Size, r: f64, cancel: Cancel) -> Result<Vec<f64>, NodeError> {
+    let Size { w, h } = size;
+    if r < 1.0 {
+        let share = (std::f64::consts::PI * r * r).min(1.0);
+        return Ok(v.iter().map(|x| f64::from(*x) * share).collect());
+    }
+    if !v.iter().any(|x| *x != 0.0) {
+        return Ok(vec![0.0; v.len()]);
+    }
+    cancel()?;
+    // a circle over the whole map from every cell
+    let r = r.min(2.0 * w.max(h) as f64);
+    let bands = bands(r);
+    let mut sums = vec![0.0f64; (w + 1) * (h + 1)];
+    for y in 0..h {
+        let mut line = 0.0f64;
+        for x in 0..w {
+            line += f64::from(v[y * w + x]);
+            sums[(y + 1) * (w + 1) + x + 1] = sums[y * (w + 1) + x + 1] + line;
+        }
+    }
+    let mut out = Vec::with_capacity(size.len());
+    for first in (0..h).step_by(8 * ROWS) {
+        cancel()?;
+        let part = par::map_chunks((h - first).min(8 * ROWS), ROWS, |ys| {
+            let mut sum = vec![0.0f64; ys.len() * w];
+            for (k, y) in ys.enumerate() {
+                let line = &mut sum[k * w..][..w];
+                let row = |d: i64| ((y + first) as i64 + d).clamp(0, h as i64) as usize * (w + 1);
+                for b in &bands {
+                    let (lo, hi) = (row(b.y0), row(b.y1));
+                    if lo == hi {
+                        continue;
+                    }
+                    let (lo, hi) = (&sums[lo..][..=w], &sums[hi..][..=w]);
+                    for (x, s) in line.iter_mut().enumerate() {
+                        let left = (x as i64 - b.half).max(0) as usize;
+                        let right = (x as i64 + b.half + 1).min(w as i64) as usize;
+                        *s += (hi[right] - lo[right]) - (hi[left] - lo[left]);
+                    }
+                }
+            }
+            sum
+        });
+        out.extend(part.into_iter().flatten());
+    }
+    Ok(out)
+}
+
 /// The nearest seed of each cell.
 pub struct Nearest {
     size: Size,
@@ -308,6 +360,30 @@ mod tests {
             }
         }
         assert_eq!(circle_mean(&v, s, 0.9, GO).unwrap(), v);
+    }
+
+    #[test]
+    fn a_sum_counts_only_the_cells_of_the_map() {
+        let s = Size { w: 23, h: 17 };
+        let v = noise(s, 3);
+        for r in [1.0, 4.0, 8.9] {
+            let got = circle_sum(&v, s, r, GO).unwrap();
+            for (i, got) in got.iter().enumerate() {
+                let (x, y) = ((i % s.w) as i64, (i / s.w) as i64);
+                let far = |j: usize| {
+                    let (dx, dy) = ((j % s.w) as i64 - x, (j / s.w) as i64 - y);
+                    (dx * dx + dy * dy) as f64
+                };
+                let inside = (0..s.len()).filter(|j| far(*j) <= r * r);
+                let want: f64 = inside.map(|j| f64::from(v[j])).sum();
+                assert!((got - want).abs() < 1e-6, "{r} {i}");
+            }
+        }
+        let all: f64 = v.iter().map(|x| f64::from(*x)).sum();
+        for r in [40.0, 1e7] {
+            let got = circle_sum(&v, s, r, GO).unwrap();
+            assert!(got.iter().all(|g| (g - all).abs() < 1e-6), "{r}");
+        }
     }
 
     #[test]
