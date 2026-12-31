@@ -42,8 +42,12 @@
 //!   an entry of the table, such as the Crater of Volcano for the Vents of Lava Flow, and the
 //!   Lava of Lava Flow for the Lava of Water Bodies. The mask must fit the ground that the node
 //!   works on: its node makes that ground, no node after it puts the ground in another place
-//!   (`moves` in the table), and it is not muted.
-//! - The framework mask input, inputs of kind Masks, and inputs that take many wires.
+//!   (`moves` in the table), and it is not muted. A Path input in the list `only` skips this
+//!   test: a line of links has no ground.
+//! - An output of the list `no_label` of the table: it goes only where an entry of the table
+//!   says, never to an input with the same label. The Water of Resource Map is a score, not a lake.
+//! - The framework mask input, inputs of kind Masks that are not in the list `only`, and inputs
+//!   that take many wires.
 //!   A selected node may connect to one of the last two: a bundle goes to Mask Split.
 //! - An input with two equal sources: the same match, as many wires away, and neither of them
 //!   upstream of the other (else the later one is the clear source).
@@ -144,13 +148,16 @@ pub fn rank(
     input: &InputSpec,
 ) -> Option<Match> {
     let ends: Vec<&ChainLink> = chains.to(to.type_id, input.id).collect();
-    rank_in(&ends, from, out, to, input)
+    let label = chains.by_label(from.type_id, out.id, to.type_id, input.id);
+    rank_in(&ends, label, from, out, to, input)
 }
 
 /// [`rank`] with the entries of the table that end at `input` of `to`. A search looks at every
-/// output of the graph for one input, so it reads the table only one time.
+/// output of the graph for one input, so it reads the table only one time. With `label` false
+/// the same label says nothing ([`Chains::by_label`]).
 fn rank_in(
     ends: &[&ChainLink],
+    label: bool,
     from: &NodeSpec,
     out: &OutputSpec,
     to: &NodeSpec,
@@ -164,7 +171,7 @@ fn rank_in(
         .any(|c| c.from.type_id == from.type_id && c.from.port == out.id);
     Some(if in_table {
         Match::Chain
-    } else if same_label(out.label, input.label) {
+    } else if label && same_label(out.label, input.label) {
         Match::Label
     } else if input.required {
         Match::Required
@@ -213,21 +220,24 @@ pub fn first_input(
     let frame = to
         .maskable
         .then_some((FX_MASK, PortKind::Mask, Match::Kind));
-    best_input(chains, from, out, to, |_| true, frame)
+    // the user chose this output, so its label counts here also when it is in `no_label`
+    let how = |i: &InputSpec| {
+        let ends: Vec<&ChainLink> = chains.to(to.type_id, i.id).collect();
+        rank_in(&ends, true, from, out, to, i)
+    };
+    best_input(out, to, how, frame)
 }
 
-/// The best input of `to` that `allowed` lets through, or `frame`, the framework mask input.
+/// The best input of `to` in the order of `how` (`None`: this input takes no wire), or `frame`,
+/// the framework mask input.
 fn best_input(
-    chains: &Chains,
-    from: &NodeSpec,
     out: &OutputSpec,
     to: &NodeSpec,
-    allowed: impl Fn(&InputSpec) -> bool,
+    how: impl Fn(&InputSpec) -> Option<Match>,
     frame: Option<(&'static str, PortKind, Match)>,
 ) -> Option<&'static str> {
     open_inputs(to)
-        .filter(|i| allowed(i))
-        .filter_map(|i| rank(chains, from, out, to, i).map(|r| (i.id, i.kind, r)))
+        .filter_map(|i| how(i).map(|r| (i.id, i.kind, r)))
         .chain(frame.filter(|(_, k, _)| fits(out.kind, *k)))
         // the first of equal keys wins, so ties go to the order on the card
         .min_by_key(|(id, kind, r)| {
@@ -249,13 +259,13 @@ pub fn first_link(
     to: &NodeSpec,
 ) -> Option<(&'static str, &'static str)> {
     let out = main_output(from)?;
-    let allowed = |i: &InputSpec| {
+    let how = |i: &InputSpec| {
+        let rank = rank(chains, from, out, to, i)?;
         let primary = to.primary.is_some_and(|(p, _)| p == i.id);
-        let clear = !chains.is_only(to.type_id, i.id)
-            || rank(chains, from, out, to, i).is_some_and(|r| r <= Match::Label);
-        clear && (primary || !is_control(to, i) || hands_on(to))
+        let clear = !chains.is_only(to.type_id, i.id) || rank <= Match::Label;
+        (clear && (primary || !is_control(to, i) || hands_on(to))).then_some(rank)
     };
-    best_input(chains, from, out, to, allowed, None).map(|i| (out.id, i))
+    best_input(out, to, how, None).map(|i| (out.id, i))
 }
 
 /// True for an optional input that changes the shape a node makes: an optional input of a node
@@ -456,7 +466,10 @@ impl<'a> Wiring<'a> {
             };
             let main = main_output(from).map(|o| o.id);
             for out in from.outputs {
-                let rank = rank_in(&ends, from, out, spec, input);
+                let label = self
+                    .chains
+                    .by_label(from.type_id, out.id, spec.type_id, input.id);
+                let rank = rank_in(&ends, label, from, out, spec, input);
                 let Some(rank) = rank.filter(|r| *r <= worst) else {
                     continue;
                 };
@@ -601,7 +614,9 @@ impl<'a> Wiring<'a> {
             list.retain(|s| s.rank <= Match::Label);
         }
         let named = |s: &&Source| s.rank <= Match::Label;
-        if is_control(spec, input) {
+        // a line of places or links has no ground that it must fit
+        let is_line = input.kind == PortKind::Path && self.chains.is_only(spec.type_id, input.id);
+        if is_control(spec, input) && !is_line {
             let makers = self.ground_makers(node);
             list.retain(|s| makers.contains(&s.from.node) && !self.is_muted(&s.from));
         } else if list
@@ -656,8 +671,9 @@ impl<'a> Wiring<'a> {
         let mut wires = Vec::new();
         for input in open_inputs(spec) {
             // the table names the one kind of source of an `only` input, so the user means it
-            let control = is_control(spec, input) && !self.chains.is_only(spec.type_id, input.id);
-            if input.variadic || input.kind == PortKind::Masks || control {
+            let only = self.chains.is_only(spec.type_id, input.id);
+            let closed = input.kind == PortKind::Masks || is_control(spec, input);
+            if input.variadic || (closed && !only) {
                 continue;
             }
             if skip.contains(&input.id) {

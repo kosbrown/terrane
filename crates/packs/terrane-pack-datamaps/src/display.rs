@@ -14,7 +14,7 @@
 //! use terrane_pack_datamaps::display::{Display, display_for};
 //! assert!(matches!(display_for("sediment"), Some(Display::Gradient(_))));
 //! assert!(matches!(display_for("flow_dir"), Some(Display::DirectionHue)));
-//! assert!(matches!(display_for("class"), Some(Display::Categories(_))));
+//! assert!(matches!(display_for("class"), Some(Display::Categories { .. })));
 //! assert!(display_for("height").is_none());
 //! ```
 
@@ -34,9 +34,11 @@ pub enum Display {
     /// A Vector2 map through [`crate::direction_hue::HueLut`].
     DirectionHue,
     /// A class map: class id `n` (1, 2, ...) takes colour `n - 1` of the list, cycling when
-    /// there are more ids than colours; id 0, negative and non-finite values take
-    /// [`NO_CLASS_COLOR`].
-    Categories(&'static [&'static str]),
+    /// there are more ids than colours; id 0, negative and non-finite values take `no_class`.
+    Categories {
+        colors: &'static [&'static str],
+        no_class: &'static str,
+    },
 }
 
 /// Colours of the class ids 1..10 (sRGB hex). For Landform Classes they follow its class order
@@ -50,6 +52,16 @@ pub const CLASS_COLORS: [&str; 10] = [
 
 /// Colour of a pixel without a class (id 0, negative or not finite).
 pub const NO_CLASS_COLOR: &str = "#2a2a2c";
+
+/// Colours of the rock kinds 1..6 of Mineral Deposits (sRGB hex): granite rose, old folded rock
+/// violet, volcanic rock dark blue-grey, limestone blue, layered rock ochre, loose ground pale
+/// yellow. The Map of that node uses the same colours.
+pub const ROCK_COLORS: [&str; 6] = [
+    "#d68480", "#947ca8", "#5c5c68", "#78aac8", "#ceb274", "#f0e8be",
+];
+
+/// Colour of a pixel without rock: water.
+pub const ROCK_WATER_COLOR: &str = "#96bedc";
 
 /// The output ids with a default display, in a fixed order.
 pub const DISPLAY_OUTPUTS: &[&str] = &[
@@ -80,6 +92,10 @@ pub const DISPLAY_OUTPUTS: &[&str] = &[
     "humidity",
     "cloud_cover",
     "pressure",
+    // Resources pack.
+    "rock_kind",
+    "people_possible",
+    "people_per_km2",
 ];
 
 /// sRGB hex stops `(pos, "#rrggbb")` of each gradient.
@@ -145,6 +161,10 @@ fn stops(output: &str) -> Option<&'static [(f32, &'static str)]> {
         "humidity" => &[(0.0, "#8a6a3a"), (0.5, "#d8cfa8"), (1.0, "#1f5f8a")],
         "cloud_cover" => &[(0.0, "#2a5b8c"), (0.5, "#9fb3c4"), (1.0, "#f2f2f2")],
         "pressure" => &[(0.0, "#4b2a7a"), (0.5, "#d8d8d8"), (1.0, "#c9822b")],
+        // Resources pack. People that the ground can feed: pale to dark pink.
+        "people_possible" => &[(0.0, "#fbf0f5"), (0.5, "#e58ab5"), (1.0, "#be186e")],
+        // People who live here: pale to dark brown.
+        "people_per_km2" => &[(0.0, "#fbf3e6"), (0.5, "#c98a5e"), (1.0, "#782228")],
         _ => return None,
     })
 }
@@ -153,7 +173,18 @@ fn stops(output: &str) -> Option<&'static [(f32, &'static str)]> {
 pub fn display_for(output: &str) -> Option<Display> {
     match output {
         "flow_dir" => return Some(Display::DirectionHue),
-        "class" => return Some(Display::Categories(&CLASS_COLORS)),
+        "class" => {
+            return Some(Display::Categories {
+                colors: &CLASS_COLORS,
+                no_class: NO_CLASS_COLOR,
+            });
+        }
+        "rock_kind" => {
+            return Some(Display::Categories {
+                colors: &ROCK_COLORS,
+                no_class: ROCK_WATER_COLOR,
+            });
+        }
         _ => {}
     }
     display_gradient(output).map(Display::Gradient)
@@ -217,11 +248,11 @@ pub fn display_rgba(output: &str, f: &Field) -> Option<Vec<u8>> {
                     .collect(),
             )
         }
-        Display::Categories(colors) => {
+        Display::Categories { colors, no_class } => {
             if f.kind == FieldKind::Color {
                 return None;
             }
-            let palette = category_palette(colors)?;
+            let palette = category_palette(colors, no_class)?;
             Some(
                 f.data()
                     .chunks(ch)
@@ -250,7 +281,7 @@ impl CategoryPalette {
 }
 
 /// The palette of `colors`; `None` when the list is empty or a colour does not parse.
-fn category_palette(colors: &[&str]) -> Option<CategoryPalette> {
+fn category_palette(colors: &[&str], no_class: &str) -> Option<CategoryPalette> {
     let to_srgb8 = |hex: &str| Rgba::from_hex(hex).ok().map(|c| c.to_srgb8());
     let classes = colors
         .iter()
@@ -261,7 +292,7 @@ fn category_palette(colors: &[&str]) -> Option<CategoryPalette> {
     }
     Some(CategoryPalette {
         classes,
-        no_class: to_srgb8(NO_CLASS_COLOR)?,
+        no_class: to_srgb8(no_class)?,
     })
 }
 
@@ -281,7 +312,7 @@ mod tests {
     fn every_listed_output_has_a_display() {
         for o in DISPLAY_OUTPUTS {
             assert!(display_for(o).is_some(), "{o}");
-            if *o != "flow_dir" && *o != "class" {
+            if !["flow_dir", "class", "rock_kind"].contains(o) {
                 let g = display_gradient(o).expect("gradient");
                 assert!(g.len() >= 2, "{o}");
                 // Distinct ends.
@@ -299,6 +330,29 @@ mod tests {
         for o in ["sediment", "soil_flow", "wear", "snow_depth", "flow_dir"] {
             assert!(DISPLAY_OUTPUTS.contains(&o), "{o}");
         }
+    }
+
+    #[test]
+    fn rock_kinds_have_their_own_colours_and_water_is_blue() {
+        use terrane_core::region::Region;
+        let mut f = Field::new(FieldKind::Scalar, Region::on_grid(1.0, 0, 0, 7, 1));
+        for (i, v) in f.data_mut().iter_mut().enumerate() {
+            *v = i as f32;
+        }
+        let px = display_rgba("rock_kind", &f).expect("categories");
+        let want = [
+            [150, 190, 220],
+            [214, 132, 128],
+            [148, 124, 168],
+            [92, 92, 104],
+            [120, 170, 200],
+            [206, 178, 116],
+            [240, 232, 190],
+        ];
+        for (got, want) in px.chunks(4).zip(want) {
+            assert_eq!(&got[..3], want);
+        }
+        assert!(display_gradient("rock_kind").is_none());
     }
 
     #[test]

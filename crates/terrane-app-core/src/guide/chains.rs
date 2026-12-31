@@ -9,7 +9,7 @@
 //! for a port without an entry of its own, so that every node type has a next step.
 //!
 //! The other lists are for the wires and nodes that the program adds by itself
-//! ([`crate::wiring`]): `only`, `follow` and `moves` limit what an input takes, and `sources`,
+//! ([`crate::wiring`]): `only`, `no_label`, `follow` and `moves` limit what an input takes, and `sources`,
 //! `needs_one`, `never_add`, `set` and `content` say what a node needs to give a result
 //! ([`crate::wiring::Wiring::missing_plan`]). `combine` says what an output holds when two
 //! sources come together on one input ([`crate::wiring::combine`]). A table can leave out each of
@@ -63,6 +63,11 @@ pub struct Chains {
     /// the same label. The kind alone says too little: a height is not a water depth.
     #[serde(default)]
     pub only: Vec<End>,
+    /// Outputs and inputs whose label is not enough for a wire by itself: only an entry of the
+    /// table connects them. The Water of Resource Map is a score, and the Exposure of Natural
+    /// Ways is about waves, not about the sun.
+    #[serde(default)]
+    pub no_label: Vec<End>,
     /// Inputs that belong to another input of their node.
     #[serde(default)]
     pub follow: Vec<Follow>,
@@ -325,6 +330,14 @@ impl Chains {
             .any(|e| e.type_id == type_id && e.port == port)
     }
 
+    /// False when the same label is no reason for a wire from output `out` of `from` to input
+    /// `input` of `to` ([`Chains::no_label`]).
+    pub fn by_label(&self, from: &str, out: &str, to: &str, input: &str) -> bool {
+        let is = |e: &End, type_id: &str, port: &str| e.type_id == type_id && e.port == port;
+        let mut list = self.no_label.iter();
+        !list.any(|e| is(e, from, out) || is(e, to, input))
+    }
+
     /// The input that input `port` of `type_id` follows ([`Follow`]).
     pub fn follows(&self, type_id: &str, port: &str) -> Option<&str> {
         self.follow
@@ -461,6 +474,13 @@ impl Chains {
         let known = |e: &End| input_kind(reg, e).is_some();
         for e in self.only.iter().filter(|e| !known(e)) {
             errors.push(format!("only {}:{}: no such input", e.type_id, e.port));
+        }
+        let is_output = |e: &End| {
+            let spec = reg.spec(&e.type_id);
+            spec.is_some_and(|s| s.output(&e.port).is_some())
+        };
+        for e in self.no_label.iter().filter(|e| !known(e) && !is_output(e)) {
+            errors.push(format!("no_label {}:{}: no such port", e.type_id, e.port));
         }
         for f in &self.follow {
             let of = End {
@@ -787,6 +807,11 @@ mod tests {
                     {"type": "color.water_tint", "port": "water_depth"},
                     {"type": "color.water_tint", "port": "nope"}
                 ],
+                "no_label": [
+                    {"type": "resources.resource_map", "port": "water"},
+                    {"type": "resources.natural_ways", "port": "exposure"},
+                    {"type": "resources.resource_map", "port": "nope"}
+                ],
                 "follow": [
                     {"type": "basic.mask_blend", "port": "mask", "of": "b"},
                     {"type": "basic.mask_blend", "port": "mask", "of": "nope"},
@@ -801,7 +826,14 @@ mod tests {
         )
         .expect("parses");
         let e = c.check(&registry());
-        assert_eq!(e.len(), 5, "{e:?}");
+        assert_eq!(e.len(), 6, "{e:?}");
+        let to_sheet = |out| c.by_label("resources.resource_map", out, "carto.map_sheet", "water");
+        assert!(!to_sheet("water") && to_sheet("food"));
+        let to_ways = |input| {
+            let ways = "resources.natural_ways";
+            c.by_label("datamaps.sun_exposure", "mask", ways, input)
+        };
+        assert!(!to_ways("exposure") && to_ways("area"));
         assert!(c.is_only("color.water_tint", "water_depth"));
         assert!(!c.is_only("color.water_tint", "color"));
         assert_eq!(c.follows("basic.mask_blend", "mask"), Some("b"));

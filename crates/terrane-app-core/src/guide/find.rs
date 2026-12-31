@@ -1052,7 +1052,7 @@ impl<'a> Finder<'a> {
     ///
     /// The headings say why a node is there: with After or Before the usual nodes and the other
     /// ones, with a graph type its main and its optional nodes, with a function that function,
-    /// else the eight functions.
+    /// else the nine functions.
     pub fn groups(&self, specs: &[&'static NodeSpec]) -> Vec<Group> {
         let catalog = self.scene.catalog;
         let mut specs = specs.to_vec();

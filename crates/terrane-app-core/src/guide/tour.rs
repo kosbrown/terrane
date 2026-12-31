@@ -428,7 +428,7 @@ mod tests {
         }
         errors.extend(count.keys().map(|id| format!("{id}: not a node type")));
         assert!(errors.is_empty(), "{}", errors.join("\n"));
-        assert_eq!(tour.chapters.len(), 13);
+        assert_eq!(tour.chapters.len(), 14);
         assert_eq!(tour.for_registry(&reg), tour);
     }
 
