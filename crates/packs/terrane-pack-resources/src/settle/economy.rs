@@ -268,7 +268,8 @@ impl Sim<'_> {
                 n::MINERS_SMALL
             };
             let miners = (n::MINERS_SHARE * people[o]).min(size);
-            let kg = (miners * l.mineral().miner_kg).min(l.left_kg / n::STEP_YEARS);
+            let kg = miners * l.mineral().miner_kg * l.richness();
+            let kg = kg.min(l.left_kg / n::STEP_YEARS);
             let all = n::MINERS_SHARE * people[o] * l.mineral().miner_kg;
             most[o][l.kind] = (most[o][l.kind] + kg).min(all);
         }
@@ -373,10 +374,6 @@ impl Sim<'_> {
                 l.active = true;
                 left[o][l.kind] -= kg / n::STEP_YEARS;
                 l.left_kg -= kg;
-                // less than a gram is nothing
-                if l.left_kg < 1e-3 {
-                    l.left_kg = 0.0;
-                }
             }
         }
     }
@@ -384,7 +381,7 @@ impl Sim<'_> {
     /// Knowledge and level. Every place reads the knowledge at the start of the step.
     pub(super) fn learn(&mut self, people: &[f64], work: &[Work]) {
         let known: Vec<f64> = self.towns.iter().map(|t| t.knowledge).collect();
-        let now = self.year + n::STEP_YEARS;
+        let lasts = fmath::exp64(-n::STEP_YEARS / n::METAL_YEARS);
         for (i, t) in self.towns.iter_mut().enumerate().filter(|(_, t)| t.lives()) {
             let links = self.net.links_of(i) as f64;
             let large = (people[i] / t.villages / n::LEARN_LARGE_PEOPLE).min(1.0);
@@ -398,25 +395,39 @@ impl Sim<'_> {
             let taught = n::LEARN_FROM_OTHERS * (best - known[i]);
             t.knowledge = known[i] + n::STEP_YEARS * (speed + taught);
 
-            let has = |k: usize| work[i].supply[k] >= n::METAL_ENOUGH;
-            if has(n::COPPER) && has(n::TIN) {
-                t.tools[0] = now;
+            // enough new metal, or old metal that is melted again
+            let supply = &work[i].supply;
+            let new = [supply[n::COPPER].min(supply[n::TIN]), supply[n::IRON]];
+            for (tools, new) in t.tools.iter_mut().zip(new) {
+                *tools *= lasts;
+                if new >= n::METAL_ENOUGH {
+                    *tools = new.max(*tools);
+                }
             }
-            if has(n::IRON) {
-                t.tools[1] = now;
+            // the level that feeds the most people
+            let mut best = (
+                LEVEL_FIRST_FARMERS,
+                n::field_people_km2(LEVEL_FIRST_FARMERS),
+            );
+            for (level, least, tools) in [
+                (LEVEL_BRONZE, n::KNOWLEDGE_BRONZE, t.tools[0]),
+                (LEVEL_IRON, n::KNOWLEDGE_IRON, t.tools[1]),
+            ] {
+                let enough = match t.level == level {
+                    true => n::METAL_LEAST,
+                    false => n::METAL_ENOUGH,
+                };
+                if level > self.s.highest_level || t.knowledge < least || tools < enough {
+                    continue;
+                }
+                let farmers = n::field_people_km2(LEVEL_FIRST_FARMERS);
+                let part = (tools / n::METAL_ENOUGH).min(1.0);
+                let feeds = farmers + part * (n::field_people_km2(level) - farmers);
+                if feeds > best.1 {
+                    best = (level, feeds);
+                }
             }
-            let fits = |level: u8, least: f64, tools: f64| {
-                level <= self.s.highest_level
-                    && t.knowledge >= least
-                    && now - tools <= n::TOOLS_YEARS
-            };
-            t.level = if fits(LEVEL_IRON, n::KNOWLEDGE_IRON, t.tools[1]) {
-                LEVEL_IRON
-            } else if fits(LEVEL_BRONZE, n::KNOWLEDGE_BRONZE, t.tools[0]) {
-                LEVEL_BRONZE
-            } else {
-                LEVEL_FIRST_FARMERS
-            };
+            (t.level, t.field_people) = best;
         }
     }
 }
