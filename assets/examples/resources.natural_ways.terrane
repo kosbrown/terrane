@@ -176,7 +176,7 @@
   "settings": {
     "examples.show": {
       "node": 4,
-      "port": "ways"
+      "port": "map"
     }
   },
   "version": 1,

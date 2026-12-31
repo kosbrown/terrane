@@ -10,7 +10,7 @@ use crate::common::{
     set_empty, tile_height, tile_water,
 };
 use crate::land::{self, Land, keys::LandCode};
-use crate::look::{LandWater, Rgb, Water, mix, relief, rgb, to_color};
+use crate::look::{Disc, LandWater, Rgb, Water, draw_discs, mix, relief, rgb, to_color};
 use crate::names::{self, class, color, key, notice, port};
 use crate::resource::places::{join, spring_points};
 use crate::resource::sources::{Sources, Wires};
@@ -216,15 +216,6 @@ pub const HUES: [[u8; 3]; 8] = [
     color::WAYS,
 ];
 
-/// A small disc on the picture.
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Disc {
-    pos: DVec2,
-    color: Rgb,
-    /// m.
-    radius: f64,
-}
-
 /// The result of `prepare`: maps on S.
 pub struct ResourceState {
     water: LandWater,
@@ -413,28 +404,6 @@ fn tint(picture: &mut [Rgb], value: &[f32], hue: Rgb, water: impl Fn(usize) -> W
         let v = v.clamp(0.0, 1.0);
         let dry = 1.0 - water(i).share();
         *p = mix(*p, mix(light, hue, v), (2.2 * v).min(0.88) * dry);
-    }
-}
-
-/// Draws the discs with a light edge.
-fn draw_discs(picture: &mut [Rgb], r: Region, discs: &[Disc]) {
-    const EDGE: Rgb = [0.98, 0.98, 0.96];
-    let w = i64::from(r.w);
-    for d in discs {
-        let edge = d.radius * 1.3;
-        let lo = ((d.pos - edge - r.origin) / r.px).floor() - 1.0;
-        let hi = ((d.pos + edge - r.origin) / r.px).ceil() + 1.0;
-        let (x0, x1) = ((lo.x as i64).max(0), (hi.x as i64).min(w - 1));
-        let (y0, y1) = ((lo.y as i64).max(0), (hi.y as i64).min(i64::from(r.h) - 1));
-        for y in y0..=y1 {
-            for x in x0..=x1 {
-                let far = r.pixel_center(x, y).distance(d.pos);
-                let inside = |radius: f64| ((radius - far) / r.px + 0.5).clamp(0.0, 1.0) as f32;
-                let p = &mut picture[(y * w + x) as usize];
-                *p = mix(*p, EDGE, inside(edge));
-                *p = mix(*p, d.color, inside(d.radius));
-            }
-        }
     }
 }
 
