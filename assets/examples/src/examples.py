@@ -162,12 +162,12 @@ def island(name="ground"):
              base_level=-300.0, seed=6)
 
 
-def people_island():
+def people_island(**erosion):
     """An island with a coast, valleys and mountains for the resource nodes (16 km world)."""
     return [n("seabed", "basic.noise", seed=21, period=5000.0, octaves=6, amplitude=200.0,
               base=-300.0),
             n("island", "landform.landform", kind="isle", size=9000.0, height=1000.0, seed=6),
-            n("ground", "erosion.hydraulic_erosion", iterations=30, seed=2)]
+            n("ground", "erosion.hydraulic_erosion", iterations=30, seed=2, **erosion)]
 
 
 # The wires of `people_island`.
@@ -252,8 +252,9 @@ EXAMPLES = {
         ("resources", "map"), world=WORLD_PEOPLE),
     "resources.settlements": ex(
         "Villages, fields and forest on an island after 800 years.",
-        people_island() + [
-         n("water", "water.water_bodies"), n("plants", "life.plant_cover", spacing=40.0),
+        people_island(sim_res=1024) + [
+         # a fixed size: a preview and a build then have the same places
+         n("water", "water.water_bodies", sim_res=1024), n("plants", "life.plant_cover", spacing=40.0),
          n("minerals", "resources.mineral_deposits", seed=7),
          n("resources", "resources.resource_map"),
          n("people", "resources.settlements", years=800.0),
