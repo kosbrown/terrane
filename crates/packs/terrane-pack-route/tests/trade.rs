@@ -1,0 +1,324 @@
+//! Tests of the trade routes of Road Network: which points are towns, the links of Settlements,
+//! lakes and rivers, and the traffic. The roads of old projects are in `roads.rs`.
+
+#![allow(clippy::unwrap_used)]
+
+use glam::DVec2;
+use terrane_core::ctx::MemBackend;
+use terrane_core::field::{Field, FieldKind};
+use terrane_core::ops::fmath;
+use terrane_core::ops::hash::hash_unit;
+use terrane_core::params::{ParamValue, Params};
+use terrane_core::paths::{Knot, PathCurve, PathSet};
+use terrane_core::points::{Point, PointSet};
+use terrane_core::region::DRect;
+use terrane_core::world::WorldInfo;
+use terrane_pack_route::network::{RoadNetwork, SPEC};
+use terrane_pack_route::trade::PEOPLE_COLUMN;
+
+/// Places as Settlements gives them: position, people and class.
+fn places(list: &[(f64, f64, f32, u16)]) -> PointSet {
+    let mut set: PointSet = list
+        .iter()
+        .map(|&(x, y, _, class)| Point {
+            class,
+            ..Point::at([x, y])
+        })
+        .collect();
+    set.extra
+        .set(PEOPLE_COLUMN, list.iter().map(|p| p.2).collect());
+    set
+}
+
+/// A link of Trade Links: the two places, by boat or not, and the first year.
+fn link(set: &PointSet, a: usize, b: usize, boat: bool, year: f32) -> PathCurve {
+    let knot = |i: usize| Knot {
+        attrs: [0.0, f32::from(boat), year, 0.0],
+        ..Knot::at(DVec2::from(set.pos[i]))
+    };
+    PathCurve {
+        knots: vec![knot(a), knot(b)],
+        ..PathCurve::default()
+    }
+}
+
+struct Run {
+    towns: PointSet,
+    links: Option<Vec<PathCurve>>,
+    water: Option<fn(DVec2) -> bool>,
+    /// Pixels across the world of the request and of the inputs.
+    res: u32,
+    grid: i64,
+}
+
+impl Run {
+    fn new(towns: PointSet) -> Self {
+        Self {
+            towns,
+            links: None,
+            water: None,
+            res: 512,
+            grid: 256,
+        }
+    }
+
+    fn go(&self) -> (PathSet, Vec<String>) {
+        let w = WorldInfo::default();
+        let r = w.grid_region(self.res);
+        let p = Params::new().with("grid_res", ParamValue::Int(self.grid));
+        let mut b = MemBackend::new(&SPEC, r)
+            .with_world(w)
+            .with_params(&p)
+            .unwrap()
+            .coarse_input("height", Field::filled(FieldKind::Height, r, 50.0))
+            .input("towns", self.towns.clone());
+        if let Some(links) = &self.links {
+            b = b.input(
+                "trade_links",
+                PathSet {
+                    paths: links.clone(),
+                },
+            );
+        }
+        if let Some(water) = self.water {
+            let mask = Field::from_fn(FieldKind::Mask, r, |x, y, _| {
+                f32::from(water(r.pixel_center(i64::from(x), i64::from(y))))
+            });
+            b = b.coarse_input("lakes_and_rivers", mask);
+        }
+        b.run(&RoadNetwork).unwrap();
+        let roads = b.output("roads").and_then(|d| d.as_paths()).unwrap();
+        (PathSet::clone(roads), b.warnings().to_vec())
+    }
+}
+
+/// The road that passes nearest to `p`, and its distance.
+fn near(roads: &PathSet, p: DVec2) -> (f64, &PathCurve) {
+    roads
+        .paths
+        .iter()
+        .map(|c| {
+            let pieces = c.knots.windows(2).map(|k| {
+                let (a, b) = (k[0].pos, k[1].pos);
+                let t = ((p - a).dot(b - a) / (b - a).length_squared()).clamp(0.0, 1.0);
+                p.distance(a + (b - a) * t)
+            });
+            (pieces.fold(f64::INFINITY, f64::min), c)
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .unwrap()
+}
+
+fn length(roads: &PathSet) -> f64 {
+    let pieces = roads.paths.iter().flat_map(|c| c.knots.windows(2));
+    pieces.map(|k| k[0].pos.distance(k[1].pos)).sum()
+}
+
+#[test]
+fn only_living_places_get_a_road() {
+    let towns = places(&[
+        (2000.0, 2000.0, 300.0, 302),
+        (6000.0, 2000.0, 80.0, 301),
+        (2000.0, 9000.0, 0.0, 305),
+        (9000.0, 9000.0, -1.0, 105),
+        (9000.0, 12_000.0, -1.0, 109),
+    ]);
+    let (roads, notices) = Run::new(towns.clone()).go();
+    assert_eq!(roads.paths.len(), 1);
+    assert_eq!(notices, ["2 points are not towns, so they get no road."]);
+    // ruins alone give no notice, else each map of Settlements would have one
+    let mut only_ruins = towns;
+    only_ruins.class[3] = 305;
+    only_ruins.class[4] = 305;
+    assert_eq!(Run::new(only_ruins).go().1, [""; 0]);
+}
+
+#[test]
+fn a_road_goes_round_a_lake() {
+    let towns = places(&[(3000.0, 8000.0, 300.0, 302), (13_000.0, 8000.0, 300.0, 302)]);
+    let lake = |p: DVec2| (p - DVec2::new(8000.0, 8500.0)).abs().max_element() < 2500.0;
+    let mut run = Run::new(towns);
+    let straight = length(&run.go().0);
+    run.water = Some(lake);
+    let (roads, _) = run.go();
+    for c in &roads.paths {
+        for k in c.knots.windows(2) {
+            for t in 0..=20 {
+                let p = k[0].pos.lerp(k[1].pos, f64::from(t) / 20.0);
+                let inside = (p - DVec2::new(8000.0, 8500.0)).abs().max_element();
+                assert!(inside > 2400.0, "{p}");
+            }
+        }
+    }
+    let round = length(&roads);
+    assert!(round > 1.05 * straight && round < 1.5 * straight);
+}
+
+/// Three rivers, each 16 m wide, between the towns. With a gap 0.5 km from the straight way the
+/// road takes the gap; when the gap is 3 km away three bridges cost less.
+#[test]
+fn a_thin_river_is_found_at_every_size_of_the_request() {
+    let towns = places(&[(6000.0, 8000.0, 300.0, 302), (10_000.0, 8000.0, 300.0, 302)]);
+    fn on_line(p: DVec2, gap: std::ops::Range<f64>) -> bool {
+        // one pixel at 512 and at 1024, four at 4096
+        [7608.0, 8008.0, 8408.0]
+            .iter()
+            .any(|x| (p.x - x).abs() <= 8.0)
+            && !gap.contains(&p.y)
+    }
+    let passes_gap = |res, water| {
+        let run = Run {
+            water: Some(water),
+            res,
+            ..Run::new(towns.clone())
+        };
+        near(&run.go().0, DVec2::new(8008.0, 8550.0)).0 < 250.0
+    };
+    for res in [512, 1024, 4096] {
+        assert!(passes_gap(res, |p| on_line(p, 8400.0..8700.0)), "{res}");
+        assert!(
+            !passes_gap(res, |p| on_line(p, 11_000.0..11_300.0)),
+            "{res}"
+        );
+    }
+}
+
+#[test]
+fn trade_links_say_who_gets_a_road() {
+    let towns = places(&[
+        (2000.0, 2000.0, 300.0, 302),
+        (6000.0, 2000.0, 300.0, 302),
+        (6000.0, 9000.0, 300.0, 302),
+        (2000.0, 9000.0, 300.0, 302),
+    ]);
+    let mut run = Run::new(towns.clone());
+    run.links = Some(vec![
+        link(&towns, 0, 1, false, 0.0),
+        link(&towns, 1, 2, true, 0.0),
+    ]);
+    let (roads, _) = run.go();
+    // one road, and none for the boats or for the fourth place
+    assert_eq!(roads.paths.len(), 1);
+    assert!((length(&roads) - 4000.0).abs() < 200.0);
+    run.links = Some(Vec::new());
+    assert!(run.go().0.paths.is_empty());
+}
+
+#[test]
+fn the_oldest_link_is_built_first() {
+    // the way 0 - 1 - 2 makes the direct road 0 - 2 needless, when it is there first
+    let towns = places(&[
+        (2000.0, 8000.0, 10.0, 301),
+        (8000.0, 9000.0, 10.0, 301),
+        (14_000.0, 8000.0, 9000.0, 304),
+        (2000.0, 7000.0, 9000.0, 304),
+    ]);
+    let count = |direct_year: f32| {
+        let mut run = Run::new(towns.clone());
+        run.links = Some(vec![
+            link(&towns, 0, 1, false, 100.0),
+            link(&towns, 1, 2, false, 100.0),
+            link(&towns, 0, 2, false, direct_year),
+        ]);
+        let (roads, _) = run.go();
+        let d = near(&roads, DVec2::new(8000.0, 8000.0)).0;
+        let years: Vec<f32> = roads.paths.iter().map(|c| c.knots[0].attrs[2]).collect();
+        (d < 300.0, years)
+    };
+    let (direct, years) = count(300.0);
+    assert!(!direct);
+    assert!(years.iter().all(|y| *y == 100.0), "{years:?}");
+    let (direct, years) = count(20.0);
+    assert!(direct);
+    assert!(years.contains(&20.0));
+}
+
+#[test]
+fn traffic_is_highest_beside_the_largest_town() {
+    let towns = places(&[
+        (8000.0, 8000.0, 6000.0, 304),
+        (11_000.0, 8000.0, 400.0, 302),
+        (14_000.0, 8000.0, 100.0, 301),
+        (8000.0, 12_000.0, 200.0, 302),
+        (8000.0, 15_000.0, 50.0, 301),
+    ]);
+    let mut run = Run::new(towns.clone());
+    run.links = Some(
+        [(0, 1), (1, 2), (0, 2), (0, 3), (3, 4)]
+            .map(|(a, b)| link(&towns, a, b, false, 200.0))
+            .to_vec(),
+    );
+    let (roads, _) = run.go();
+    let at = |x, y| near(&roads, DVec2::new(x, y)).1.knots[0];
+    let (city, far) = (at(9500.0, 8000.0), at(12_500.0, 8000.0));
+    assert_eq!(city.attrs[1], 1.0);
+    assert!(far.attrs[1] < 1.0 && far.attrs[1] > 0.0);
+    assert_eq!(city.width, 6.0);
+    assert_eq!(at(8000.0, 13_500.0).width, 2.0);
+    for k in roads.paths.iter().flat_map(|c| &c.knots) {
+        // Route Grade and Profile Sweep read these two
+        assert_eq!((k.attrs[0], k.strength), (0.0, 1.0));
+        assert_eq!(k.attrs[2], 200.0);
+    }
+}
+
+#[test]
+fn without_people_and_links_the_knots_stay_plain() {
+    let mut towns = places(&[(2000.0, 2000.0, 300.0, 0), (6000.0, 2000.0, 80.0, 0)]);
+    towns.extra = Default::default();
+    let mut run = Run::new(towns);
+    run.water = Some(|_| false);
+    for k in run.go().0.paths.iter().flat_map(|c| &c.knots) {
+        assert_eq!((k.width, k.strength, k.attrs), (1.0, 1.0, [0.0; 4]));
+    }
+}
+
+/// 2,000 towns with 3,000 links on hills with rivers. Goal: 2 s.
+/// `cargo test --release -p terrane-pack-route --test trade -- --ignored --nocapture`
+#[test]
+#[ignore = "prints the time for the report"]
+fn time_of_two_thousand_towns() {
+    let side = 200_000.0;
+    let w = WorldInfo {
+        rect: DRect::new(DVec2::ZERO, DVec2::splat(side)),
+        ..WorldInfo::default()
+    };
+    let list: Vec<(f64, f64, f32, u16)> = (0..2000)
+        .map(|i| {
+            let u = |salt| f64::from(hash_unit(3, salt, i, 0, 0));
+            let people = 50.0 + 5000.0 * u(3) * u(3) * u(3);
+            (u(1) * side, u(2) * side, people as f32, 302)
+        })
+        .collect();
+    let towns = places(&list);
+    let pos: Vec<DVec2> = towns.pos.iter().map(|p| DVec2::from(*p)).collect();
+    let mut pairs = terrane_pack_route::network::candidate_links(&pos, 2);
+    pairs.truncate(3000);
+    let links = pairs
+        .iter()
+        .enumerate()
+        .map(|(k, &(a, b))| link(&towns, a, b, false, (k % 800) as f32))
+        .collect();
+    let r = w.grid_region(1024);
+    let height = Field::from_fn(FieldKind::Height, r, |x, y, _| {
+        let p = r.pixel_center(i64::from(x), i64::from(y)) / 9000.0;
+        (400.0 * fmath::sin64(1.3 * p.x) * fmath::cos64(0.9 * p.y) + 500.0) as f32
+    });
+    let water = Field::from_fn(FieldKind::Mask, r, |x, y, _| {
+        f32::from((x + y / 3).is_multiple_of(90) || (x / 60 + y / 70).is_multiple_of(11))
+    });
+    let mut b = MemBackend::new(&SPEC, r)
+        .with_world(w)
+        .coarse_input("height", height)
+        .input("towns", towns)
+        .input("trade_links", PathSet { paths: links })
+        .coarse_input("lakes_and_rivers", water);
+    let start = std::time::Instant::now();
+    b.run(&RoadNetwork).unwrap();
+    println!(
+        "{} links: {:?} {:?}",
+        pairs.len(),
+        start.elapsed(),
+        b.stats()
+    );
+}
