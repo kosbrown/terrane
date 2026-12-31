@@ -37,8 +37,8 @@ pictures of the front page (gh-pages, folder `readme`), and change the address i
 Then remove these pictures:
 
 - `docs/dev/v127/p3-step2/`: `curves`, `maps`, `values` (.webp)
-- `docs/dev/v127/p3-step3/`: `curves`, `large`, `main-after`, `main-before`, `main-near`, `maps`, `values`
-  (.webp)
+- `docs/dev/v127/p3-step3/`: `curves`, `large`, `main-after`, `main-before`, `main-near`, `maps`,
+  `my-places`, `values` (.webp)
 - `docs/dev/v127/trial/`: all .webp files. These are the maps of the three trial worlds (`main-*`, `small-*`,
   `dry-*`) and the pictures of the packages (`p0-*` to `p6-*`)
 

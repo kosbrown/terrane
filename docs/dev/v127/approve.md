@@ -158,7 +158,7 @@ The rows of the parts below explain each name. This part has no numbers of its o
 | No. | Setting | Text in the Inspector | Text in the Node guide |
 |---|---|---|---|
 | 92 | Show | What the Map output shows. | Chooses the picture of the Map output. The other outputs do not change. Look at one need after the other to find the weakest one. |
-| 93 | Values | Within reach counts the ground around each place. At the place shows only the ground itself. | Within reach counts the ground around each place, so the picture is smooth. At the place shows only the ground itself, with sharp borders. The outputs use Within reach. |
+| 93 | Values | Within reach counts the ground around each place. At the place shows the ground itself. Fish and coal always count within reach. | Within reach counts the ground around each place, so the picture is smooth. At the place shows the ground itself, with sharp borders. Fish and coal always count within reach. The outputs use Within reach. |
 | 94 | Reach | How far people walk for food and wood. 0 sets it from the size of the world. | A high value lets people use ground that is far away. A low value makes the ground near the place more important. 0 sets it from the size of the world. |
 | 95 | Farm slope | Steeper ground has no fields. | A high value allows fields on steep ground, so there is more food. A low value keeps the fields on flat ground. |
 | 96 | Building slope | Steeper ground has no houses. | A high value allows houses on steep ground. A low value keeps them on flat ground. |
@@ -217,7 +217,7 @@ The rows of the parts below explain each name. This part has no numbers of its o
 | 135 | **Places come from** | With My places only, no place begins by itself. | With History places begin, grow and end by themselves. With My places only you see just the places that you put on the map. |
 | 136 | **My places** | Places that you put on the map. You can set their number of people. | Each row is a place. A place with a number of people always keeps it. A deleted place stays empty. |
 | 137 | **Show** | What the Map output shows. | Settlements shows villages, fields and forest. Scarcest need shows for each place which need is the weakest. |
-| 138 | **Draw as** | Dots show one round mark for each place, without houses and fields. | Houses and fields draws each village as from the air. Dots draws one round mark for each place. |
+| 138 | **Draw as** | Dots show one round mark for each place, without houses and fields. The other outputs stay the same. | Houses and fields draws each village as from the air. Dots draws one round mark for each place. |
 
 | No. | Where | Words |
 |---|---|---|
@@ -304,28 +304,30 @@ A word in { } changes with the map.
 | 194 | Settlements | {n} of My places are in water or outside the world. They are not used. |
 | 195 | Resource Map | Rock and ore do not fit together. Connect Masks of Mineral Deposits too. |
 | 196 | Settlements | No ore places. Connect Resource Places of Resource Map to Mineral Places. |
-| 197 | Road Network | {n} points are not towns, so they get no road. |
-| 198 | Settlements, words for {Water} | Water, Food, Firewood, Building material, Good land |
+| 197 | Settlements | My places is empty. Put a place on the map, or set Places come from to History. |
+| 198 | Settlements | {n} of My places have more people than their land can feed. |
+| 199 | Road Network | {n} points are not towns, so they get no road. |
+| 200 | Settlements, words for {Water} | Water, Food, Firewood, Building material, Good land |
 
 ## 6. Reasons beside a suggested wire
 
 | No. | From | To | Text |
 |---|---|---|---|
-| 199 | Water Bodies | Palette Map | Palette Map gives the sea and the salt lakes their own color. |
-| 200 | Water Bodies | Palette Map | Palette Map gives the lakes and rivers their own color. |
-| 201 | Water Bodies | Palette Map | Palette Map makes deep water darker. |
-| 202 | Water Bodies, Plant Cover | Mineral Deposits, Natural Ways, Resource Map, Settlements | Water and trees decide where people can live. |
-| 203 | Water Bodies | Plant Cover | Plant Cover gives the water masks to the next nodes. |
-| 204 | Mineral Deposits, Natural Ways | Natural Ways, Resource Map, Settlements | The next node gets all masks. |
-| 205 | Resource Map | Settlements | People settle where the map is good. |
-| 206 | Mineral Deposits, Resource Map | Resource Map, Settlements | People can use the ore near them. |
-| 207 | Natural Ways | Resource Map | Easy ways make a place better. |
-| 208 | Natural Ways | Resource Map | Harbours and passes help trade. |
-| 209 | Volcano | Mineral Deposits | A volcano has volcanic rock. |
-| 210 | Soil Cover | Resource Map | Deep soil gives good fields. |
-| 211 | Coastal Fetch | Natural Ways | Calm shore makes a good harbour. |
-| 212 | Settlements | Road Network | Roads connect the places. |
-| 213 | Water Bodies | Road Network | Roads go around lakes. |
+| 201 | Water Bodies | Palette Map | Palette Map gives the sea and the salt lakes their own color. |
+| 202 | Water Bodies | Palette Map | Palette Map gives the lakes and rivers their own color. |
+| 203 | Water Bodies | Palette Map | Palette Map makes deep water darker. |
+| 204 | Water Bodies, Plant Cover | Mineral Deposits, Natural Ways, Resource Map, Settlements | Water and trees decide where people can live. |
+| 205 | Water Bodies | Plant Cover | Plant Cover gives the water masks to the next nodes. |
+| 206 | Mineral Deposits, Natural Ways | Natural Ways, Resource Map, Settlements | The next node gets all masks. |
+| 207 | Resource Map | Settlements | People settle where the map is good. |
+| 208 | Mineral Deposits, Resource Map | Resource Map, Settlements | People can use the ore near them. |
+| 209 | Natural Ways | Resource Map | Easy ways make a place better. |
+| 210 | Natural Ways | Resource Map | Harbours and passes help trade. |
+| 211 | Volcano | Mineral Deposits | A volcano has volcanic rock. |
+| 212 | Soil Cover | Resource Map | Deep soil gives good fields. |
+| 213 | Coastal Fetch | Natural Ways | Calm shore makes a good harbour. |
+| 214 | Settlements | Road Network | Roads connect the places. |
+| 215 | Water Bodies | Road Network | Roads go around lakes. |
 
 ## 7. Colors in the Inspector
 
@@ -334,19 +336,19 @@ the picture.
 
 | No. | Picture | Names |
 |---|---|---|
-| 214 | Mineral Deposits | **Granite, Old folded rock, Volcanic rock, Limestone, Layered rock, Loose ground**, Coal, Copper, Iron, Salt |
-| 215 | Natural Ways | Easy Walking, Natural Ways, **Harbour, Landing, Pass** |
-| 216 | Resource Map | **Little, Much, Spring**; and Coal, Copper, Iron, Salt |
-| 217 | Settlements | **Place** (hamlets, villages, towns and cities), Fields, Ruin; and the needs Water, Food, Firewood and Coal, Building Material, Land |
+| 216 | Mineral Deposits | **Granite, Old folded rock, Volcanic rock, Limestone, Layered rock, Loose ground**, Coal, Copper, Iron, Salt |
+| 217 | Natural Ways | Easy Walking, Natural Ways, **Harbour, Landing, Pass** |
+| 218 | Resource Map | **Little, Much, Spring**; and Coal, Copper, Iron, Salt |
+| 219 | Settlements | **Place** (hamlets, villages, towns and cities), Fields, Ruin; and the needs Water, Food, Firewood and Coal, Building Material, Land |
 
 ## 8. Search, node list and tour
 
 | No. | Where | Words |
 |---|---|---|
-| 218 | Node list, help of the heading Resources | Nodes that show what people need, and where they live. |
-| 219 | Name of the category color, a berry pink | **Resources** |
-| 220 | Search for a node: a result that is an output of the node | Resource Map: Firewood and Coal |
-| 221 | Tour of all nodes, new chapter | **Resources and settlements** |
+| 220 | Node list, help of the heading Resources | Nodes that show what people need, and where they live. |
+| 221 | Name of the category color, a berry pink | **Resources** |
+| 222 | Search for a node: a result that is an output of the node | Resource Map: Firewood and Coal |
+| 223 | Tour of all nodes, new chapter | **Resources and settlements** |
 
 ## 9. Templates
 
@@ -354,41 +356,41 @@ the picture.
 
 | No. | Where | Text |
 |---|---|---|
-| 222 | Name of the template | **First Village** |
-| 223 | Titles of the frames | Land, Water and plants, Resources, People, Map, Outputs |
-| 224 | Note on Plane (frame Land) | The land falls to the south, so the sea is there. |
-| 225 | Note on Noise (frame Land) | Low hills, bays and islands. Change Seed for another coast. |
-| 226 | Note on Field Math (frame Land) | Puts the hills on the slope. |
-| 227 | Note on Landform (frame Land) | Mountains in the north. People find little good land there. |
-| 228 | Note on Hydraulic Erosion (frame Land) | Rivers cut valleys and leave flat ground for fields. |
-| 229 | Note on Water Bodies (frame Water and plants) | The sea, the lakes and the rivers. People need fresh water. |
-| 230 | Note on Soil Cover (frame Water and plants) | Deep soil is good for fields. |
-| 231 | Note on Coastal Fetch (frame Water and plants) | Shows where the sea is calm enough for a harbour. |
-| 232 | Note on Plant Cover (frame Water and plants) | The forest gives firewood and wood for houses. |
-| 233 | Note on Mineral Deposits (frame Resources) | This seed has ore. About half of such maps have none. |
-| 234 | Note on Natural Ways (frame Resources) | Easy ground, passes and harbours. These are not roads. |
-| 235 | Note on Resource Map (frame Resources) | On a map of 200 km or more, connect Climate here. |
-| 236 | Note on Settlements (frame People) | A coast with a plain and mountains. Move Years to see people settle. |
-| 237 | Note on Road Network (frame People) | Roads between places that trade. They go around lakes and steep ground. |
-| 238 | Note on Distance Field (frame Map) | Makes the roads wide enough to see on the map. |
-| 239 | Note on Palette Map (frame Map) | One color for the roads. |
-| 240 | Note on Color Layers (frame Map) | Puts the roads on the map of the settlements. |
-| 241 | Note on Output (color), in both templates | Writes the color map when you build. |
+| 224 | Name of the template | **First Village** |
+| 225 | Titles of the frames | Land, Water and plants, Resources, People, Map, Outputs |
+| 226 | Note on Plane (frame Land) | The land falls to the south, so the sea is there. |
+| 227 | Note on Noise (frame Land) | Low hills, bays and islands. Change Seed for another coast. |
+| 228 | Note on Field Math (frame Land) | Puts the hills on the slope. |
+| 229 | Note on Landform (frame Land) | Mountains in the north. People find little good land there. |
+| 230 | Note on Hydraulic Erosion (frame Land) | Rivers cut valleys and leave flat ground for fields. |
+| 231 | Note on Water Bodies (frame Water and plants) | The sea, the lakes and the rivers. People need fresh water. |
+| 232 | Note on Soil Cover (frame Water and plants) | Deep soil is good for fields. |
+| 233 | Note on Coastal Fetch (frame Water and plants) | Shows where the sea is calm enough for a harbour. |
+| 234 | Note on Plant Cover (frame Water and plants) | The forest gives firewood and wood for houses. |
+| 235 | Note on Mineral Deposits (frame Resources) | This seed has ore. About half of such maps have none. |
+| 236 | Note on Natural Ways (frame Resources) | Easy ground, passes and harbours. These are not roads. |
+| 237 | Note on Resource Map (frame Resources) | On a map of 200 km or more, connect Climate here. |
+| 238 | Note on Settlements (frame People) | A coast with a plain and mountains. Move Years to see people settle. |
+| 239 | Note on Road Network (frame People) | Roads between places that trade. They go around lakes and steep ground. |
+| 240 | Note on Distance Field (frame Map) | Makes the roads wide enough to see on the map. |
+| 241 | Note on Palette Map (frame Map) | One color for the roads. |
+| 242 | Note on Color Layers (frame Map) | Puts the roads on the map of the settlements. |
+| 243 | Note on Output (color), in both templates | Writes the color map when you build. |
 
 ### Volcano Island
 
 | No. | Where | Text |
 |---|---|---|
-| 242 | Name of the template | **Volcano Island** |
-| 243 | Titles of the frames | Shape, Erosion, Lava, Water, Color, Outputs |
-| 244 | Note on Noise (frame Shape) | The sea floor. The volcano stands on it. |
-| 245 | Note on Volcano (frame Shape) | The volcano. Change Shape for another kind, and Seed for other valleys. |
-| 246 | Note on Hydraulic Erosion (frame Erosion) | Rain cuts valleys into the sides. The lava comes later, so it stays fresh. |
-| 247 | Note on Lava Flow (frame Lava) | Lava runs out of the crater. Runny and Length change its streams. |
-| 248 | Note on Water Bodies (frame Water) | The sea around the island. The Lava wire keeps water out of the crater. |
-| 249 | Note on Palette Map (frame Color) | Natural colors of the ground, from the sea to the top. |
-| 250 | Note on Water Tint (frame Color) | Colors the sea by its depth. |
-| 251 | Note on Lava Tint (frame Color) | Colors the lava. Glow makes more of it hot. |
+| 244 | Name of the template | **Volcano Island** |
+| 245 | Titles of the frames | Shape, Erosion, Lava, Water, Color, Outputs |
+| 246 | Note on Noise (frame Shape) | The sea floor. The volcano stands on it. |
+| 247 | Note on Volcano (frame Shape) | The volcano. Change Shape for another kind, and Seed for other valleys. |
+| 248 | Note on Hydraulic Erosion (frame Erosion) | Rain cuts valleys into the sides. The lava comes later, so it stays fresh. |
+| 249 | Note on Lava Flow (frame Lava) | Lava runs out of the crater. Runny and Length change its streams. |
+| 250 | Note on Water Bodies (frame Water) | The sea around the island. The Lava wire keeps water out of the crater. |
+| 251 | Note on Palette Map (frame Color) | Natural colors of the ground, from the sea to the top. |
+| 252 | Note on Water Tint (frame Color) | Colors the sea by its depth. |
+| 253 | Note on Lava Tint (frame Color) | Colors the lava. Glow makes more of it hot. |
 
 ## 10. Lessons
 
@@ -398,72 +400,72 @@ Steps 9 and 10 have the texts for the map tool Places. The app gets them togethe
 
 | No. | Step | Title | Text |
 |---|---|---|---|
-| 252 | Row in the list | **Find a place for a village** | See what people need, where they settle and how villages grow. |
-| 253 | Step 1 | Open the map | Click Templates in the sidebar. Scroll down, and double-click First Village. The first picture can take a minute. You see mountains, a plain and the sea. |
-| 254 | Step 2 | What do people need? | They need water, food, firewood, building material and good land. If one is missing, the others do not help. |
-| 255 | Step 3 | Look at the water | In the frame Resources, double-click Resource Map. Set Show to Water. Dark places have fresh water near. People cannot drink the salt water of the sea. |
-| 256 | Step 4 | Look at the food | Set Show to Food. Fields need flat ground, soil, rain and warmth. |
-| 257 | Step 5 | Find the weakest need | Set Show to Total. The smallest of the five needs sets it. Metals and easy ways add to it. Find a dark place near a river. |
-| 258 | Step 6 | See the first settlers | In the frame People, double-click Settlements. Set Years to 0. See if they chose a place near yours. |
-| 259 | Step 7 | Let time pass | Set Years to 200, then to 400. Villages grow. Full villages send people to new places. |
-| 260 | Step 8 | See the largest village | Set Years to 800. One village is now larger than the others, because others trade with it. To see the roads, double-click Color Layers in the frame Map. |
-| 261 | Step 9 | Put your village on the map | Double-click Settlements, and set Years to 0. In the inspector, click Edit places. Click your place on the map. On the small card, choose Village. |
-| 262 | Step 10 | Make it difficult | Press Esc to end the tool. In the group Map, set Show to Scarcest need. Look at the high mountains. The color says what is missing there. |
-| 263 | Step 11 | What you learned | Look for the weakest need, not for the best one. Trade can bring food and wood. It cannot bring water. |
+| 254 | Row in the list | **Find a place for a village** | See what people need, where they settle and how villages grow. |
+| 255 | Step 1 | Open the map | Click Templates in the sidebar. Scroll down, and double-click First Village. The first picture can take a minute. You see mountains, a plain and the sea. |
+| 256 | Step 2 | What do people need? | They need water, food, firewood, building material and good land. If one is missing, the others do not help. |
+| 257 | Step 3 | Look at the water | In the frame Resources, double-click Resource Map. Set Show to Water. Dark places have fresh water near. People cannot drink the salt water of the sea. |
+| 258 | Step 4 | Look at the food | Set Show to Food. Fields need flat ground, soil, rain and warmth. |
+| 259 | Step 5 | Find the weakest need | Set Show to Total. The smallest of the five needs sets it. Metals and easy ways add to it. Find a dark place near a river. |
+| 260 | Step 6 | See the first settlers | In the frame People, double-click Settlements. Set Years to 0. See if they chose a place near yours. |
+| 261 | Step 7 | Let time pass | Set Years to 200, then to 400. Villages grow. Full villages send people to new places. |
+| 262 | Step 8 | See the largest village | Set Years to 800. One village is now larger than the others, because others trade with it. To see the roads, double-click Color Layers in the frame Map. |
+| 263 | Step 9 | Put your village on the map | Double-click Settlements, and set Years to 0. In the inspector, click Edit places. Click your place on the map. On the small card, choose Village. |
+| 264 | Step 10 | Make it difficult | Press Esc to end the tool. In the group Map, set Show to Scarcest need. Look at the high mountains. The color says what is missing there. |
+| 265 | Step 11 | What you learned | Look for the weakest need, not for the best one. Trade can bring food and wood. It cannot bring water. |
 
 ### From ore to trade routes
 
 | No. | Step | Title | Text |
 |---|---|---|---|
-| 264 | Row in the list | **From ore to trade routes** | See where ore can be, how trade helps villages and where roads go. |
-| 265 | Step 1 | Open the map | Click Templates in the sidebar. Scroll down, and double-click First Village. The first picture can take a minute. |
-| 266 | Step 2 | Salt water and fresh water | In the viewport toolbar, click Layers. Click Water two times to turn the water off and on. The salt water of the sea is dark blue. Rivers and lakes are light blue. |
-| 267 | Step 3 | See the rocks | In the frame Resources, double-click Mineral Deposits. Each color is a rock kind. The dots are ore: copper in the mountains, iron on the plain. |
-| 268 | Step 4 | Add more ore | Ore is rare in nature. Set Ore amount to 10. New ore places come, but only in the right rock kinds. |
-| 269 | Step 5 | Find the easy ways | In the frame Resources, double-click Natural Ways. Dark green lines show where people can walk easily. Brown dots are passes across the mountains. Blue dots at the coast are harbours. |
-| 270 | Step 6 | Stop the trade | In the frame People, double-click Settlements. In the group Trade, turn Trade off. Now each village lives alone, and the villages are smaller. |
-| 271 | Step 7 | Trade with other lands | Turn Trade on. Set Outside trade to 1. Goods now also come from outside the map. The largest village grows more than before. |
-| 272 | Step 8 | Start with iron tools | In the group Level, set Start level to Iron. The first people now have iron tools. Some villages now stand in other places. |
-| 273 | Step 9 | See the trade routes | In the frame People, double-click Road Network. The main routes connect the important villages. They avoid steep ground. Turn Small tracks on to see the roads to all villages. |
-| 274 | Step 10 | What you learned | Rock decides where ore can be. Trade lets villages grow. Roads follow the trade. |
+| 266 | Row in the list | **From ore to trade routes** | See where ore can be, how trade helps villages and where roads go. |
+| 267 | Step 1 | Open the map | Click Templates in the sidebar. Scroll down, and double-click First Village. The first picture can take a minute. |
+| 268 | Step 2 | Salt water and fresh water | In the viewport toolbar, click Layers. Click Water two times to turn the water off and on. The salt water of the sea is dark blue. Rivers and lakes are light blue. |
+| 269 | Step 3 | See the rocks | In the frame Resources, double-click Mineral Deposits. Each color is a rock kind. The dots are ore: copper in the mountains, iron on the plain. |
+| 270 | Step 4 | Add more ore | Ore is rare in nature. Set Ore amount to 10. New ore places come, but only in the right rock kinds. |
+| 271 | Step 5 | Find the easy ways | In the frame Resources, double-click Natural Ways. Dark green lines show where people can walk easily. Brown dots are passes across the mountains. Blue dots at the coast are harbours. |
+| 272 | Step 6 | Stop the trade | In the frame People, double-click Settlements. In the group Trade, turn Trade off. Now each village lives alone, and the villages are smaller. |
+| 273 | Step 7 | Trade with other lands | Turn Trade on. Set Outside trade to 1. Goods now also come from outside the map. The largest village grows more than before. |
+| 274 | Step 8 | Start with iron tools | In the group Level, set Start level to Iron. The first people now have iron tools. Some villages now stand in other places. |
+| 275 | Step 9 | See the trade routes | In the frame People, double-click Road Network. The main routes connect the important villages. They avoid steep ground. Turn Small tracks on to see the roads to all villages. |
+| 276 | Step 10 | What you learned | Rock decides where ore can be. Trade lets villages grow. Roads follow the trade. |
 
 ### Make a volcano
 
 | No. | Step | Title | Text |
 |---|---|---|---|
-| 275 | Row in the list | **Make a volcano** | Make an island with a crater, lava streams and the sea. |
-| 276 | Step 1 | Open the island | Click Templates in the sidebar. Double-click Volcano Island. You see a volcano in the sea, with hot lava on its sides. |
-| 277 | Step 2 | See the volcano alone | Double-click the Volcano node in the graph. You see the cone before the rain and the lava. It stands on the sea floor that the Noise node makes. |
-| 278 | Step 3 | Make the crater wider | Set Crater width to 1.5 in the inspector. The hole at the top becomes wider. The lava will come out of this crater. |
-| 279 | Step 4 | See what the rain does | Double-click the Hydraulic Erosion node. Rain made deeper valleys in the sides. Erosion comes before the lava, because fresh lava has no valleys yet. |
-| 280 | Step 5 | See the lava | Double-click the Lava Tint node. Streams of hot lava lie on the sides, and lava fills the crater. They start at the crater, because Crater of Volcano goes to Vents of Lava Flow. |
-| 281 | Step 6 | Change the streams | Click the Lava Flow node one time, so that you still see the colors. Set Runny to 1. The lava is thin now and runs farther. Set Length to 9000 m, and the streams reach the sea. |
-| 282 | Step 7 | Fill the crater | Set Crater lake to 1. The lava in the crater rises to the lowest gap of the rim. With 0 the crater has no lava lake. |
-| 283 | Step 8 | Put water around it | Double-click the Water Bodies node. Click Layers above the 3D view, and turn Water on. The sea lies around the island. The crater stays dry, because Lava of Lava Flow goes to this node. |
-| 284 | Step 9 | Make the lava glow | Click the Lava Tint node. Set Glow to 0.6. More of the lava is bright and hot now. The lava is always brightest near the crater. |
-| 285 | Step 10 | Change the crust | Set Crust Scale to 400 m. The dark plates on the lava are larger, with wider cracks. Set Cracks to 0 when you want lava without a crust. |
-| 286 | Step 11 | Build the island | The 3D view shows a fast, coarse preview. Click Build in the toolbar, and wait until the build is complete. It writes the ground as height.png and the colors as color.png. Click Finish to end the lesson. |
+| 277 | Row in the list | **Make a volcano** | Make an island with a crater, lava streams and the sea. |
+| 278 | Step 1 | Open the island | Click Templates in the sidebar. Double-click Volcano Island. You see a volcano in the sea, with hot lava on its sides. |
+| 279 | Step 2 | See the volcano alone | Double-click the Volcano node in the graph. You see the cone before the rain and the lava. It stands on the sea floor that the Noise node makes. |
+| 280 | Step 3 | Make the crater wider | Set Crater width to 1.5 in the inspector. The hole at the top becomes wider. The lava will come out of this crater. |
+| 281 | Step 4 | See what the rain does | Double-click the Hydraulic Erosion node. Rain made deeper valleys in the sides. Erosion comes before the lava, because fresh lava has no valleys yet. |
+| 282 | Step 5 | See the lava | Double-click the Lava Tint node. Streams of hot lava lie on the sides, and lava fills the crater. They start at the crater, because Crater of Volcano goes to Vents of Lava Flow. |
+| 283 | Step 6 | Change the streams | Click the Lava Flow node one time, so that you still see the colors. Set Runny to 1. The lava is thin now and runs farther. Set Length to 9000 m, and the streams reach the sea. |
+| 284 | Step 7 | Fill the crater | Set Crater lake to 1. The lava in the crater rises to the lowest gap of the rim. With 0 the crater has no lava lake. |
+| 285 | Step 8 | Put water around it | Double-click the Water Bodies node. Click Layers above the 3D view, and turn Water on. The sea lies around the island. The crater stays dry, because Lava of Lava Flow goes to this node. |
+| 286 | Step 9 | Make the lava glow | Click the Lava Tint node. Set Glow to 0.6. More of the lava is bright and hot now. The lava is always brightest near the crater. |
+| 287 | Step 10 | Change the crust | Set Crust Scale to 400 m. The dark plates on the lava are larger, with wider cracks. Set Cracks to 0 when you want lava without a crust. |
+| 288 | Step 11 | Build the island | The 3D view shows a fast, coarse preview. Click Build in the toolbar, and wait until the build is complete. It writes the ground as height.png and the colors as color.png. Click Finish to end the lesson. |
 
 ### Make a color map
 
 | No. | Step | Title | Text |
 |---|---|---|---|
-| 287 | Row in the list | **Make a color map** | Color land and water by height and depth, and save one image. |
-| 288 | Step 1 | Open an island | Click Templates in the sidebar. Double-click Island and Coast. You see an island with the colors of nature. |
-| 289 | Step 2 | Color by height | Click the Palette Map node in the graph. Set Mode to Gradient in the inspector. Each height now has one color. |
-| 290 | Step 3 | Choose the colors | Click Palette in the inspector. Select a palette from the list. Low land gets its first color, and high land gets its last color. |
-| 291 | Step 4 | Use all colors on land | Set Range to Auto. The sea floor takes the first colors now, so the coast starts with a later color. Set Range to Land heights again. The first color is at the sea level, so the land has all colors. |
-| 292 | Step 5 | Show how deep the water is | Click the Water Tint node, and set Depth Shading to 0. The sea does not get lighter near the coast now. Set Depth Shading to 1 again. Shallow water is light, and deep water is dark. |
-| 293 | Step 6 | Save the image | Click File, and then Export color image. Keep Show relief on for light and shade on the mountains. Keep Show waves on for waves and foam on the water. Click Export, choose a folder, and click Export again. |
-| 294 | Step 7 | Look at your map | A message shows the name of the image file. Open the file to see your map from above. For a game engine, turn Show relief and Show waves off. Click Finish to end the lesson. |
+| 289 | Row in the list | **Make a color map** | Color land and water by height and depth, and save one image. |
+| 290 | Step 1 | Open an island | Click Templates in the sidebar. Double-click Island and Coast. You see an island with the colors of nature. |
+| 291 | Step 2 | Color by height | Click the Palette Map node in the graph. Set Mode to Gradient in the inspector. Each height now has one color. |
+| 292 | Step 3 | Choose the colors | Click Palette in the inspector. Select a palette from the list. Low land gets its first color, and high land gets its last color. |
+| 293 | Step 4 | Use all colors on land | Set Range to Auto. The sea floor takes the first colors now, so the coast starts with a later color. Set Range to Land heights again. The first color is at the sea level, so the land has all colors. |
+| 294 | Step 5 | Show how deep the water is | Click the Water Tint node, and set Depth Shading to 0. The sea does not get lighter near the coast now. Set Depth Shading to 1 again. Shallow water is light, and deep water is dark. |
+| 295 | Step 6 | Save the image | Click File, and then Export color image. Keep Show relief on for light and shade on the mountains. Keep Show waves on for waves and foam on the water. Click Export, choose a folder, and click Export again. |
+| 296 | Step 7 | Look at your map | A message shows the name of the image file. Open the file to see your map from above. For a game engine, turn Show relief and Show waves off. Click Finish to end the lesson. |
 
 ### Changes in other places
 
 | No. | Where | Text |
 |---|---|---|
-| 295 | Lesson Make a life and civilization map, step Where are the towns | This rock node gives simple towns: the map uses only its points. For towns where people can live, see the template First Village. |
-| 296 | Nodes in this graph, Life and civilization map | A simple way to place towns: each of its points is a town. Settlements places them where people can live. |
-| 297 | Welcome window | Nine lessons, about {n} min. |
+| 297 | Lesson Make a life and civilization map, step Where are the towns | This rock node gives simple towns: the map uses only its points. For towns where people can live, see the template First Village. |
+| 298 | Nodes in this graph, Life and civilization map | A simple way to place towns: each of its points is a town. Settlements places them where people can live. |
+| 299 | Welcome window | Nine lessons, about {n} min. |
 
 ## Not in this list
 

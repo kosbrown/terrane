@@ -898,6 +898,8 @@ with each number and each text is `docs/dev/v127/approve.md`; its texts wait for
 | "The limit of {2000} places is reached." | Settlements | proposed |
 | "No metal here, so people stay at First farmers. Raise Outside trade, or raise Ore amount in Mineral Deposits." | Settlements | proposed |
 | "{n} of My places are in water or outside the world. They are not used." | Settlements | proposed |
+| "My places is empty. Put a place on the map, or set Places come from to History." | Settlements | proposed |
+| "{n} of My places have more people than their land can feed." | Settlements | proposed |
 | "{n} points are not towns, so they get no road." | Road Network | proposed |
 | "Rock and ore do not fit together. Connect Masks of Mineral Deposits too." | Resource Map | proposed |
 | "No ore places. Connect Resource Places of Resource Map to Mineral Places." | Settlements | proposed |
