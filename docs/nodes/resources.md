@@ -350,6 +350,10 @@ Lets villages and towns begin, grow and trade over the years. Water, food, firew
 material and land set the limit. Metals, salt and trade help them grow. History here is much
 faster than real history.
 
+**Before a build:** set Simulation resolution to 1024 in the erosion node and in Water Bodies. Then
+the preview and the build have the same places. With 0, these nodes can make other ground in the
+build, and other villages. Keep places also prevents this.
+
 Places has all villages, towns and ruins as points, in the order of their beginning. A ruin is a
 place where nobody lives now. Trade Links says who trades with whom. These lines are not roads:
 connect Places and Trade Links to Road Network to get roads.
@@ -422,10 +426,7 @@ With *My places only* there is no history. Years then changes nothing but the ag
 *By itself* has the people of the kept year, or 250. Trade Links join all places that people can
 reach, first on land, so that Road Network can make roads.
 
-On the same ground, a preview and a build give the same places. But an erosion node can give other
-ground in the build than in a small preview. Then places move, and their number can change much.
-Keep places prevents this for the places that you kept. You can also set Simulation resolution of
-the erosion node to a fixed value.
+Keep places also holds the places in a build that has other ground than the preview.
 
 An ore place does not last forever. When half of the ore is gone, a mine gives less each year.
 People melt old metal and use it again, so a town becomes smaller over 200 to 300 years.
