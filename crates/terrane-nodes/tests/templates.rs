@@ -30,7 +30,7 @@ use terrane_core::registry::Registry;
 
 /// The template files (`assets/templates/<stem>.terrane`), one per approved template name
 /// except Blank, which needs no file (docs/names.md "Templates"), and the proposed ones.
-const TEMPLATES: [&str; 17] = [
+const TEMPLATES: [&str; 18] = [
     "mountain-range",
     "canyon",
     "dune-field",
@@ -50,6 +50,8 @@ const TEMPLATES: [&str; 17] = [
     "life-and-civilization",
     // proposed name (N21b, M5), not yet approved
     "island-with-climate",
+    // proposed name (1.2.7), not yet approved
+    "volcano-island",
 ];
 
 /// Type id of the Output node.

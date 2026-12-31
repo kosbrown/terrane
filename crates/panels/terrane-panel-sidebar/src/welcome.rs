@@ -247,7 +247,7 @@ fn tutorial_card(ui: &mut Ui, minutes: u32) -> bool {
             ui.add(
                 egui::Label::new(
                     TextRole::Caption
-                        .rich(&format!("Five lessons, about {minutes} min."))
+                        .rich(&format!("Seven lessons, about {minutes} min."))
                         .color(t.text_secondary),
                 )
                 .wrap(),

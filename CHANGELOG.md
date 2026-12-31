@@ -22,6 +22,10 @@ The name of this update is **First Settlers**.
   Map and Photo Gradient have the input Water depth and the setting Full depth. Water Tint has Depth
   Shading and Full Depth.
 - Water Tint has the setting Salt lakes.
+- **A new template, Volcano Island**, and the lesson **Make a volcano**: the crater, the lava streams,
+  the lava lake, the sea around the island, and the glow of the lava.
+- **A new lesson, Make a color map**: color the land by its height and the water by its depth, and save
+  the map with Export color image.
 
 ### Changed
 

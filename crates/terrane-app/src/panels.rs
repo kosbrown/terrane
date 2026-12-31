@@ -142,6 +142,8 @@ mod tests {
                 "color-and-render",
                 "from-scratch",
                 "how-nodes-work",
+                "color-map",
+                "volcano",
                 "topographic-map",
                 "3d-picture",
                 "weather-map",

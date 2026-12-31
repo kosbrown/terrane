@@ -24,7 +24,7 @@ use terrane_core::params::ParamValue;
 use terrane_core::project::format::{Loaded, Project, ProjectError};
 
 /// The approved templates, in the order of `docs/names.md`.
-pub const TEMPLATE_NAMES: [&str; 17] = [
+pub const TEMPLATE_NAMES: [&str; 18] = [
     "Blank",
     "Mountain Range",
     "Canyon",
@@ -42,6 +42,8 @@ pub const TEMPLATE_NAMES: [&str; 17] = [
     "3D Picture",
     "Weather Map",
     "Life and Civilization",
+    // PROPOSED word: docs/dev/v127/words.md
+    "Volcano Island",
 ];
 
 /// The name of the template that needs no file.
@@ -157,7 +159,7 @@ pub fn scan(dir: Option<&Path>) -> Vec<TemplateEntry> {
     out
 }
 
-/// "8 of 17 available".
+/// "8 of 18 available".
 pub fn summary(entries: &[TemplateEntry]) -> String {
     let n = entries.iter().filter(|e| e.available()).count();
     format!("{n} of {} available", entries.len())
@@ -315,11 +317,11 @@ mod tests {
     #[test]
     fn without_a_folder_only_blank_is_available() {
         let e = scan(None);
-        assert_eq!(e.len(), 17);
+        assert_eq!(e.len(), 18);
         assert_eq!(e[0].name, "Blank");
         assert!(e[0].available());
         assert!(e[1..].iter().all(|t| !t.available()));
-        assert_eq!(summary(&e), "1 of 17 available");
+        assert_eq!(summary(&e), "1 of 18 available");
         let c = Catalog::of(None);
         assert_eq!(c.entries, e);
     }
@@ -333,14 +335,14 @@ mod tests {
         p.save(&d.path().join("my_extra.terrane")).unwrap();
         std::fs::write(d.path().join("notes.txt"), b"x").unwrap();
         let e = scan(Some(d.path()));
-        assert_eq!(e.len(), 18);
+        assert_eq!(e.len(), 19);
         let canyon = e.iter().find(|t| t.name == "Canyon").unwrap();
         assert!(canyon.available());
         assert_eq!(canyon.thumbnail, Some(d.path().join("canyon.png")));
         let extra = e.last().unwrap();
         assert_eq!(extra.name, "My extra");
         assert!(extra.thumbnail.is_none());
-        assert_eq!(summary(&e), "3 of 18 available");
+        assert_eq!(summary(&e), "3 of 19 available");
         assert_eq!(find_up(d.path()), None.or(find_up(d.path())));
     }
 
