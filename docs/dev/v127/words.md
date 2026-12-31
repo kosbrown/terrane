@@ -1,6 +1,9 @@
 # Words of 1.2.7: page for the owner
 
-State: 31 December 2026. All words here are **PROPOSED**: not approved. The build uses them. No release has them before the owner says yes.
+**Replaced by [`approve.md`](approve.md).** The owner reads that page. This page is the older list; the
+source files still name it.
+
+State: 31 December 2026. The owner approved the words of 1.2.7 on this day, in the final form of `approve.md`. This page is the history of the words: "PROPOSED" below is the state before that.
 How to answer: "all yes", or the number and your word. Start with part 1; it is the most important.
 Stored ids and class numbers are in PLAN.md, section 4. Before the release an id can still change. After it, only the shown text can change.
 
@@ -267,6 +270,28 @@ already.
 | V29 | `color-map`, step 6 | Save the image | Click File, and then Export color image. Keep Show relief on for light and shade on the mountains. Keep Show waves on for waves and foam on the water. Click Export, choose a folder, and click Export again. |
 | V30 | `color-map`, step 7 | Look at your map | A message shows the name of the image file. Open the file to see your map from above. For a game engine, turn Show relief and Show waves off. Click Finish to end the lesson. |
 | V31 | Welcome sheet | Caption | Nine lessons, about n min. (before: Five lessons) |
+
+### Tool Places (P6)
+
+The user approved the design of the tool. The words are PROPOSED.
+
+| No. | Where | Text |
+|---|---|---|
+| W1 | Button in the inspector of Settlements | Edit places |
+| W2 | Menu Terrain, bar of the tool, key T | Places. Help: Add, move and delete villages, towns and cities. |
+| W3 | Bar of the tool | Click the map to add a village. Drag a place to move it. (also: hamlet, town, city, place) |
+| W4 | Card, choices | By itself, Hamlet, Village, Town, City |
+| W5 | Card, beside the kind | Always this many people / Grows and shrinks by itself / In water: nobody lives here |
+| W6 | Card | People |
+| W7 | Card, below People | People that land and trade can feed: 247 (or: not known yet) |
+| W8 | Card | Delete |
+| W9 | Card of a deleted place | Deleted place. No place starts here by itself. Button: Allow places here |
+| W10 | Undo menu | Add place, Move place, Change place, Set people, Delete place, Allow places here |
+| W11 | Messages | The places are not ready. Try again in a moment. / My places can have 20,000 rows. Delete one first. |
+| W12 | Inspector, long table | 1,240 rows. The list shows at most 100. |
+| W13 | Lesson, step 9 | Double-click Settlements, and set Years to 0. In the inspector, click Edit places. Click your place on the map. A village with 250 people stands there now. |
+| W14 | Inspector, above the list My places | A change in this list can also move other places. Edit places keeps them. |
+| W15 | Lesson, step 10 | A small card is beside your village. In the card, click Hamlet. The hamlet always has 40 people. For another number, type it in the field People. |
 
 ## 6. Colors
 

@@ -6,10 +6,31 @@ All notable changes to Terrane are in this file. The format follows
 
 ## 1.2.7 - unreleased
 
-The name of this update is **First Settlers**.
+The name of this update is **First Settlers**. Villages now begin, grow and trade on your land.
 
 ### Added
 
+- **Settlements**, a new node: villages and towns begin, grow and trade over the years. Move Years to see
+  the first settlers, or the same land 800 years later. People need water, food, firewood, building
+  material and good land. When one of them is missing, the others do not help.
+- **Put your own villages on the map.** Click Edit places in the Inspector of Settlements, or press T. Click
+  the map to add a hamlet, a village, a town or a city. Drag a place to move it, or delete it. You can also
+  type how many people live there. All other places stay where they are.
+- **Settlements without a history.** Set Places come from to My places only: then you see just the places
+  that you put on the map. Set Draw as to Dots to show one round mark for each place. Keep places writes the
+  places of this year to your list, so that they stay when the ground changes.
+- **Resource Map**, a new node, shows where people find what they need. Choose one need, or see how good
+  each place is in total.
+- **Mineral Deposits**, a new node, gives your land rock kinds and rare places with ore, coal and salt.
+  Rock and ore are invented from the shape of the land. They are not a map of real ore.
+- **Natural Ways**, a new node, finds easy ground, passes, harbours and rivers for boats.
+- **Road Network makes trade routes.** Connect Trade Links of Settlements, and Water of Water Bodies to
+  Lakes and Rivers. The main routes join the important places, and they go around lakes. Turn Small
+  tracks on to see the roads to all villages. Without these wires the roads are as before.
+- **The template First Village** shows all of this on one coast.
+- **The template Volcano Island** shows a volcano in the sea, with lava streams and a lava lake.
+- **Four new lessons:** Find a place for a village, From ore to trade routes, Make a volcano, and Make a
+  color map. The tour of all nodes has the new chapter Resources and settlements.
 - **Salt water and fresh water are apart.** Water Bodies has a new output Salt water: the sea and
   the salt lakes. Fresh water has the rivers and the other lakes.
 - **Salt lakes from the climate.** Connect Rainfall, Snowfall and Temperature of Climate to Water
@@ -22,18 +43,10 @@ The name of this update is **First Settlers**.
   Map and Photo Gradient have the input Water depth and the setting Full depth. Water Tint has Depth
   Shading and Full Depth.
 - Water Tint has the setting Salt lakes.
-- **Four nodes for people and resources.** Mineral Deposits shows rock kinds and ore places. Natural
-  Ways shows easy ground, passes, harbours and rivers for boats. Resource Map shows where people find
-  what they need. Settlements lets villages begin, grow and trade over the years. Rock and ore are
-  invented from the shape of the land. They are not a map of real ore.
-- **Road Network makes roads for trade.** Connect Trade Links of Settlements, and Water of Water
-  Bodies to Lakes and Rivers. Without these wires the roads are as before.
-- **The template First Village** and the lessons **Find a place for a village** and **From ore to
-  trade routes** show these nodes.
-- **A new template, Volcano Island**, and the lesson **Make a volcano**: the crater, the lava streams,
-  the lava lake, the sea around the island, and the glow of the lava.
-- **A new lesson, Make a color map**: color the land by its height and the water by its depth, and save
-  the map with Export color image.
+- **The Inspector names the colors** in the pictures of the four new nodes.
+- **The search for nodes finds outputs, too.** Type "firewood", and you find Resource Map.
+- CSV and PLY files of points have more columns when the points have more numbers, for example the people
+  of a village.
 
 ### Changed
 

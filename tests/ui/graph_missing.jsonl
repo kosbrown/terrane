@@ -29,7 +29,7 @@
 {"caption": "One click adds and connects them", "seconds": 2}
 {"click": {"label": "Add 3 missing nodes", "role": "button"}}
 {"wait": {"until": {"state": "/doc/nodes", "eq": 4}}, "timeout": 5}
-{"assert": {"all": [{"state": "/doc/edges", "eq": 6}, {"state": "/history/undo_label", "eq": "Add missing nodes"}, {"state": "/history/len", "eq": 2}, {"state": "/selection/nodes", "eq": [0]}]}}
+{"assert": {"all": [{"state": "/doc/edges", "eq": 9}, {"state": "/history/undo_label", "eq": "Add missing nodes"}, {"state": "/history/len", "eq": 2}, {"state": "/selection/nodes", "eq": [0]}]}}
 {"wait": {"idle": true}, "timeout": 120}
 {"assert": {"state": "/panels/graph/hints/missing", "eq": null}}
 {"screenshot": "missing_added_light.png"}

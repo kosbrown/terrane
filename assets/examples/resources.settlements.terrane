@@ -268,6 +268,10 @@
           "seed": {
             "t": "Seed",
             "v": 2
+          },
+          "sim_res": {
+            "t": "Int",
+            "v": 1024
           }
         },
         "pos": [
@@ -281,7 +285,12 @@
         "id": 3,
         "label": null,
         "override_res": null,
-        "params": {},
+        "params": {
+          "sim_res": {
+            "t": "Int",
+            "v": 1024
+          }
+        },
         "pos": [
           780.0,
           0.0

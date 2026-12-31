@@ -42,7 +42,7 @@ pub const TEMPLATE_NAMES: [&str; 19] = [
     "3D Picture",
     "Weather Map",
     "Life and Civilization",
-    // PROPOSED word: docs/dev/v127/words.md
+    // Words: docs/dev/v127/approve.md
     "First Village",
     "Volcano Island",
 ];

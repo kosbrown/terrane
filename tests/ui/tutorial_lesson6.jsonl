@@ -8,7 +8,7 @@
 {"click": {"label": "Not now", "role": "button"}}
 {"action": "help.start_lesson", "args": {"lesson": "village-place"}}
 {"wait": {"until": {"state": "/panels/tutorial/lesson", "eq": "village-place"}}, "timeout": 5}
-{"assert": {"all": [{"state": "/panels/tutorial/step", "eq": 1}, {"state": "/panels/tutorial/of", "eq": 11}]}}
+{"assert": {"all": [{"state": "/panels/tutorial/step", "eq": 1}, {"state": "/panels/tutorial/of", "eq": 12}]}}
 {"caption": "1. Open First Village", "seconds": 2}
 {"click": {"label": "Templates", "role": "tab"}}
 {"wait": {"until": {"target": {"label": "First Village", "role": "thumbnail"}, "enabled": true}}, "timeout": 300}
@@ -93,22 +93,32 @@
 {"type": "0"}
 {"key": "Enter"}
 {"wait": {"idle": true}, "timeout": 900}
-{"scroll": {"at": {"pane": "inspector", "uv": [0.5, 0.7]}, "delta": [0, -4000]}}
-{"wait": {"frames": 10}}
-{"wait": {"seconds": 3}}
 {"screenshot": "step09b.png"}
-{"click": {"label": "Edit in viewport", "role": "button"}}
-{"wait": {"frames": 10}}
+{"click": {"label": "Edit places", "role": "button"}}
+{"wait": {"until": {"state": "/panels/viewport/tool/detail/ready", "eq": true}}, "timeout": 900}
+{"wait": {"idle": true}, "timeout": 900}
 {"click": {"pane": "viewport", "uv": [0.4, 0.6]}}
 {"wait": {"until": {"state": "/panels/tutorial/step", "eq": 10}}, "timeout": 60}
+{"wait": {"until": {"state": "/panels/viewport/tool/detail/ready", "eq": true}}, "timeout": 900}
 {"wait": {"idle": true}, "timeout": 900}
+{"assert": {"all": [{"state": "/panels/viewport/tool/detail/selected/kind", "eq": "village"}, {"state": "/panels/viewport/tool/detail/selected/people", "eq": 250.0}]}}
 {"screenshot": "step10.png"}
-{"caption": "10. The scarcest need", "seconds": 2}
-{"key": "V"}
-{"click": {"label": "Scarcest need"}}
+{"caption": "10. The size of your village", "seconds": 2}
+{"click": {"label": "Hamlet", "role": "button"}}
 {"wait": {"until": {"state": "/panels/tutorial/step", "eq": 11}}, "timeout": 60}
+{"wait": {"until": {"state": "/panels/viewport/tool/detail/ready", "eq": true}}, "timeout": 900}
+{"wait": {"idle": true}, "timeout": 900}
+{"assert": {"state": "/panels/viewport/tool/detail/selected/people", "eq": 40.0}}
+{"screenshot": "step11.png"}
+{"caption": "11. The scarcest need", "seconds": 2}
+{"click": {"label": "Done", "role": "button"}}
+{"wait": {"until": {"state": "/ui/tool", "eq": "navigate"}}, "timeout": 10}
+{"scroll": {"at": {"pane": "inspector", "uv": [0.5, 0.7]}, "delta": [0, -4000]}}
+{"wait": {"frames": 10}}
+{"click": {"label": "Scarcest need"}}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 12}}, "timeout": 60}
 {"wait": {"idle": true}, "timeout": 900}
 {"wait": {"seconds": 3}}
-{"screenshot": "step11.png"}
+{"screenshot": "step12.png"}
 {"assert": {"all": [{"state": "/panels/tutorial/waiting", "eq": false}, {"label": "Finish", "role": "button"}]}}
 {"click": {"label": "Finish", "role": "button"}}

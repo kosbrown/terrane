@@ -108,19 +108,32 @@
       "title": "Put your village on the map",
       "body": [
         "Double-click Settlements, and set Years to 0.",
-        "In the inspector, scroll down to the group Places.",
-        "Below My places, click Edit in viewport.",
-        "Click your place on the map."
+        "In the inspector, click Edit places.",
+        "Click your place on the map.",
+        "A village with 250 people stands there now."
       ],
       "target": {"node_type": "resources.settlements"},
       "look_for": "The Settlements node, in the frame People.",
       "done_when": {"kind": "param_changed", "type": "resources.settlements", "param": "my_places"}
     },
     {
+      "id": "size",
+      "title": "Choose its size",
+      "body": [
+        "A small card is beside your village.",
+        "In the card, click Hamlet.",
+        "The hamlet always has 40 people.",
+        "For another number, type it in the field People."
+      ],
+      "target": {"label": "Hamlet", "pane": "viewport"},
+      "look_for": "The button Hamlet, in the card on the map.",
+      "done_when": {"kind": "param_changed", "type": "resources.settlements", "param": "my_places"}
+    },
+    {
       "id": "scarcest",
       "title": "Make it difficult",
       "body": [
-        "Press V to end the drawing.",
+        "On the map, click Done to end the tool.",
         "In the group Map, set Show to Scarcest need.",
         "Look at the high mountains.",
         "The color says what is missing there."

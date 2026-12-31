@@ -13,7 +13,7 @@ use std::path::PathBuf;
 
 use serde_json::Value;
 use terrane_core::graph::{Edge, NodeId, PortRef};
-use terrane_core::params::ParamValue;
+use terrane_core::params::{ParamKind, ParamValue};
 
 use crate::dispatch::Outcome;
 use crate::edits::Transaction;
@@ -437,6 +437,12 @@ pub const ACTIONS: &[ActionInfo] = &[
     a("tool.paint", "Paint", T, "Paint strokes on the terrain."),
     a("tool.region", "Region", T, "Draw a region."),
     a(
+        "tool.places",
+        "Places",
+        T,
+        "Add, move and delete villages, towns and cities.",
+    ),
+    a(
         "terrain.reference",
         "Reference overlay...",
         T,
@@ -595,6 +601,17 @@ pub enum Tool {
     Path,
     Paint,
     Region,
+    /// Villages, towns and cities by hand (Settlements).
+    Places,
+}
+
+/// Whether the tool Places can edit a setting of this kind: a table with these columns.
+pub fn is_places_table(k: &ParamKind) -> bool {
+    let ParamKind::Table { columns, .. } = k else {
+        return false;
+    };
+    let has = |id: &str| columns.iter().any(|c| c.id == id);
+    ["x", "y", "kind", "people"].into_iter().all(has)
 }
 
 impl Tool {
@@ -605,6 +622,8 @@ impl Tool {
             Tool::Path => "Path",
             Tool::Paint => "Paint",
             Tool::Region => "Region",
+            // Words: docs/dev/v127/approve.md
+            Tool::Places => "Places",
         }
     }
 }
@@ -1136,6 +1155,7 @@ impl Action {
                 self::Tool::Path => "tool.path",
                 self::Tool::Paint => "tool.paint",
                 self::Tool::Region => "tool.region",
+                self::Tool::Places => "tool.places",
             },
             MoveMode(m) => match m {
                 self::MoveMode::Translate => "tool.move",
@@ -1381,6 +1401,7 @@ impl Action {
             "tool.path" => Tool(self::Tool::Path),
             "tool.paint" => Tool(self::Tool::Paint),
             "tool.region" => Tool(self::Tool::Region),
+            "tool.places" => Tool(self::Tool::Places),
             "terrain.reference" => ReferenceOverlay,
             "terrain.variations" => Variations,
             "terrain.render" => Render,

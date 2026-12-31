@@ -811,6 +811,8 @@ impl ViewportPanel {
         again |= app
             .bridge
             .set_color_from(self.view.color_from.map(NodeId), &app.doc);
+        let output = tools::places::wanted_output(app);
+        again |= app.bridge.set_output_wanted(output);
         if again {
             app.schedule_preview(false);
         }

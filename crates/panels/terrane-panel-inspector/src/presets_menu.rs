@@ -211,7 +211,10 @@ impl InspectorPanel {
         entry: &PresetEntry,
     ) {
         let name = &entry.preset.name;
-        let plan = match plan_apply(spec, id, &nd.params, &entry.preset) {
+        // `nd` has no long tables
+        let nodes = &cx.app.doc.project.graph.nodes;
+        let stored = nodes.get(&id).map_or(&nd.params, |n| &n.params);
+        let plan = match plan_apply(spec, id, stored, &entry.preset) {
             Ok(plan) => plan,
             Err(e) => {
                 cx.app.toast(Status::Warning, e.to_string());

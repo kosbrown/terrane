@@ -8,7 +8,9 @@ mod settle_worlds;
 
 use common::worlds::{self, TestWorld};
 use glam::DVec2;
-use settle_worlds::{GOOD, Site, Values, hand_made, natural, natural_dry, ore_of, valued};
+use settle_worlds::{
+    GOOD, Site, Values, hand_made, natural, natural_dry, natural_km, ore_of, valued,
+};
 use terrane_core::ctx::MemBackend;
 use terrane_core::eval::global::prepare_region;
 use terrane_core::eval::threads::EvalPool;
@@ -846,25 +848,97 @@ fn a_city_of_the_user_never_changes_and_sends_people() {
 /// With My places only, the map after Keep places is the same one, and no other place begins.
 #[test]
 fn only_my_places_shows_the_kept_map() {
+    for km in [16.0, 200.0] {
+        let site = valued(natural_km(2, km).land());
+        for settings in quiet_and_busy() {
+            for kept_year in [0.0, 1000.0] {
+                only_my_places_shows(&site, settings, kept_year);
+            }
+        }
+    }
+}
+
+fn only_my_places_shows(site: &Site, settings: fn(f64) -> SettleSettings, kept_year: f64) {
+    let first = site.run(&settings(kept_year), 6);
+    assert!(first.places.iter().any(|p| p.ended.is_none()));
+    for years in [0.0, kept_year] {
+        let s = SettleSettings {
+            my_places: own::read(
+                &Params::new().with(own::MY_PLACES, own::write(&kept_places(&first, &[]))),
+            )
+            .unwrap(),
+            only_my_places: true,
+            ..settings(years)
+        };
+        let h = site.run(&s, 6);
+        assert_eq!(h.stats.steps, 0);
+        assert_eq!(h.places.len(), first.places.len());
+        for (a, b) in h.places.iter().zip(&first.places) {
+            let key = |p: &Place| {
+                let lives = (p.people.to_bits(), p.ended.is_none());
+                (
+                    p.pos.to_array(),
+                    p.founded,
+                    lives,
+                    p.mother,
+                    p.level,
+                    p.fixed,
+                )
+            };
+            assert_eq!(key(a), key(b));
+            if b.ended.is_none() {
+                assert!((a.around - b.around).abs() < 1e-6 * (1.0 + b.around));
+            }
+        }
+        assert!((h.stats.people_total / first.stats.people_total - 1.0).abs() < 1e-9);
+        let most = (h.field_share.iter().zip(&first.field_share))
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0, f32::max);
+        assert!(most < 1e-4, "fields: {most}");
+        let mean = (h.forest_left.iter().zip(&first.forest_left))
+            .map(|(a, b)| (a - b).abs())
+            .sum::<f32>()
+            / h.forest_left.len() as f32;
+        // Years counts for the forest, which no row can keep
+        assert!(years < kept_year || mean < 0.05, "forest: {mean}");
+    }
+}
+
+/// A person can keep the places of year 0, and nothing comes in the place of a deleted one.
+#[test]
+fn places_kept_in_year_0_stay() {
     let site = valued(natural(2).land());
-    for settings in quiet_and_busy() {
-        let first = site.run(&settings(800.0), 6);
-        assert!(first.places.iter().any(|p| p.ended.is_none()));
-        for years in [0.0, 800.0] {
-            let s = SettleSettings {
-                my_places: kept_places(&first, &[]),
-                only_my_places: true,
-                ..settings(years)
-            };
-            let h = site.run(&s, 6);
-            let key = |h: &History| -> Vec<_> {
-                let lives = |p: &Place| (p.people.to_bits(), p.ended.is_none());
-                (h.places.iter())
-                    .map(|p| (p.pos.to_array(), p.founded, lives(p), p.mother))
-                    .collect()
-            };
-            assert_eq!(key(&h), key(&first));
-            assert_eq!(h.stats.steps, 0);
+    let first = site.run(&quiet(0.0), 6);
+    let mut rows = kept_places(&first, &[]);
+    rows[0].kind = Kind::Deleted;
+    let s = SettleSettings {
+        my_places: rows,
+        ..quiet(0.0)
+    };
+    assert_eq!(site.run(&s, 6).places.len(), first.places.len() - 1);
+}
+
+/// All kept places are deleted: the ground stays empty, and no notice says a wrong reason.
+#[test]
+fn all_places_deleted_gives_an_empty_map() {
+    let w = natural(2);
+    let site = valued(w.land());
+    for kept_year in [0.0, 400.0] {
+        let mut rows = kept_places(&site.run(&quiet(kept_year), 6), &[]);
+        rows.iter_mut().for_each(|r| r.kind = Kind::Deleted);
+        for from in ["history", "mine"] {
+            let params = [
+                ("my_places", own::write(&rows)),
+                ("come_from", ParamValue::Enum(from.into())),
+                ("years", ParamValue::Float(400.0)),
+            ];
+            let mut b = node(&w, &site, &params);
+            assert_eq!(run(&mut b, |st| st.history.places.len()), 0);
+            let text = b.warnings().first().cloned().unwrap_or_default();
+            assert!(
+                !text.contains("empty") && !text.contains("good enough"),
+                "{text}"
+            );
         }
     }
 }

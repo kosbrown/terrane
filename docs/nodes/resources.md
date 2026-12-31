@@ -350,6 +350,10 @@ Lets villages and towns begin, grow and trade over the years. Water, food, firew
 material and land set the limit. Metals, salt and trade help them grow. History here is much
 faster than real history.
 
+**Before a build:** set Simulation resolution to 1024 in the erosion node and in Water Bodies. Then
+the preview and the build have the same places. With 0, these nodes can make other ground in the
+build, and other villages. Keep places also prevents this.
+
 Places has all villages, towns and ruins as points, in the order of their beginning. A ruin is a
 place where nobody lives now. Trade Links says who trades with whom. These lines are not roads:
 connect Places and Trade Links to Road Network to get roads.
@@ -401,6 +405,22 @@ where no village uses the ground.
 | Building Material | red-brown |
 | Land | gray |
 
+The button **Edit places** starts a tool in the view, also in the view from the top. The key T
+starts it too. The tool shows all places of this year.
+
+- Click free ground to add a place. The bar at the bottom says what a click adds.
+- Click a place to see its card. Drag a place to move it.
+- In the card, choose *Hamlet* (40 people), *Village* (250), *Town* (2,000) or *City* (10,000), or
+  type a number of people. The place always has this number, and its mark has a ring.
+- *By itself* lets the place grow and shrink. The card also shows how many people the land and the
+  trade can feed.
+- The arrow keys select the next place in their direction.
+- Press Delete to delete the place. A red cross shows that no place begins there. Click the cross,
+  and then *Allow places here*, to end this.
+
+All other places stay where they are. The tool writes them to My places when you change something.
+Each change is one step for Undo.
+
 The button **Keep places** writes all places of this year to My places, also ruins. After this,
 a change of the ground moves none of them.
 You can then change single places. After the kept year, new places come by themselves again.
@@ -422,10 +442,7 @@ With *My places only* there is no history. Years then changes nothing but the ag
 *By itself* has the people of the kept year, or 250. Trade Links join all places that people can
 reach, first on land, so that Road Network can make roads.
 
-On the same ground, a preview and a build give the same places. But an erosion node can give other
-ground in the build than in a small preview. Then places move, and their number can change much.
-Keep places prevents this for the places that you kept. You can also set Simulation resolution of
-the erosion node to a fixed value.
+Keep places also holds the places in a build that has other ground than the preview.
 
 An ore place does not last forever. When half of the ore is gone, a mine gives less each year.
 People melt old metal and use it again, so a town becomes smaller over 200 to 300 years.
@@ -467,11 +484,11 @@ port trade_links: Lines between places that trade. They are not roads. Connect t
 port people_per_km2: People on each square kilometer.
 port masks: All masks from before, and the new ones.
 when: Use it after Resource Map to fill your map with villages and towns.
-not: Do not use it to place one village by hand only. Path can draw a place without a history.
+not: Do not use it for real history. The years here go much faster than in real history.
 similar resources.resource_map: Shows where people can live, but places no village.
 similar route.road_network: Makes the roads between the places.
 look: The villages are on good ground near fresh water. Large places are far from each other, with small ones between them.
 try years: 0
-try years: 400
+try years: 1500
 try show: need
 <!-- /guide-page -->

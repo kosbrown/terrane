@@ -22,7 +22,7 @@ pub mod col {
     pub const PEOPLE: &str = "people";
     /// Year in which the place begins.
     pub const FOUNDED: &str = "founded";
-    /// The year of Keep places; 0 = a person made this row.
+    /// The year of Keep places, also 0. A row is a kept one when it has an own number.
     pub const KEPT: &str = "kept";
     /// People in the year of Keep places; 0 = a ruin then.
     pub const KEPT_PEOPLE: &str = "kept_people";
@@ -30,6 +30,15 @@ pub mod col {
     pub const NUMBER: &str = "number";
     /// The own number of the place that the first people came from; 0 = none.
     pub const MOTHER: &str = "mother";
+    /// The rest is the state in the year of Keep places, for a map without a history.
+    /// 2 to 4; 0 = not known.
+    pub const LEVEL: &str = "level";
+    /// People in the country around the place.
+    pub const AROUND: &str = "around";
+    /// People that live from the fields of the place.
+    pub const FARMED: &str = "farmed";
+    /// People that one km2 of its best fields feeds.
+    pub const FIELD_PEOPLE: &str = "field_people";
 }
 
 /// Ids of the column `kind`.
@@ -42,7 +51,7 @@ pub mod kind {
     pub const DELETED: &str = "deleted";
 }
 
-// PROPOSED word: docs/dev/v127/P6.md (this whole block)
+// Words: docs/dev/v127/approve.md (this whole block)
 static KINDS: &[(&str, &str)] = &[
     (kind::BY_ITSELF, "By itself"),
     (kind::HAMLET, "Hamlet"),
@@ -53,6 +62,10 @@ static KINDS: &[(&str, &str)] = &[
 ];
 
 const FAR_M: f64 = 10_000_000.0;
+
+const fn kept(id: &'static str, label: &'static str) -> ParamSpec {
+    number(id, label, (0.0, 1e9), (0.0, 1e6), 0.0, Unit::None).ui(UiHint::Hidden)
+}
 
 const fn whole(id: &'static str, label: &'static str, max: i64) -> ParamSpec {
     ParamSpec::new(
@@ -66,7 +79,7 @@ const fn whole(id: &'static str, label: &'static str, max: i64) -> ParamSpec {
     )
 }
 
-/// The columns of My places. Keep places fills the last five; a person does not see them.
+/// The columns of My places. Keep places fills all after `people`; a person does not see them.
 pub static COLUMNS: &[ParamSpec] = &[
     number(
         col::X,
@@ -97,17 +110,13 @@ pub static COLUMNS: &[ParamSpec] = &[
         .help("The place always has this many people. 0 uses the number of the kind."),
     whole(col::FOUNDED, "Founded", 2000).ui(UiHint::Hidden),
     whole(col::KEPT, "Kept", 2000).ui(UiHint::Hidden),
-    number(
-        col::KEPT_PEOPLE,
-        "Kept people",
-        (0.0, 1e9),
-        (0.0, 1e6),
-        0.0,
-        Unit::None,
-    )
-    .ui(UiHint::Hidden),
+    kept(col::KEPT_PEOPLE, "Kept people"),
     whole(col::NUMBER, "Number", 1_000_000).ui(UiHint::Hidden),
     whole(col::MOTHER, "Mother", 1_000_000).ui(UiHint::Hidden),
+    whole(col::LEVEL, "Level", 5).ui(UiHint::Hidden),
+    kept(col::AROUND, "Around"),
+    kept(col::FARMED, "Farmed"),
+    kept(col::FIELD_PEOPLE, "Field people"),
 ];
 
 /// The column `kind`.
@@ -164,6 +173,10 @@ pub struct OwnPlace {
     pub kept_people: f64,
     pub number: u32,
     pub mother: u32,
+    pub level: u32,
+    pub around: f64,
+    pub farmed: f64,
+    pub field_people: f64,
 }
 
 impl OwnPlace {
@@ -177,6 +190,11 @@ impl OwnPlace {
 
     pub fn is_deleted(&self) -> bool {
         self.kind == Kind::Deleted
+    }
+
+    /// The row comes from Keep places. The year alone does not say it: a person can keep year 0.
+    pub fn is_kept(&self) -> bool {
+        self.number > 0
     }
 
     /// The people that the place always has; `None` = it grows by itself.
@@ -199,6 +217,10 @@ impl OwnPlace {
             kept_people: r.float(col::KEPT_PEOPLE)?,
             number: whole(col::NUMBER)?,
             mother: whole(col::MOTHER)?,
+            level: whole(col::LEVEL)?,
+            around: r.float(col::AROUND)?,
+            farmed: r.float(col::FARMED)?,
+            field_people: r.float(col::FIELD_PEOPLE)?,
         })
     }
 
@@ -214,6 +236,10 @@ impl OwnPlace {
             .with(col::KEPT_PEOPLE, ParamValue::Float(self.kept_people))
             .with(col::NUMBER, whole(self.number))
             .with(col::MOTHER, whole(self.mother))
+            .with(col::LEVEL, whole(self.level))
+            .with(col::AROUND, ParamValue::Float(self.around))
+            .with(col::FARMED, ParamValue::Float(self.farmed))
+            .with(col::FIELD_PEOPLE, ParamValue::Float(self.field_people))
     }
 }
 

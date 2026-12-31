@@ -154,9 +154,8 @@ pub fn is_enabled(state: &AppState, id: &str) -> bool {
                 != Some("flat2d")
         }
         // Only Navigate works on the globe (the tools edit in flat world metres).
-        "tool.move" | "tool.rotate" | "tool.scale" | "tool.path" | "tool.paint" | "tool.region" => {
-            !crate::menus::globe_shown(state)
-        }
+        "tool.move" | "tool.rotate" | "tool.scale" | "tool.path" | "tool.paint" | "tool.region"
+        | "tool.places" => !crate::menus::globe_shown(state),
         "file.export" | "file.export_color_image" => {
             crate::map_style::export::colour_source(&state.doc.project.graph, None).is_some()
         }

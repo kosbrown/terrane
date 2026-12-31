@@ -353,7 +353,7 @@ ISLAND_AND_COAST = {
 }
 
 VOLCANO_ISLAND = {
-    # PROPOSED words: docs/dev/v127/words.md
+    # Words: docs/dev/v127/approve.md
     "name": "Volcano Island",
     "world": {"rect": (0, 0, 16384, 16384), "height": (-1000, 2600), "sea": 0},
     "steps": [
