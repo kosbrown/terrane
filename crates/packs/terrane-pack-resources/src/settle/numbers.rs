@@ -117,7 +117,17 @@ pub const END_GROUPS: f64 = 0.5;
 
 /// Wood in a full forest (m3 in each hectare) (A).
 pub const WOOD_M3_HA: f64 = 200.0;
-/// Fields in use take this share of the forest of their ground, fallow land this one (A).
+/// This share of the best ground is sown together; the rest is ways, hedges and rest (A).
+pub const SOWN_DENSE: f64 = 0.9;
+/// A walk of one reach makes ground worse by this field value (A).
+pub const FIELD_WALK: f64 = 0.8;
+/// How uneven the edge of the fields is, as a field value, and the size of its bends in reaches (A).
+pub const TASTE: f64 = 0.2;
+pub const TASTE_REACHES: f64 = 0.4;
+/// People cut wood near the place: at this many reaches they take a third of it (A).
+pub const WOOD_WALK: f64 = 0.5;
+/// Fields in use take this share of the forest of their ground, fallow land this one
+/// near the place and nothing at the end of the worked ground (A).
 pub const FIELDS_CLEAR: f64 = 0.8;
 pub const FALLOW_CLEARS: f64 = 0.5;
 /// Wood that people cut at most in a year, as a share of what is there (A).
