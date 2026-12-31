@@ -17,9 +17,10 @@
 
 use super::super::model::LEVEL_GATHERERS;
 use super::paint::{Canvas, Paint, lay};
+use super::route;
 use super::shape::{self, Poly, left};
 use super::town::{BRIDGE_PX, Ground, path, turned};
-use super::{BRIDGE, FAR_PLACE, PATH};
+use super::{BRIDGE, CUT_FOREST, FAR_PLACE, PATH};
 use crate::land::up;
 use crate::look::{Rgb, Water, WaterView, mix, rgb};
 use glam::DVec2;
@@ -58,12 +59,22 @@ const TENT: [u8; 3] = [188, 158, 116];
 const FIRE: [u8; 3] = [96, 78, 66];
 const RIM: [u8; 3] = [240, 232, 208];
 /// The sign of a place on large pixels.
-const ROOFS: [u8; 3] = [146, 72, 50];
-const RUIN: [u8; 3] = [150, 154, 108];
+pub const ROOFS: [u8; 3] = [146, 72, 50];
+/// The roofs of a village on pixels of 6 m and more.
+const DARK_ROOFS: [u8; 3] = [128, 54, 36];
+/// The thin line around a village.
+const EDGE: [u8; 3] = [104, 82, 58];
+pub const RUIN: [u8; 3] = [150, 154, 108];
 const STONE: [u8; 3] = [206, 200, 184];
 
 /// Houses are seen up to about this pixel size (m); then the place is one sign.
 const DETAIL_PX: f64 = 40.0;
+/// Partners of a place that can have a street.
+const MOST_LINKS: usize = 10;
+/// Points of a street are so far apart.
+const STREET_STEP_M: f64 = 26.0;
+/// The direction of a street is measured here.
+const OUT_M: f64 = 300.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
@@ -301,10 +312,22 @@ impl Builder<'_> {
             2 + (2.6 * extra) as usize + usize::from(s.people > 500.0)
         };
         let most = if s.walled { 7 } else { 5 };
+        let radius = self.look.radius;
+        // the roads to the partners; one that begins as another one is the same street
+        let ways = route::ways(self.g, s.pos, &links[..links.len().min(MOST_LINKS)], radius);
         let mut to: Vec<DVec2> = Vec::new();
-        for d in links {
-            if to.len() < most && to.iter().all(|t| t.dot(*d) < 0.82) {
-                to.push(*d);
+        let mut roads: Vec<Vec<DVec2>> = Vec::new();
+        for (k, q) in links.iter().take(MOST_LINKS).enumerate() {
+            let way = ways.as_ref().map_or(&[][..], |w| &w[k]);
+            let way = route::stepped(way, STREET_STEP_M, f64::MAX);
+            // where the road leaves a place of the usual size; not the size of this place, so that
+            // a place that grows keeps its streets
+            let out = way.iter().find(|p| p.distance(s.pos) > OUT_M * s.size);
+            let aim = out.unwrap_or(q);
+            let d = (*aim - s.pos).normalize_or(s.along);
+            if to.len() < most && to.iter().all(|t| t.dot(d) < 0.82) {
+                to.push(d);
+                roads.push(if out.is_some() { way } else { Vec::new() });
             }
         }
         if to.is_empty() {
@@ -322,13 +345,15 @@ impl Builder<'_> {
             }
             to.push(turned(best, dice.range(-0.25, 0.25)));
         }
-        let radius = self.look.radius;
         let length = (1.7 * radius).max(s.field_reach);
-        // one step for all sizes: a place that grows keeps its streets
-        let step = 26.0;
         let width = if s.walled { 10.5 } else { 11.0 } * self.unit;
-        for d in to {
-            let line = path(self.g, s.pos, d, length, step, 6.0 * dice.next());
+        for (k, d) in to.into_iter().enumerate() {
+            let bend = 6.0 * dice.next();
+            let line = match roads.get(k).filter(|r| !r.is_empty()) {
+                Some(road) => route::stepped(road, STREET_STEP_M, length),
+                // one step for all sizes, for the same reason
+                None => path(self.g, s.pos, d, length, STREET_STEP_M, bend),
+            };
             let line: Vec<DVec2> = line.into_iter().map(|p| p - s.pos).collect();
             let n = line.iter().take_while(|p| p.length() < radius).count();
             self.look
@@ -1173,12 +1198,40 @@ impl Look {
         let px = c.region.px;
         let s = self.size;
         let wall = self.at_world(&self.wall);
-        // a light rim, so that a person finds the place between dark fields
-        for y in &self.yards {
-            self.yard(c, y, 29.0 * s, 26.0 * s, rgb(RIM), 0.45 * full);
+        // on pixels of about 4 to 25 m a place needs more contrast: a quiet ring of grass on the
+        // fields, a thin dark line around it, and lighter ground
+        let bold = up(px, 3.0, 7.0) as f32;
+        let more = 24.0 * s + 0.35 * px * f64::from(bold);
+        if bold > 0.0 {
+            for (wide, share) in [(34.0, 0.35), (22.0, 0.5)] {
+                let wide = more + wide * s + 0.6 * px;
+                let (min, max) = self.reach();
+                let out = DVec2::splat(wide + 2.0 * px);
+                let mut on = Canvas::blank(c.region, min - out, max + out);
+                for y in &self.yards {
+                    self.yard(&mut on, y, wide, wide, [1.0; 3], 1.0);
+                }
+                c.over(&on, rgb(CUT_FOREST), share * bold * full);
+            }
+            for y in &self.yards {
+                let line = more + (0.55 * px).clamp(3.0, 9.0);
+                self.yard(c, y, line, 0.9 * line, rgb(EDGE), 0.9 * bold * full);
+            }
         }
+        // near: a light rim, so that a person finds the place between dark fields
         for y in &self.yards {
-            self.yard(c, y, 24.0 * s, 22.0 * s, rgb(EARTH), full);
+            self.yard(
+                c,
+                y,
+                29.0 * s,
+                26.0 * s,
+                rgb(RIM),
+                0.45 * full * (1.0 - bold),
+            );
+        }
+        let earth = mix(rgb(EARTH), rgb(RIM), 0.6 * bold);
+        for y in &self.yards {
+            self.yard(c, y, more, 0.92 * more, earth, full);
         }
         c.area(&wall, rgb(EARTH), full);
         // on large pixels light ground and dark roofs are easier to read than gardens
@@ -1245,7 +1298,7 @@ impl Look {
             } else {
                 0.0
             };
-            let color = mix(x.color, rgb(ROOFS), 0.4 * dark);
+            let color = mix(x.color, rgb(DARK_ROOFS), 0.75 * dark);
             each_in(c, self.pos, p, |q, t, o| {
                 let d = q - m;
                 // the side of the roof to the light is lighter

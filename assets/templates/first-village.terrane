@@ -335,8 +335,8 @@
       },
       {
         "from": {
-          "node": 5,
-          "port": "height"
+          "node": 14,
+          "port": "falloff"
         },
         "slot": 0,
         "to": {
@@ -375,17 +375,6 @@
         "to": {
           "node": 16,
           "port": "layers"
-        }
-      },
-      {
-        "from": {
-          "node": 14,
-          "port": "falloff"
-        },
-        "slot": 0,
-        "to": {
-          "node": 16,
-          "port": "layer_masks"
         }
       },
       {
@@ -741,7 +730,7 @@
         "params": {},
         "pos": [
           912.0,
-          256.0
+          276.0
         ],
         "type": "route.road_network"
       },
@@ -767,7 +756,7 @@
         "bypass": false,
         "id": 15,
         "label": null,
-        "note": "One color for the roads.",
+        "note": "Light roads with a thin dark edge.",
         "override_res": null,
         "params": {
           "colors": {
@@ -776,24 +765,63 @@
               "stops": [
                 {
                   "color": [
-                    0.3,
                     0.17,
-                    0.08,
-                    1.0
+                    0.1,
+                    0.05,
+                    0.0
                   ],
-                  "pos": 0.0
+                  "pos": 0.2
                 },
                 {
                   "color": [
-                    0.3,
                     0.17,
-                    0.08,
+                    0.1,
+                    0.05,
+                    0.9
+                  ],
+                  "pos": 0.42
+                },
+                {
+                  "color": [
+                    0.17,
+                    0.1,
+                    0.05,
+                    1.0
+                  ],
+                  "pos": 0.62
+                },
+                {
+                  "color": [
+                    0.84,
+                    0.76,
+                    0.56,
+                    1.0
+                  ],
+                  "pos": 0.78
+                },
+                {
+                  "color": [
+                    0.84,
+                    0.76,
+                    0.56,
                     1.0
                   ],
                   "pos": 1.0
                 }
               ]
             }
+          },
+          "high": {
+            "t": "Float",
+            "v": 1.0
+          },
+          "low": {
+            "t": "Float",
+            "v": 0.0
+          },
+          "range": {
+            "t": "Enum",
+            "v": "manual"
           }
         },
         "pos": [
@@ -823,7 +851,7 @@
                 },
                 "opacity": {
                   "t": "Float",
-                  "v": 0.8
+                  "v": 1.0
                 },
                 "solo": {
                   "t": "Bool",
@@ -977,7 +1005,7 @@
           888.0,
           -52.0,
           1120.0,
-          416.0
+          436.0
         ],
         "title": "People"
       },

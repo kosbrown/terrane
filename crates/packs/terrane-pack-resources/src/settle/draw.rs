@@ -11,7 +11,8 @@
 
 pub mod fields;
 mod paint;
-mod place;
+pub mod place;
+mod route;
 mod shape;
 pub mod town;
 
@@ -79,7 +80,7 @@ pub fn plan(
     /// Places between two questions if the run is cancelled.
     const STEP: usize = 32;
     cancel()?;
-    let links = town::directions(h);
+    let links = town::partners(h);
     let sizes = town::sizes(h);
     let water = LandWater::of(land);
     let mut towns = Vec::with_capacity(h.places.len());

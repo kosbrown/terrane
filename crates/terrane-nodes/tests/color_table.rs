@@ -8,7 +8,7 @@ use terrane_pack_resources::names::{class, color, rock};
 use terrane_pack_resources::resource_map::{HUES, SHOW};
 use terrane_pack_resources::settle::draw::NEEDS;
 use terrane_pack_resources::settle::draw::fields::COLORS;
-use terrane_pack_resources::settle::draw::town::{ROOFS, RUIN};
+use terrane_pack_resources::settle::draw::place::{ROOFS, RUIN};
 
 const TABLE: &str = include_str!("../../../assets/guide/color_names.json");
 
