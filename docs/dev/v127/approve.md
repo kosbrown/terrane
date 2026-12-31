@@ -519,3 +519,4 @@ Towns. The texts of this part wait for an answer. The build has the new text.
 | N24 | The same lesson, new step 11, Hide and show the layers | (none) | In the frame Map, click Color Layers. In the inspector, find the layers Towns, Boats and Roads. Click the eye of each layer two times. Each eye hides or shows one layer of the map. |
 | N25 | Lessons Make a 3D picture, Make a topographic map and Make a volcano, line about the water | Click Layers above the 3D view, and turn Water on. | Make sure that Water is on in Layers, above the 3D view. |
 | N26 | Guide of Road Network, Boat routes | (none) | In the 3D view, the Water layer covers lines on the water. Turn Water off to see them. |
+| N27 | Lesson Make a life and civilization map, step Hide one layer, last line | Layer 1 is the plants, Layer 3 the country, Layer 4 the border and Layer 5 the roads. | Layer 1 is the plants, Layer 3 the country and Layer 4 the border. |
