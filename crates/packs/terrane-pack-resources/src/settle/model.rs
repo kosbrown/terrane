@@ -439,9 +439,11 @@ fn needs_of_the_ground(sim: &Sim, owner: &[u16]) -> Vec<u8> {
         &g.building_value,
         &g.land_value,
     ];
+    let camps = sim.has_only_camps();
     (0..g.len())
         .map(|c| match owner[c] {
             _ if !g.land[c] => NEED_NONE,
+            NO_OWNER if camps => sim.sites.camp_needs[c],
             NO_OWNER => {
                 let mut least = NEED_WATER;
                 for need in NEED_FOOD..=NEED_LAND {

@@ -194,6 +194,8 @@ Already approved, not asked again: Resource Map, Mineral Deposits, Settlements, 
 | 143b | Settlements | No coal here, so people lose their machines. Raise Ore amount in Mineral Deposits, or start at Iron. (N24) | Start level is Early machines, no place has machines now, and no coal is on the map |
 | 144 | Settlements | {n} drawn places are in water or outside the world. They are not used. (N16) | steep or poor ground is allowed and gives no notice |
 | 144a | Road Network | **Small tracks** | Setting, off at first: "Also shows the roads to all villages. Off: only the main routes between important places. It works when Trade Links has a wire." |
+| 144b | Road Network | **Boat Routes** | PROPOSED. New output: the ways of boats between places that trade |
+| 144c | Road Network, output Boat Routes | The ways of boats between places, on the sea, on lakes and on wide rivers. They need Trade Links. Do not connect them to Route Grade. | PROPOSED. Node guide |
 | 145 | Road Network | {n} points are not towns, so they get no road. (N18) | mines, springs, harbours and so on are connected to Towns. Ruins give no notice |
 | 146 | Resource Map | Rock and ore do not fit together. Connect Masks of Mineral Deposits too. (N19) | Mineral Places has a wire, but not Masks of Mineral Deposits |
 | 147 | Settlements | No ore places. Connect Resource Places of Resource Map to Mineral Places. (N20) | Masks comes from Resource Map, but Mineral Places has no wire |

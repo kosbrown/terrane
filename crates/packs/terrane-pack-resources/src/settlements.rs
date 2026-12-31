@@ -486,11 +486,7 @@ fn notice_of(read: &ReadGround, h: &History, s: &SettleSettings) -> Option<Strin
     }
     // after Keep places a map is empty only when the user deleted all
     if h.places.is_empty() && !s.only_my_places && !s.my_places.iter().any(OwnPlace::is_kept) {
-        let need = match s.start_level {
-            LEVEL_GATHERERS => "Food",
-            _ => most_scarce(h),
-        };
-        return Some(notice::n11_nobody(need));
+        return Some(notice::n11_nobody(most_scarce(h)));
     }
     if h.drawn_in_water() > 0 {
         return Some(notice::n16_my_places(h.drawn_in_water()));
