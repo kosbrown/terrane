@@ -320,10 +320,20 @@ impl Links {
         };
         for e in graph.edges.iter().chain(&links::hidden_edges(graph)) {
             let (from, to) = (e.from.node, e.to.node);
-            all.before.entry(to).or_default().push(from);
-            all.after.entry(from).or_default().push(to);
+            all.add(from, to);
         }
         all
+    }
+
+    fn add(&mut self, from: NodeId, to: NodeId) {
+        self.before.entry(to).or_default().push(from);
+        self.after.entry(from).or_default().push(to);
+    }
+
+    /// Takes back the last [`Links::add`] of the same two nodes.
+    fn take_back(&mut self, from: NodeId, to: NodeId) {
+        self.before.entry(to).or_default().pop();
+        self.after.entry(from).or_default().pop();
     }
 
     /// How far each node is from `node`; `start` as in [`Wiring::sources_for`].

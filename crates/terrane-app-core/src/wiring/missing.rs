@@ -27,6 +27,9 @@
 //! in [`MissingPlan::unclear`], and the plan has no wire for it. A new node that is between two
 //! equal grounds takes the nearest one, because the user can see and change that wire.
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use super::*;
 use crate::guide::chains::{Content, End};
 
@@ -108,6 +111,8 @@ type Found = (f64, Vec<(NodeId, &'static str)>, Vec<Edge>);
 /// The depth-first search over all ways. The graph is changed and put back at each step.
 struct Search<'a> {
     graph: GraphDoc,
+    /// The links of `graph`, changed with it. A new node is never a Send or a Receive.
+    links: Links,
     registry: &'a Registry,
     chains: &'a Chains,
     node: NodeId,
@@ -118,6 +123,17 @@ struct Search<'a> {
     best: Option<Found>,
     /// The best offer of each node of the graph for each input of `node`.
     offers: BTreeMap<&'static str, BTreeMap<NodeId, f64>>,
+    first: RefCell<Facts>,
+}
+
+/// What the inputs of the first node ask about the graph while the plan has no new node. The
+/// search only makes wires into that node then, and these facts are about the nodes that are not
+/// behind it: they stay the same for the whole search.
+#[derive(Default)]
+struct Facts {
+    grounds: Option<Rc<BTreeSet<NodeId>>>,
+    /// [`Wiring::has_later`] for the kind of each output.
+    later: BTreeMap<(NodeId, &'static str), bool>,
 }
 
 /// True for a kind that says what the data is for. A height or a number can be anything.
@@ -160,6 +176,8 @@ impl Search<'_> {
                     PortRef::new(id, port)
                 }
             };
+            let source = from.node;
+            self.links.add(source, node);
             self.graph.edges.push(Edge {
                 from,
                 to: to.clone(),
@@ -167,6 +185,7 @@ impl Search<'_> {
             });
             self.run(todo, cost + more);
             self.graph.edges.pop();
+            self.links.take_back(source, node);
             if self.graph.next_id != next_id {
                 self.graph.nodes.remove(&NodeId(next_id));
                 self.graph.next_id = next_id;
@@ -231,16 +250,21 @@ impl Search<'_> {
         let takes_ground = number && !only && first.is_none_or(|i| i.id == input.id);
 
         let to = PortRef::new(node, input.id);
-        let links = Links::of(&self.graph);
+        let links = &self.links;
         let reach = links.reach(node, start);
         let worst = if only { Match::Label } else { Match::Kind };
         let mut list = w.sources_within(&to, &reach, worst);
         if let Some(of) = self.chains.follows(spec.type_id, input.id) {
             self.keep_followed(&mut list, node, input.id, of, start);
         }
-        let grounds = w.last_grounds(&links, &reach);
+        let keep = node == self.node && self.new_nodes().next().is_none();
+        let kept = self.first.borrow().grounds.clone().filter(|_| keep);
+        let grounds = kept.unwrap_or_else(|| Rc::new(w.last_grounds(links, &reach)));
+        if keep {
+            self.first.borrow_mut().grounds = Some(grounds.clone());
+        }
         let suppliers = self.chains.suppliers(spec.type_id, input.id, input.kind);
-        let same = w.same_ground(&links, node, input);
+        let same = w.same_ground(links, node, input);
         let into = || self.graph.edges.iter().filter(|e| e.to.node == node);
 
         let mut found = Vec::new();
@@ -267,7 +291,14 @@ impl Search<'_> {
             let main = main_output(from).is_some_and(|o| o.id == out.id);
             let is_supplier = |e: &&End| e.type_id == from.type_id && e.port == out.id;
             // the walk to a later node only when an exact kind needs it
-            let later = || is_exact(input.kind) && w.has_later(&links, id, out.kind, &reach);
+            let later = || {
+                let find = || w.has_later(links, id, out.kind, &reach);
+                let known = || {
+                    let mut first = self.first.borrow_mut();
+                    *first.later.entry((id, out.id)).or_insert_with(find)
+                };
+                is_exact(input.kind) && if keep { known() } else { find() }
+            };
             let mut cost =
                 if takes_ground && ground && from.outputs.first().is_some_and(|o| o.id == out.id) {
                     let base = match last {
@@ -466,6 +497,7 @@ impl Wiring<'_> {
         let needs = self.needs(node);
         let mut s = Search {
             graph: self.graph.clone(),
+            links: Links::of(self.graph),
             registry: self.registry,
             chains: self.chains,
             node,
@@ -474,6 +506,7 @@ impl Wiring<'_> {
             base_wires: self.graph.edges.len(),
             best: None,
             offers: BTreeMap::new(),
+            first: RefCell::default(),
         };
         s.run(needs.into_iter().rev().map(|i| (node, i, 0)).collect(), 0.0);
         let unclear = s.unclear();

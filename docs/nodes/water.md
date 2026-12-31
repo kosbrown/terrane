@@ -10,7 +10,7 @@ request resolution. Results do not depend on the thread count or on the tiling.
 | Node | Type id | Locality | Outputs |
 |---|---|---|---|
 | River Channel | `water.river_channel` | Global {512, 1024, 8192} | height, water_depth, water, direction, floodplain, oxbows, wear, deposit, path, masks |
-| Water Bodies | `water.water_bodies` | Global {512, 1024, 8192} | height, water_surface, water_depth, water, lakes, sea, streams, fresh_water, water_type, flow, shore_distance, lake_id, masks |
+| Water Bodies | `water.water_bodies` | Global {512, 1024, 8192} | height, water_surface, water_depth, water, lakes, sea, streams, fresh_water, salt_water, water_type, flow, shore_distance, lake_id, masks |
 | Coastline Shaper | `water.coastline_shaper` | Halo (the profile's reach, at most 256 px) | height, shoreline, beach |
 | Water Flow | `water.water_flow` | Global {128, 256, 4096} | water_surface, water_depth, velocity, water, wetted, masks |
 
@@ -174,6 +174,8 @@ Inputs:
   to Lake shape depth below the level where the terrain is higher.
 - **Flood mask** (optional mask): the area of Flood = Smooth over mask (values of 0.5 and
   more are inside).
+- **Rainfall**, **Snowfall**, **Temperature** (optional): the outputs of Climate for the whole year
+  (mm in a year, degrees C). With Rainfall and Temperature the node finds the salt lakes, see below.
 - **Lava** (optional mask, for example Lava of Lava Flow): values of 0.5 and more are lava. The
   Height must already have the lava on it. A new Water Bodies after a Lava Flow connects this input
   by itself, and so does the Water Bodies node that a map style adds. A muted Lava Flow does not
@@ -253,9 +255,19 @@ Settings:
   63 pixels).
 - **Simulation resolution**.
 
+**Salt water and fresh water.** The sea is salt water. Lakes and streams are fresh, except salt
+lakes. A lake is a salt lake when more water evaporates from it in a year than flows into it: then
+no stream leaves it, and the salt stays. The evaporation limit is `L = 300 + 25 T + 0.05 T^3` mm,
+and the runoff of the land is the precipitation `P` less `P / sqrt(0.9 + (P / L)^2)` (Turc 1954).
+The water of a salt lake does not flow on: the streams below it start again from nothing.
+(The `flow` map does not change.) Reduced: a salt lake keeps the
+size of the filled hollow, and the part of its valley outside the map is not known. Lakes drawn
+with Lake shapes and the lakes of Below level and Smooth over mask are always fresh.
+
 Outputs: `height` (the terrain with dam and lake shape beds); `water_surface` (the water level
 where there is water, else the ground); `water_depth`; `water` (mask); `lakes`, `sea`,
-`streams` and `fresh_water` (masks); `water_type` (0 dry, 1 stream, 2 lake, 3 sea); `flow`
+`streams`, `fresh_water` and `salt_water` (masks); `water_type` (0 dry, 1 stream, 2 lake, 3 sea,
+4 salt lake); `flow`
 (drainage map, 0..1); `shore_distance` (metres, negative in the water, positive on land,
 clamped to the shore band); `lake_id` (body number + 1, 0 elsewhere); the mask set with the
 water masks added.
@@ -349,8 +361,8 @@ Tips:
 
 - Use it after the erosion nodes.
 - Set Sea to Custom level, then set Sea level to make a sea.
-- Connect Water depth and Water type to Water Tint.
-- Turn on the Water layer of the 3D view to see the water.
+- Connect Rainfall, Snowfall and Temperature of Climate to find the salt lakes of dry land.
+- Turn on the Water layer of the 3D view, or connect Water Tint, to see the water.
 <!-- /guide-tips -->
 
 <!-- guide-page -->
@@ -376,6 +388,9 @@ port dam: A wall in metres that the node adds to the ground. The lake behind it 
 port rain: Changes only the streams and the Flow mask. Dark areas give less water to them. The lakes do not change.
 port lake_shapes: Each closed line becomes a lake. The node cuts the high ground inside it.
 port flood_mask: The area of the lake. It works only when Flood is Smooth over mask.
+port rainfall: The rain of the year from Climate. With Temperature, the node finds the salt lakes. Without a wire, all lakes are fresh.
+port snowfall: The snow of the year from Climate. It adds water to the rain. Connect it when the land is cold.
+port temperature: The mean temperature of the year from Climate. Warm air takes more water from a lake.
 port lava: Where lava lies. Connect Lava of Lava Flow. No lake or stream lies on it, and a crater with a lava lake stays dry. The sea covers lava that is below its level.
 port masks: A mask set from an earlier node. The node adds its own masks to it.
 port height: The ground with the dam and the beds of drawn lakes. The water is not in this height.
@@ -385,8 +400,9 @@ port water: All water: streams, lakes and sea.
 port lakes: Only the lakes.
 port sea: Only the sea.
 port streams: Only the streams, as thin lines.
-port fresh_water: Lakes and streams, without the sea.
-port water_type: A number for each kind: 0 dry, 1 stream, 2 lake, 3 sea.
+port fresh_water: Lakes and streams, without the sea and without salt lakes.
+port salt_water: The sea and the salt lakes.
+port water_type: A number for each kind: 0 dry, 1 stream, 2 lake, 3 sea, 4 salt lake.
 port flow: Shows the lines where the rain comes together, also under the lakes.
 port shore_distance: The distance to the shore in metres. It is below 0 in the water.
 port lake_id: One number for each lake.

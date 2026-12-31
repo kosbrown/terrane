@@ -16,7 +16,10 @@
 //! resized to 256 x 256 as `photo-lookup.png` into the chosen folder, ready for Lookup Map's
 //! Image file.
 
-use crate::common::{RANGE_OPTIONS, RangeMode, color_field, input_on, manual, number, unit_of};
+use crate::common::{
+    FRESH_WATER, RANGE_OPTIONS, RangeMode, SALT_WATER, WATER_DEPTH, color_field, fresh_water_color,
+    full_depth, input_on, manual, number, paint_water, salt_water_color, unit_of,
+};
 use crate::image::{Image, load};
 use crate::lookup_map::{IMAGE_FILTERS, TABLE};
 use crate::lut::ColorLut;
@@ -86,6 +89,11 @@ static PARAMS: &[ParamSpec] = &[
     number("high", "High", (-1e6, 1e6), (1000.0, 4096.0), 4096.0, Unit::None)
         .help("The value at the light end.")
         .visible_when(manual("range")),
+    salt_water_color(),
+    fresh_water_color(),
+    full_depth("Full depth").group("Water").help(
+        "At this depth the water has its darkest color. It works when Water depth has a wire.",
+    ),
 ];
 
 const INPUTS_512: ActionNeeds = ActionNeeds {
@@ -123,6 +131,11 @@ pub static SPEC: NodeSpec = NodeSpec {
         InputSpec::new("image", "Image", PortKind::Color)
             .optional()
             .combine(Combine::Choose),
+        InputSpec::new(SALT_WATER, "Salt water", PortKind::Mask).optional(),
+        InputSpec::new(FRESH_WATER, "Fresh water", PortKind::Mask).optional(),
+        InputSpec::new(WATER_DEPTH, "Water depth", PortKind::Scalar)
+            .optional()
+            .combine(Combine::Max),
     ],
     outputs: &[OutputSpec::new("color", "Color", PortKind::Color)],
     locality: Locality::Pointwise,
@@ -293,6 +306,7 @@ impl Node for PhotoGradient {
             }
         });
         ctx.cancelled()?;
+        paint_water(ctx, &r, &mut out)?;
         ctx.set("color", out);
         Ok(())
     }

@@ -27,7 +27,7 @@ use terrane_core::graph::{Edge, GraphDoc, NodeId, PortRef, links};
 use terrane_core::registry::Registry;
 use terrane_core::spec::NodeSpec;
 
-use crate::engine_bridge::{default_target, water_outputs};
+use crate::engine_bridge::{default_target, water_outputs, water_type_of};
 
 /// Tag of the nodes that only pass their inputs through to the build (the Output node).
 const OUTPUT_TAG: &str = "output";
@@ -45,6 +45,8 @@ pub struct ViewPair {
     /// The water depth shown with the shape (with the Water layer on): an output of the shape's
     /// node, else of the node behind its terrain port. It costs no extra node run.
     pub water: Option<PortRef>,
+    /// The water type next to the water depth, when its node has one: salt and fresh water apart.
+    pub water_type: Option<PortRef>,
     /// The colour Outputs that belong to the viewed height when there are several of them: the
     /// "Color from" chooser lists them. Empty when there is nothing to choose.
     pub color_choices: Vec<PortRef>,
@@ -82,6 +84,7 @@ pub fn pair_for(
         .shape
         .as_ref()
         .and_then(|shape| water_for(g, reg, &wires, shape));
+    pair.water_type = pair.water.as_ref().and_then(|w| water_type_of(g, reg, w));
     pair
 }
 
@@ -143,6 +146,7 @@ fn height_pair(
         shape: Some(height.clone()),
         color,
         water: None,
+        water_type: None,
         color_choices,
     }
 }
@@ -578,6 +582,7 @@ mod tests {
         let g = template("island-and-coast");
         let pair = pair_for(&g, &reg, &height(NodeId(7)), None);
         assert_eq!(pair.water, Some(PortRef::new(NodeId(4), "water_depth")));
+        assert_eq!(pair.water_type, Some(PortRef::new(NodeId(4), "water_type")));
         let dry = template("canyon");
         assert_eq!(pair_for(&dry, &reg, &height(NodeId(6)), None).water, None);
     }

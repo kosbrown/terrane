@@ -11,6 +11,7 @@ pub mod lava;
 pub mod meander;
 pub mod pipes;
 pub mod river;
+pub mod salt;
 
 use terrane_core::registry::Registry;
 

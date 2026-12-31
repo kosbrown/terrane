@@ -114,6 +114,7 @@ pub static SPLIT_SPEC: NodeSpec = NodeSpec {
         "water", "Water", Mask;
         "water_depth", "Water depth", Scalar;
         "fresh_water", "Fresh water", Mask;
+        "salt_water", "Salt water", Mask;
         "sea", "Sea", Mask;
         "sand", "Sand", Mask;
         "sand_depth", "Sand depth", Scalar;
