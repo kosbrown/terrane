@@ -334,6 +334,57 @@ fn the_town_layer_over_the_plain_map_is_the_map() {
 }
 
 #[test]
+fn neighbours_do_not_overlap_and_a_ruin_takes_no_room() {
+    let world = worlds::good_plain();
+    let land = world.land_at(256);
+    let p = good_ground(&land, 3)[4];
+    let look = |seats: &[Seat]| {
+        let c = Ready::with(
+            worlds::good_plain(),
+            world.land_at(256),
+            history(&land, seats),
+        );
+        c.plan.house_middles().collect::<Vec<_>>()
+    };
+    let far = |middles: &[DVec2]| middles.iter().map(|q| q.distance(p)).fold(0.0, f64::max);
+    let alone = look(&[(p, 400.0, 3, None)]);
+    let with_ruin = look(&[(p, 400.0, 3, None), (p, 300.0, 3, Some(60.0))]);
+    assert_eq!(alone[..], with_ruin[..alone.len()]);
+    // a neighbour at 350 m: both are smaller, and no house of one is among those of the other
+    let q = p + DVec2::new(350.0, 0.0);
+    let both = look(&[(p, 400.0, 3, None), (q, 400.0, 3, None)]);
+    let first: Vec<DVec2> = both.iter().copied().take(both.len() / 2).collect();
+    assert!(far(&first) < 0.8 * far(&alone));
+}
+
+#[test]
+fn a_place_that_grows_keeps_its_houses() {
+    let world = worlds::good_plain();
+    let land = world.land_at(256);
+    let p = good_ground(&land, 3)[4];
+    let look = |people: f64| {
+        let h = history(&land, &[(p, people, 3, None)]);
+        let c = Ready::with(worlds::good_plain(), world.land_at(256), h);
+        c.plan.house_middles().collect::<Vec<_>>()
+    };
+    for (small, large) in [(200.0, 230.0), (300.0, 420.0), (2000.0, 2300.0)] {
+        let (a, b) = (look(small), look(large));
+        let kept = a.iter().filter(|q| b.contains(q)).count();
+        println!(
+            "{small} to {large}: {kept} of {} stay, {} in the end",
+            a.len(),
+            b.len()
+        );
+        assert!(b.len() > a.len());
+        assert!(
+            kept as f64 > 0.85 * a.len() as f64,
+            "{small} to {large}: {kept} of {}",
+            a.len()
+        );
+    }
+}
+
+#[test]
 fn the_bits_are_equal_with_any_number_of_threads() {
     let run = |threads| {
         let pool = EvalPool::new("draw", threads, 0).unwrap();
@@ -602,4 +653,66 @@ fn pictures() {
     let r = c.world.info.grid_region(2048);
     save("s200", &c.draw(r, Show::Settlements)[0]);
     println!("200 km at 2048 with the inputs: {:?}", t.elapsed());
+}
+
+#[test]
+#[ignore = "prints times"]
+fn the_time_of_a_large_country() {
+    let sizes = [
+        300.0, 90.0, 200.0, 1500.0, 700.0, 150.0, 9000.0, 60.0, 400.0,
+    ];
+    for (km, side) in [(1000.0, 35), (16.0, 5)] {
+        let c = Ready::new(natural(km), 1024, |l| {
+            good_ground(l, side)
+                .into_iter()
+                .enumerate()
+                .map(|(k, p)| (p, sizes[k % 9], 2 + (k % 3) as u8, None))
+                .collect()
+        });
+        let pool = EvalPool::new("draw", 4, 0).unwrap();
+        pool.install(|| {
+            for _ in 0..3 {
+                let t = std::time::Instant::now();
+                let plan = draw::plan(&c.history, &c.land, FARM_SLOPE, 1, &go).unwrap();
+                println!(
+                    "{km} km, {} places: plan {:?}, {} houses, {} KB",
+                    c.history.places.len(),
+                    t.elapsed(),
+                    plan.houses(),
+                    plan.bytes() / 1024
+                );
+            }
+            for size in [1024, 4096] {
+                let r = c.world.info.grid_region(size);
+                let masks = c.world.masks(r);
+                let height = (c.world).field(FieldKind::Height, r.expand_px(2), &c.world.height);
+                let view = WaterView {
+                    coarse: &c.water,
+                    region: r,
+                    masks: Some(&masks),
+                };
+                let s = Scene {
+                    history: &c.history,
+                    plan: &c.plan,
+                    height: &height,
+                    water: &view,
+                    world: &c.world.info,
+                    show: Show::Settlements,
+                    towns: true,
+                    cancel: &go,
+                };
+                for _ in 0..3 {
+                    let t = std::time::Instant::now();
+                    draw::map(&s, r).unwrap();
+                    let map = t.elapsed();
+                    println!("{km} km at {size}: map {map:?}");
+                }
+                for _ in 0..3 {
+                    let t = std::time::Instant::now();
+                    draw::pictures(&s, r, true).unwrap();
+                    println!("{km} km at {size}: map and layer {:?}", t.elapsed());
+                }
+            }
+        });
+    }
 }

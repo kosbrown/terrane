@@ -101,7 +101,10 @@ pub fn sizes(h: &History) -> Vec<f64> {
         })
         .collect();
     let widest = all.iter().map(|a| a.1).fold(0.0, f64::max);
-    let mut order: Vec<usize> = (0..all.len()).collect();
+    // a ruin lies below the living places and takes no room from them
+    let mut order: Vec<usize> = (0..all.len())
+        .filter(|i| h.places[*i].ended.is_none())
+        .collect();
     order.sort_by(|a, b| all[*a].0.x.total_cmp(&all[*b].0.x).then(a.cmp(b)));
     let mut out = vec![1.0f64; all.len()];
     for (k, i) in order.iter().enumerate() {

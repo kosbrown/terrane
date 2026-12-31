@@ -130,8 +130,9 @@ pub fn composite(out: &mut [f32], l: [f32; 4], a: f32, mode: Blend) {
 
 pub static ITEM: &[ParamSpec] = &[
     // PROPOSED word: docs/dev/v127/words.md (the help)
-    ParamSpec::new("name", "Name", ParamKind::Text)
-        .help("The name of the layer in the list. Without a name it is Layer 1, Layer 2 and so on."),
+    ParamSpec::new("name", "Name", ParamKind::Text).help(
+        "The name of the layer in the list. Without a name it is Layer 1, Layer 2 and so on.",
+    ),
     ParamSpec::new(
         "blend",
         "Blend",

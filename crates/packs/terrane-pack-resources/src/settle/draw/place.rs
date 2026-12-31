@@ -324,7 +324,8 @@ impl Builder<'_> {
         }
         let radius = self.look.radius;
         let length = (1.7 * radius).max(s.field_reach);
-        let step = (radius / 9.0).clamp(12.0, 45.0);
+        // one step for all sizes: a place that grows keeps its streets
+        let step = 26.0;
         let width = if s.walled { 10.5 } else { 11.0 } * self.unit;
         for d in to {
             let line = path(self.g, s.pos, d, length, step, 6.0 * dice.next());
@@ -487,6 +488,7 @@ impl Builder<'_> {
             let mut dice = self.dice(100 + k as i64);
             let mut walked = 0.0;
             let mut next = open + 14.0 * u;
+            let mut number = 100_000 * k;
             for ab in line.windows(2) {
                 let l = ab[0].distance(ab[1]);
                 let d = (ab[1] - ab[0]) / l.max(1e-6);
@@ -502,8 +504,9 @@ impl Builder<'_> {
                                 + 4.0 * self.above(at).abs()
                                 + dice.range(0.0, 45.0) * u;
                             let gap = dice.next() < 0.1;
+                            number += 1;
                             if !gap {
-                                sites.push((cost, sites.len(), at, d));
+                                sites.push((cost, number, at, d));
                             }
                         }
                     }
@@ -675,7 +678,7 @@ impl Builder<'_> {
                     }
                 } else {
                     let mut out = Vec::new();
-                    let edge = (shape::middle(&part).length() / radius).min(1.2);
+                    let edge = (shape::middle(&part).length() / (520.0 * u)).min(1.2);
                     self.split(part, (300.0 + 330.0 * edge) * u * u, &mut dice, 0, &mut out);
                     for p in out {
                         self.town_house(p, edge, &mut dice);

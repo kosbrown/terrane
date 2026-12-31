@@ -244,38 +244,43 @@ pub fn pictures(
     let light = look::Light::new(s.height, s.water, r, s.world);
     let table = look::linear_table();
     let bright = |c: Rgb| c.map(|v| look::linear(&table, v));
-    // each pixel: Map, then Town Layer
-    let both = pixels(r, s.cancel, |x, y| {
+    let sheet = |c: &Option<Canvas>, i: usize| c.as_ref().map_or([0.0; 4], |c| c.pixels[i]);
+    // a painted pixel with its places, and the share of the places
+    let painted = |x: u32, y: u32| {
         let i = y as usize * w + x as usize;
-        let off = bright(plain[i]);
-        let low = below.as_ref().map_or([0.0; 4], |c| c.pixels[i]);
-        let high = above.as_ref().map_or([0.0; 4], |c| c.pixels[i]);
-        if low[3] <= 0.0 && high[3] <= 0.0 {
-            return (off, [0.0; 4]);
-        }
-        let lit = light.pixel(x, y, paint::over(ground[i], &low));
-        let on = bright(paint::over(lit, &high));
-        let hidden = high[3] <= 0.0 && s.water.at(x, y).hides_ground();
-        let share = if hidden {
-            0.0
-        } else {
-            1.0 - (1.0 - low[3]) * (1.0 - high[3])
-        };
-        (if on_map { on } else { off }, layer_pixel(off, on, share))
-    })?;
+        let (low, high) = (sheet(&below, i), sheet(&above, i));
+        (low[3] > 0.0 || high[3] > 0.0).then(|| {
+            let lit = light.pixel(x, y, paint::over(ground[i], &low));
+            let share = 1.0 - (1.0 - low[3]) * (1.0 - high[3]);
+            let hidden = high[3] <= 0.0 && s.water.at(x, y).hides_ground();
+            let on = bright(paint::over(lit, &high));
+            (on, if hidden { 0.0 } else { share })
+        })
+    };
     let mut map = Field::new(FieldKind::Color, r);
     par::for_rows_mut(&mut map, |rows, band| {
-        let from = &both[rows.start as usize * w..rows.end as usize * w];
-        for (to, (c, _)) in band.chunks_exact_mut(4).zip(from) {
-            to.copy_from_slice(&[c[0], c[1], c[2], 1.0]);
+        for (y, row) in (rows.start..).zip(band.chunks_exact_mut(4 * w)) {
+            for (x, to) in (0..).zip(row.chunks_exact_mut(4)) {
+                let on = if on_map { painted(x, y) } else { None };
+                let [a, b, c] = match on {
+                    Some((on, _)) => on,
+                    None => bright(plain[y as usize * w + x as usize]),
+                };
+                to.copy_from_slice(&[a, b, c, 1.0]);
+            }
         }
     });
+    (s.cancel)()?;
     let layer = with_layer.then(|| {
         let mut layer = Field::new(FieldKind::Color, r);
         par::for_rows_mut(&mut layer, |rows, band| {
-            let from = &both[rows.start as usize * w..rows.end as usize * w];
-            for (to, (_, c)) in band.chunks_exact_mut(4).zip(from) {
-                to.copy_from_slice(c);
+            for (y, row) in (rows.start..).zip(band.chunks_exact_mut(4 * w)) {
+                for (x, to) in (0..).zip(row.chunks_exact_mut(4)) {
+                    if let Some((on, share)) = painted(x, y) {
+                        let off = bright(plain[y as usize * w + x as usize]);
+                        to.copy_from_slice(&layer_pixel(off, on, share));
+                    }
+                }
             }
         });
         layer
@@ -334,10 +339,14 @@ fn town_sheets(s: &Scene, r: Region) -> Result<Option<Sheets>, NodeError> {
         return Ok(None);
     }
     let mut c = Canvas::new(r);
-    for t in &near {
+    let (old, living): (Vec<&Town>, Vec<&Town>) = near.iter().copied().partition(|t| t.ruin);
+    for t in &old {
+        t.look.paint(&mut c);
+    }
+    for t in &living {
         t.look.paint_paths(&mut c);
     }
-    for (i, t) in near.iter().enumerate() {
+    for (i, t) in living.iter().enumerate() {
         if i % 64 == 0 {
             (s.cancel)()?;
         }
