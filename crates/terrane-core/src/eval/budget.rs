@@ -63,6 +63,12 @@ impl Budget {
         self.inner.limit.load(Ordering::Acquire).min(self.cap())
     }
 
+    /// The set limit in bytes, without the cap: what the user allows, also while the free memory
+    /// of the computer permits less.
+    pub fn set_limit_value(&self) -> u64 {
+        self.inner.limit.load(Ordering::Acquire)
+    }
+
     /// What the free memory of the computer permits now (`u64::MAX`: no memory watch).
     pub fn cap(&self) -> u64 {
         self.inner.cap.load(Ordering::Acquire)
@@ -101,7 +107,16 @@ impl Budget {
 
     /// Charge `bytes` if they fit under the limit; false (and nothing charged) otherwise.
     pub fn try_charge(&self, bytes: u64) -> bool {
-        let limit = self.limit();
+        self.charge_under(self.limit(), bytes)
+    }
+
+    /// Charge `bytes` that a running step must have: only the set limit can refuse them, not the
+    /// cap. Evict first ([`crate::eval::cache::Cache::charge_needed`]).
+    pub fn try_charge_needed(&self, bytes: u64) -> bool {
+        self.charge_under(self.set_limit_value(), bytes)
+    }
+
+    fn charge_under(&self, limit: u64, bytes: u64) -> bool {
         let r = self
             .inner
             .used
@@ -188,14 +203,14 @@ impl Reserve for Budget {
     }
 }
 
-/// Half of the machine's RAM (plan 2.4: default 50 %), from `/proc/meminfo`;
-/// [`FALLBACK_LIMIT`] when it cannot be read.
+/// Half of the machine's RAM (plan 2.4: default 50 %), or of the memory that the control group of
+/// this process may use ([`crate::eval::memory`]); [`FALLBACK_LIMIT`] when it cannot be read.
 pub fn default_limit() -> u64 {
-    std::fs::read_to_string("/proc/meminfo")
-        .ok()
-        .and_then(|s| parse_mem_total(&s))
-        .map(|total| total / 2)
-        .unwrap_or(FALLBACK_LIMIT)
+    let total = || parse_mem_total(&std::fs::read_to_string("/proc/meminfo").ok()?);
+    crate::eval::memory::Memory::read()
+        .map(|m| m.total)
+        .or_else(total)
+        .map_or(FALLBACK_LIMIT, |total| total / 2)
 }
 
 /// `MemTotal` of a `/proc/meminfo` text in bytes.
@@ -242,6 +257,11 @@ mod tests {
         b.set_limit(200);
         assert_eq!(b.limit(), 200);
         assert_eq!(b.available(), 50);
+        // the cap lowers the limit, not the set limit
+        b.set_cap(120);
+        assert_eq!((b.limit(), b.set_limit_value()), (120, 200));
+        b.set_cap(u64::MAX);
+        assert_eq!((b.limit(), b.set_limit_value()), (200, 200));
     }
 
     #[test]

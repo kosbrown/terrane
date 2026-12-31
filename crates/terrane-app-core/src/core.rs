@@ -26,6 +26,7 @@ use terrane_core::project::format::{Project, autosave_dir, autosave_path};
 use terrane_ui_kit::fonts::TextRole;
 use terrane_ui_kit::hit::{HitEntry, HitExt, HitRegistry, HitRole};
 use terrane_ui_kit::icons::Icon;
+use terrane_ui_kit::pace;
 use terrane_ui_kit::press::click_pending;
 use terrane_ui_kit::theme::controls::{self, Button, IconButton, key_cap};
 use terrane_ui_kit::theme::{Theme, ThemeSettings, tokens};
@@ -178,6 +179,8 @@ pub struct AppCore {
     text_field_last_frame: bool,
     /// What the properties panel showed when its extra width was measured (selection, tab).
     grow_key: Option<(Option<terrane_core::graph::NodeId>, &'static str)>,
+    /// Work ran at the end of the last frame ([`AppCore::keep_frames_coming`]).
+    waited: bool,
 }
 
 impl AppCore {
@@ -221,6 +224,7 @@ impl AppCore {
             typing_last_frame: false,
             text_field_last_frame: false,
             grow_key: None,
+            waited: false,
         }
         .with_panel_list()
     }
@@ -369,6 +373,9 @@ impl AppCore {
     pub fn ui(&mut self, ui: &mut Ui, gpu: &GpuHandles) {
         let start = self.app.debug.is_some().then(std::time::Instant::now);
         let ctx = ui.ctx().clone();
+        if !self.app.bridge.has_wake() {
+            self.app.bridge.set_wake(pace::waker(&ctx));
+        }
         HitRegistry::begin_pass(&ctx);
         self.begin_frame_a1(&ctx, gpu);
         self.apply_theme(&ctx);
@@ -1137,9 +1144,22 @@ impl AppCore {
         }
         self.document = self.app.doc.name().to_string();
         self.app.drain_toasts_into(&mut self.toasts);
-        if !self.app.bridge.is_idle() || self.app.queued() > 0 {
-            self.requests.repaint = true;
+        self.keep_frames_coming(ctx);
+    }
+
+    /// Results are taken in a frame, so frames must come while work runs. The core asks for them,
+    /// not the 3D view: that is not drawn while the graph fills the window.
+    fn keep_frames_coming(&mut self, ctx: &egui::Context) {
+        let waits = self.app.waits_for_work();
+        if self.app.queued() > 0 {
+            ctx.request_repaint();
         }
+        if waits {
+            pace::wait_frame(ctx);
+        } else if self.waited {
+            pace::settle(ctx);
+        }
+        self.waited = waits;
     }
 }
 

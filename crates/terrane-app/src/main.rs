@@ -98,20 +98,7 @@ fn run(args: Args) -> ExitCode {
         ),
     };
     let code = if args.offscreen {
-        // The kittest device prefers software adapters; compute keeps its own ranking.
-        let open = gpu::open_compute(&gpu::ComputeRequest {
-            adapter: args.gpu_adapter.clone(),
-            allow_software: args.gpu_allow_software,
-            window_adapter: None,
-            eval_pool: None,
-            store_dir: None,
-        });
-        for n in &open.notes {
-            log::info(n);
-        }
-        // The background self-test applies its results itself; the handle is not joined.
-        drop(open.selftest);
-        kittest_host::run(&args, host, open.handles)
+        kittest_host::run(&args, host)
     } else {
         let mut notes = Vec::new();
         let code = eframe_host::run(args, host, &mut notes);

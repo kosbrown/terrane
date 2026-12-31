@@ -46,6 +46,12 @@ pub trait Node: Send + Sync + 'static {
         Err(NodeError::Contract("no prepare".into()))
     }
 
+    /// Global nodes only: the parameters that only `eval` uses. `prepare` always gets their
+    /// default values, so a change of one of them keeps the state of the last `prepare`.
+    fn eval_only_params(&self) -> &'static [&'static str] {
+        &[]
+    }
+
     /// Every node. Writes outputs exactly on `ctx.region()`. For Global nodes this is the tile
     /// phase.
     fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError>;

@@ -1590,6 +1590,9 @@ impl Node for HydraulicErosion {
     fn conformance(&self) -> ConformanceCfg {
         conformance_cfg(&HYDRO_SPEC)
     }
+    fn eval_only_params(&self) -> &'static [&'static str] {
+        &["incision", "mask_depth"]
+    }
     fn prepare(&self, ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError> {
         prepare_impl(ctx, Variant::Hydraulic)
     }
@@ -1613,6 +1616,9 @@ impl Node for CutDeepen {
     }
     fn conformance(&self) -> ConformanceCfg {
         conformance_cfg(&CUT_SPEC)
+    }
+    fn eval_only_params(&self) -> &'static [&'static str] {
+        &["incision", "mask_depth"]
     }
     fn prepare(&self, ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError> {
         prepare_impl(ctx, Variant::CutDeepen)

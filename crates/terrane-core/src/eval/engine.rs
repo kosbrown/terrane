@@ -36,7 +36,7 @@ use crate::eval::backend::{
     attempt, reserve_bytes,
 };
 use crate::eval::budget::{Budget, BudgetGuard};
-use crate::eval::cache::{Cache, CacheKey, CacheValue, KeyHasher, Outputs};
+use crate::eval::cache::{Cache, CacheKey, CacheValue, KeyHasher, Messages, Outputs};
 use crate::eval::fuse::fuse;
 use crate::eval::global::{prepare_region, sim_res, supersample};
 use crate::eval::levels::{cover, level_chain, level_regions};
@@ -376,6 +376,22 @@ fn quality_tag(q: Quality) -> u64 {
         Quality::Preview => 1,
         Quality::Final => 2,
     }
+}
+
+/// The parameters that `prepare` gets: those that only `eval` uses have their default value, so
+/// they cannot change the state or its key.
+fn prepare_params(node: &dyn Node, params: &Params) -> Params {
+    let mut p = params.clone();
+    let of_eval = node.eval_only_params();
+    for s in node
+        .spec()
+        .params
+        .iter()
+        .filter(|s| of_eval.contains(&s.id))
+    {
+        p.set(s.id, s.default_value());
+    }
+    p
 }
 
 fn hash_region(h: &mut KeyHasher, tag: &str, r: &Region) {
@@ -957,7 +973,7 @@ impl<'a> Planner<'a> {
         let ss = supersample(self.world(), s, &r);
         let ctx = f.context();
         let mut prep = self.base_step(id, spec.type_id, spec.impl_version, StepKind::Prepare, p);
-        prep.params = params.clone();
+        prep.params = prepare_params(node, params);
         prep.level = LevelInfo {
             ratio_to_parent: 1,
             is_final: false,
@@ -986,7 +1002,7 @@ impl<'a> Planner<'a> {
         let wanted: Vec<&str> = spec.outputs.iter().map(|o| o.id).collect();
         prep.backend = self.snap.plan(&NodeQuery {
             spec,
-            params,
+            params: &prep.params,
             quality: self.opts.quality,
             level: prep.level,
             wanted: &wanted,
@@ -1171,7 +1187,7 @@ impl CtxBackend for StepBackend<'_> {
     }
     fn try_alloc(&self, kind: FieldKind, region: Region, channels: u8) -> Result<Field, NodeError> {
         let bytes = region.pixel_count() * channels as u64 * BYTES_PER_SAMPLE;
-        if self.cache.charge_evicting(bytes) {
+        if self.cache.charge_needed(bytes) {
             self.charged.set(self.charged.get() + bytes);
             Ok(Field::with_channels(kind, region, channels))
         } else {
@@ -1850,7 +1866,7 @@ impl Engine {
             by_key: HashMap::new(),
             visiting: Vec::new(),
             notices: Vec::new(),
-            budget_limit: self.budget().limit(),
+            budget_limit: self.budget().set_limit_value(),
             target_nodes: Vec::new(),
             planning_companions: false,
             view: Region::on_grid(1.0, 0, 0, 0, 0),
@@ -2224,6 +2240,9 @@ impl Engine {
         match value {
             Ok(v) => {
                 if cached {
+                    if let CacheValue::State(_, messages) = &v {
+                        report.repeat(st.node, messages);
+                    }
                     report.cache_hits += 1;
                     if plan.steps[i].backend.is_gpu() {
                         report.gpu_cache_hits += 1;
@@ -2287,11 +2306,7 @@ impl Engine {
                 _guard: None,
             };
         }
-        if st.store
-            && use_cache
-            && self.cache.insert(st.key, value.clone())
-            && self.cache.pin(&st.key)
-        {
+        if st.store && use_cache && self.cache.insert_pinned(st.key, value.clone()) {
             return Slot {
                 value,
                 pinned: Some((self.cache.as_ref(), st.key)),
@@ -2406,6 +2421,11 @@ impl Engine {
             node.prepare(&mut ctx)
         });
         self.release_charge(b);
+        let messages = Messages {
+            warnings: b.warnings.clone(),
+            coarse_warnings: b.coarse_warnings.clone(),
+            stats: b.stats.clone(),
+        };
         self.collect(st.node, b, report);
         let s = r.map_err(StepFail::Node)?;
         if b.failed_alloc.get() > 0 {
@@ -2413,7 +2433,7 @@ impl Engine {
                 bytes: b.failed_alloc.get(),
             }));
         }
-        Ok(CacheValue::State(s))
+        Ok(CacheValue::State(s, Arc::new(messages)))
     }
 
     /// The GPU attempt of a step planned on the GPU. `Ok(true)`: the kernel made the outputs;

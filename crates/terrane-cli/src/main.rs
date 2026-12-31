@@ -26,6 +26,7 @@ use std::sync::{Arc, Mutex};
 use terrane_core::eval::budget::{Budget, default_limit};
 use terrane_core::eval::engine::Engine;
 use terrane_core::eval::exec::ParallelExecutor;
+use terrane_core::eval::memory::MemoryWatch;
 use terrane_core::eval::threads::{
     EVAL_PREFIX, EvalPool, IoThreads, Role, ThreadPlan, ThreadRequest, ThreadSetting,
     available_cores, init_global_pool, process_thread_names,
@@ -153,6 +154,9 @@ pub struct Setup {
     /// The one executor of this process (its engine holds the cache and uses [`Setup::pool`]; it
     /// starts at most one GPU lane `terrane-gpu`).
     pub exec: Arc<ParallelExecutor>,
+    /// Leaves room for the other programs of the computer until the last clone of this setup is
+    /// gone. `None` when the system does not tell its free memory.
+    pub memory: Option<Arc<MemoryWatch>>,
     /// Cores C of this process.
     pub cores: u32,
     /// The compute policy asked for.
@@ -188,16 +192,26 @@ impl std::fmt::Debug for Setup {
     }
 }
 
-/// The IO threads and executor of a setup: `pool` becomes the engine's pool of its size.
-fn runtime(
-    reg: &Arc<Registry>,
-    pool: &Arc<EvalPool>,
-) -> Result<(Arc<IoThreads>, Arc<ParallelExecutor>), CliError> {
+/// The parts of a setup that live as long as it does.
+struct Runtime {
+    io: Arc<IoThreads>,
+    exec: Arc<ParallelExecutor>,
+    memory: Option<Arc<MemoryWatch>>,
+}
+
+/// The IO threads, the executor and the memory watch of a setup: `pool` becomes the engine's pool
+/// of its size.
+fn runtime(reg: &Arc<Registry>, pool: &Arc<EvalPool>) -> Result<Runtime, CliError> {
     let io = IoThreads::start()
         .map_err(|e| CliError::Failed(format!("cannot start the IO threads: {e}")))?;
+    terrane_core::eval::heap::give_back_large_blocks();
     let engine = Engine::new(reg.clone(), Budget::new(default_limit())).with_pool(pool.clone());
-    let exec = ParallelExecutor::new(Arc::new(engine));
-    Ok((Arc::new(io), Arc::new(exec)))
+    let memory = MemoryWatch::start(engine.cache()).map(Arc::new);
+    Ok(Runtime {
+        io: Arc::new(io),
+        exec: Arc::new(ParallelExecutor::new(Arc::new(engine))),
+        memory,
+    })
 }
 
 fn threads_error(e: impl std::fmt::Display) -> CliError {
@@ -209,12 +223,13 @@ impl Setup {
     pub fn cpu(reg: &Arc<Registry>, threads: u32) -> Result<Self, CliError> {
         let threads = threads.max(1);
         let pool = Arc::new(EvalPool::new(EVAL_PREFIX, threads, 0).map_err(threads_error)?);
-        let (io, exec) = runtime(reg, &pool)?;
+        let Runtime { io, exec, memory } = runtime(reg, &pool)?;
         Ok(Self {
             threads,
             pool,
             io,
             exec,
+            memory,
             cores: available_cores(),
             policy: ComputePolicy::CpuOnly,
             compute: None,
@@ -259,12 +274,13 @@ impl Setup {
             bench_report = opened.as_ref().is_some_and(|(_, b)| *b);
             opened.map(|(s, _)| s)
         };
-        let (io, exec) = runtime(reg, &pool)?;
+        let Runtime { io, exec, memory } = runtime(reg, &pool)?;
         Ok(Self {
             threads: pool.threads(),
             pool,
             io,
             exec,
+            memory,
             cores: plan.cores,
             policy,
             compute,
@@ -740,6 +756,27 @@ mod tests {
         };
         let s = Setup::from_flags(&flags, &reg).unwrap();
         assert_eq!(s.threads, s.cores);
+    }
+
+    /// Every command that evaluates leaves memory to the other programs, with one watch.
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn a_setup_and_its_clones_have_one_memory_watch() {
+        let reg = Arc::new(Registry::new());
+        let flags = EvalFlags {
+            compute: Some(ComputePolicy::CpuOnly),
+            ..EvalFlags::default()
+        };
+        for s in [
+            Setup::cpu(&reg, 1).unwrap(),
+            Setup::from_flags(&flags, &reg).unwrap(),
+        ] {
+            assert!(s.exec.engine().budget().cap() < u64::MAX);
+            let copy = s.clone();
+            let (a, b) = (s.memory.as_ref().unwrap(), copy.memory.as_ref().unwrap());
+            assert!(Arc::ptr_eq(a, b));
+            assert_eq!(Arc::strong_count(a), 2);
+        }
     }
 
     #[test]

@@ -13,6 +13,7 @@ use std::sync::{Arc, Mutex};
 use egui::{ColorImage, ViewportCommand};
 use terrane_app_core::core::AppCore;
 use terrane_app_core::ctx::{ComputeHandles, GpuHandles, HostInfo, HostKind};
+use terrane_panel_viewport::backend;
 use terrane_ui_kit::theme::ThemeSettings;
 
 use crate::cli::{Args, MIN_WINDOW};
@@ -302,13 +303,14 @@ pub fn run(args: Args, host: HostInfo, notes: &mut Vec<String>) -> i32 {
                 }
                 None => (None, None),
             };
-            let open = open_compute(&ComputeRequest {
-                adapter: args.gpu_adapter.clone(),
-                allow_software: args.gpu_allow_software,
-                window_adapter,
-                eval_pool: None,
-                store_dir: None,
-            });
+            if let Some(d) = &driver {
+                let wake = terrane_ui_kit::pace::waker(&cc.egui_ctx);
+                backend::connect(core.extensions(), wake, d.lost().check());
+            }
+            let app = core.app();
+            let ram = Some(app.bridge.budget());
+            let request = ComputeRequest::for_app(&args, &app.prefs.perf, window_adapter, ram);
+            let open = open_compute(&request);
             // The background self-test applies its results itself; the handle is not joined.
             drop(open.selftest);
             if let Ok(mut l) = log2.lock() {

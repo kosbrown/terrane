@@ -24,6 +24,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use terrane_core::eval::budget::Budget;
 use terrane_core::eval::sched::CancelFlag;
 use terrane_core::eval::threads::EvalPool;
 use terrane_core::gpu::registry::GpuRegistry;
@@ -36,6 +37,10 @@ use terrane_gpu::selftest::{self, SelfTestReport};
 use terrane_gpu::store::GpuStore;
 
 use terrane_app_core::ctx::ComputeHandles;
+use terrane_app_core::state::prefs::PerfPrefs;
+use terrane_panel_viewport::backend::LostCheck;
+
+use crate::cli::Args;
 
 // ---------------------------------------------------------------------------------------------
 // Compute
@@ -95,6 +100,37 @@ pub struct ComputeRequest {
     pub eval_pool: Option<Arc<EvalPool>>,
     /// Folder of the self-test store; `None`: `TERRANE_GPU_STORE` or the user's cache folder.
     pub store_dir: Option<PathBuf>,
+    /// The adapter of Settings (a name).
+    #[allow(dead_code)] // [`open_compute`] does not use it yet
+    pub setting_adapter: Option<String>,
+    /// The GPU memory limit in MiB, not clamped: `--gpu-mem`, else Settings; `None`: automatic.
+    #[allow(dead_code)] // [`open_compute`] does not use it yet
+    pub budget_mib: Option<u64>,
+    /// The RAM budget of the app's cache and nodes, for GPU memory that is RAM.
+    #[allow(dead_code)] // [`open_compute`] does not use it yet
+    pub ram_budget: Option<Budget>,
+}
+
+impl ComputeRequest {
+    /// The request of the app, the same in both hosts: the flags, the Performance settings, the
+    /// window's adapter (`None` without a window) and the RAM budget of the engine bridge.
+    pub fn for_app(
+        args: &Args,
+        prefs: &PerfPrefs,
+        window_adapter: Option<String>,
+        ram: Option<Budget>,
+    ) -> Self {
+        Self {
+            adapter: args.gpu_adapter.clone(),
+            allow_software: args.gpu_allow_software,
+            window_adapter,
+            eval_pool: None,
+            store_dir: None,
+            setting_adapter: prefs.gpu_adapter.clone(),
+            budget_mib: args.gpu_mem.map(|b| b >> 20).or(prefs.gpu_mem_budget),
+            ram_budget: ram,
+        }
+    }
 }
 
 /// The result of [`open_compute`]: the handles (if any device opened) and log lines.
@@ -290,6 +326,12 @@ impl LostSignal {
         {
             *g = Some(message.into());
         }
+    }
+
+    /// [`LostSignal::get`] as a function for the 3D view.
+    pub fn check(&self) -> LostCheck {
+        let signal = self.clone();
+        Arc::new(move || signal.get())
     }
 
     /// The loss message, if lost.
@@ -1104,6 +1146,41 @@ pub(crate) mod tests {
         );
         let st = measure_frame_time(&device, &queue, [80, 50], 3).unwrap();
         assert_eq!((st.frames, st.triangles), (3, 150_152));
+    }
+
+    #[test]
+    fn the_request_of_the_app_has_the_flags_and_the_settings() {
+        use clap::Parser;
+        let prefs = PerfPrefs {
+            gpu_adapter: Some("Card B".into()),
+            gpu_mem_budget: Some(1024),
+            ..PerfPrefs::default()
+        };
+        let ram = Budget::new(1 << 30);
+        let window = Some("Card A".to_string());
+        let args = Args::parse_from(["terrane-app"]);
+        let r = ComputeRequest::for_app(&args, &prefs, window.clone(), Some(ram.clone()));
+        assert_eq!((&r.adapter, r.allow_software), (&None, false));
+        assert_eq!(r.setting_adapter.as_deref(), Some("Card B"));
+        assert_eq!(r.window_adapter, window);
+        assert_eq!(r.budget_mib, Some(1024));
+        assert!(r.ram_budget.is_some_and(|b| b.same(&ram)));
+        // a flag is kept apart from the setting; the limit of the flag wins
+        let args = Args::parse_from([
+            "terrane-app",
+            "--gpu-adapter",
+            "1",
+            "--gpu-mem",
+            "2G",
+            "--gpu-allow-software",
+        ]);
+        let r = ComputeRequest::for_app(&args, &prefs, None, None);
+        assert_eq!(r.adapter.as_deref(), Some("1"));
+        assert_eq!(r.setting_adapter.as_deref(), Some("Card B"));
+        assert!(r.allow_software && r.window_adapter.is_none() && r.ram_budget.is_none());
+        assert_eq!(r.budget_mib, Some(2048));
+        let r = ComputeRequest::for_app(&Args::default(), &PerfPrefs::default(), None, None);
+        assert_eq!((r.setting_adapter, r.budget_mib), (None, None));
     }
 
     #[test]

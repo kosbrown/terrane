@@ -910,7 +910,7 @@ impl ViewportPanel {
         f: &FrameInfo,
     ) {
         if self.view.globe_shown() {
-            self.navigate_globe(ui, response, cx, slot, f);
+            self.navigate_globe(ui, response, slot, f);
             return;
         }
         let mut cam = self.ctrl.camera;
@@ -935,7 +935,6 @@ impl ViewportPanel {
         }
         if self.ctrl.tick(f.now) {
             ui.ctx().request_repaint();
-            cx.requests.repaint = true;
         }
     }
 
@@ -945,7 +944,6 @@ impl ViewportPanel {
         &mut self,
         ui: &mut Ui,
         response: &egui::Response,
-        cx: &mut AppCtx<'_>,
         slot: Option<&BackendSlot>,
         f: &FrameInfo,
     ) {
@@ -967,7 +965,6 @@ impl ViewportPanel {
         }
         if self.globe.tick(f.now) {
             ui.ctx().request_repaint();
-            cx.requests.repaint = true;
         }
     }
 
@@ -1209,7 +1206,6 @@ impl ViewportPanel {
             || computing_text(cx.app).is_some()
         {
             ui.ctx().request_repaint();
-            cx.requests.repaint = true;
         }
         self.save_to_document(cx.app);
         let shared = ViewState {

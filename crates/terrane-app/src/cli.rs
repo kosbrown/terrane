@@ -75,6 +75,9 @@ pub struct Args {
     /// GPU adapter for compute: a name (substring) or an index.
     #[arg(long, value_name = "NAME|INDEX")]
     pub gpu_adapter: Option<String>,
+    /// GPU memory budget, for example `512M` or `2G` (256 MiB ... 16 GiB). Default: auto.
+    #[arg(long, value_name = "SIZE", value_parser = parse_bytes)]
+    pub gpu_mem: Option<u64>,
     /// Let compute use a software adapter (lavapipe).
     #[arg(long)]
     pub gpu_allow_software: bool,
@@ -195,6 +198,26 @@ pub fn parse_compute(s: &str) -> Result<ComputePolicy, String> {
     ComputePolicy::parse(s).ok_or_else(|| format!("{s:?}: use auto, cpu or gpu"))
 }
 
+/// A byte size as in the CLI: a whole number with an optional suffix K, M, G, T (powers of 1024,
+/// an optional trailing `B` or `iB`, any case).
+pub fn parse_bytes(s: &str) -> Result<u64, String> {
+    let upper = s.trim().to_ascii_uppercase();
+    let core = upper
+        .strip_suffix("IB")
+        .or_else(|| upper.strip_suffix('B'))
+        .unwrap_or(&upper);
+    let (digits, shift) = [('K', 10), ('M', 20), ('G', 30), ('T', 40)]
+        .iter()
+        .find_map(|(c, shift)| Some((core.strip_suffix(*c)?, *shift)))
+        .unwrap_or((core, 0));
+    let n: u64 = digits
+        .trim()
+        .parse()
+        .map_err(|_| format!("bad size `{s}`: use a number with K, M, G or T"))?;
+    n.checked_mul(1u64 << shift)
+        .ok_or_else(|| format!("size `{s}` is too large"))
+}
+
 /// `auto` or a whole number.
 pub fn parse_threads(s: &str) -> Result<ThreadSetting, String> {
     match s.parse::<ThreadSetting>() {
@@ -244,6 +267,8 @@ mod tests {
             "cpu",
             "--gpu-adapter",
             "llvmpipe",
+            "--gpu-mem",
+            "512M",
             "--gpu-allow-software",
             "--dump-ui",
             "-",
@@ -260,6 +285,7 @@ mod tests {
         assert_eq!(a.threads, Some(ThreadSetting::Count(2)));
         assert_eq!(a.compute, Some(ComputePolicy::CpuOnly));
         assert_eq!(a.gpu_adapter.as_deref(), Some("llvmpipe"));
+        assert_eq!(a.gpu_mem, Some(512 << 20));
         assert!(a.gpu_allow_software && a.offscreen && a.no_animations);
         assert_eq!(a.dump_ui.as_deref(), Some("-"));
         assert!(!a.one_shot(), "a script runs");
@@ -318,5 +344,19 @@ mod tests {
         assert_eq!(parse_theme("system"), Ok(ThemeMode::MatchSystem));
         assert_eq!(parse_compute("gpu"), Ok(ComputePolicy::GpuPreferred));
         assert_eq!(parse_scale("0.8"), Ok(0.8));
+        assert!(parse(&["--gpu-mem", "much"]).is_err());
+        for (text, bytes) in [
+            ("1024", 1024),
+            ("1k", 1024),
+            (" 512M ", 512 << 20),
+            ("2GiB", 2 << 30),
+            ("3gb", 3 << 30),
+            ("1T", 1 << 40),
+        ] {
+            assert_eq!(parse_bytes(text), Ok(bytes), "{text}");
+        }
+        for bad in ["", "M", "-1G", "99999999999T"] {
+            assert!(parse_bytes(bad).is_err(), "{bad}");
+        }
     }
 }

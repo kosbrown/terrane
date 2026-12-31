@@ -229,13 +229,12 @@ pub fn output_kind(id: &str) -> Option<OutputKind> {
     })
 }
 
-/// The `prepare` state of both nodes: named cell maps of the climate grid (`n` x `n`, row 0
-/// north) and the map layer of the `map` output.
+/// Named cell maps of the climate grid (`n` x `n`, row 0 north), ready for the tile phase. The
+/// `prepare` state of Weather State; Climate makes it for the chosen season.
 pub struct GridState {
     pub placement: Placement,
     /// `(output id, cells)`; `wind_east` and `wind_north` (m/s) give `wind_direction`.
     pub cells: Vec<(&'static str, Vec<f32>)>,
-    pub map: MapLayer,
     /// Statistics the tile phase reports (`ctx.stat`).
     pub stats: Vec<(&'static str, f64)>,
 }
@@ -255,10 +254,10 @@ impl GridState {
             .ok_or_else(|| NodeError::Contract(format!("climate state has no `{id}` cells")))
     }
 
-    /// The cells the `map` output shows: the mask for rain and snow (so the colour follows
-    /// the node's Full rain and Full snowfall), else the quantity itself.
-    fn map_cells(&self) -> Result<&[f32], NodeError> {
-        match self.map {
+    /// The cells the `map` output shows for `layer`: the mask for rain and snow (so the colour
+    /// follows the node's Full rain and Full snowfall), else the quantity itself.
+    fn map_cells(&self, layer: MapLayer) -> Result<&[f32], NodeError> {
+        match layer {
             MapLayer::Rainfall if self.has("rain_mask") => self.cells("rain_mask"),
             MapLayer::Snowfall if self.has("snowfall_mask") => self.cells("snowfall_mask"),
             other => self.cells(other.output()),
@@ -270,22 +269,31 @@ impl GridState {
     }
 }
 
+/// The land of the climate grid, for the statistics.
+pub struct Land {
+    /// Share of the grid that is land or lake, 0-1.
+    pub share: f64,
+    /// One value for each cell: land or lake.
+    pub cells: Vec<bool>,
+}
+
+impl Land {
+    pub fn of(t: &TerrainWorld) -> Self {
+        let sea = terrane_climate::Surface::Sea;
+        Self {
+            share: t.land_share,
+            cells: t.world.surface.iter().map(|s| *s != sea).collect(),
+        }
+    }
+}
+
 /// Statistics of a state: the land share, the mean wind direction over the map (a value for
 /// the Wind from parameter of Wind Sand), and the land means of temperature and of every mask.
-pub fn summary_stats(
-    cells: &[(&'static str, Vec<f32>)],
-    terrain: &TerrainWorld,
-) -> Vec<(&'static str, f64)> {
-    let land: Vec<bool> = terrain
-        .world
-        .surface
-        .iter()
-        .map(|s| *s != terrane_climate::Surface::Sea)
-        .collect();
-    let any_land = land.iter().any(|l| *l);
+pub fn summary_stats(cells: &[(&'static str, Vec<f32>)], land: &Land) -> Vec<(&'static str, f64)> {
+    let any_land = land.cells.iter().any(|l| *l);
     let mean = |v: &[f32], only_land: bool| -> f64 {
         let (mut sum, mut count) = (0.0f64, 0u32);
-        for (x, l) in v.iter().zip(&land) {
+        for (x, l) in v.iter().zip(&land.cells) {
             if !only_land || *l {
                 sum += f64::from(*x);
                 count += 1;
@@ -303,7 +311,7 @@ pub fn summary_stats(
             .find(|(k, _)| *k == id)
             .map(|(_, c)| c.as_slice())
     };
-    let mut out = vec![("land_share", terrain.land_share)];
+    let mut out = vec![("land_share", land.share)];
     if let (Some(e), Some(n)) = (find("wind_east"), find("wind_north")) {
         let from = wind_from_deg(mean(e, false) as f32, mean(n, false) as f32);
         out.push(("wind_from_deg", f64::from(from)));
@@ -320,18 +328,6 @@ pub fn summary_stats(
     out
 }
 
-/// Reports the statistics of the state of this request.
-pub fn report_stats(ctx: &mut EvalCtx) -> Result<(), NodeError> {
-    let stats = ctx
-        .global::<GridState>()
-        .map(|st| st.stats.clone())
-        .unwrap_or_default();
-    for (k, v) in stats {
-        ctx.stat(k, v);
-    }
-    Ok(())
-}
-
 /// The direction the wind comes from, degrees clockwise from north (0-360), for a wind
 /// blowing towards (`east`, `north`); 0 for no wind.
 pub fn wind_from_deg(east: f32, north: f32) -> f32 {
@@ -344,15 +340,23 @@ pub fn wind_from_deg(east: f32, north: f32) -> f32 {
     if d >= 360.0 { 0.0 } else { d }
 }
 
-/// The tile phase of both nodes: every wanted output on `ctx.region()`, sampled from the
-/// state's cells at the world position of each pixel; `height` is the input height, passed
-/// through.
-pub fn write_outputs(ctx: &mut EvalCtx, outputs: &[&'static str]) -> Result<(), NodeError> {
+/// The `prepare` state of this request, as `T`.
+pub fn state_of<'a, T: SimState>(ctx: &'a EvalCtx) -> Result<&'a T, NodeError> {
+    ctx.global::<T>()
+        .ok_or_else(|| NodeError::Contract("climate: no prepare state".into()))
+}
+
+/// The tile phase of both nodes: every wanted output on `ctx.region()`, sampled from the cells
+/// of `st` at the world position of each pixel; `height` is the input height, passed through,
+/// and `layer` is the quantity of the `map` output.
+pub fn make_outputs(
+    ctx: &EvalCtx,
+    outputs: &[&'static str],
+    st: &GridState,
+    layer: MapLayer,
+) -> Result<Vec<(&'static str, Field)>, NodeError> {
     ctx.cancelled()?;
     let r = ctx.region();
-    let st = ctx
-        .global::<GridState>()
-        .ok_or_else(|| NodeError::Contract("climate: no prepare state".into()))?;
     let taps = RegionTaps::new(&st.placement, &r);
     let w = r.w as usize;
     let mut done: Vec<(&'static str, Field)> = Vec::new();
@@ -381,8 +385,7 @@ pub fn write_outputs(ctx: &mut EvalCtx, outputs: &[&'static str]) -> Result<(), 
                 f
             }
             "map" => {
-                let cells = st.map_cells()?;
-                let layer = st.map;
+                let cells = st.map_cells(layer)?;
                 let lut = maps::layer_lut(layer)
                     .ok_or_else(|| NodeError::Contract("climate: no map gradient".into()))?;
                 let mut f = Field::new(FieldKind::Color, r);
@@ -424,10 +427,17 @@ pub fn write_outputs(ctx: &mut EvalCtx, outputs: &[&'static str]) -> Result<(), 
         done.push((id, field));
     }
     ctx.cancelled()?;
+    Ok(done)
+}
+
+/// Gives the outputs and the statistics of the state to the request.
+pub fn finish(ctx: &mut EvalCtx, done: Vec<(&'static str, Field)>, stats: &[(&'static str, f64)]) {
     for (id, f) in done {
         ctx.set(id, f);
     }
-    Ok(())
+    for (k, v) in stats {
+        ctx.stat(k, *v);
+    }
 }
 
 #[cfg(test)]

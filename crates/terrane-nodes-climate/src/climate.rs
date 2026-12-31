@@ -3,26 +3,29 @@
 //!
 //! - `prepare` reads the height (and the optional water mask) into the climate grid
 //!   ([`crate::terrain`]), runs one model year ([`terrane_climate::run_year`]: 48 spin-up steps
-//!   and 1825 steps of 30 minutes) and keeps the cells of the chosen season, or of the whole
-//!   year, as the state. The grid does not depend on the simulation resolution S.
-//! - The tile phase samples the cells at each pixel with a cubic B-spline ([`crate::place`]),
-//!   so every tile gets the same bits.
+//!   and 1825 steps of 30 minutes) and keeps the four seasons as the state. The grid does not
+//!   depend on the simulation resolution S.
+//! - The tile phase takes the cells of the chosen season, or of the whole year, so another
+//!   Season, Map, Full rain or Full snowfall does not run the year again. It samples the cells at
+//!   each pixel with a cubic B-spline ([`crate::place`]), so every tile gets the same bits.
 //!
 //! The masks connect the climate to other nodes (docs/nodes/climate.md): the rain mask is the
 //! precipitation of a year over Full rain, the snowfall mask the snowfall of a year over Full
 //! snowfall. For one season the season total counts four times (a year of that season).
 
 use crate::common::{
-    self, GridState, LOCALITY, cancel_check, climate_error, model_params, model_setup, number,
-    placement, read_terrain, write_outputs,
+    self, GridState, LOCALITY, Land, cancel_check, climate_error, finish, make_outputs,
+    model_params, model_setup, number, placement, read_terrain, state_of,
 };
 use crate::maps::MapLayer;
-use terrane_climate::{SeasonFields, SeasonalClimate, run_year};
+use crate::place::Placement;
+use std::sync::{Arc, Mutex, PoisonError};
+use terrane_climate::{SeasonFields, SeasonMeans, SeasonalClimate, run_year};
 use terrane_core::ctx::{EvalCtx, PrepareCtx};
 use terrane_core::data::PortKind;
 use terrane_core::error::NodeError;
 use terrane_core::field::Unit;
-use terrane_core::node::{ConformanceCfg, GlobalState, Node};
+use terrane_core::node::{ConformanceCfg, GlobalState, Node, SimState};
 use terrane_core::params::{ParamKind, ParamSpec, Params};
 use terrane_core::spec::{InputSpec, NodeCost, NodeSpec, OutputSpec};
 
@@ -125,7 +128,7 @@ pub static SPEC: NodeSpec = NodeSpec {
            rains on the windward side, and leaves a dry rain shadow behind the mountains. A \
            worldbuilding model on a coarse grid, after the Tempestarium weather model; not a \
            forecast and not a full climate model. A terrain under 200 km wide is read as 200 km \
-           wide. Changing any parameter runs the year again. Contains modified Copernicus Climate Change Service information (ERA5).",
+           wide. Season, Map, Full rain and Full snowfall change at once. Other parameters run the year again. Contains modified Copernicus Climate Change Service information (ERA5).",
     params: &PARAMS,
     inputs: &[
         InputSpec::new("height", "Height", PortKind::Height),
@@ -153,6 +156,9 @@ pub static SPEC: NodeSpec = NodeSpec {
     },
     ..NodeSpec::new("climate.climate", "Climate", "climate")
 };
+
+/// The number of cell maps that [`season_cells`] makes.
+const CELL_MAPS: usize = 10;
 
 /// Cell maps of the chosen season (or the whole year) and the mask scales.
 pub fn season_cells(
@@ -212,6 +218,75 @@ pub fn season_cells(
     ]
 }
 
+/// What the cells of [`season_cells`] depend on, besides the year.
+#[derive(Clone, PartialEq)]
+struct Choice {
+    season: String,
+    full_rain: f32,
+    full_snow: f32,
+}
+
+/// Choices whose cells a state keeps: enough for a preview and a request next to it.
+const KEPT_CHOICES: usize = 2;
+
+/// The `prepare` state: the year, and the cells of the last choices.
+struct YearState {
+    placement: Placement,
+    year: SeasonalClimate,
+    land: Land,
+    /// Newest last. The tiles of a request wait here for the first one, which makes the cells.
+    kept: Mutex<Vec<(Choice, Arc<GridState>)>>,
+}
+
+impl SimState for YearState {
+    /// The year, the land and the largest size of the kept cells: the budget asks only once.
+    fn bytes(&self) -> u64 {
+        let of_season = |s: &SeasonMeans| {
+            let f = &s.fields;
+            [
+                &f.temperature_c,
+                &f.precipitation_mm,
+                &f.snowfall_mm,
+                &f.wind_speed_ms,
+                &f.wind_east_ms,
+                &f.wind_north_ms,
+                &f.humidity_pct,
+                &f.cloud_cover,
+                &f.snow_cover,
+            ]
+            .iter()
+            .map(|v| v.len() as u64 * 4)
+            .sum::<u64>()
+        };
+        let year: u64 = self.year.seasons.iter().map(of_season).sum();
+        let cells = (self.year.n * self.year.n) as u64;
+        year + self.land.cells.len() as u64 + (KEPT_CHOICES * CELL_MAPS) as u64 * cells * 4
+    }
+}
+
+impl YearState {
+    fn cells_of(&self, c: Choice) -> Arc<GridState> {
+        let mut kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(i) = kept.iter().position(|(k, _)| *k == c) {
+            let entry = kept.remove(i);
+            let cells = entry.1.clone();
+            kept.push(entry);
+            return cells;
+        }
+        let cells = season_cells(&self.year, &c.season, c.full_rain, c.full_snow);
+        let made = Arc::new(GridState {
+            placement: self.placement,
+            stats: common::summary_stats(&cells, &self.land),
+            cells,
+        });
+        if kept.len() == KEPT_CHOICES {
+            kept.remove(0);
+        }
+        kept.push((c, made.clone()));
+        made
+    }
+}
+
 /// The Climate node.
 pub struct Climate;
 
@@ -237,6 +312,10 @@ impl Node for Climate {
         }
     }
 
+    fn eval_only_params(&self) -> &'static [&'static str] {
+        &["season", "map", "full_rain", "full_snow"]
+    }
+
     fn prepare(&self, ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError> {
         ctx.cancelled()?;
         let p = ctx.p().clone();
@@ -253,31 +332,33 @@ impl Node for Climate {
         .map_err(climate_error)?;
         ctx.cancelled()?;
         ctx.progress(1.0);
-        let cells = season_cells(
-            &year,
-            p.choice("season")?,
-            full(&p, "full_rain")?,
-            full(&p, "full_snow")?,
-        );
-        let map = MapLayer::from_id(p.choice("map")?).unwrap_or(MapLayer::Rainfall);
-        Ok(GlobalState::new(GridState {
+        Ok(GlobalState::new(YearState {
             placement: pl,
-            stats: common::summary_stats(&cells, &terrain),
-            cells,
-            map,
+            year,
+            land: Land::of(&terrain),
+            kept: Mutex::default(),
         }))
     }
 
     fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError> {
-        write_outputs(ctx, &OUTPUTS)?;
-        common::report_stats(ctx)
+        let p = ctx.p();
+        let map = MapLayer::from_id(p.choice("map")?).unwrap_or(MapLayer::Rainfall);
+        let choice = Choice {
+            season: p.choice("season")?.to_string(),
+            full_rain: full(p, "full_rain")?,
+            full_snow: full(p, "full_snow")?,
+        };
+        let cells = state_of::<YearState>(ctx)?.cells_of(choice);
+        let done = make_outputs(ctx, &OUTPUTS, &cells, map)?;
+        finish(ctx, done, &cells.stats);
+        Ok(())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use terrane_climate::{Season, SeasonMeans, SeasonSummary};
+    use terrane_climate::{Season, SeasonSummary};
 
     fn fields(v: f32) -> SeasonFields {
         let c = |x: f32| vec![x; 4];
@@ -333,7 +414,46 @@ mod tests {
         assert_eq!(get(&c, "snowfall")[3], 100.0);
         assert_eq!(get(&c, "rain_mask")[3], 1.0);
         assert_eq!(get(&c, "snowfall_mask")[3], 1.0);
-        assert_eq!(c.len(), 10);
+        assert_eq!(c.len(), CELL_MAPS);
+    }
+
+    #[test]
+    fn a_state_gives_the_cells_of_each_choice_and_keeps_the_last_two() {
+        let state = YearState {
+            placement: Placement::new(&terrane_core::world::WorldInfo::default(), 2),
+            year: year(),
+            land: Land {
+                share: 0.5,
+                cells: vec![true, true, false, false],
+            },
+            kept: Mutex::default(),
+        };
+        let get_all = |season: &str, full_rain: f32, full_snow: f32| {
+            state.cells_of(Choice {
+                season: season.into(),
+                full_rain,
+                full_snow,
+            })
+        };
+        for (season, rain, snow) in [
+            ("summer", 800.0, 80.0),
+            ("winter", 800.0, 80.0),
+            ("summer", 800.0, 80.0),
+            ("summer", 400.0, 80.0),
+            ("summer", 400.0, 40.0),
+            ("year", 400.0, 40.0),
+        ] {
+            let made = get_all(season, rain, snow);
+            assert_eq!(made.cells, season_cells(&year(), season, rain, snow));
+            assert_eq!(made.stats[0], ("land_share", 0.5));
+            assert!(state.kept.lock().unwrap().len() <= KEPT_CHOICES);
+        }
+        let a = get_all("year", 400.0, 40.0);
+        let b = get_all("summer", 400.0, 40.0);
+        assert!(Arc::ptr_eq(&a, &get_all("year", 400.0, 40.0)));
+        assert!(Arc::ptr_eq(&b, &get_all("summer", 400.0, 40.0)));
+        // 4 seasons of 9 maps, the land, and 2 x 10 maps of 4 cells
+        assert_eq!(state.bytes(), (4 * 9 + 2 * 10) * 4 * 4 + 4);
     }
 
     #[test]

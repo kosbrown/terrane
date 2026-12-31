@@ -207,8 +207,6 @@ pub struct HostRequests {
     pub file_dialog: Option<NativeFileRequest>,
     /// Close the window / end the offscreen run.
     pub close: bool,
-    /// Ask for another frame soon (animations, pending work).
-    pub repaint: bool,
 }
 
 impl HostRequests {
@@ -224,7 +222,6 @@ impl HostRequests {
             self.file_dialog = later.file_dialog;
         }
         self.close |= later.close;
-        self.repaint |= later.repaint;
     }
 }
 
@@ -282,7 +279,7 @@ mod tests {
     fn requests_merge_keeps_later_values_and_ors_flags() {
         let mut a = HostRequests {
             viewport_size: Some([10, 10]),
-            repaint: true,
+            close: true,
             ..Default::default()
         };
         a.merge(HostRequests {
@@ -292,7 +289,7 @@ mod tests {
         });
         assert_eq!(a.viewport_size, Some([20, 30]));
         assert_eq!(a.screenshot, Some(PathBuf::from("x.png")));
-        assert!(a.repaint && !a.close);
+        assert!(a.close);
         a.merge(HostRequests::default());
         assert_eq!(a.viewport_size, Some([20, 30]));
     }

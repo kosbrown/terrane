@@ -198,12 +198,14 @@ fn reported_threads(stderr: &str) -> Vec<String> {
 }
 
 /// Counts the threads of the named sets of plan 2.9 and checks every `terrane-*` name is one of
-/// them: the global pool (1), `terrane-eval-N` (N < T), `terrane-io-0/1` and one GPU lane.
+/// them: the global pool (1), `terrane-eval-N` (N < T), `terrane-io-0/1`, one GPU lane and one
+/// memory watch (it sleeps, except for four looks each second).
 /// Returns (eval, io, gpu, other): `other` holds the rest, the main thread (`terrane`, the
 /// process name) included; threads a library starts without a name also show the process name,
 /// and Mesa names its threads `terrane:<what>`.
 fn check_thread_names(names: &[String], t: usize) -> (usize, usize, usize, Vec<String>) {
     let (mut eval, mut io, mut gpu, mut other) = (0, 0, 0, Vec::new());
+    let mut memory = 0;
     for n in names {
         if let Some(i) = n.strip_prefix("terrane-eval-") {
             let i: usize = i.parse().unwrap_or_else(|_| panic!("bad thread name {n}"));
@@ -213,6 +215,8 @@ fn check_thread_names(names: &[String], t: usize) -> (usize, usize, usize, Vec<S
             io += 1;
         } else if n == "terrane-gpu" {
             gpu += 1;
+        } else if n == "terrane-memory" {
+            memory += 1;
         } else if n == "terrane-global" {
         } else {
             assert!(
@@ -225,11 +229,12 @@ fn check_thread_names(names: &[String], t: usize) -> (usize, usize, usize, Vec<S
     assert!(eval <= t, "{names:?}");
     assert!(io <= 2, "{names:?}");
     assert!(gpu <= 1, "{names:?}");
+    assert!(memory <= 1, "{names:?}");
     (eval, io, gpu, other)
 }
 
 /// Plan 2.9: `terrane eval` runs in one evaluation pool of T threads and writes through the IO
-/// threads; no other thread exists on the CPU path (the files stay the golden ones).
+/// threads; besides the memory watch no other thread exists on the CPU path (the files stay the golden ones).
 #[test]
 fn eval_uses_only_the_named_threads() {
     let dir = tempfile::tempdir().unwrap();

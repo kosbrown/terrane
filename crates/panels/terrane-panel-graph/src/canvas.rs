@@ -2857,10 +2857,7 @@ impl Panel for GraphPanel {
             .get_or_default::<StatusNotices>()
             .post(PANEL_ID, notice, pass)
         {
-            cx.requests.repaint = true;
-        }
-        if !matches!(self.gesture, Gesture::None) || self.quick_add.is_some() {
-            cx.requests.repaint = true;
+            ui.ctx().request_repaint();
         }
     }
 }

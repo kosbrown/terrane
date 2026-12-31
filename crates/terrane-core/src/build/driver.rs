@@ -236,7 +236,8 @@ struct EngineLimit {
 impl EngineLimit {
     /// Never raises the limit that the process was given.
     fn set(budget: &Budget, limit: u64) -> Self {
-        let before = budget.limit();
+        // not the cap: it is low only while the computer has little free memory
+        let before = budget.set_limit_value();
         budget.set_limit(limit.min(before));
         Self {
             budget: budget.clone(),
@@ -1566,6 +1567,16 @@ mod tests {
         assert_eq!(b.limit(), 1000);
         let _l = EngineLimit::set(&b, 2000);
         assert_eq!(b.limit(), 1000, "never raised");
+
+        // a low cap at the start of a build is not the limit after it
+        let b = Budget::new(1000);
+        b.set_cap(100);
+        {
+            let _l = EngineLimit::set(&b, 700);
+            assert_eq!((b.limit(), b.set_limit_value()), (100, 700));
+        }
+        b.set_cap(u64::MAX);
+        assert_eq!(b.limit(), 1000);
     }
 
     #[test]

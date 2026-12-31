@@ -12,9 +12,12 @@ use serde_json::Value;
 use terrane_app_core::automation::ScriptRunner;
 use terrane_app_core::core::AppCore;
 use terrane_app_core::ctx::{ComputeHandles, GpuHandles, HostInfo, HostKind};
+use terrane_panel_viewport::backend;
 
 use crate::cli::Args;
-use crate::gpu::{FrameStats, MEASURE_SIZE, ViewportDriver, checksum, measure_frame_time};
+use crate::gpu::{
+    ComputeRequest, FrameStats, MEASURE_SIZE, ViewportDriver, checksum, measure_frame_time,
+};
 
 /// Everything the harness closure owns.
 pub struct HostState {
@@ -112,6 +115,10 @@ impl KittestHost {
         host.harness
             .ctx
             .set_missing_glyph_policy(egui::MissingGlyphPolicy::Tofu);
+        let wake = terrane_ui_kit::pace::waker(&host.harness.ctx);
+        let state = host.harness.state_mut();
+        let lost = state.driver.lost().check();
+        backend::connect(state.core.extensions(), wake, lost);
         if accesskit {
             // kittest builds the AccessKit tree anyway; this adds the label capture for dumps.
             let ctx = host.harness.ctx.clone();
@@ -120,11 +127,12 @@ impl KittestHost {
         Ok(host)
     }
 
-    /// The A0 shell for the command line.
+    /// The A0 shell for the command line. `compute` opens the compute device for the core, which
+    /// has the settings.
     pub fn for_args(
         args: &Args,
         host: HostInfo,
-        compute: Option<ComputeHandles>,
+        compute: impl FnOnce(&AppCore) -> Option<ComputeHandles>,
     ) -> Result<Self, String> {
         let mut core = AppCore::new(
             crate::render_bridge::panels(),
@@ -135,6 +143,7 @@ impl KittestHost {
         );
         core.set_theme(crate::eframe_host::theme_settings(args));
         let core = crate::record::prepare_core(core, args);
+        let compute = compute(&core);
         Self::new(
             core,
             args.window(),
@@ -206,10 +215,24 @@ pub fn viewport_json(driver: &ViewportDriver, rs: &egui_wgpu::RenderState) -> Va
     }
 }
 
+/// Open the compute device of an offscreen run. The kittest device prefers software adapters;
+/// compute keeps its own ranking.
+fn open_compute(args: &Args, core: &AppCore) -> Option<ComputeHandles> {
+    let app = core.app();
+    let ram = Some(app.bridge.budget());
+    let open = crate::gpu::open_compute(&ComputeRequest::for_app(args, &app.prefs.perf, None, ram));
+    for n in &open.notes {
+        crate::log::info(n);
+    }
+    // The background self-test applies its results itself; the handle is not joined.
+    drop(open.selftest);
+    open.handles
+}
+
 /// `--offscreen`: run the shell in the kittest host, do the one-shot outputs, return the exit
 /// code.
-pub fn run(args: &Args, host: HostInfo, compute: Option<ComputeHandles>) -> i32 {
-    let mut h = match KittestHost::for_args(args, host, compute) {
+pub fn run(args: &Args, host: HostInfo) -> i32 {
+    let mut h = match KittestHost::for_args(args, host, |core| open_compute(args, core)) {
         Ok(h) => h,
         Err(e) => {
             crate::log::error(&e);

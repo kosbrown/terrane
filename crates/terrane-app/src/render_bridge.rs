@@ -2314,6 +2314,7 @@ impl ViewportBackend for RenderBridge {
             tiles_total: self.fill.as_ref().map_or(0, |f| f.total),
             light_maps: self.light,
             jobs: self.jobs + self.uploads.len() + self.color_uploads.len(),
+            uploads: self.uploads.len() + self.color_uploads.len(),
             message: self.message.clone(),
             triangles: self.triangles,
             render_size: self.render_size,
