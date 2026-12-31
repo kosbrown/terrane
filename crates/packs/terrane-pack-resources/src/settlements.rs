@@ -491,11 +491,14 @@ fn is_without_metal(h: &History, ore: &[OrePlace]) -> bool {
         && !ore.iter().any(|o| metals.contains(&o.class))
 }
 
-/// A map of the history on the request; 0 on the sea and on lakes.
+/// A map of the history on the request; 0 on the sea and on lakes, and soft at their shores.
 fn on_land(h: &History, map: &[f32], water: &WaterView, kind: FieldKind) -> Field {
     let r = water.region;
-    Field::from_fn(kind, r, |x, y, _| match water.at(x, y) {
-        Water::Sea | Water::Lake | Water::SaltLake => 0.0,
-        Water::None | Water::Stream(_) => h.sample(map, r.pixel_center(i64::from(x), i64::from(y))),
+    Field::from_fn(kind, r, |x, y, _| {
+        let dry = match water.at(x, y) {
+            Water::Sea(v) | Water::Lake(v) | Water::SaltLake(v) => 1.0 - v,
+            Water::None | Water::Stream(_) => 1.0,
+        };
+        dry * h.sample(map, r.pixel_center(i64::from(x), i64::from(y)))
     })
 }
