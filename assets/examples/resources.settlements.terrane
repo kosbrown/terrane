@@ -145,9 +145,53 @@
           "node": 7,
           "port": "mineral_places"
         }
+      },
+      {
+        "from": {
+          "node": 3,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 8,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 7,
+          "port": "places"
+        },
+        "slot": 0,
+        "to": {
+          "node": 8,
+          "port": "towns"
+        }
+      },
+      {
+        "from": {
+          "node": 7,
+          "port": "trade_links"
+        },
+        "slot": 0,
+        "to": {
+          "node": 8,
+          "port": "trade_links"
+        }
+      },
+      {
+        "from": {
+          "node": 3,
+          "port": "water"
+        },
+        "slot": 0,
+        "to": {
+          "node": 8,
+          "port": "lakes_and_rivers"
+        }
       }
     ],
-    "next_id": 8,
+    "next_id": 9,
     "nodes": [
       {
         "bypass": false,
@@ -307,6 +351,18 @@
           0.0
         ],
         "type": "resources.settlements"
+      },
+      {
+        "bypass": false,
+        "id": 8,
+        "label": null,
+        "override_res": null,
+        "params": {},
+        "pos": [
+          2080.0,
+          0.0
+        ],
+        "type": "route.road_network"
       }
     ]
   },
