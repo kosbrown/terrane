@@ -9,6 +9,7 @@
 //! hash of the position, a kept point stays kept when other points are added or removed (it can
 //! only drop out when its layer's share shrinks).
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use glam::DVec2;
@@ -38,6 +39,8 @@ pub enum PointZ {
     Draped,
     /// At the point's `z` (absolute metres).
     Absolute,
+    /// On the terrain. The point's `z` is the height of the ground there, so it is not added.
+    Ground,
 }
 
 /// One set of points drawn in one style.
@@ -69,6 +72,71 @@ impl PointLayer {
             seed: 0,
         }
     }
+}
+
+/// Points of these classes are places of the resources pack: they have their own colours, and a
+/// size for what they are (docs/dev/v127/P4.md, part 3). Lower classes are plants and stones.
+const FIRST_PLACE_CLASS: u16 = 101;
+/// Ore and salt.
+const ORE_CLASSES: std::ops::RangeInclusive<u16> = 104..=108;
+/// Hamlet, village, town and city.
+const SETTLEMENT_CLASSES: std::ops::RangeInclusive<u16> = 301..=304;
+const RUIN_CLASS: u16 = 305;
+/// The point column with the people of a place.
+const PEOPLE_COLUMN: &str = "people";
+/// Mineral Deposits gives small ore places the scale 0.3 and large ones 1.
+const LARGE_ORE_ABOVE: f32 = 0.5;
+
+/// The disc radius of point `i`, a place, in half pixels: few sizes, so few layers.
+fn place_half_px(points: &PointSet, i: usize, class: u16) -> u32 {
+    let people = points.extra.column(PEOPLE_COLUMN).and_then(|c| c.get(i));
+    let radius = match (class, people) {
+        (RUIN_CLASS, _) => 2.0,
+        (c, Some(&people)) if SETTLEMENT_CLASSES.contains(&c) && people >= 0.0 => {
+            (3.0 + (people / 100.0).log2()).clamp(2.0, 9.0)
+        }
+        (c, _) if ORE_CLASSES.contains(&c) => match points.scale.get(i) {
+            Some(&s) if s > LARGE_ORE_ABOVE => 4.0,
+            _ => 3.0,
+        },
+        _ => DEFAULT_POINT_RADIUS_PX,
+    };
+    (radius * 2.0).round() as u32
+}
+
+/// The layers of the points of a node on the terrain. `z` of these points is the height of the
+/// ground. Plants and stones get one `color`; places get their own colours and one layer for
+/// each size, the smallest first, so a large town covers the hamlets.
+pub fn ground_layers(points: Arc<PointSet>, color: [u8; 4]) -> Vec<PointLayer> {
+    let on_ground = |points| PointLayer {
+        z: PointZ::Ground,
+        ..PointLayer::new(points, color)
+    };
+    let is_place = |class: &u16| *class >= FIRST_PLACE_CLASS;
+    if !points.class.iter().any(is_place) {
+        return vec![on_ground(points)];
+    }
+    let mut plain = PointSet::default();
+    let mut places: BTreeMap<u32, PointSet> = BTreeMap::new();
+    for (i, p) in (0..points.len()).filter_map(|i| Some((i, points.get(i)?))) {
+        if is_place(&p.class) {
+            let size = place_half_px(&points, i, p.class);
+            places.entry(size).or_default().push(p);
+        } else {
+            plain.push(p);
+        }
+    }
+    let plain = Some(plain).filter(|p| !p.is_empty());
+    let places = places.into_iter().map(|(size, set)| PointLayer {
+        color: None,
+        radius_px: size as f32 / 2.0,
+        ..on_ground(Arc::new(set))
+    });
+    plain
+        .map(|p| on_ground(Arc::new(p)))
+        .into_iter()
+        .chain(places)
+        .collect()
 }
 
 fn splitmix(mut z: u64) -> u64 {
@@ -149,7 +217,8 @@ impl PreparedPoints {
                     out.index.push(i);
                     out.pos.push(ps.pos[iu]);
                     let z = ps.z.get(iu).copied().unwrap_or(0.0);
-                    out.z.push(if z.is_finite() { z } else { 0.0 });
+                    let added = z.is_finite() && l.z != PointZ::Ground;
+                    out.z.push(if added { z } else { 0.0 });
                     let c = l
                         .color
                         .or_else(|| ps.color.get(iu).copied())
@@ -395,6 +464,43 @@ mod tests {
             .filter(|v| (v[0] as usize + 100 * v[1] as usize).is_multiple_of(2))
             .collect();
         assert_eq!(a, q.layers[0].pos, "the relative order is the rank order");
+    }
+
+    #[test]
+    fn points_of_a_node_stand_on_the_ground() {
+        let mut s = grid(3, 1.0);
+        s.z = vec![1200.0; 3];
+        let layers = ground_layers(Arc::new(s), [1, 2, 3, 255]);
+        let p = PreparedPoints::build(&layers);
+        assert_eq!(p.layers.len(), 1);
+        assert_eq!(p.layers[0].z, [0.0; 3]);
+        assert!(!p.layers[0].absolute);
+        assert_eq!(p.layers[0].color, [pack([1, 2, 3, 255]); 3]);
+        assert_eq!(p.layers[0].radius_px, DEFAULT_POINT_RADIUS_PX);
+    }
+
+    #[test]
+    fn places_have_their_own_colours_and_sizes() {
+        let mut s = grid(9, 1.0);
+        s.class = vec![0, 305, 301, 302, 304, 304, 107, 107, 201];
+        s.scale[6] = 1.0;
+        s.scale[7] = 0.3;
+        let people = vec![-1.0, 0.0, 10.0, 400.0, 6400.0, 1e6, -1.0, -1.0, -1.0];
+        s.extra.set(PEOPLE_COLUMN, people);
+        let layers = ground_layers(Arc::new(s), [1, 2, 3, 255]);
+        let sizes: Vec<(f32, usize)> = layers
+            .iter()
+            .map(|l| (l.radius_px, l.points.len()))
+            .collect();
+        // first the point that is no place
+        assert_eq!(
+            sizes,
+            [(3.0, 1), (2.0, 2), (3.0, 2), (4.0, 1), (5.0, 1), (9.0, 2)]
+        );
+        assert_eq!(layers[0].color, Some([1, 2, 3, 255]));
+        assert!(layers[1..].iter().all(|l| l.color.is_none()));
+        assert!(layers.iter().all(|l| l.z == PointZ::Ground));
+        assert_eq!(ground_layers(Arc::default(), [0; 4]).len(), 1);
     }
 
     #[test]

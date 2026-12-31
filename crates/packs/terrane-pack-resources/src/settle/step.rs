@@ -51,7 +51,9 @@ pub struct Town {
     pub villages: f64,
     /// Years of learning.
     pub knowledge: f64,
-    /// The last year with enough metal for bronze and for iron.
+    /// People that the best fields feed on a km2: less than its level gives when tools are few.
+    pub field_people: f64,
+    /// The share of the tools that it needs, of bronze and of iron.
     pub tools: [f64; 2],
     /// The most people that it ever had, and the years with less than half of them.
     best: f64,
@@ -336,12 +338,12 @@ impl<'a> Sim<'a> {
         }
     }
 
-    /// People that a block feeds.
-    fn food(&self, block: usize, level: u8, harvest: f64) -> f64 {
+    /// People that a block feeds, when the best fields feed `field_people` on a km2.
+    fn food(&self, block: usize, field_people: f64, harvest: f64) -> f64 {
         let g = &self.ground;
         let fields = f64::from(g.fields[block]);
         g.block_km2
-            * (n::field_people_km2(level) * fields * harvest
+            * (field_people * fields * harvest
                 + n::WILD_PEOPLE_KM2 * f64::from(g.wild[block]) * (1.0 - fields)
                 + f64::from(g.fish[block]))
     }
@@ -386,7 +388,7 @@ impl<'a> Sim<'a> {
         let villages = (near.len() as f64 * g.block_km2 / n::VILLAGE_KM2).max(1.0);
         let food = near
             .iter()
-            .map(|o| self.food(o.block as usize, t.level, harvest))
+            .map(|o| self.food(o.block as usize, t.field_people, harvest))
             .sum();
         let (wood_m3, peat) = self.fuel(i);
         let need = self.wood_need(t.block);
@@ -423,7 +425,7 @@ impl<'a> Sim<'a> {
             if !t.lives() {
                 continue;
             }
-            let (mut hungry, level) = (t.farmed, t.level);
+            let (mut hungry, field_people) = (t.farmed, t.field_people);
             // (block, its fields that are worked)
             let mut worked: Vec<(usize, f64)> = Vec::new();
             for &b in &self.best_first[i] {
@@ -431,13 +433,13 @@ impl<'a> Sim<'a> {
                     break;
                 }
                 let b = b as usize;
-                let food = self.food(b, level, 1.0);
+                let food = self.food(b, field_people, 1.0);
                 let share = (hungry / food).min(1.0);
                 worked.push((b, f64::from(self.ground.fields[b]) * share));
                 hungry -= food;
             }
             let all: f64 = worked.iter().map(|w| w.1).sum();
-            let mut to_sow = all * n::sown_share(level);
+            let mut to_sow = all * n::sown_share(field_people);
             let mut done = 0.0;
             for (b, fields) in worked {
                 let sown = to_sow.min(n::SOWN_DENSE * fields);
@@ -575,7 +577,7 @@ impl<'a> Sim<'a> {
         let mut density = vec![0.0f64; self.ground.len()];
         for (i, t) in self.towns.iter().enumerate().filter(|(_, t)| t.lives()) {
             let own = self.own_within(i, 1.0);
-            let food = |o: &Own| self.food(o.block as usize, t.level, 1.0);
+            let food = |o: &Own| self.food(o.block as usize, t.field_people, 1.0);
             let sum: f64 = own.iter().map(food).sum();
             let town = match sum > 0.0 {
                 true => t.fed_by_jobs.min(t.people),
@@ -707,10 +709,8 @@ impl<'a> Sim<'a> {
                 LEVEL_BRONZE => n::KNOWLEDGE_BRONZE,
                 _ => 0.0,
             },
-            tools: [LEVEL_BRONZE, LEVEL_IRON].map(|l| match level >= l {
-                true => self.year,
-                false => f64::NEG_INFINITY,
-            }),
+            field_people: n::field_people_km2(level),
+            tools: [LEVEL_BRONZE, LEVEL_IRON].map(|l| f64::from(u8::from(level >= l))),
             best: people,
             weak_years: 0.0,
             fed_by_jobs: 0.0,
@@ -784,7 +784,7 @@ impl<'a> Sim<'a> {
 
     /// A site at the edge of good land is worth less than one in the middle of it.
     fn count_food_of_sites(&mut self) {
-        let free = FreeGround::of(self, LEVEL_FIRST_FARMERS);
+        let free = FreeGround::of(self, n::field_people_km2(LEVEL_FIRST_FARMERS));
         let plenty = n::FREE_FOOD_PLENTY * self.group;
         for b in 0..self.ground.len() {
             if self.sites.value.iter().any(|v| v[b] > 0.0) {
@@ -809,7 +809,7 @@ impl<'a> Sim<'a> {
         let level = self.s.start_level.min(self.s.highest_level);
         // the free ground only gets less, so a site that failed once stays out
         let sites = self.best_sites(0..self.ground.len() as u32, level);
-        let mut free = FreeGround::of(self, level);
+        let mut free = FreeGround::of(self, n::field_people_km2(level));
         for (_, b) in sites {
             if self.towns.len() >= wanted || self.is_full() {
                 break;
@@ -818,7 +818,7 @@ impl<'a> Sim<'a> {
                 continue;
             }
             self.found(self.town(self.ground.spot[b], b, self.group))?;
-            free = FreeGround::of(self, level);
+            free = FreeGround::of(self, n::field_people_km2(level));
         }
         Ok(())
     }
@@ -854,13 +854,14 @@ impl<'a> Sim<'a> {
             .map(|(i, t)| (rounded(t.people / t.limit), i))
             .collect();
         mothers.sort_unstable_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
-        let mut free: Option<(u8, FreeGround)> = None;
+        let mut free: Option<(f64, FreeGround)> = None;
         for (_, mother) in mothers {
             if self.is_full() {
                 break;
             }
             (self.cancel)()?;
             let level = self.towns[mother].level;
+            let feeds = self.towns[mother].field_people;
             if self.towns[mother].sites.is_none() {
                 self.towns[mother].sites = Some(self.sites_from(mother)?);
             }
@@ -870,8 +871,8 @@ impl<'a> Sim<'a> {
                 continue;
             }
             let food = match &free {
-                Some((l, f)) if *l == level => f,
-                _ => &free.insert((level, FreeGround::of(self, level))).1,
+                Some((of, f)) if *of == feeds => f,
+                _ => &free.insert((feeds, FreeGround::of(self, feeds))).1,
             };
             let Some(block) = self.choose(&sites, food) else {
                 continue;
@@ -966,6 +967,7 @@ impl Town {
     /// The first people bring what their mother knows.
     fn learn_from(&mut self, mother: &Self) {
         self.level = mother.level;
+        self.field_people = mother.field_people;
         self.knowledge = mother.knowledge;
         self.tools = mother.tools;
     }
@@ -1021,7 +1023,7 @@ struct FreeGround {
 }
 
 impl FreeGround {
-    fn of(sim: &Sim, level: u8) -> Self {
+    fn of(sim: &Sim, field_people: f64) -> Self {
         let grid = &sim.ground.grid;
         let w = grid.w as usize;
         let reach = cost_of(sim.reach);
@@ -1033,7 +1035,7 @@ impl FreeGround {
             for b in y * w..(y + 1) * w {
                 let used = sim.owners.on_foot(b).is_some_and(|o| o.cost <= reach);
                 if sim.ground.land[b] && !used {
-                    sum[0] += sim.food(b, level, 1.0);
+                    sum[0] += sim.food(b, field_people, 1.0);
                     sum[1] += sim.wood_m3(b) * cut;
                 }
                 sums.push(sum);

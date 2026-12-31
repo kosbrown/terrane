@@ -256,13 +256,17 @@ EXAMPLES = {
          n("water", "water.water_bodies"), n("plants", "life.plant_cover", spacing=40.0),
          n("minerals", "resources.mineral_deposits", seed=7),
          n("resources", "resources.resource_map"),
-         n("people", "resources.settlements", years=400.0)],
+         n("people", "resources.settlements", years=400.0),
+         # not in the picture: the trade routes of docs/nodes/route.md
+         n("roads", "route.road_network")],
         PEOPLE_ISLAND + ["ground.height -> water.height", "water.height -> plants.height",
          "water.masks -> plants.masks", "water.height -> minerals.height",
          "plants.masks -> minerals.masks", "water.height -> resources.height",
          "minerals.masks -> resources.masks", "minerals.places -> resources.mineral_places",
          "water.height -> people.height", "resources.masks -> people.masks",
-         "resources.places -> people.mineral_places"],
+         "resources.places -> people.mineral_places",
+         "water.height -> roads.height", "people.places -> roads.towns",
+         "people.trade_links -> roads.trade_links", "water.water -> roads.lakes_and_rivers"],
         ("people", "map"), world=WORLD_PEOPLE),
 
     # --- basic ---------------------------------------------------------------------------

@@ -359,6 +359,31 @@ fn copper_and_tin_give_bronze() {
     assert!(bronze.iter().any(|b| b.0 > 0), "{bronze:?}");
 }
 
+/// When the only iron place runs out, old metal is melted and used again. The people of the map
+/// become fewer over 200 to 300 years and not in one lifetime.
+#[test]
+fn the_end_of_the_iron_is_slow() {
+    let site = hand_made(worlds::good_plain().land(), |_, _| GOOD).with_ore(
+        8000.0,
+        8000.0,
+        class::IRON,
+        false,
+        6000.0,
+    );
+    let (_, curve) = site.watch(&trade(3000.0), 1);
+    let most = curve.iter().map(|v| v.people).fold(0.0, f64::max);
+    let last = curve[curve.len() - 1].people;
+    assert!(most > 1.8 * last, "{most} {last}");
+    // the years from 90 % to 10 % of the fall
+    let below = |share: f64| {
+        let line = last + share * (most - last);
+        let at = curve.iter().rposition(|v| v.people > line).unwrap();
+        f64::from(curve[at].year as f32)
+    };
+    let years = below(0.1) - below(0.9);
+    assert!((150.0..=350.0).contains(&years), "{years}");
+}
+
 /// World 6: food in the west, forest in the east, a wall of 80 % with one pass between them. (Over
 /// a wall of 60 % people walk in bends: 22 km, less than a day.)
 #[test]
@@ -1014,9 +1039,51 @@ fn time_of_a_long_history() {
     }
 }
 
+/// How many of 20 different lands have metal in the year 800, for some values of Outside trade.
+#[test]
+#[ignore = "prints numbers for the report"]
+fn metal_on_twenty_lands() {
+    for (name, wet) in [("wet", true), ("dry", false)] {
+        let sites: Vec<Site> = (1..=20)
+            .map(|i| {
+                let w = if wet { natural(i) } else { natural_dry(i) };
+                let mut site = valued(w.land_at(1024));
+                site.ore = ore_of(&site.land, i);
+                site
+            })
+            .collect();
+        for start_level in [LEVEL_FIRST_FARMERS, LEVEL_IRON] {
+            for outside in [0.0, 0.1, 0.2, 0.3, 0.4, 0.6, 1.0] {
+                let s = SettleSettings {
+                    years: 800.0,
+                    start_level,
+                    outside,
+                    ..SettleSettings::default()
+                };
+                let (mut lands, mut ruins, mut empty) = (0, 0, 0);
+                let mut share = Vec::new();
+                for (i, site) in (1..).zip(&sites) {
+                    let h = site.run(&s, i);
+                    let living = h.places.iter().filter(|p| p.ended.is_none());
+                    let metal = living.clone().filter(|p| p.level > LEVEL_FIRST_FARMERS);
+                    let (living, metal) = (living.count(), metal.count());
+                    empty += usize::from(living == 0);
+                    lands += usize::from(metal > 0);
+                    ruins += usize::from(h.stats.ruins > 0);
+                    share.push(metal as f64 / living.max(1) as f64);
+                }
+                println!(
+                    "LANDS {name} level {start_level} outside {outside}: metal on {lands} of 20, median share of places {:.2}, ruins on {ruins}, no people on {empty}",
+                    median(share)
+                );
+            }
+        }
+    }
+}
+
 /// The look at growth (docs/dev/v127/P3.md, section 11): seeds 1 to 20 on a wet and a dry world of
 /// 16 km, with trade when `TERRANE_SETTLE_TRADE` is 1. Writes the curves and the maps as CSV files
-/// into `TERRANE_SETTLE_OUT`.
+/// into `TERRANE_SETTLE_OUT`. `TERRANE_SETTLE_OUTSIDE` sets Outside trade.
 ///
 /// `TERRANE_SETTLE_OUT=/tmp/x cargo test --release -p terrane-pack-resources --test settlements --
 /// --ignored twenty_seeds`
@@ -1029,6 +1096,8 @@ fn twenty_seeds() {
     };
     let out = std::path::PathBuf::from(out);
     let trade = std::env::var("TERRANE_SETTLE_TRADE").is_ok_and(|v| v == "1");
+    let outside = std::env::var("TERRANE_SETTLE_OUTSIDE")
+        .map_or(SettleSettings::default().outside, |v| v.parse().unwrap());
     let mut curves = String::from("world,level,seed,year,people,places,ruins,largest,w,f,o,b,l\n");
     let mut places = String::from("world,level,seed,year,x,y,people,founded,ended,scarce\n");
     let mut links = String::from("world,level,year,ax,ay,bx,by,trade\n");
@@ -1053,6 +1122,7 @@ fn twenty_seeds() {
                 years,
                 start_level,
                 trade,
+                outside,
                 ..SettleSettings::default()
             };
             for seed in 1..=20 {

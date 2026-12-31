@@ -81,7 +81,7 @@ use terrane_view::lines::{LineVertex, drape_polyline};
 use terrane_view::modes::{DisplayMode as RenderMode, FlatView};
 use terrane_view::overlay::{DEFAULT_MASK_COLOR, MASK_CAP, MaskImage};
 use terrane_view::pages::{PageId, TerrainLayout, TerrainLevels};
-use terrane_view::points::{PointLayer, PreparedPoints};
+use terrane_view::points::{PreparedPoints, ground_layers};
 use terrane_view::reference::ReferenceImage;
 use terrane_view::renderer::{Caps, OffscreenTarget, ViewRenderer, ViewSettings};
 use terrane_view::uploads::UploadStats;
@@ -210,7 +210,7 @@ pub fn render_mode(m: DisplayMode) -> RenderMode {
 
 /// Port id of a water depth output (plan 2.2, standard output names).
 pub const WATER_DEPTH_PORT: &str = terrane_app_core::engine_bridge::WATER_DEPTH_PORT;
-/// Colour of viewed points (sRGB RGBA8).
+/// Colour of viewed points that are no places (sRGB RGBA8).
 pub const POINT_COLOR: [u8; 4] = [229, 167, 59, 255];
 /// Colour of viewed paths (linear RGBA).
 pub const PATH_COLOR: [f32; 4] = [0.80, 0.42, 0.95, 1.0];
@@ -1584,10 +1584,7 @@ impl RenderBridge {
                 (
                     OverlayKind::Points,
                     Box::new(move || {
-                        OverlayReady::Points(PreparedPoints::build(&[PointLayer::new(
-                            p,
-                            POINT_COLOR,
-                        )]))
+                        OverlayReady::Points(PreparedPoints::build(&ground_layers(p, POINT_COLOR)))
                     }),
                 )
             }

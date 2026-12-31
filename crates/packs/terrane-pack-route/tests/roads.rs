@@ -132,8 +132,7 @@ fn the_hills_of_n04_keep_their_roads() {
 }
 
 /// 64 towns of different size at random places on 16 km.
-#[test]
-fn random_towns_keep_their_roads() {
+fn random_towns(height_is_read: bool) -> Vec<(u64, usize, usize)> {
     let w = WorldInfo::default();
     assert_eq!(w.rect.size(), DVec2::splat(16_384.0));
     let r = w.grid_region(512);
@@ -160,11 +159,20 @@ fn random_towns_keep_their_roads() {
             .with_world(w.clone())
             .with_params(&p)
             .unwrap()
-            .input("height", height.clone())
             .input("towns", towns.clone());
+        b = match height_is_read {
+            true => b.coarse_input("height", height.clone()),
+            // not the context input that the node reads: its ground is flat
+            false => b.input("height", height.clone()),
+        };
         b.run(&RoadNetwork).unwrap();
         got.push(hash(b.output("roads").and_then(|d| d.as_paths()).unwrap()));
     }
+    got
+}
+
+#[test]
+fn random_towns_keep_their_roads() {
     let want = [
         (13_334_114_535_650_539_122, 139, 317),
         (16_769_604_244_953_289_615, 63, 181),
@@ -172,5 +180,18 @@ fn random_towns_keep_their_roads() {
         (754_309_257_399_045_355, 203, 446),
         (70_368_720_581_037_953, 144, 337),
     ];
-    assert_eq!(got, want);
+    assert_eq!(random_towns(false), want);
+}
+
+/// The same towns on hills. The numbers are from the code before trade routes.
+#[test]
+fn random_towns_on_hills_keep_their_roads() {
+    let want = [
+        (17_252_887_533_047_919_973, 210, 658),
+        (8_851_989_254_952_610_578, 116, 603),
+        (11_287_953_034_766_702_396, 218, 828),
+        (4_616_374_476_347_249_855, 354, 1140),
+        (9_450_776_025_109_482_280, 265, 1288),
+    ];
+    assert_eq!(random_towns(true), want);
 }

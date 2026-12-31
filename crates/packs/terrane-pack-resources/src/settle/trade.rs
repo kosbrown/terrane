@@ -485,6 +485,7 @@ pub struct Lode {
     pub kind: usize,
     block: usize,
     pub large: bool,
+    first_kg: f64,
     pub left_kg: f64,
     /// The place that works it.
     pub owner: Option<usize>,
@@ -511,6 +512,7 @@ impl Lode {
                     kind,
                     block,
                     large: o.large,
+                    first_kg: tonnes * 1000.0,
                     left_kg: tonnes * 1000.0,
                     owner: None,
                     known: false,
@@ -531,7 +533,15 @@ impl Lode {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.left_kg <= 0.0
+        self.left_kg <= n::LAST_ORE * self.first_kg
+    }
+
+    /// How much a miner finds, 0 to 1: less when only poor ore is left.
+    pub fn richness(&self) -> f64 {
+        if self.first_kg <= 0.0 {
+            return 0.0;
+        }
+        (self.left_kg / (n::RICH_ORE * self.first_kg)).min(1.0)
     }
 }
 

@@ -4,6 +4,9 @@
 //! The walks are Dijkstra's least cost ways on the work grid, in whole decimetres of level
 //! ground. A walker can go to 16 directions (8 neighbours and 8 "knight" moves), so that a way
 //! over a plain has no sharp corners of 45 degrees.
+//!
+//! People also come from outside. The land there is not known, so it is the mirror picture of the
+//! land inside: level ground at the map edge gets the same value as level ground in the middle.
 
 use super::pick::{Candidate, spaced};
 use super::river::StreamFlow;
@@ -110,8 +113,8 @@ pub fn walks(
     cancel: Cancel,
 ) -> Result<Walks, NodeError> {
     let slope = g.mean(&land.slope_deg);
-    let ground = Ground::new(land, g, &slope, flow, reach, cancel)?;
     let blocks = Blocks::new(g);
+    let ground = Ground::new(land, g, &blocks, &slope, flow, reach, cancel)?;
     let starts = ground.starts(&slope, &blocks);
     let starts = ground.without_high_ones(starts, &blocks, HIGH_START_M * size_factor(land));
     let saddles = ground.saddles(reach, SADDLE_RISE_M * size_factor(land));
@@ -123,7 +126,7 @@ pub fn walks(
         cancel()?;
         let parts = par::map_chunks(some.len(), 1, |k| {
             let (block, from) = some[k.start];
-            ground.walks_from(block, from, &blocks, &starts, &saddles)
+            ground.walks_from((block, from), &blocks, &starts, &saddles)
         });
         for (cells, passes) in parts {
             cells.into_iter().for_each(|c| half_uses[c as usize] += 1);
@@ -160,28 +163,53 @@ impl Blocks {
         }
     }
 
-    /// The cells of the blocks `a..b` along one side that has `n` blocks and `cells` cells.
-    fn cells(&self, a: u32, b: u32, n: u32, cells: u32) -> Range<u32> {
-        let at = |k: u32| match k {
+    /// The first cell of block `k` along one side that has `n` blocks and `cells` cells. Blocks
+    /// outside the map are mirror pictures.
+    fn first(&self, k: i64, n: u32, cells: u32) -> i64 {
+        let (n, cells) = (i64::from(n), i64::from(cells));
+        let inside = |k: i64| match k {
             k if k >= n => cells,
-            k => (f64::from(k) * self.size).round() as u32,
+            k => ((k as f64 * self.size).round() as i64).min(cells),
         };
-        at(a).min(cells)..at(b).min(cells)
+        match k {
+            k if k < 0 => -inside(-k),
+            k if k > n => 2 * cells - inside(2 * n - k),
+            k => inside(k),
+        }
     }
 
-    /// Columns and rows of the square of `r` blocks around block `b`.
-    fn around(&self, b: u32, r: u32) -> (Range<u32>, Range<u32>) {
-        let (x, y) = (b % self.nx, b / self.nx);
-        (
-            self.cells(x.saturating_sub(r), x + r + 1, self.nx, self.w),
-            self.cells(y.saturating_sub(r), y + r + 1, self.ny, self.h),
-        )
+    /// Columns and rows of the square of `r` blocks around block `(x, y)`.
+    fn around(&self, (x, y): (i64, i64), r: u32) -> (Range<i64>, Range<i64>) {
+        let r = i64::from(r);
+        let side = |k: i64, n: u32, cells: u32| {
+            self.first(k - r, n, cells)..self.first(k + r + 1, n, cells)
+        };
+        (side(x, self.nx, self.w), side(y, self.ny, self.h))
     }
 
-    /// Blocks between `a` and `b`: the longer one of the two directions.
-    fn distance(&self, a: u32, b: u32) -> u32 {
-        let (ax, ay, bx, by) = (a % self.nx, a / self.nx, b % self.nx, b / self.nx);
-        ax.abs_diff(bx).max(ay.abs_diff(by))
+    /// Column and row of block `b`.
+    fn xy(&self, b: u32) -> (i64, i64) {
+        (i64::from(b % self.nx), i64::from(b / self.nx))
+    }
+}
+
+/// Blocks between `a` and `b`: the longer one of the two directions.
+fn blocks_between(a: (i64, i64), b: (i64, i64)) -> u32 {
+    a.0.abs_diff(b.0).max(a.1.abs_diff(b.1)) as u32
+}
+
+/// The cell `(dx, dy)` from cell `i` in a grid of `w` x `h` cells.
+fn beside(i: usize, (dx, dy): (i64, i64), w: i64, h: i64) -> Option<usize> {
+    let (x, y) = (i as i64 % w + dx, i as i64 / w + dy);
+    (x >= 0 && y >= 0 && x < w && y < h).then(|| (y * w + x) as usize)
+}
+
+/// The cell inside `0..n` that shows its mirror picture at `k`.
+fn mirrored(k: i64, n: i64) -> i64 {
+    match k {
+        k if k < 0 => -1 - k,
+        k if k >= n => 2 * n - 1 - k,
+        k => k,
     }
 }
 
@@ -190,7 +218,11 @@ struct Ground {
     g: WorkGrid,
     h: Vec<f32>,
     open: Vec<bool>,
-    /// The cost of each step (decimetres), or [`CLOSED`].
+    /// Cells of the mirror picture outside each side of the map.
+    pad: i64,
+    /// Columns and rows with the mirror pictures.
+    wide: (i64, i64),
+    /// The cost of each step (decimetres), or [`CLOSED`]; for the wide grid.
     steps: Vec<[u32; 16]>,
 }
 
@@ -198,6 +230,7 @@ impl Ground {
     fn new(
         land: &Land,
         g: &WorkGrid,
+        blocks: &Blocks,
         slope: &[f32],
         flow: &StreamFlow,
         reach: f64,
@@ -225,13 +258,19 @@ impl Ground {
             }
         }
         cancel()?;
+        let (w, rows) = (i64::from(g.w), i64::from(g.h));
+        let pad = (f64::from(FAR_BLOCKS + DETOUR_BLOCKS) * blocks.size).round() as i64;
+        let pad = pad.min(w).min(rows);
+        let wide = (w + 2 * pad, rows + 2 * pad);
         let mut out = Self {
             g: *g,
             h,
             open,
+            pad,
+            wide,
             steps: Vec::new(),
         };
-        let steps = par::map_chunks(g.len(), 1024, |r| {
+        let steps = par::map_chunks((wide.0 * wide.1) as usize, 1024, |r| {
             r.map(|i| std::array::from_fn(|k| out.step_cost(i, k, &hard, &ford)))
                 .collect::<Vec<[u32; 16]>>()
         });
@@ -239,15 +278,31 @@ impl Ground {
         Ok(out)
     }
 
-    fn cell(&self, i: usize, (dx, dy): (i64, i64)) -> Option<usize> {
+    /// The cell of the map that cell `i` of the wide grid shows.
+    fn shown(&self, i: usize) -> usize {
+        let (x, y) = (i as i64 % self.wide.0, i as i64 / self.wide.0);
         let (w, h) = (i64::from(self.g.w), i64::from(self.g.h));
-        let (x, y) = (i as i64 % w + dx, i as i64 / w + dy);
-        (x >= 0 && y >= 0 && x < w && y < h).then(|| (y * w + x) as usize)
+        (mirrored(y - self.pad, h) * w + mirrored(x - self.pad, w)) as usize
+    }
+
+    /// The cell of the map at cell `i` of the wide grid, when it is inside.
+    fn inside(&self, i: u32) -> Option<u32> {
+        let (x, y) = (i64::from(i) % self.wide.0, i64::from(i) / self.wide.0);
+        let (x, y) = (x - self.pad, y - self.pad);
+        let (w, h) = (i64::from(self.g.w), i64::from(self.g.h));
+        (x >= 0 && y >= 0 && x < w && y < h).then(|| (y * w + x) as u32)
+    }
+
+    /// The cell of the wide grid at column and row `(x, y)` of the map.
+    fn wide_cell(&self, x: i64, y: i64) -> u32 {
+        ((y + self.pad) * self.wide.0 + x + self.pad) as u32
     }
 
     fn step_cost(&self, i: usize, k: usize, hard: &[f64], ford: &[f64]) -> u32 {
         let (to, between) = STEPS[k];
-        let Some(j) = self.cell(i, to).filter(|&j| self.open[i] && self.open[j]) else {
+        let at = |d| beside(i, d, self.wide.0, self.wide.1).map(|j| self.shown(j));
+        let (here, there) = (self.shown(i), at(to));
+        let Some(j) = there.filter(|&j| self.open[here] && self.open[j]) else {
             return CLOSED;
         };
         let length = self.g.region.px * ((to.0 * to.0 + to.1 * to.1) as f64).sqrt();
@@ -255,11 +310,11 @@ impl Ground {
             let g = (a - b).abs() / length;
             length * fmath::exp64(CLIMB * g) * (1.0 + (g / STEEP) * (g / STEEP))
         };
-        let (a, b) = (f64::from(self.h[i]), f64::from(self.h[j]));
-        let mut fords = 0.5 * (ford[i] + ford[j]);
+        let (a, b) = (f64::from(self.h[here]), f64::from(self.h[j]));
+        let mut fords = 0.5 * (ford[here] + ford[j]);
         let mut cost = climb(a, b, length);
         if k >= 4 {
-            let [Some(m), Some(n)] = between.map(|c| self.cell(i, c)) else {
+            let [Some(m), Some(n)] = between.map(at) else {
                 return CLOSED;
             };
             if !(self.open[m] && self.open[n]) {
@@ -272,7 +327,7 @@ impl Ground {
                 cost = climb(a, middle, 0.5 * length) + climb(middle, b, 0.5 * length);
             }
         }
-        let cost = 10.0 * (cost * 0.5 * (hard[i] + hard[j]) + fords);
+        let cost = 10.0 * (cost * 0.5 * (hard[here] + hard[j]) + fords);
         cost.round().clamp(1.0, 1e9) as u32
     }
 
@@ -286,7 +341,9 @@ impl Ground {
         }
         let step = ((high - low) / 256.0).max(1e-6);
         let best = |b: u32| {
-            let (xs, ys) = blocks.around(b, 0);
+            let (xs, ys) = blocks.around(blocks.xy(b), 0);
+            let cells = |r: Range<i64>| r.start as u32..r.end as u32;
+            let (xs, ys) = (cells(xs), cells(ys));
             let middle = |r: &Range<u32>| i64::from(r.start + r.end) / 2;
             let (mx, my) = (middle(&xs), middle(&ys));
             ys.flat_map(|y| xs.clone().map(move |x| (x, y)))
@@ -312,9 +369,9 @@ impl Ground {
     ) -> Vec<(u32, u32)> {
         let h = |c: u32| f64::from(self.h[c as usize]);
         let is_high = |&(b, c): &(u32, u32)| {
-            starts
-                .iter()
-                .any(|&(o, d)| blocks.distance(b, o) == 1 && h(c) - h(d) > high)
+            starts.iter().any(|&(o, d)| {
+                blocks_between(blocks.xy(b), blocks.xy(o)) == 1 && h(c) - h(d) > high
+            })
         };
         starts.iter().filter(|s| !is_high(s)).copied().collect()
     }
@@ -324,7 +381,7 @@ impl Ground {
         let r = ((SADDLE_REACH * reach / self.g.region.px).round() as i64).max(2);
         let highest = |i: usize, (dx, dy): (i64, i64)| {
             (1..=r)
-                .map_while(|k| self.cell(i, (k * dx, k * dy)))
+                .map_while(|k| beside(i, (k * dx, k * dy), self.g.w.into(), self.g.h.into()))
                 .fold(f32::NEG_INFINITY, |m, j| m.max(self.h[j]))
         };
         let is_saddle = |i: usize| {
@@ -340,26 +397,59 @@ impl Ground {
             .collect()
     }
 
-    /// The walks from the start point `from` of block `block` to all later ones near it. Gives
-    /// the cells of all walks (each cell of a walk twice, the cells beside a knight move once)
-    /// and the pass of each walk that has one.
+    /// The mirror pictures of the start point `(block, cell)`, and the point itself, as block and
+    /// cell of the wide grid.
+    fn pictures(&self, blocks: &Blocks, (b, c): (u32, u32)) -> [((i64, i64), u32); 9] {
+        let (bx, by) = blocks.xy(b);
+        let (x, y) = (i64::from(c % self.g.w), i64::from(c / self.g.w));
+        let side = |k: usize, at: i64, n: u32| match k {
+            0 => at,
+            1 => -1 - at,
+            _ => 2 * i64::from(n) - 1 - at,
+        };
+        std::array::from_fn(|k| {
+            let (i, j) = (k % 3, k / 3);
+            let block = (side(i, bx, blocks.nx), side(j, by, blocks.ny));
+            let (x, y) = (side(i, x, self.g.w), side(j, y, self.g.h));
+            // far pictures lie outside the wide grid; their block is too far away as well
+            let far = |v: i64, n: u32| v < -self.pad || v >= i64::from(n) + self.pad;
+            match far(x, self.g.w) || far(y, self.g.h) {
+                true => (block, u32::MAX),
+                false => (block, self.wide_cell(x, y)),
+            }
+        })
+    }
+
+    /// The walks from a start point (block and cell) to all later ones near it, and to all near
+    /// it outside the map. Gives the cells inside of all walks (each cell of a walk twice, the
+    /// cells beside a knight move once) and the pass of each walk that has one.
     fn walks_from(
         &self,
-        block: u32,
-        from: u32,
+        (block, from): (u32, u32),
         blocks: &Blocks,
         starts: &[(u32, u32)],
         saddles: &[bool],
     ) -> (Vec<u32>, Vec<u32>) {
-        let targets: Vec<u32> = starts
-            .iter()
-            .filter(|(b, _)| *b > block && blocks.distance(*b, block) <= FAR_BLOCKS)
-            .map(|(_, cell)| *cell)
-            .collect();
-        let (xs, ys) = blocks.around(block, FAR_BLOCKS + DETOUR_BLOCKS);
+        let home = blocks.xy(block);
+        let mut targets: Vec<u32> = Vec::new();
+        for start in starts {
+            for (k, (b, cell)) in self.pictures(blocks, *start).into_iter().enumerate() {
+                let later = k > 0 || start.0 > block;
+                if later && cell != u32::MAX && blocks_between(b, home) <= FAR_BLOCKS {
+                    targets.push(cell);
+                }
+            }
+        }
+        let from = self.wide_cell((from % self.g.w).into(), (from / self.g.w).into());
+        let width = self.wide.0 as u32;
+        let (xs, ys) = blocks.around(home, FAR_BLOCKS + DETOUR_BLOCKS);
+        let within = |r: Range<i64>, all: i64| {
+            (r.start + self.pad).max(0) as u32..(r.end + self.pad).min(all) as u32
+        };
+        let (xs, ys) = (within(xs, self.wide.0), within(ys, self.wide.1));
         let w = xs.len();
         let local = |c: u32| {
-            let (x, y) = (c % self.g.w, c / self.g.w);
+            let (x, y) = (c % width, c / width);
             (y - ys.start) as usize * w + (x - xs.start) as usize
         };
         let mut cost = vec![u64::MAX; w * ys.len()];
@@ -380,7 +470,7 @@ impl Ground {
             if left == 0 {
                 break;
             }
-            let (x, y) = (i64::from(i % self.g.w), i64::from(i / self.g.w));
+            let (x, y) = (i64::from(i % width), i64::from(i / width));
             for (k, step) in self.steps[i as usize].iter().enumerate() {
                 if *step == CLOSED {
                     continue;
@@ -389,7 +479,7 @@ impl Ground {
                 if !xs.contains(&nx) || !ys.contains(&ny) {
                     continue;
                 }
-                let j = ny * self.g.w + nx;
+                let j = ny * width + nx;
                 let (to, c) = (local(j), c + u64::from(*step));
                 if c < cost[to] {
                     (cost[to], came_by[to]) = (c, k as u8);
@@ -403,7 +493,7 @@ impl Ground {
         let ends = ENDS * blocks.size;
         for t in targets {
             let c = cost[local(t)];
-            let position = |c: u32| glam::DVec2::new((c % self.g.w).into(), (c / self.g.w).into());
+            let position = |c: u32| glam::DVec2::new((c % width).into(), (c / width).into());
             let straight = position(t).distance(position(from)) * self.g.region.px;
             if c == u64::MAX || c as f64 > 10.0 * WORST_WAY * straight {
                 continue;
@@ -419,29 +509,30 @@ impl Ground {
             while i != from {
                 let k = came_by[local(i)] as usize;
                 let (to, between) = STEPS[k];
-                let back = |(dx, dy): (i64, i64), i: u32| {
-                    (i64::from(i) - dy * i64::from(self.g.w) - dx) as u32
-                };
+                let back =
+                    |(dx, dy): (i64, i64), i: u32| (i64::from(i) - dy * self.wide.0 - dx) as u32;
                 i = back(to, i);
                 if k >= FIRST_KNIGHT {
                     let beside = between.map(|(dx, dy)| back((-dx, -dy), i));
-                    cells.extend(beside.into_iter().filter(|c| counts(*c)));
+                    let beside = beside.into_iter().filter(|c| counts(*c));
+                    cells.extend(beside.filter_map(|c| self.inside(c)));
                 }
                 walk.push(i);
             }
-            cells.extend(walk.iter().filter(|c| counts(**c)).flat_map(|i| [*i; 2]));
-            tops.extend(self.pass_of(&walk, saddles));
+            let middle = walk.iter().filter(|c| counts(**c));
+            cells.extend(middle.filter_map(|c| self.inside(*c)).flat_map(|i| [i; 2]));
+            tops.extend(self.pass_of(&walk, saddles).and_then(|c| self.inside(c)));
         }
         (cells, tops)
     }
 
     /// The highest saddle of a walk, when the walk really climbs to it from both sides.
     fn pass_of(&self, walk: &[u32], saddles: &[bool]) -> Option<u32> {
-        let h = |i: u32| self.h[i as usize];
+        let h = |i: u32| self.h[self.shown(i as usize)];
         let (k, top) = walk
             .iter()
             .enumerate()
-            .filter(|(_, i)| saddles[**i as usize])
+            .filter(|(_, i)| saddles[self.shown(**i as usize)])
             .max_by(|(_, a), (_, b)| h(**a).total_cmp(&h(**b)).then(b.cmp(a)))?;
         let lowest = |part: &[u32]| part.iter().fold(f32::INFINITY, |m, i| m.min(h(*i)));
         let both = lowest(&walk[..k]).max(lowest(&walk[k..]));

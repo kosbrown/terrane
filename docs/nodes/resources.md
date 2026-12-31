@@ -51,6 +51,104 @@ Settings:
 - **Patch size** (Rock): size of one rock area. 0 uses 11 km, the mean size on real maps.
 - **Clay**, **Stone** and **Peat** (Ground): more or less of each.
 
+**How rare is ore?** There is no fixed number of places. The size of the land, its rocks and
+Seed decide, so a small map often has no ore. That is not a fault. The table shows how many
+places to expect on land with plains, hills and mountains, at Ore amount 1. In brackets is the
+chance that a map has none. Ore amount 10 gives 10 times as many.
+
+| Map | Copper | Tin | Iron | Coal | Salt springs | All |
+|---|---|---|---|---|---|---|
+| 2 km | 0.006 (99 %) | 0.0001 (100 %) | 0.006 (99 %) | 0.004 (100 %) | 0.0005 (100 %) | 0.02 (98 %) |
+| 16 km | 0.4 (75 %) | 0.006 (99 %) | 0.4 (72 %) | 0.3 (88 %) | 0.03 (97 %) | 1 (46 %) |
+| 100 km | 15 (0.5 %) | 0.2 (83 %) | 15 (0.3 %) | 11 (15 %) | 1 (50 %) | 42 (0 %) |
+| 200 km | 58 (0 %) | 0.9 (50 %) | 61 (0 %) | 44 (0.1 %) | 5 (11 %) | 169 (0 %) |
+| 1000 km | 1,461 (0 %) | 23 (0 %) | 1,537 (0 %) | 1,092 (0 %) | 119 (0 %) | 4,231 (0 %) |
+
+A higher Ore amount only adds places: no place moves. It makes more places, not richer ones, and
+it never puts ore into the wrong rock. It changes coal and salt springs too. It does not change
+salt lakes, sea salt, clay, stone and peat. The map holds about 50,000 places at most.
+
+**Where each kind can be:**
+
+| Kind | Where |
+|---|---|
+| Copper | volcanic rock most of all, then granite and old folded rock; little in limestone and layered rock |
+| Tin | only granite |
+| Iron | old folded rock and layered rock |
+| Coal | only layered rock inside a coal field; less in plains, where loose ground hides it |
+| Salt | springs in layered rock inside a salt basin; each salt lake is one place; flat, dry coast has a low value and no place |
+| Clay | flat, low ground near rivers and lakes; also soft slopes of layered rock |
+| Stone | steep ground with little soil; limestone is best |
+| Peat | flat, wet and cool ground far from large rivers |
+
+Loose ground and water have no ore. Some regions of the world are rich and others are poor, as in
+nature.
+
+**The Map output.** The ground has the color of its rock, and each place is a disc with a light
+edge. A large disc is a large place, which does not run out. On a map with many places the discs
+are smaller.
+
+| Rock | Color | Place | Color |
+|---|---|---|---|
+| Granite | pink | Coal | black |
+| Old folded rock | violet | Copper | orange brown |
+| Volcanic rock | dark gray | Tin | gray |
+| Limestone | light blue | Iron | dark red |
+| Layered rock | sand | Salt | blue |
+| Loose ground | pale yellow | | |
+
+**The points.** Resource Places has one point for each place, with these numbers:
+
+| Number | Meaning |
+|---|---|
+| class | 104 coal, 105 copper, 106 tin, 107 iron, 108 salt |
+| scale | 0.3 small, 1 large |
+| tonnes | metal in the ground; 1,000,000,000 means that it does not run out |
+
+The outputs Coal, Copper, Tin, Iron and Salt have a round spot at each place: 0.6 for a small one
+and 1 for a large one.
+
+**Statistics:** `coal`, `copper`, `tin`, `iron` and `salt` are the numbers of places. When a kind is
+missing, `next_coal`, `next_copper`, `next_tin`, `next_iron` or `next_salt` is the Ore amount at which
+its first place comes. No such number means that this map has no rock for it: try another Seed.
+
+**Notices:**
+
+| Notice | What to do |
+|---|---|
+| "No ore on this map. This is normal for a small map. Raise Ore amount to ..." | The number in the notice gives the first place. |
+| "This map has no rock for ore. Try another Seed." | More ore does not help here. |
+| "Too many places. Ore amount ... is used." | The map is very large. Use a lower Ore amount. |
+| "Ore amount is 0. The map has no ore." | Raise Ore amount if you want ore. |
+| "No land, so no ore." | The map has only water. |
+| "Water: estimated. Connect Water Bodies for a better map." | Connect Masks of Water Bodies. |
+
+**What stays the same.** A preview and a build have the same places. A larger map keeps the places
+of the old part when its ground is the same. When the ground changes, for example by more erosion,
+some places can come or go at the borders of the rocks, but no place moves.
+
+How it works:
+
+1. The relief within 3 km says how much of each point is plain, hill or mountain. Each of the three
+   has its own shares of the six rocks. Flat, low ground is loose ground.
+2. The land is divided into rock areas of about 11 km, with bent borders. A random number of the
+   area chooses the rock from the shares. Half of the areas take the rock of a larger area around
+   them, so large regions have one main rock.
+3. Regions of 150 km are rich or poor in copper, tin and iron. Coal needs a coal field (40 km), and
+   salt springs need a salt basin (100 km).
+4. The world is divided into cells of 16 km. Each cell draws its places at random, with the density
+   of the rock, the region and Area (a Poisson process). The draw belongs to the world position, not
+   to the map.
+
+**Limits.** The rocks have no depth and no history: they only fit the shape of the ground. Only
+copper and tin rest on counts of real places. Iron, coal, salt, the sizes of the places and the
+shares of the rocks are estimates. The pages of the geological surveys could not be opened for a
+check, so these numbers are **not checked**. Tin can be too rare, because not all real tin is in the
+records. All numbers and their origin are in
+`crates/packs/terrane-pack-resources/src/geology/numbers.rs`.
+
+**Run time.** About half a second on one core and 0.2 seconds on four cores at 1024 pixels.
+
 <!-- guide-tips -->
 Tips:
 
@@ -115,6 +213,13 @@ Settings:
 - **Harbours**: more or fewer natural harbours. 0 gives none.
 - **Passes**: more or fewer passes. 0 gives none.
 - **Boat river**: smaller rivers carry no boats, in cubic meters of water per second.
+
+Limits:
+
+- The land outside the map is not known. The node takes it as the mirror picture of the land inside,
+  so easy ground does not end at the map edge.
+- No place is directly at the map edge.
+- Nobody walks over ground steeper than 30 degrees, so very steep mountains have no pass.
 
 <!-- guide-tips -->
 Tips:
@@ -258,6 +363,33 @@ Settings:
 - **Drawn places** (Places): draw places on the map. People settle there first. Other places come
   by themselves.
 - **Show** (Map): what the Map output shows.
+
+**The Map output.** With *Settlements* it is a picture of an old land from the air. What you see
+depends on the size of the pixels:
+
+| Pixels | What you see |
+|---|---|
+| up to 4 m | every house, the lanes, a square and a wall around towns of 1,000 people or more, fields in strips, small bridges, ruins |
+| up to 14 m | red-brown places with a light edge, their main streets, paths and fields |
+| larger | places as red-brown or dark brown spots, and the ground with fields; no ruins |
+
+Roofs are straw, wood or tile. Fields are yellow, green or brown strips that follow the slope of the
+ground. Pale brown and green ground is cut forest. A ruin is darker green ground with the low walls
+of its houses; after 100 years only the outline of the place is left. A mine is bare ground with small
+heaps. Rivers are darker blue than lakes.
+
+The houses are only a picture. There is about one house for 5 people and at most 6,000 for one place.
+
+With *Scarcest need* the ground has the color of the need that is weakest there. The color is paler
+where no village uses the ground.
+
+| Need | Color |
+|---|---|
+| Water | blue |
+| Food | yellow |
+| Firewood and Coal | dark brown |
+| Building Material | red-brown |
+| Land | gray |
 
 The button **Keep places** writes all places of this year to Drawn places, also ruins. After this,
 a change of the ground moves none of them.
