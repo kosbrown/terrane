@@ -26,9 +26,11 @@ The name of this update is **First Settlers**.
 ### Changed
 
 - **The 3D view shows salt water dark blue and fresh water light blue.**
-- **Rivers and lakes of Water Tint are light blue at first** (Bright Lake; before: Clear and
-  Alpine), so that they look different from the sea. A project that did not change these settings
-  gets the new colors. Select Clear and Alpine, and set Depth Shading to 0, to get the old look.
+- **A new Water Tint has light blue rivers and lakes** (Bright Lake; before: Clear and Alpine), so
+  that they look different from the sea, and it shows the depth. The water colors of your projects
+  do not change. To get the new look, reset the settings Rivers, Lakes and Depth Shading.
+- In a color image with Show waves, a salt lake has the color of the sea, but no waves of the open
+  sea and no foam.
 - **Terrane plans missing nodes faster** in a large graph.
 
 ## 1.1.6 - 2026-12-31

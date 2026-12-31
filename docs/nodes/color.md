@@ -295,14 +295,15 @@ Tints rivers, lakes and the sea over a colour map in one pass.
   Murky, Glacial milk, Peat brown, Night Sea (very clear water that turns a very dark blue over
   some hundreds of metres; over a dark blue sea floor it gives the depth-graded sea of a map,
   lighter over a wide shelf),
-  Bright Lake (saturated light blue fresh water). At first, Rivers and Lakes are
-  Bright Lake, so fresh water is lighter than the sea.
+  Bright Lake (saturated light blue fresh water). In a new node, Rivers and Lakes
+  are Bright Lake, so fresh water is lighter than the sea. A node of an older project keeps Clear and
+  Alpine.
 - **Water Type**: the kind of all water when the Water Type input is not connected.
 - **Clarity**: higher values let you see deeper. **Turbidity**: mud and silt, browner water.
 - **Shore Band**, **Foam**: water shallower than Shore Band metres turns lighter towards foam.
 - **Depth Shading**, **Full Depth**: the deep-water colour is lighter in shallow water and darker in
   deep water, darkest from Full Depth metres. The scale is logarithmic: a pond and an ocean both
-  show their depth.
+  show their depth. A node of an older project has Depth Shading 0 (off).
 
 How it is computed: per colour channel, light is absorbed on the way down and back up
 (Beer-Lambert): `T = exp(-2 d (a + 3 turbidity) / clarity)` and `out = base T + deep (1 - T)`,

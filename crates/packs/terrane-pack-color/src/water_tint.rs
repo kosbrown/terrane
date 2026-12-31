@@ -18,7 +18,7 @@ use terrane_core::error::NodeError;
 use terrane_core::field::Unit;
 use terrane_core::node::{ConformanceCfg, Node};
 use terrane_core::ops::{fmath, par};
-use terrane_core::params::{ParamKind, ParamSpec, Params};
+use terrane_core::params::{ParamKind, ParamSpec, Params, StartValue};
 use terrane_core::spec::{Combine, InputSpec, Locality, NodeCost, NodeSpec, OutputSpec};
 
 /// A water preset: absorption per metre and deep-water colour (linear RGB).
@@ -149,8 +149,13 @@ const fn preset(id: &'static str, label: &'static str, default: &'static str) ->
 }
 
 static PARAMS: &[ParamSpec] = &[
-    preset("river", "Rivers", "bright_lake").help("The look of river water."),
-    preset("lake", "Lakes", "bright_lake").help("The look of lake water."),
+    // A file without these values keeps the colours of the versions up to 1.1.7.
+    preset("river", "Rivers", "clear")
+        .help("The look of river water.")
+        .start(StartValue::Enum("bright_lake")),
+    preset("lake", "Lakes", "alpine")
+        .help("The look of lake water.")
+        .start(StartValue::Enum("bright_lake")),
     preset("sea", "Sea", "ocean").help("The look of sea water."),
     preset("salt_lake", "Salt lakes", "tropical").help("The look of salt lake water."),
     ParamSpec::new(
@@ -190,8 +195,9 @@ static PARAMS: &[ParamSpec] = &[
     )
     .help("Water shallower than this turns lighter near the shore. 0 turns it off."),
     ratio("foam", "Foam", 0.3).help("How light the shore band gets."),
-    ratio("depth_shading", "Depth Shading", 1.0)
-        .help("Shallow water gets lighter and deep water gets darker. 0 turns it off."),
+    ratio("depth_shading", "Depth Shading", 0.0)
+        .help("Shallow water gets lighter and deep water gets darker. 0 turns it off.")
+        .start(StartValue::Float(1.0)),
     full_depth("Full Depth").help("At this depth the water has its darkest color."),
 ];
 
@@ -365,10 +371,30 @@ mod tests {
     use terrane_core::region::Region;
 
     fn settings() -> TintSettings {
-        TintSettings {
-            depth_shading: 0.0,
-            ..TintSettings::from_params(&Params::defaults(PARAMS)).unwrap()
+        TintSettings::from_params(&Params::defaults(PARAMS)).unwrap()
+    }
+
+    /// The settings of a node that the user adds now.
+    fn new_node() -> TintSettings {
+        let mut p = Params::defaults(PARAMS);
+        for spec in PARAMS {
+            p.set(spec.id, spec.new_value());
         }
+        TintSettings::from_params(&p).unwrap()
+    }
+
+    /// A project of a version up to 1.1.7 has none of the new values: its colours stay.
+    #[test]
+    fn an_old_project_keeps_its_water_colours() {
+        let old = settings();
+        assert_eq!(old.presets[0], preset_of("clear").unwrap());
+        assert_eq!(old.presets[1], preset_of("alpine").unwrap());
+        assert_eq!(old.presets[2], preset_of("ocean").unwrap());
+        assert_eq!(old.depth_shading, 0.0);
+        let new = new_node();
+        assert_eq!(new.presets[0], preset_of("bright_lake").unwrap());
+        assert_eq!(new.presets[1], preset_of("bright_lake").unwrap());
+        assert_eq!(new.depth_shading, 1.0);
     }
 
     #[test]
@@ -418,7 +444,7 @@ mod tests {
     /// Deeper water is darker, from a pond to the ocean; at Full Depth it is darkest.
     #[test]
     fn deeper_water_is_darker() {
-        let s = TintSettings::from_params(&Params::defaults(PARAMS)).unwrap();
+        let s = new_node();
         let blue = |d: f32, kind| {
             let mut px = [0.0, 0.0, 0.0, 1.0];
             s.tint(&mut px, d, kind);
@@ -434,12 +460,12 @@ mod tests {
         }
     }
 
-    /// At first, fresh water (streams, lakes) is clearly lighter than salt water (sea, salt lakes).
+    /// In a new node, fresh water (streams, lakes) is clearly lighter than salt water (sea, salt lakes).
     #[test]
     fn fresh_water_is_lighter_than_the_sea() {
         let deep = |kind| {
             let mut px = [0.5, 0.4, 0.3, 1.0];
-            settings().tint(&mut px, 300.0, kind);
+            new_node().tint(&mut px, 300.0, kind);
             px
         };
         for (fresh, salt) in [(1, 3), (2, 3), (1, 4), (2, 4)] {

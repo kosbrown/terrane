@@ -1423,7 +1423,12 @@ mod tests {
             .with("belt", ParamValue::Float(500.0))
             .with("max_cut", ParamValue::Float(30.0));
         let rills = Params::new().with("depth", ParamValue::Enum("metres".into()));
+        let tint = Params::new()
+            .with("river", ParamValue::Enum("bright_lake".into()))
+            .with("lake", ParamValue::Enum("bright_lake".into()))
+            .with("depth_shading", ParamValue::Float(1.0));
         for (type_id, want) in [
+            ("color.water_tint", tint),
             ("water.river_channel", river),
             ("erosion.rill_lines", rills),
         ] {
