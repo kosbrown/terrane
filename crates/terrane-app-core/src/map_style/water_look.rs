@@ -7,7 +7,8 @@
 //! 1. the sea and the lakes get a colour ramp by depth, light at the shore and dark in the deep;
 //! 2. the open sea gets a swell of three wave trains, shaded by its slope, with gusts and
 //!    whitecaps; large water gets ripples;
-//! 3. the coast gets a foam edge and broken crests parallel to the shore; lakes get no surf;
+//! 3. the coast gets a foam edge and broken crests parallel to the shore; lakes get no surf. A
+//!    salt lake has the colours of the sea, but the calm water of a lake and no foam at all;
 //! 4. rivers get one blue and a least width.
 //!
 //! Every length is a share of the image width: a *unit* is 1/[`UNITS`] of the width, so a small
@@ -196,6 +197,12 @@ pub const DRY: u8 = 0;
 pub const RIVER: u8 = 1;
 pub const LAKE: u8 = 2;
 pub const SEA: u8 = 3;
+pub const SALT_LAKE: u8 = 4;
+
+/// A lake, fresh or salt.
+fn is_lake(kind: u8) -> bool {
+    kind == LAKE || kind == SALT_LAKE
+}
 
 /// The share of a pixel above which a stream or a River Channel makes it a river.
 const STREAM_COVER: f32 = 0.3;
@@ -206,7 +213,7 @@ const CHANNEL_COVER: f32 = 0.5;
 pub struct WaterMaps {
     /// Water depth in metres.
     pub depth: Vec<f32>,
-    /// [`DRY`], [`RIVER`], [`LAKE`] or [`SEA`].
+    /// [`DRY`], [`RIVER`], [`LAKE`], [`SEA`] or [`SALT_LAKE`].
     pub kind: Vec<u8>,
 }
 
@@ -229,7 +236,7 @@ impl WaterMaps {
             .data()
             .iter()
             // NaN is dry
-            .map(|v| v.round().clamp(0.0, 3.0) as u8)
+            .map(|v| v.round().clamp(0.0, f32::from(SALT_LAKE)) as u8)
             .collect();
         let channels = channels.iter().map(|c| (*c, CHANNEL_COVER));
         for (mask, least) in channels.chain([(streams, STREAM_COVER)]) {
@@ -630,6 +637,8 @@ fn add_taps<const C: usize>(
 struct Planes {
     /// Sea; other open water is a lake.
     sea: Plane<bool>,
+    /// Which lakes are salt; `None` without salt lakes.
+    salt: Option<Plane<bool>>,
     /// Opacity of the open water, packed.
     cover: Plane<u16>,
     /// Place in the colour ramp, packed.
@@ -690,6 +699,7 @@ impl Planes {
         );
         Self {
             sea,
+            salt: salt_lakes(job, maps),
             cover,
             ramp,
             shore,
@@ -704,7 +714,7 @@ fn open_water(job: Job<'_>, maps: &WaterMaps) -> (Plane<bool>, Plane<bool>) {
     let (w, s) = (job.size.w, job.size.scale());
     let kind = |x: usize, y: usize| maps.kind[y * w + x];
     let has_sea = maps.kind.contains(&SEA);
-    if !maps.kind.contains(&LAKE) {
+    if !maps.kind.iter().any(|&k| is_lake(k)) {
         let wet = |x: usize, y: usize| kind(x, y) == SEA;
         return (mask(job, wet), mask(job, wet));
     }
@@ -715,8 +725,10 @@ fn open_water(job: Job<'_>, maps: &WaterMaps) -> (Plane<bool>, Plane<bool>) {
     // a bar between two waters is at most this wide
     let reach = 2.0 * CLOSE_WATER * s;
     let reach2 = reach * reach * 1.0001;
-    let to = |of: u8| squared_distance(job, reach + 1.0, move |x, y| kind(x, y) == of, |d2| d2);
-    let (lake, sea) = (to(LAKE), to(SEA));
+    let to = |of: fn(u8) -> bool| {
+        squared_distance(job, reach + 1.0, move |x, y| of(kind(x, y)), |d2| d2)
+    };
+    let (lake, sea) = (to(is_lake), to(|k| k == SEA));
     let open = mask(job, |x, y| {
         kind(x, y) >= LAKE || (filled.row(y)[x] && lake.row(y)[x] <= reach2)
     });
@@ -726,6 +738,20 @@ fn open_water(job: Job<'_>, maps: &WaterMaps) -> (Plane<bool>, Plane<bool>) {
     let inner = closed(job, CLOSE_SEA * s, |x, y| kind(x, y) == SEA);
     let sea = mask(job, |x, y| inner.row(y)[x] || nearer.row(y)[x]);
     (open, sea)
+}
+
+/// Where the nearest lake is a salt lake; `None` without salt lakes. The open water also covers
+/// narrow bars beside a lake, so this is a map of the nearest kind and not of the lakes alone.
+fn salt_lakes(job: Job<'_>, maps: &WaterMaps) -> Option<Plane<bool>> {
+    if !maps.kind.contains(&SALT_LAKE) {
+        return None;
+    }
+    let w = job.size.w;
+    let kind = |x: usize, y: usize| maps.kind[y * w + x];
+    let reach = 2.0 * CLOSE_WATER * job.size.scale() + 1.0;
+    let to = |of: u8| squared_distance(job, reach, move |x, y| kind(x, y) == of, |d2| d2);
+    let (salt, fresh) = (to(SALT_LAKE), to(LAKE));
+    Some(mask(job, |x, y| salt.row(y)[x] < fresh.row(y)[x]))
 }
 
 /// The opacity of the rivers. A river keeps its width; one narrower than a unit becomes a line
@@ -1123,13 +1149,18 @@ impl Look {
     /// The colour of the sea or a lake at (`x`, `y`).
     fn open_water(&self, planes: &Planes, x: usize, y: usize, k: usize, s: &Scratch) -> [f32; 3] {
         let sea = planes.sea.row(y)[x];
+        let salt_lake = !sea && planes.salt.as_ref().is_some_and(|p| p.row(y)[x]);
         let shore = unpack(planes.shore.row(y)[x]) * SHORE_CAP;
         let t = unpack(planes.ramp.row(y)[x]);
         let i = x + self.frame.pad;
         let gust = smoothstep(0.3, 0.75, s.gusts[i]);
         let open = smoothstep(0.012, 0.05, shore);
 
-        let base = if sea { self.sea.at(t) } else { self.lake.at(t) };
+        let base = if sea || salt_lake {
+            self.sea.at(t)
+        } else {
+            self.lake.at(t)
+        };
         let (waves, ripples) = if sea {
             (open * (0.35 + 0.65 * gust), 0.6)
         } else {
@@ -1150,6 +1181,8 @@ impl Look {
                 * smoothstep(0.45, 0.8, gust)
                 * open;
             (edge * 0.8).max(surf(shore, s.surf[i], fine, patches) * 0.55) + caps * 0.55
+        } else if salt_lake {
+            0.0
         } else {
             edge * 0.18
         };
@@ -1702,6 +1735,82 @@ mod tests {
         assert!(l[0] < l[2] + 0.2, "thin edge {l:?}");
     }
 
+    /// A salt lake has the colour of the sea, without its surf and without any foam.
+    #[test]
+    fn a_salt_lake_is_a_calm_sea_without_foam() {
+        const N: usize = 1024;
+        let round = |kind: u8| {
+            let m = maps(N, N, move |x, y| {
+                let wet = (x - 0.5).hypot(y - 0.5) < 0.3;
+                if wet { (kind, 12.0) } else { (DRY, 0.0) }
+            });
+            painted(N, N, &m)
+        };
+        let (salt, lake) = (round(SALT_LAKE), round(LAKE));
+        let ring = |f: &Field, a, b| red_ring(f, a, b);
+        let middle = |f: &Field| {
+            mean(
+                pixels(f)
+                    .filter(|p| (p.0 - 0.5).hypot(p.1 - 0.5) < 0.2)
+                    .map(|p| p.2),
+            )
+        };
+        let (got, want) = (middle(&salt), linear_sea(12.0));
+        assert!(
+            (0..3).all(|c| (got[c] - want[c]).abs() < 0.02),
+            "{got:?} {want:?}"
+        );
+        assert!(
+            (middle(&lake)[2] - got[2]).abs() > 0.05,
+            "not the colour of a lake"
+        );
+        let (edge, surf, open) = (
+            ring(&salt, 0.0015, 0.003),
+            ring(&salt, 0.004, 0.010),
+            ring(&salt, 0.024, 0.030),
+        );
+        assert!((surf - open).abs() < 0.005, "surf {surf} {open}");
+        assert!((edge - open).abs() < 0.02, "foam {edge} {open}");
+    }
+
+    /// Salt and fresh lakes in one picture keep their own colours, with and without a sea.
+    #[test]
+    fn a_salt_lake_beside_a_lake_and_the_sea_keeps_its_colour() {
+        const N: usize = 512;
+        for with_sea in [false, true] {
+            let m = maps(N, N, move |x, y| {
+                if (x - 0.25).hypot(y - 0.5) < 0.12 {
+                    (SALT_LAKE, 30.0)
+                } else if (x - 0.6).hypot(y - 0.5) < 0.12 {
+                    (LAKE, 30.0)
+                } else if with_sea && x > 0.85 {
+                    (SEA, 30.0)
+                } else {
+                    (DRY, 0.0)
+                }
+            });
+            let f = painted(N, N, &m);
+            let at = |cx: f32| {
+                mean(
+                    pixels(&f)
+                        .filter(|p| (p.0 - cx).hypot(p.1 - 0.5) < 0.05)
+                        .map(|p| p.2),
+                )
+            };
+            let near = |a: [f32; 3], b: [f32; 3]| (0..3).all(|c| (a[c] - b[c]).abs() < 0.03);
+            assert!(
+                near(at(0.25), linear_sea(30.0)),
+                "sea {with_sea}: {:?}",
+                at(0.25)
+            );
+            assert!(
+                !near(at(0.6), linear_sea(30.0)),
+                "sea {with_sea}: {:?}",
+                at(0.6)
+            );
+        }
+    }
+
     #[test]
     fn deep_sea_is_darker_than_shallow_sea() {
         const N: usize = 256;
@@ -1805,15 +1914,15 @@ mod tests {
         let r = Region::on_grid(1.0, 0, 0, 5, 1);
         let field = |kind, v: [f32; 5]| Field::from_vec(kind, r, 1, &v).expect("field");
         let depth = field(FieldKind::Height, [0.0, 1.0, 2.0, 3.0, 0.0]);
-        let kind = field(FieldKind::Scalar, [0.0, 0.0, 2.0, 3.0, f32::NAN]);
+        let kind = field(FieldKind::Scalar, [0.0, 0.0, 4.0, 3.0, f32::NAN]);
         let channel = field(FieldKind::Mask, [0.5, 0.6, 1.0, 1.0, 0.0]);
         let none = field(FieldKind::Mask, [0.0; 5]);
         let m = WaterMaps::from_fields(&depth, &kind, &none, &[&channel]).expect("maps");
-        assert_eq!(m.kind, [DRY, RIVER, LAKE, SEA, DRY]);
+        assert_eq!(m.kind, [DRY, RIVER, SALT_LAKE, SEA, DRY]);
         // a stream narrower than half a pixel is a river
         let streams = field(FieldKind::Mask, [0.29, 0.31, 1.0, 1.0, 0.45]);
         let m = WaterMaps::from_fields(&depth, &kind, &streams, &[]).expect("maps");
-        assert_eq!(m.kind, [DRY, RIVER, LAKE, SEA, RIVER]);
+        assert_eq!(m.kind, [DRY, RIVER, SALT_LAKE, SEA, RIVER]);
         assert_eq!(m.depth, depth.data());
         let small = Field::new(FieldKind::Mask, Region::on_grid(1.0, 0, 0, 4, 1));
         assert!(WaterMaps::from_fields(&depth, &kind, &none, &[&small]).is_err());
