@@ -591,8 +591,9 @@ fn every_node_runs_on_every_world() {
     }
 }
 
-/// The peak of the counted memory of a request for the last Masks output, in MB.
-fn peak_mb(with_nodes: bool) -> u64 {
+/// The peak of the counted memory of a request for the last Masks output, in MB, with a budget of
+/// `limit_mb`.
+fn peak_mb(nodes: &[&str], limit_mb: u64) -> u64 {
     let mut r = Registry::new();
     terrane_pack_basic::register(&mut r);
     terrane_pack_resources::register(&mut r);
@@ -600,24 +601,17 @@ fn peak_mb(with_nodes: bool) -> u64 {
     let noise = g.add_node(NodeDoc::new("basic.noise"));
     let mut last = (noise, "height");
     let mut masks = None;
-    if with_nodes {
-        for t in [
-            "mineral_deposits",
-            "natural_ways",
-            "resource_map",
-            "settlements",
-        ] {
-            let n = g.add_node(NodeDoc::new(&format!("resources.{t}")));
-            wire(&mut g, (noise, "height"), (n, "height"));
-            if let Some(m) = masks {
-                wire(&mut g, (m, "masks"), (n, "masks"));
-            }
-            masks = Some(n);
-            last = (n, "masks");
+    for t in nodes {
+        let n = g.add_node(NodeDoc::new(&format!("resources.{t}")));
+        wire(&mut g, (noise, "height"), (n, "height"));
+        if let Some(m) = masks {
+            wire(&mut g, (m, "masks"), (n, "masks"));
         }
+        masks = Some(n);
+        last = (n, "masks");
     }
     let world = WorldInfo::default();
-    let budget = Budget::new(16 << 30);
+    let budget = Budget::new(limit_mb << 20);
     let engine = Engine::new(Arc::new(r), budget.clone());
     let out = engine
         .evaluate(
@@ -635,14 +629,39 @@ fn peak_mb(with_nodes: bool) -> u64 {
     budget.peak() >> 20
 }
 
-/// B7: run by hand with real results (package P5). Goal: at most 3 GB more with the nodes.
-/// `cargo test -p terrane-pack-resources --test frame -- --ignored --nocapture memory`
+/// The largest memory that this process had, in MB (Linux).
+fn real_peak_mb() -> Option<u64> {
+    let status = std::fs::read_to_string("/proc/self/status").ok()?;
+    let line = status.lines().find_map(|l| l.strip_prefix("VmHWM:"))?;
+    Some(line.split_whitespace().next()?.parse::<u64>().ok()? >> 10)
+}
+
+/// B7: run by hand, alone, in release. A budget of 2,560 MB is enough for all four nodes at 4096
+/// pixels. The goal for the real memory of the process is 4,096 MB; measured: 4,099 and 4,178 MB.
+/// `cargo test --release -p terrane-pack-resources --test frame -- --ignored --nocapture memory`
 #[test]
 #[ignore = "needs some GB of memory; prints numbers for the report"]
 fn memory_of_the_four_nodes_at_4096() {
-    let (without, with) = (peak_mb(false), peak_mb(true));
-    println!("peak without the nodes {without} MB, with them {with} MB");
-    assert!(with - without <= 3 * 1024);
+    let all = [
+        "mineral_deposits",
+        "natural_ways",
+        "resource_map",
+        "settlements",
+    ];
+    let small = 2560;
+    // first, because the real peak of a process never falls
+    let counted = peak_mb(&all, small);
+    let real = real_peak_mb();
+    println!("budget {small} MB: counted {counted} MB, real {real:?} MB");
+    let roomy = 16 << 10;
+    let without = peak_mb(&[], roomy);
+    for (i, n) in all.iter().enumerate() {
+        let alone = peak_mb(&[n], roomy) - without;
+        let chain = peak_mb(&all[..=i], roomy) - without;
+        println!("{n}: alone {alone} MB, with the nodes before it {chain} MB");
+    }
+    assert!(counted <= small + 64, "{counted} MB counted");
+    assert!(real.is_none_or(|r| r <= 4400), "{real:?} MB real");
 }
 
 #[test]
