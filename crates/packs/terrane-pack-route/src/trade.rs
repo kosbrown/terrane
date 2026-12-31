@@ -11,6 +11,8 @@
 //! - **Traffic.** A link adds `size a x size b / length of its way` to each step of the way, also
 //!   where it reuses a road. At the end the largest towns trade with each other over all roads, so
 //!   that long main roads appear. The traffic sets the width of a road.
+//! - **Main routes.** At first only the roads between the most important places are there
+//!   (`network::main_routes`); the setting Small tracks shows all.
 
 use crate::network::{MIN_TOWN_SIZE, Town, order_links};
 use glam::DVec2;
@@ -55,6 +57,8 @@ const MOST_LARGE: usize = 100;
 /// Roads with less than this part of the most traffic are tracks, or no main roads.
 const TRACK_BELOW: f64 = 0.05;
 const ROAD_BELOW: f64 = 0.3;
+/// The busiest main routes have this part of the most traffic or more.
+const BUSIEST_FROM: f64 = 0.5;
 /// Width of a track, a road and a main road (m).
 const WIDTHS_M: [f32; 3] = [2.0, 4.0, 6.0];
 
@@ -89,6 +93,15 @@ pub struct Link {
 /// The links by land of the input Trade Links. An end belongs to the nearest town within `reach`
 /// m; a link with a free end is left out. Of two links between the same towns the older counts.
 pub fn trade_links(lines: &PathSet, towns: &[Town], reach: f64) -> Vec<Link> {
+    links_of(lines, towns, reach, false)
+}
+
+/// The links by boat, as [`trade_links`].
+pub fn boat_links(lines: &PathSet, towns: &[Town], reach: f64) -> Vec<Link> {
+    links_of(lines, towns, reach, true)
+}
+
+fn links_of(lines: &PathSet, towns: &[Town], reach: f64, boat: bool) -> Vec<Link> {
     let town_at = |p: DVec2| {
         towns
             .iter()
@@ -103,7 +116,7 @@ pub fn trade_links(lines: &PathSet, towns: &[Town], reach: f64) -> Vec<Link> {
         let (Some(start), Some(end)) = (line.knots.first(), line.knots.last()) else {
             continue;
         };
-        if start.attrs[BOAT_OR_TRAFFIC] >= 0.5 {
+        if (start.attrs[BOAT_OR_TRAFFIC] >= 0.5) != boat {
             continue;
         }
         let (Some(a), Some(b)) = (town_at(start.pos), town_at(end.pos)) else {
@@ -185,9 +198,41 @@ pub fn largest_towns(towns: &[Town]) -> Vec<usize> {
 #[derive(Clone, Debug, Default)]
 pub struct Traffic {
     steps: BTreeMap<(usize, usize), (f64, f32)>,
+    /// All roads are main routes: no road is a track.
+    main_only: bool,
 }
 
 impl Traffic {
+    pub fn without_tracks() -> Self {
+        Self {
+            main_only: true,
+            ..Self::default()
+        }
+    }
+
+    fn step(&self, a: usize, b: usize) -> Option<&(f64, f32)> {
+        self.steps.get(&(a.min(b), a.max(b)))
+    }
+
+    /// The most traffic of a step at each cell.
+    pub fn most_at_cells(&self) -> BTreeMap<usize, f64> {
+        let mut out = BTreeMap::new();
+        for (&(a, b), &(amount, _)) in &self.steps {
+            for c in [a, b] {
+                let most: &mut f64 = out.entry(c).or_default();
+                *most = most.max(amount);
+            }
+        }
+        out
+    }
+
+    /// The first year in which all steps of a way are there.
+    pub fn year_of(&self, cells: &[usize]) -> f32 {
+        let years = cells.windows(2).filter_map(|s| self.step(s[0], s[1]));
+        let last = years.map(|s| s.1).filter(|y| y.is_finite());
+        last.reduce(f32::max).unwrap_or(0.0)
+    }
+
     /// Adds the traffic of a link along the cells of its way. Trade without a year of its own
     /// leaves the year of the road.
     pub fn add(&mut self, cells: &[usize], amount: f64, year: Option<f32>) {
@@ -212,13 +257,13 @@ impl Traffic {
         for (knots, cells) in roads {
             let (mut traffic, mut year) = (0.0f64, f32::INFINITY);
             for s in cells.windows(2) {
-                if let Some(step) = self.steps.get(&(s[0].min(s[1]), s[0].max(s[1]))) {
+                if let Some(step) = self.step(s[0], s[1]) {
                     (traffic, year) = (traffic.max(step.0), year.min(step.1));
                 }
             }
             let share = if most > 0.0 { traffic / most } else { 0.0 };
             for k in knots {
-                k.width = width_of(share);
+                k.width = width_of(share, self.main_only);
                 k.attrs[BOAT_OR_TRAFFIC] = share as f32;
                 k.attrs[FIRST_YEAR] = if year.is_finite() { year } else { 0.0 };
             }
@@ -227,10 +272,10 @@ impl Traffic {
 }
 
 /// The width of a road with this part of the most traffic (m).
-fn width_of(share: f64) -> f32 {
+fn width_of(share: f64, main_only: bool) -> f32 {
     match share {
-        s if s < TRACK_BELOW => WIDTHS_M[0],
-        s if s < ROAD_BELOW => WIDTHS_M[1],
+        s if s < TRACK_BELOW && !main_only => WIDTHS_M[0],
+        s if s < ROAD_BELOW || (main_only && s < BUSIEST_FROM) => WIDTHS_M[1],
         _ => WIDTHS_M[2],
     }
 }
