@@ -1180,7 +1180,7 @@
     "viewport.view": {
       "ao": false,
       "sun_elevation_deg": 65.0,
-      "water": true
+      "water": false
     }
   },
   "version": 1,

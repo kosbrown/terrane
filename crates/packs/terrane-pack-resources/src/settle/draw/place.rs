@@ -1010,7 +1010,8 @@ impl Builder<'_> {
     /// The line of the wall of a keep on this block, if there is room.
     fn keep_ground(&self, block: &[DVec2]) -> Option<Poly> {
         let inner = shape::inset(block, 14.0 * self.unit);
-        let least = 0.25 * (BLOCK_M * self.unit).powi(2);
+        let side = BLOCK_M * self.unit;
+        let least = 0.25 * side * side;
         let fits = inner.len() > 2
             && shape::area(&inner) > least
             && inner.iter().all(|c| shape::inside(&self.look.wall, *c))

@@ -504,13 +504,13 @@ port mineral_places: Ore places for mines. Connect Resource Places of Resource M
 port area: Where people can live. White is yes and black is no.
 port map: A picture of the villages, the fields and the forest.
 port places: Villages, towns and ruins as points, with the number of people. Connect them to Towns of Road Network.
-port town_layer: Only the villages and towns. The rest is transparent. Connect it to Layers of Color Layers.
 port buildings: Ground with houses, in true size.
 port fields: Ground with fields.
 port forest_left: Share of the forest that is still there.
 port trade_links: Lines between places that trade. They are not roads. Connect them to Trade Links of Road Network.
 port people_per_km2: People on each square kilometer.
 port masks: All masks from before, and the new ones.
+port town_layer: Only the villages and towns. The rest is transparent. Connect it to Layers of Color Layers.
 when: Use it after Resource Map to fill your map with villages and towns.
 not: Do not use it for real history. The years here go much faster than in real history.
 similar resources.resource_map: Shows where people can live, but places no village.
