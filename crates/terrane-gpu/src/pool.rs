@@ -21,7 +21,7 @@
 
 use crate::error::scoped;
 use crate::executor::GpuBudget;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 use terrane_core::eval::budget::{Budget, BudgetGuard as RamGuard};
 use terrane_core::gpu::types::{AdapterKind, GpuError};
 
@@ -313,7 +313,7 @@ impl<B> PoolCore<B> {
 
 /// The wgpu buffer pool of one executor.
 pub struct GpuPool {
-    core: Mutex<PoolCore<wgpu::Buffer>>,
+    core: Arc<Mutex<PoolCore<wgpu::Buffer>>>,
     budget: GpuBudget,
     max_buffer: u64,
 }
@@ -348,7 +348,7 @@ impl GpuPool {
     /// A pool inside `budget` for an adapter of `kind` whose largest buffer is `max_buffer`.
     pub fn new(budget: GpuBudget, kind: AdapterKind, max_buffer: u64) -> Self {
         Self {
-            core: Mutex::new(PoolCore::new(pool_is_host_memory(kind))),
+            core: Arc::new(Mutex::new(PoolCore::new(pool_is_host_memory(kind)))),
             budget,
             max_buffer,
         }
@@ -416,9 +416,24 @@ impl GpuPool {
         self.lock().host_memory()
     }
 
-    /// Set the RAM budget for pool buffers (host-memory adapters) and staging memory.
+    /// Set the RAM budget for pool buffers (host-memory adapters) and staging memory. A pool that
+    /// is RAM gives its idle buffers back when that budget is full.
     pub fn set_ram_budget(&self, ram: Option<Budget>) {
-        self.lock().set_ram_budget(ram);
+        let mut g = self.lock();
+        if g.host_memory() {
+            if let Some(old) = g.ram_budget() {
+                old.set_give_back(None);
+            }
+            if let Some(new) = &ram {
+                let core = Arc::downgrade(&self.core);
+                new.set_give_back(Some(Arc::new(move || {
+                    if let Some(core) = core.upgrade() {
+                        core.lock().unwrap_or_else(|p| p.into_inner()).empty_idle();
+                    }
+                })));
+            }
+        }
+        g.set_ram_budget(ram);
     }
 
     pub fn ram_budget(&self) -> Option<Budget> {
