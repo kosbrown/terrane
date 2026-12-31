@@ -75,7 +75,9 @@ impl Desk {
 
     pub fn command(&self) -> Command {
         let mut c = Command::new("xvfb-run");
-        c.args(["-a", "-s", "-screen 0 1280x800x24", "env"]);
+        // Without -noreset Xvfb starts again when the window closes, and signals xvfb-run. When that
+        // comes while xvfb-run cleans up, it ends with 5 in place of the code of the program.
+        c.args(["-a", "-s", "-screen 0 1280x800x24 -noreset", "env"]);
         for (name, folder) in [
             ("HOME", "home"),
             ("XDG_STATE_HOME", "state"),
