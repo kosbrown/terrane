@@ -18,7 +18,7 @@ from . import protocol
 bl_info = {
     "name": "Terrane Live Link",
     "author": "Terrane",
-    "version": (1, 1, 6),
+    "version": (1, 1, 7),
     "blender": (4, 2, 0),
     "location": "View3D > Sidebar > Terrane",
     "description": "Load the terrain of Terrane's 3D view on each update (watched folder or local socket)",
