@@ -32,6 +32,8 @@ The name of this update is **First Settlers**. Villages now begin, grow and trad
   tracks on to see the roads to all villages. Without these wires the roads are as before.
 - **Boat routes.** Road Network has the new output Boat Routes: the ways of boats between places that
   trade, on the sea, on lakes and on wide rivers.
+- **Boat routes.** Road Network has the new output Boat Routes: the ways of boats between the places that trade,
+  on the sea, on lakes and on wide rivers. Connect Trade Links of Settlements to get them.
 - **The template First Village** shows all of this on one coast.
 - **The template Volcano Island** shows a volcano in the sea, with lava streams and a lava lake.
 - **Four new lessons:** Find a place for a village, From ore to trade routes, Make a volcano, and Make a

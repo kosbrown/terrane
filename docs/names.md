@@ -823,7 +823,7 @@ with each number and each text is `docs/dev/v127/approve.md`; the owner approved
 | "This rock node gives simple towns: the map uses only its points.", "For towns where people can live, see the template First Village." | Lesson Make a life and civilization map, step Where are the towns | approved |
 | "A simple way to place towns: each of its points is a town. Settlements places them where people can live." | Nodes in this graph, Life and civilization map | approved |
 | Small tracks | Setting of Road Network | approved |
-| Boat Routes | Output of Road Network | PROPOSED |
+| Boat Routes | Output of Road Network | approved |
 
 ### Resource Map
 
