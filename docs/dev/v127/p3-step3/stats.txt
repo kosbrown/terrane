@@ -1,0 +1,51 @@
+P3 step 3: numbers of the 20 seeds, 16 km, with the real Resource Map (P2).
+
+== Trade off
+world level | places@400 places@2000 people@800 largest@800 ruins@800 | median_m spread near_land near_people size_ratio
+wet farmers | 23.5 27.5 3790 218 0.0 | 2395 0.11 0.33 0.51 1.31 min places 26.0
+wet iron | 24.5 28.0 3811 219 0.0 | 2401 0.11 0.33 0.52 1.33 min places 26.0
+dry farmers | 16.0 17.5 1646 170 0.0 | 3065 0.08 0.33 0.57 1.41 min places 16.0
+dry iron | 17.0 18.0 1653 170 0.0 | 3078 0.08 0.33 0.54 1.42 min places 16.0
+year 800 medians: living ruins% people/km2 largest towns town_people% bronze iron links link_km mines
+wet farmers 27.5 ruins 0 (max 0) 18.0 218 (206-229) 0.0 0.0 0.0 0.0 0.0 0.0 1.0
+wet iron 28.0 ruins 0 (max 0) 18.1 219 (207-607) 0.0 0.0 0.0 0.0 0.0 0.0 1.0
+dry farmers 17.0 ruins 0 (max 0) 7.8 170 (147-179) 0.0 0.0 0.0 0.0 0.0 0.0 0.5
+dry iron 18.0 ruins 0 (max 0) 7.8 170 (145-199) 0.0 0.0 0.0 0.0 0.0 0.0 1.0
+
+== Trade on, Outside trade 0.3
+world level | places@400 places@2000 people@800 largest@800 ruins@800 | median_m spread near_land near_people size_ratio
+wet farmers | 21.0 27.0 4285 303 0.0 | 2412 0.11 0.33 0.54 1.43 min places 25.0
+wet iron | 22.0 27.0 4309 304 0.0 | 2411 0.11 0.33 0.53 1.41 min places 25.0
+dry farmers | 16.0 17.5 1841 210 0.0 | 3056 0.08 0.33 0.57 1.39 min places 16.0
+dry iron | 17.0 18.0 1846 224 0.0 | 3065 0.08 0.33 0.57 1.38 min places 16.0
+year 800 medians: living ruins% people/km2 largest towns town_people% bronze iron links link_km mines
+wet farmers 27.0 ruins 0 (max 10) 20.3 303 (253-924) 0.0 0.0 0.0 0.0 54.0 3.6 0.0
+wet iron 28.0 ruins 0 (max 18) 20.4 304 (270-1029) 0.0 0.0 0.0 0.0 54.0 3.5 0.0
+dry farmers 17.0 ruins 0 (max 0) 8.7 210 (177-319) 0.0 0.0 0.0 0.0 20.5 3.9 0.0
+dry iron 17.5 ruins 0 (max 20) 8.8 224 (183-267) 0.0 0.0 0.0 0.0 20.0 3.9 0.0
+
+== Simulated worlds of 16, 200 and 1000 km (y = year, o = Outside trade, L = start level)
+w16 y400 o0.3 L2: 21 places, ruins 1, people/km2 8.4, first [179, 177, 136, 130, 127, 113], over 1000: 0, bronze 0, iron 0, links 13, 331.849575ms
+  people live on: poor 0% of 0% land | middle 0% of 21% land | good 78% of 79% land
+w16 y800 o0 L2: 27 places, ruins 1, people/km2 19.2, first [289, 235, 231, 225, 211, 202], over 1000: 0, bronze 0, iron 0, links 49, 545.578615ms
+  people live on: poor 0% of 0% land | middle 21% of 21% land | good 84% of 79% land
+w16 y800 o0.3 L2: 27 places, ruins 1, people/km2 19.2, first [289, 235, 231, 225, 211, 202], over 1000: 0, bronze 0, iron 0, links 49, 519.295299ms
+  people live on: poor 0% of 0% land | middle 21% of 21% land | good 84% of 79% land
+w16 y800 o0.3 L4: 28 places, ruins 1, people/km2 19.5, first [294, 236, 225, 212, 211, 203], over 1000: 0, bronze 0, iron 0, links 52, 565.649264ms
+  people live on: poor 0% of 0% land | middle 22% of 21% land | good 86% of 79% land
+n200 y400 o0.3 L2: 1061 places, ruins 59, people/km2 6.3, first [1744, 1646, 1406, 1392, 1177, 1107], over 1000: 6, bronze 0, iron 0, links 2872, 1.585747119s
+  people live on: poor 0% of 0% land | middle 14% of 2% land | good 57% of 98% land
+n200 y800 o0 L2: 1775 places, ruins 260, people/km2 29.0, first [11477, 8923, 6877, 4068, 3847, 3105], over 1000: 88, bronze 0, iron 529, links 5957, 5.408873108s
+  people live on: poor 0% of 0% land | middle 25% of 2% land | good 89% of 98% land
+n200 y800 o0.3 L2: 1764 places, ruins 270, people/km2 32.1, first [14544, 12498, 4822, 4638, 4529, 3719], over 1000: 103, bronze 0, iron 677, links 6109, 5.397076587s
+  people live on: poor 0% of 0% land | middle 24% of 2% land | good 89% of 98% land
+n200 y800 o0.3 L4: 1787 places, ruins 344, people/km2 31.9, first [14763, 8739, 7743, 6130, 5963, 4095], over 1000: 88, bronze 0, iron 478, links 5801, 6.168114555s
+  people live on: poor 0% of 0% land | middle 26% of 2% land | good 89% of 98% land
+n1000 y400 o0.3 L2: 882 places, ruins 31, people/km2 5.7, first [28823, 24894, 18511, 15835, 14099, 12826], over 1000: 71, bronze 0, iron 0, links 2620, 1.586945221s
+  people live on: poor 0% of 0% land | middle 4% of 7% land | good 53% of 93% land
+n1000 y800 o0 L2: 2000 places, ruins 580, people/km2 23.1, first [60165, 42090, 33002, 30014, 24149, 22142], over 1000: 265, bronze 0, iron 461, links 6579, 5.775546439s
+  people live on: poor 0% of 0% land | middle 23% of 7% land | good 84% of 93% land
+n1000 y800 o0.3 L2: 2000 places, ruins 556, people/km2 24.5, first [53202, 35227, 33171, 32729, 31527, 30130], over 1000: 282, bronze 0, iron 499, links 6518, 5.803984201s
+  people live on: poor 0% of 0% land | middle 22% of 7% land | good 84% of 93% land
+n1000 y800 o0.3 L4: 2000 places, ruins 855, people/km2 23.6, first [59772, 37181, 35807, 25076, 23410, 23226], over 1000: 262, bronze 0, iron 383, links 6159, 6.219488016s
+  people live on: poor 0% of 0% land | middle 23% of 7% land | good 83% of 93% land

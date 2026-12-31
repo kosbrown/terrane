@@ -9,6 +9,7 @@
 //! - [`node_tab`]: the Node tab (one node, several nodes of one type, nodes of several types).
 //! - [`doc_props`]: document properties when nothing is selected.
 //! - [`import_settings`]: "Import settings" and the "Refine" chips of an Import node (M4).
+//! - [`color_names`]: the list "Colors", which names the colors of the node's picture.
 //! - [`map_style_section`]: the "Map style" chips (Natural, Old map, Inverse grey) and "Export
 //!   color image..." under Refine, on a colour Output and on the nodes of the applied style.
 //! - [`generated_section`]: the empty state of an Import node without a file ("Choose file...",
@@ -40,6 +41,7 @@
 //! `sea_view` (`terrain`, `percent`, `text`).
 
 pub mod adjust_group;
+pub mod color_names;
 pub mod convert;
 pub mod doc_props;
 pub mod generated_section;
