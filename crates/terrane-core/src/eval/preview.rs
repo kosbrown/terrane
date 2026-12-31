@@ -24,6 +24,7 @@ use crate::data::Data;
 use crate::eval::backend::JobSize;
 use crate::eval::engine::Engine;
 use crate::eval::exec::ParallelExecutor;
+use crate::eval::heap;
 use crate::eval::lock_unpoisoned;
 use crate::eval::progress::{NodeProgress, ProgressHook};
 use crate::eval::request::{CancelToken, DIRECT_MAX_PX, EvalError, EvalOpts, EvalReport};
@@ -464,6 +465,11 @@ fn coordinator(
         }
         if complete {
             tx.send(PreviewEvent::Finished { generation });
+            // The blocks that the steps freed are of no use while the app waits for the user. The
+            // next preview starts soon after a newer request, and uses them again.
+            if !is_stale(&token, &sh, generation) {
+                heap::give_back_free_blocks();
+            }
         }
     }
 }

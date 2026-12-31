@@ -1492,19 +1492,19 @@ fn eval_impl(ctx: &mut EvalCtx) -> Result<(), NodeError> {
     let col = |f: &dyn Fn(&Px) -> f32| -> Vec<f32> { v.iter().map(f).collect() };
     let standing_f = field_of(FieldKind::Mask, area, standing)?;
     let shore = signed_edt_banded(&standing_f, r, 0.5, band)?;
-    let water = field_of(
+    let water = Arc::new(field_of(
         FieldKind::Mask,
         r,
         col(&|q| q.lake.max(q.sea).max(q.stream)),
-    )?;
-    let depth = field_of(FieldKind::Height, r, col(&|q| q.depth))?;
-    let fresh = field_of(
+    )?);
+    let depth = Arc::new(field_of(FieldKind::Height, r, col(&|q| q.depth))?);
+    let fresh = Arc::new(field_of(
         FieldKind::Mask,
         r,
         col(&|q| (q.lake - q.salt).max(q.stream)),
-    )?;
-    let salt = field_of(FieldKind::Mask, r, col(&|q| q.salt))?;
-    let sea = field_of(FieldKind::Mask, r, col(&|q| q.sea))?;
+    )?);
+    let salt = Arc::new(field_of(FieldKind::Mask, r, col(&|q| q.salt))?);
+    let sea = Arc::new(field_of(FieldKind::Mask, r, col(&|q| q.sea))?);
     let mut flow = on_region(&st.flow, r, false);
     if lava_a.is_some() {
         for (i, f) in flow.iter_mut().enumerate() {
@@ -1514,7 +1514,7 @@ fn eval_impl(ctx: &mut EvalCtx) -> Result<(), NodeError> {
             }
         }
     }
-    let flow = field_of(FieldKind::Mask, r, flow)?;
+    let flow = Arc::new(field_of(FieldKind::Mask, r, flow)?);
     let masks = mask_set(
         ctx.masks("masks"),
         r,

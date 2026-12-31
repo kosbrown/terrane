@@ -175,7 +175,7 @@ pub fn crop_vec<T: Copy>(v: &[T], from: Region, to: Region) -> Result<Vec<T>, No
 pub fn mask_set(
     input: Option<&MaskSet>,
     r: Region,
-    extra: Vec<(&'static str, Field)>,
+    extra: Vec<(&'static str, Arc<Field>)>,
 ) -> Result<MaskSet, NodeError> {
     let mut out = MaskSet::default();
     if let Some(m) = input {
@@ -189,7 +189,7 @@ pub fn mask_set(
         }
     }
     for (k, f) in extra {
-        out.insert(k, Arc::new(f))?;
+        out.insert(k, f)?;
     }
     Ok(out)
 }

@@ -173,6 +173,24 @@ fn names_given_in_a_session_are_private() {
     assert_eq!(text, format!("<removed> {} {word}", spec.type_id));
 }
 
+/// A setting of a document that holds a node type does not hide the type in the log.
+#[test]
+fn a_node_type_in_a_setting_is_not_private() {
+    let mut reg = Registry::new();
+    terrane_pack_trial::register(&mut reg);
+    let ids: Vec<_> = reg.iter().map(|n| n.spec().type_id.to_string()).collect();
+    let mut project = Project::new("Emmas Reich");
+    let last = serde_json::json!({"last": ids});
+    project.settings.insert("library".into(), last);
+    let mut p = Private::default();
+    p.document(&Document::from_project(project, None), &reg);
+    for id in &ids {
+        let text = format!("node {id} (node 1) ran");
+        assert_eq!(clean(&text, &p), text);
+    }
+    assert_eq!(clean("Emmas Reich", &p), REMOVED);
+}
+
 /// A name that no message of the program has.
 fn name() -> impl Strategy<Value = String> {
     "[A-ZÄÖ][a-zäöéñ]{4,9}q[0-9]{0,2}"

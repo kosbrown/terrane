@@ -6,8 +6,8 @@
 //!
 //! [`MemoryWatch`] reads the free memory some times each second and sets the cap of the budget
 //! ([`Budget::set_cap`]). When the free memory falls below a reserve, the cap falls below the
-//! used bytes: the cache drops its least recently used results, and the allocator gives the
-//! freed blocks back to the system. When the memory is free again, the cap rises to the limit.
+//! used bytes: the allocator gives its free blocks back to the system, and the cache drops its
+//! least recently used results. When the memory is free again, the cap rises to the limit.
 //!
 //! The watch changes only what the cache keeps, never a result.
 
@@ -196,14 +196,17 @@ fn run(
     let mut trimmed: Option<Instant> = None;
     while let Err(RecvTimeoutError::Timeout) = gone.recv_timeout(period) {
         let Some(cache) = cache.upgrade() else { return };
-        let Some(m) = read() else { continue };
-        apply(&cache, &m);
-        // Also with nothing evicted: blocks that finished steps freed can fill the free lists.
-        let short = m.available < m.reserve();
+        let Some(mut m) = read() else { continue };
+        // Blocks that finished steps freed count as used memory. When the free memory makes the
+        // cache smaller than the user allows, they go first, and results only after them.
+        let budget = cache.budget();
+        let short = m.cap(budget.used()) < budget.set_limit_value();
         if short && trimmed.is_none_or(|t| t.elapsed() >= TRIM_PERIOD) {
             crate::eval::heap::give_back_free_blocks();
             trimmed = Some(Instant::now());
+            m = read().unwrap_or(m);
         }
+        apply(&cache, &m);
     }
 }
 
