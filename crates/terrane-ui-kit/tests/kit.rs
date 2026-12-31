@@ -23,7 +23,11 @@ fn harness(theme: Theme) -> Harness<'static, GalleryState> {
         .renderer(SoftRenderer::new())
         .with_context_setup(move |ctx| theme.apply(ctx))
         .build_ui_state(
-            |ui, s: &mut GalleryState| gallery(ui, s),
+            |ui, s: &mut GalleryState| {
+                // Each run has the same number of frames: the endless bar moves with the time.
+                ui.ctx().request_repaint();
+                gallery(ui, s);
+            },
             GalleryState::default(),
         );
     h.run_ok();

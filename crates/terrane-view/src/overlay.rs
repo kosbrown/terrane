@@ -12,6 +12,7 @@ use terrane_core::field::Field;
 use terrane_core::region::DRect;
 
 use crate::lighting::LightMap;
+use crate::uploads::{GpuTexture, UploadKind, Uploader};
 
 /// Largest side of the overlay mask on the GPU (pixels).
 pub const MASK_CAP: u32 = 2048;
@@ -58,47 +59,34 @@ pub fn sanitize_color(c: [f32; 4]) -> [f32; 4] {
 
 /// The mask on the GPU.
 pub(crate) struct MaskOverlay {
-    view: wgpu::TextureView,
+    texture: GpuTexture,
     rect: Option<DRect>,
     color: [f32; 4],
 }
 
 impl MaskOverlay {
-    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> MaskOverlay {
-        let t = crate::modes::texture_2d(
-            device,
-            queue,
-            "terrane-mask",
-            wgpu::TextureFormat::R8Unorm,
-            [1, 1],
-            1,
-            &[0],
-        );
+    pub fn new(up: &Uploader) -> MaskOverlay {
         MaskOverlay {
-            view: t.create_view(&wgpu::TextureViewDescriptor::default()),
+            texture: Self::upload(up, [1, 1], &[0]),
             rect: None,
             color: DEFAULT_MASK_COLOR,
         }
     }
 
-    pub fn set(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, m: Option<&MaskImage>) {
+    fn upload(up: &Uploader, size: [u32; 2], texels: &[u8]) -> GpuTexture {
+        let format = wgpu::TextureFormat::R8Unorm;
+        up.texture_2d(UploadKind::Overlay, "terrane-mask", format, size, texels)
+    }
+
+    pub fn set(&mut self, up: &Uploader, m: Option<&MaskImage>) {
         match m {
             Some(m) => {
-                let t = crate::modes::texture_2d(
-                    device,
-                    queue,
-                    "terrane-mask",
-                    wgpu::TextureFormat::R8Unorm,
-                    [m.map.w, m.map.h],
-                    1,
-                    &m.map.texels,
-                );
-                self.view = t.create_view(&wgpu::TextureViewDescriptor::default());
+                self.texture = Self::upload(up, [m.map.w, m.map.h], &m.map.texels);
                 self.rect = Some(m.map.rect);
                 self.color = m.color;
             }
             None => {
-                *self = MaskOverlay::new(device, queue);
+                *self = MaskOverlay::new(up);
             }
         }
     }
@@ -115,8 +103,8 @@ impl MaskOverlay {
         self.color
     }
 
-    pub fn view(&self) -> &wgpu::TextureView {
-        &self.view
+    pub fn view(&self) -> wgpu::TextureView {
+        self.texture.view()
     }
 }
 

@@ -37,6 +37,7 @@ use terrane_app_core::state::document::Document;
 use terrane_core::eval::threads::IoTicket;
 use terrane_core::graph::NodeId;
 use terrane_ui_kit::fonts::TextRole;
+use terrane_ui_kit::pace;
 use terrane_ui_kit::theme::tokens;
 use terrane_ui_kit::tokens::Status;
 use terrane_ui_kit::widgets::sheet::{Sheet, SheetButtonRole};
@@ -224,6 +225,11 @@ impl ImportFlowPanel {
             document,
             ticket,
         };
+    }
+
+    /// The file is read, or its nodes wait for the document.
+    fn waits(&self) -> bool {
+        matches!(self.stage, Stage::Reading { .. } | Stage::Adding { .. })
     }
 
     /// The facts arrived: decide where the import goes.
@@ -439,13 +445,16 @@ impl Panel for ImportFlowPanel {
     fn ui(&mut self, _ui: &mut Ui, _cx: &mut AppCtx<'_>) {}
 
     fn tick(&mut self, ctx: &egui::Context, cx: &mut AppCtx<'_>) {
+        let waited = self.waits();
         self.inbox(cx);
         self.dialog_result(cx);
         self.poll_read(cx);
         self.sheets(ctx, cx);
         self.poll_add(cx);
-        if matches!(self.stage, Stage::Reading { .. } | Stage::Adding { .. }) {
-            ctx.request_repaint();
+        if self.waits() {
+            pace::wait_frame(ctx);
+        } else if waited {
+            pace::settle(ctx);
         }
         self.probe(cx);
     }

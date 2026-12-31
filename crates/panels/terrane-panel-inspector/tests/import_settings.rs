@@ -230,3 +230,55 @@ fn click_chip(ctx: &Context, c: &mut AppCore, label: &str) {
     frame(ctx, c, window());
     frame(ctx, c, window());
 }
+
+/// While the file of an Import node is read, the window has the rate of a wait and not the rate
+/// of the monitor; the frame that has the facts asks for one more.
+#[test]
+fn the_facts_of_a_file_wait_slowly() {
+    use std::time::{Duration, Instant};
+    use terrane_ui_kit::pace::WORK_FRAME;
+    let d = tempfile::tempdir().expect("tmp");
+    let ctx = Context::default();
+    let reg = real_registry();
+    let facts = probe_file(&sample()).expect("the sample reads");
+    let (project, ids) = starter(&sample(), &facts, &reg);
+    let mut c = core(d.path(), reg);
+    // hold each I/O thread
+    let held: Vec<_> = (0..terrane_core::eval::threads::IO_THREADS)
+        .map(|_| {
+            let (tx, rx) = std::sync::mpsc::channel::<()>();
+            drop(c.app_mut().io().expect("io").submit(move || {
+                let _ = rx.recv();
+            }));
+            tx
+        })
+        .collect();
+    c.app_mut()
+        .replace_document(Document::from_project(project, None));
+    c.app_mut().queue(Action::Select(vec![ids.import]));
+    let step = |c: &mut AppCore| {
+        let gpu = terrane_app_core::ctx::GpuHandles::none();
+        let mut raw = window();
+        raw.time = Some(ctx.input(|i| i.time) + 1.0 / 30.0);
+        let mut out = ctx.run_ui(raw, |ui| c.ui(ui, &gpu));
+        out.textures_delta.clear();
+        out.viewport_output[&egui::ViewportId::ROOT].repaint_delay
+    };
+    let waits = |c: &mut AppCore| probe(c)["import_settings"]["facts"].is_null();
+    for _ in 0..30 {
+        step(&mut c);
+    }
+    assert!(waits(&mut c), "the read is held");
+    assert_eq!(step(&mut c), WORK_FRAME, "the rate of the wait");
+    drop(held);
+    let start = Instant::now();
+    loop {
+        let delay = step(&mut c);
+        if !waits(&mut c) {
+            assert_eq!(delay, Duration::ZERO, "one more frame after the wait");
+            return;
+        }
+        assert!(start.elapsed().as_secs() < 60, "the read ends");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}

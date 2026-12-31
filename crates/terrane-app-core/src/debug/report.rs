@@ -31,6 +31,28 @@ pub struct Window {
     pub size: [f32; 2],
     pub scale: f32,
     pub dark: bool,
+    /// The 3D view, if it has a graphics device.
+    pub view: Option<ViewData>,
+}
+
+/// The data of the 3D view on the graphics card. The viewport panel puts it into the extensions.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ViewData {
+    /// Bytes sent since the start.
+    pub sent_bytes: u64,
+    /// Bytes of the textures that exist now.
+    pub texture_bytes: u64,
+}
+
+impl ViewData {
+    fn text(&self) -> String {
+        let mb = |bytes: u64| format!("{:.1} MB", bytes as f64 / 1e6);
+        format!(
+            "3D view: sent to the GPU {}, textures {}",
+            mb(self.sent_bytes),
+            mb(self.texture_bytes)
+        )
+    }
 }
 
 /// The program and the computer.
@@ -114,6 +136,9 @@ pub fn text(app: &mut AppState, gpu: &GpuHandles, host: &HostInfo, window: Windo
     ));
     for fact in gpu_facts(gpu) {
         add(&clean(&fact));
+    }
+    if let Some(view) = window.view {
+        add(&view.text());
     }
     if let Some(m) = memory {
         add(&format!(
@@ -218,4 +243,30 @@ fn node_row(app: &AppState, id: NodeId) -> String {
         }
     }
     row
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_report_says_what_the_3d_view_sent() {
+        let view = ViewData {
+            sent_bytes: 17_640_000,
+            texture_bytes: 12_780_000,
+        };
+        let line = "3D view: sent to the GPU 17.6 MB, textures 12.8 MB";
+        assert_eq!(view.text(), line);
+        let mut app = AppState::default();
+        let (gpu, host) = (GpuHandles::none(), HostInfo::default());
+        let mut report = |view| {
+            let window = Window {
+                view,
+                ..Window::default()
+            };
+            text(&mut app, &gpu, &host, window)
+        };
+        assert!(report(Some(view)).lines().any(|l| l == line));
+        assert!(!report(None).contains("3D view"));
+    }
 }
