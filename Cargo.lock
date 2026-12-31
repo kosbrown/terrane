@@ -4021,6 +4021,7 @@ version = "1.2.7"
 dependencies = [
  "glam",
  "image",
+ "serde_json",
  "tempfile",
  "terrane-core",
  "terrane-nodes-climate",

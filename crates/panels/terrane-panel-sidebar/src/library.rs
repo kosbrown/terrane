@@ -327,6 +327,7 @@ pub fn preset_score(p: &NodePreset, query: &str) -> Option<u32> {
         label: p.label,
         id: "",
         groups: &[&category, PRESETS_GROUP],
+        ports: &[],
         help: p.help,
     };
     find::score(&words, query).or_else(|| {
