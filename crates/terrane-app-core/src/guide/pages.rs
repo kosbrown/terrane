@@ -35,7 +35,7 @@ pub const MAIN_SETTINGS: usize = 3;
 
 /// The docs pages of the node packs: (pack, file content). The pack is the part of a type id
 /// before the dot.
-pub const DOCS: [(&str, &str); 21] = [
+pub const DOCS: [(&str, &str); 22] = [
     ("aeolian", include_str!("../../../../docs/nodes/aeolian.md")),
     ("basic", include_str!("../../../../docs/nodes/basic.md")),
     ("carto", include_str!("../../../../docs/nodes/carto.md")),
@@ -58,6 +58,10 @@ pub const DOCS: [(&str, &str); 21] = [
     ("paint", include_str!("../../../../docs/nodes/paint.md")),
     ("path", include_str!("../../../../docs/nodes/path.md")),
     ("render", include_str!("../../../../docs/nodes/render.md")),
+    (
+        "resources",
+        include_str!("../../../../docs/nodes/resources.md"),
+    ),
     ("rock", include_str!("../../../../docs/nodes/rock.md")),
     ("route", include_str!("../../../../docs/nodes/route.md")),
     ("surface", include_str!("../../../../docs/nodes/surface.md")),
@@ -608,7 +612,7 @@ Text.
             }
         }
         assert!(errors.is_empty(), "{}", errors.join("\n"));
-        assert_eq!(DOCS.len(), 21);
+        assert_eq!(DOCS.len(), 22);
     }
 
     /// A new node type needs a page before a release: this test names each one without.

@@ -1,0 +1,291 @@
+{
+  "format": "terrane.project",
+  "generator": "terrane-core 1.2.7",
+  "graph": {
+    "edges": [
+      {
+        "from": {
+          "node": 0,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 1,
+          "port": "base"
+        }
+      },
+      {
+        "from": {
+          "node": 1,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 2,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 2,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 3,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 2,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 4,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 3,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 5,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 3,
+          "port": "masks"
+        },
+        "slot": 0,
+        "to": {
+          "node": 5,
+          "port": "masks"
+        }
+      },
+      {
+        "from": {
+          "node": 4,
+          "port": "rainfall"
+        },
+        "slot": 0,
+        "to": {
+          "node": 5,
+          "port": "rainfall"
+        }
+      },
+      {
+        "from": {
+          "node": 4,
+          "port": "snowfall"
+        },
+        "slot": 0,
+        "to": {
+          "node": 5,
+          "port": "snowfall"
+        }
+      },
+      {
+        "from": {
+          "node": 4,
+          "port": "temperature"
+        },
+        "slot": 0,
+        "to": {
+          "node": 5,
+          "port": "temperature"
+        }
+      }
+    ],
+    "next_id": 6,
+    "nodes": [
+      {
+        "bypass": false,
+        "id": 0,
+        "label": null,
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 500.0
+          },
+          "base": {
+            "t": "Float",
+            "v": -900.0
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 6
+          },
+          "period": {
+            "t": "Float",
+            "v": 100000.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 21
+          }
+        },
+        "pos": [
+          0.0,
+          0.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 1,
+        "label": null,
+        "override_res": null,
+        "params": {
+          "detail_scale": {
+            "t": "Float",
+            "v": 24000.0
+          },
+          "height": {
+            "t": "Float",
+            "v": 2800.0
+          },
+          "irregularity": {
+            "t": "Float",
+            "v": 0.7
+          },
+          "irregularity_scale": {
+            "t": "Float",
+            "v": 50000.0
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "isle"
+          },
+          "roughness": {
+            "t": "Float",
+            "v": 0.6
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 6
+          },
+          "size": {
+            "t": "Float",
+            "v": 230000.0
+          },
+          "warp_amount": {
+            "t": "Float",
+            "v": 0.6
+          },
+          "warp_scale": {
+            "t": "Float",
+            "v": 60000.0
+          }
+        },
+        "pos": [
+          260.0,
+          0.0
+        ],
+        "type": "landform.landform"
+      },
+      {
+        "bypass": false,
+        "id": 2,
+        "label": null,
+        "override_res": null,
+        "params": {
+          "iterations": {
+            "t": "Int",
+            "v": 30
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 2
+          }
+        },
+        "pos": [
+          520.0,
+          0.0
+        ],
+        "type": "erosion.hydraulic_erosion"
+      },
+      {
+        "bypass": false,
+        "id": 3,
+        "label": null,
+        "override_res": null,
+        "params": {},
+        "pos": [
+          780.0,
+          -80.0
+        ],
+        "type": "water.water_bodies"
+      },
+      {
+        "bypass": false,
+        "id": 4,
+        "label": null,
+        "override_res": null,
+        "params": {
+          "latitude": {
+            "t": "Float",
+            "v": 45.0
+          }
+        },
+        "pos": [
+          780.0,
+          80.0
+        ],
+        "type": "climate.climate"
+      },
+      {
+        "bypass": false,
+        "id": 5,
+        "label": null,
+        "note": "Rocks and ore places of a 400 km island, with the rain and the warmth of Climate.",
+        "override_res": null,
+        "params": {
+          "seed": {
+            "t": "Seed",
+            "v": 1
+          }
+        },
+        "pos": [
+          1040.0,
+          0.0
+        ],
+        "type": "resources.mineral_deposits"
+      }
+    ]
+  },
+  "name": "Example: resources.mineral_deposits",
+  "resources": [],
+  "settings": {
+    "examples.show": {
+      "node": 5,
+      "port": "map"
+    }
+  },
+  "version": 1,
+  "world": {
+    "height_range": [
+      -2000.0,
+      3000.0
+    ],
+    "rect": {
+      "max": [
+        409600.0,
+        409600.0
+      ],
+      "min": [
+        0.0,
+        0.0
+      ]
+    },
+    "sea_level": 0.0,
+    "seed": 0
+  }
+}

@@ -753,7 +753,9 @@ fn check_extra_wires(reg: &Registry, g: &GraphDoc, first: usize, plan: &Plan) ->
             problems.push(format!("{name} is not an input of the new node"));
             continue;
         };
-        if input.variadic || input.kind == PortKind::Masks {
+        // a Masks input takes a wire by itself only when the table names its sources
+        let named = Chains::builtin().is_only(spec.type_id, input.id);
+        if input.variadic || (input.kind == PortKind::Masks && !named) {
             problems.push(format!("{name} takes many wires or many masks"));
         }
         if !input.required && makes_ground(spec) {

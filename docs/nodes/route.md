@@ -227,6 +227,8 @@ effect max_grade: A low value makes long roads with many bends around steep grou
 effect grid_res: A low value gives rough roads that can miss a good way. A high value follows the ground better and takes more time. The ways can change.
 port towns: Points that are towns. The size of a point is the size of the town. You can use it together with Drawn towns.
 port height: The ground for the roads. Without a wire the ground is flat, and the roads are almost straight.
+port trade_links: The links between places, from Settlements. This input is new and has no effect yet.
+port lakes_and_rivers: The lakes and rivers, from Water of Water Bodies. This input is new and has no effect yet.
 port roads: The lines of the roads. Connect them to Route of Route Grade.
 when: Use it to connect many towns without drawing each road. Use it before Route Grade.
 not: Do not use it for one road with a fixed way. Draw that road with Path. Do not expect a change of the ground, because this node only makes lines.
