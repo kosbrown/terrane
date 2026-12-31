@@ -373,6 +373,56 @@ fn gpu_tiles_equal_gpu_whole() {
     }
 }
 
+/// B4: the pool of a software or integrated adapter is RAM and counts in the budget of the
+/// engine. A full pool and little free memory make no step fail and change no bit.
+#[test]
+fn gpu_memory_in_a_tight_ram_budget_changes_nothing() {
+    let Some((_g, exec)) = runner::serial_device() else {
+        return;
+    };
+    let r = Region::on_grid(4.0, 0, 0, 1024, 1024);
+    let (cpu_free, gpu_free) = (cpu(40.0, r), gpu(&exec, 40.0, r));
+    let e = engine();
+    let ram = e.engine().budget().clone();
+    exec.pool().empty_idle();
+    exec.set_ram_budget(ram.clone());
+    exec.run(0, &mut |gx| gx.alloc(16 << 20, 1, 1).map(|_| ()))
+        .unwrap();
+    assert!(ram.used() >= 64 << 20, "the pool counts: {}", ram.used());
+    // the free memory falls below what the pool holds; no GPU job runs
+    ram.set_cap(32 << 20);
+    // a CPU step that asks the engine for its memory (without inputs: one empty mask)
+    let mut doc = GraphDoc::new();
+    let mask = doc.add_node(NodeDoc::new("basic.combine_masks"));
+    let out = e.evaluate(
+        &GraphSnapshot::new(doc, 0),
+        &PortRef::new(mask, "mask"),
+        Region::on_grid(4.0, 0, 0, 2048, 2048),
+        &base_opts(),
+        &CancelToken::new(),
+    );
+    let cpu_step = out.result.map(|d| field(d).data().len());
+    let (g, _, id) = graph(40.0);
+    let run = |o: &EvalOpts| {
+        let out = e.evaluate(&g, &PortRef::new(id, "height"), r, o, &CancelToken::new());
+        field(out.result.unwrap())
+    };
+    let tight_cpu = run(&base_opts());
+    let (_fx, o) = gpu_setup(&exec, &[&BLUR_KERNEL]);
+    let tight_gpu = run(&o);
+    let idle = exec.pool().stats().idle_bytes;
+    exec.pool().set_ram_budget(None);
+    exec.pool().empty_idle();
+    assert_eq!(
+        cpu_step.ok(),
+        Some(2048 * 2048),
+        "a CPU step beside a full pool"
+    );
+    assert!(cpu_free.bits_eq(&tight_cpu));
+    assert!(gpu_free.bits_eq(&tight_gpu));
+    assert_eq!(idle, 0, "the GPU job gave its memory back");
+}
+
 /// A scratch directory for a tile store, removed by the guard.
 struct TempDir(PathBuf);
 

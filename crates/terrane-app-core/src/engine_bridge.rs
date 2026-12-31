@@ -1450,7 +1450,8 @@ impl EngineBridge {
     }
 
     /// The app starts (`true`) or ends (`false`) a build child: cache to 1 GiB, preview on one
-    /// thread, GPU pool to 256 MiB while it runs; the GPU budget of the prefs afterwards.
+    /// thread, GPU pool to 256 MiB while it runs. Afterwards the executor has its own limit again
+    /// (a limit that was changed in Settings is for the next start).
     pub fn set_build_running(&mut self, running: bool) {
         if running == self.build_running {
             return;
@@ -1461,11 +1462,7 @@ impl EngineBridge {
             self.engine.shrink(BUILD_CACHE_BYTES);
         }
         if let Some(c) = &self.compute {
-            let bytes = if running {
-                BUILD_GPU_BYTES
-            } else {
-                self.perf.gpu_mem_budget.map_or(u64::MAX, |m| m << 20)
-            };
+            let bytes = if running { BUILD_GPU_BYTES } else { u64::MAX };
             c.executor.shrink(bytes);
         }
     }
@@ -3113,7 +3110,7 @@ mod tests {
         assert_eq!(
             exec.status().budget_bytes,
             u64::MAX,
-            "no budget in the prefs"
+            "the executor has its own limit"
         );
         assert_eq!(b.effective_threads(), b.configured_threads());
         let perf = PerfPrefs {
@@ -3123,7 +3120,11 @@ mod tests {
         b.set_prefs(&perf, &PreviewPrefs::default());
         b.set_build_running(true);
         b.set_build_running(false);
-        assert_eq!(exec.status().budget_bytes, 512 << 20);
+        assert_eq!(
+            exec.status().budget_bytes,
+            u64::MAX,
+            "a changed limit is for the next start"
+        );
     }
 
     #[test]
