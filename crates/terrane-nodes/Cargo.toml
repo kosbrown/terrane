@@ -41,6 +41,7 @@ terrane-pack-trial = { workspace = true, optional = true }
 terrane-core.workspace = true
 
 [dev-dependencies]
+serde_json.workspace = true
 terrane-testkit.workspace = true
 glam.workspace = true
 image.workspace = true
