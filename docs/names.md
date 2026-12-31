@@ -70,8 +70,8 @@ The **label** is what you see in the app. The **type id** is the fixed internal 
 |---|---|---|
 | Landform | `landform.landform` | approved |
 | Plane | `landform.plane` | approved |
-| Volcano | `landform.volcano` | proposed |
-| Lava Flow | `landform.lava_flow` | proposed |
+| Volcano | `landform.volcano` | approved |
+| Lava Flow | `landform.lava_flow` | approved |
 
 ### path (N03)
 
@@ -205,7 +205,7 @@ The **label** is what you see in the app. The **type id** is the fixed internal 
 | Color Layers | `color.color_layers` | approved |
 | Photo Gradient | `color.photo_gradient` | approved |
 | Water Tint | `color.water_tint` | approved |
-| Lava Tint | `color.lava_tint` | proposed |
+| Lava Tint | `color.lava_tint` | approved |
 
 ### weather (N18)
 
@@ -242,7 +242,7 @@ The **label** is what you see in the app. The **type id** is the fixed internal 
 |---|---|---|
 | Resource Map | `resources.resource_map` | approved |
 | Mineral Deposits | `resources.mineral_deposits` | approved |
-| Natural Ways | `resources.natural_ways` | proposed |
+| Natural Ways | `resources.natural_ways` | approved |
 | Settlements | `resources.settlements` | approved |
 
 ## Option names inside nodes
@@ -278,8 +278,8 @@ The **label** is what you see in the app. The **type id** is the fixed internal 
 | 3D Picture | approved |
 | Weather Map | approved |
 | Life and Civilization | approved |
-| First Village | proposed |
-| Volcano Island | proposed |
+| First Village | approved |
+| Volcano Island | approved |
 
 ## Tools, views and panels
 
@@ -406,9 +406,9 @@ The user decided to keep the six approved labels that another free terrain tool 
 | Hydraulic Erosion droplet options (new) | Droplet flow (parameter) with Independent, Discharge and momentum (its options); River rounds (parameter) | HL23, M5 | approved |
 | Live link to Blender (new) | Live link to Blender... (File menu item, action id `file.live_link`); Live link to Blender (its window; panel id and probe `live_link`); Watched folder, Local socket, Status (section headers); Export to a folder, Serve a local socket (switches); Folder (row; Choose folder... is reused) and the browser title "Live link: choose a folder"; Socket (row) with Unix socket, 127.0.0.1; Copy token (button); status lines "Update <n> sent: <w> x <h> pixels with colour, in <t> ms.", "Waiting for a height in the 3D view.", "The 3D view does not show a height, so nothing is sent.", "Listening on <address>. <n> clients."; prefs key `live_link`; files `terrane-live.json`, `terrane-live-<n>.height.f32`, `terrane-live-<n>.color.png` (watched folder, default `$XDG_DATA_HOME/terrane/live-link`), `live-link.json` (connection file in the config folder), `live-link.sock`; hello line `TERRANE-LIVE/1 <token>`, frame mark `TLF1`; thread names `terrane-live-link`, `terrane-live-accept`; Blender add-on Terrane Live Link (`tools/blender-addon/terrane_live_link`) with its sidebar tab Terrane, settings Source (Watched folder, Local socket), Folder, Connection file, Scale, Max vertices per side, buttons Connect, Disconnect, the object and material Terrane Terrain and the image Terrane Color | HL31, M5 | approved |
 | Guide 2 node guide (new) | Node guide (window, Help menu item and its help "What each node does and how to connect it.", was "Node reference"; action ids `help.node_reference` and `graph.help` and pane `node_reference` unchanged); "Find in the node guide" (its search field); page headings What it does, Inputs, Outputs, Main settings, All settings (a disclosure), In a chain, Tips; lines "Comes after:", "Goes before:", "No common chain."; port words "required", "optional", "one wire", "many wires", "Takes Height and Mask wires too."; kind sentences "Heights in metres.", "A value from 0 to 1 at each point. White is 1, black is 0.", "One number at each point.", "A direction at each point.", "A color at each point.", "Lines and curves, such as roads and rivers.", "Single points, such as trees and rocks.", "Many named masks in one wire."; chain links "<node>: <output> to <input>"; Open example (button; hover text "Open a small project that uses this node."); "Node guide for <node>" (icon button "?" in the inspector Node tab header and in the help card of the Nodes tab); action argument `type_id` of `help.node_reference`; probe key `example` of `/panels/help`; docs markers `<!-- guide-tips -->`, `<!-- /guide-tips -->` and their heading "Tips:" in `docs/nodes/*.md` | Guide 2 (node guide) | approved |
-| Natural Ways names (1.2.7) | Natural Ways, Easy Walking | plan 1.2.7 | proposed |
-| Settlements names (1.2.7) | Places, Buildings, Fields, Forest Left, Trade Links, People per km2; First farmers, Bronze, Iron; Settlements, Scarcest need; Keep places | plan 1.2.7 | proposed |
-| Resource Map names (1.2.7) | Natural Ways | plan 1.2.7 | proposed |
+| Natural Ways names (1.2.7) | Natural Ways, Easy Walking | plan 1.2.7 | approved |
+| Settlements names (1.2.7) | Places, Buildings, Fields, Forest Left, Trade Links, People per km2; First farmers, Bronze, Iron; Settlements, Scarcest need; Keep places | plan 1.2.7 | approved |
+| Resource Map names (1.2.7) | Natural Ways | plan 1.2.7 | approved |
 | Tour of all nodes (new) | Tour of all nodes (row of the Tutorials window; "See every node in one graph.", "Start at any chapter.", "<n> of <m> nodes seen", Find a node); its 13 chapter names (`assets/tour/all-nodes.tour.json`); card buttons Before, After, Go closer, Skip chapter, Open full page; action id `help.tour` (argument `type_id`), probe `/panels/tutorial/tour`, prefs key `tour` | plan 1.1.3 part 6 | approved |
 | Node page (new) | In this graph, Look for, How it works, Inputs and outputs, When to use it, When not to use it, Similar nodes (headings); Try <value>, Use default, Show in the tour (buttons); "Only when <condition>.", "Not described yet." | plan 1.1.3 part 6 | approved |
 | Globe view (new) | Globe (View menu item, viewport toolbar button, View tab section and switch); action id `view.globe`, shortcut Alt+G, palette text "Wrap the terrain onto a globe."; Relief (View tab slider; Auto is reused); hint "Best with a 2:1 planet map"; disabled and toast texts "Globe: not in the Flat 2D display mode.", "<Tool>: not in the Globe view.", "Relief: set by Auto."; caption "Not in the Globe view." (under Shadows); gesture hints "Drag to turn the globe · Scroll to zoom · Double-click to go to a point"; camera caption "Camera: globe, longitude 30° E, latitude 20.0° N"; hover texts "Wraps the terrain onto a globe.", "Wraps the terrain onto a globe (Alt+G).", "Sets the relief so the heights take 3 % of the globe radius."; project settings `viewport.view.globe`, `viewport.view.globe_relief`, `viewport.globe_camera`; probe `/panels/viewport/globe` | Globe view | approved |
@@ -644,22 +644,21 @@ The words of the setting are constants of `ProgressPlace` in
 
 ## Salt water and fresh water
 
-The owner approved Salt water and Fresh water as outputs of Water Bodies. All other uses and names
-of this section wait for approval.
+The owner approved the names of this section with `docs/dev/v127/approve.md` on 2026-12-31.
 
 | Name | Where | Status |
 |---|---|---|
 | Salt water (new), Fresh water | outputs of Water Bodies | approved |
-| Salt water, Fresh water (new use) | inputs and color settings of Palette Map and Photo Gradient | proposed |
-| Salt water (new use) | output of Mask Split | proposed |
-| Rainfall, Snowfall, Temperature (new use) | inputs of Water Bodies, as the outputs of Climate | proposed |
-| Salt lakes (new) | setting of Water Tint | proposed |
-| Salt lake (new) | choice of the setting Water Type of Water Tint | proposed |
-| Water (new use) | group of the water settings of Palette Map and Photo Gradient | proposed |
-| Water depth (new use) | input of Palette Map and Photo Gradient, as the output of Water Bodies | proposed |
-| Full depth (new) | setting of Palette Map and Photo Gradient | proposed |
-| Full Depth (new) | setting of Water Tint | proposed |
-| Depth Shading (new) | setting of Water Tint | proposed |
+| Salt water, Fresh water (new use) | inputs and color settings of Palette Map and Photo Gradient | approved |
+| Salt water (new use) | output of Mask Split | approved |
+| Rainfall, Snowfall, Temperature (new use) | inputs of Water Bodies, as the outputs of Climate | approved |
+| Salt lakes (new) | setting of Water Tint | approved |
+| Salt lake (new) | choice of the setting Water Type of Water Tint | approved |
+| Water (new use) | group of the water settings of Palette Map and Photo Gradient | approved |
+| Water depth (new use) | input of Palette Map and Photo Gradient, as the output of Water Bodies | approved |
+| Full depth (new) | setting of Palette Map and Photo Gradient | approved |
+| Full Depth (new) | setting of Water Tint | approved |
+| Depth Shading (new) | setting of Water Tint | approved |
 
 ## Missing nodes
 
@@ -723,33 +722,33 @@ present under the card), `node` (the card that has the bar) and `label` (the lin
 
 ## Relief in the color image
 
-New names of the sheet "Export color image" and of Palette Map. They wait for the approval of the user.
+New names of the sheet "Export color image" and of Palette Map. The owner approved them before 1.1.6.
 The texts are in `crates/panels/terrane-panel-sidebar/src/export_color.rs`,
 `crates/terrane-app-core/src/map_style/mod.rs` and `crates/packs/terrane-pack-color/src/common.rs`.
 
 | Name | Where | Status |
 |---|---|---|
-| Land heights | Choice of the setting Range of Palette Map | proposed |
-| Show relief | Check box of the sheet "Export color image" | proposed |
-| "Shades the mountains and spreads the land colors. Turn it off for a game engine or Blender." | Line below the check box | proposed |
-| "These colors already have a finished look." | The same line for a map style, for a Map Sheet and for colors with light in them: the check box is disabled | proposed |
-| "Add a height output first." | The same line when the project has no height output: the check box is disabled. The text is approved for the section Map style | proposed |
-| `relief` | Argument of `file.export_color_image_to` (true or false), key of the probe `/panels/export_color` and of its `last` | proposed |
+| Land heights | Choice of the setting Range of Palette Map | approved |
+| Show relief | Check box of the sheet "Export color image" | approved |
+| "Shades the mountains and spreads the land colors. Turn it off for a game engine or Blender." | Line below the check box | approved |
+| "These colors already have a finished look." | The same line for a map style, for a Map Sheet and for colors with light in them: the check box is disabled | approved |
+| "Add a height output first." | The same line when the project has no height output: the check box is disabled. The text is approved for the section Map style | approved |
+| `relief` | Argument of `file.export_color_image_to` (true or false), key of the probe `/panels/export_color` and of its `last` | approved |
 
 ## Waves in the color image
 
-More new names of the same sheet. They wait for the approval of the user. The texts are in
+More new names of the same sheet. The owner approved them before 1.1.6. The texts are in
 `crates/panels/terrane-panel-sidebar/src/export_color.rs`, `crates/terrane-app-core/src/map_style/mod.rs`
 and `crates/terrane-app-core/src/map_style/water_look.rs`.
 
 | Name | Where | Status |
 |---|---|---|
-| Show waves | Check box of the sheet "Export color image" | proposed |
-| "Paints the water with waves and foam. Turn it off for a game engine or Blender." | Line below the check box | proposed |
-| "Add Water Bodies first." | The same line when the project has no water: the check box is disabled | proposed |
-| `waves` | Argument of `file.export_color_image_to` (true or false), key of the probe `/panels/export_color` and of its `last` | proposed |
-| "These colors already have a finished look." | The same line as for Show relief, for Old map, Inverse grey and a Map Sheet: the check box is disabled | proposed |
-| "Export the color image at once: `path`, optional `size`, `format`, `relief` and `waves`." | Help text of `file.export_color_image_to` | proposed |
+| Show waves | Check box of the sheet "Export color image" | approved |
+| "Paints the water with waves and foam. Turn it off for a game engine or Blender." | Line below the check box | approved |
+| "Add Water Bodies first." | The same line when the project has no water: the check box is disabled | approved |
+| `waves` | Argument of `file.export_color_image_to` (true or false), key of the probe `/panels/export_color` and of its `last` | approved |
+| "These colors already have a finished look." | The same line as for Show relief, for Old map, Inverse grey and a Map Sheet: the check box is disabled | approved |
+| "Export the color image at once: `path`, optional `size`, `format`, `relief` and `waves`." | Help text of `file.export_color_image_to` | approved |
 
 ## Debug mode
 
@@ -781,83 +780,81 @@ Probe `/panels/debug`: `on`, `open`, `log_path_set`, `errors` (how many) and `sl
 
 ## Volcano and lava
 
-The owner asked for a volcano node and lava on 2026-12-30. The names of this section wait for
-approval. The rows of the three nodes are in "Nodes by pack".
+The owner asked for a volcano node and lava on 2026-12-30, and approved the names before 1.1.6. The rows of the three nodes are in "Nodes by pack".
 
 | Name | Where | Status |
 |---|---|---|
-| Steep cone, Shield, Cinder cone, Caldera | Options of Shape of Volcano | proposed |
-| Shape, Placement, Size, Natural height, Height, Crater width, Crater depth, Breach, Breach direction, Gullies, Side cones, Detail, Seed | Settings of Volcano | proposed |
-| Height, Volcano, Crater | Outputs of Volcano (its input is Base) | proposed |
-| Flows, Length, Width, Thickness, Runny, Crater lake, Roughness, Seed, Simulation resolution | Settings of Lava Flow | proposed |
-| Vents; Lava, Heat, Lava thickness | Input and outputs of Lava Flow (Height is reused) | proposed |
-| Geometry, Crater, Surface; Flow, Surface, Simulation; Colors, Crust | Groups of the settings of Volcano; Lava Flow; Lava Tint | proposed |
-| Glow, Hot Color, Cool Color, Cracks, Crust Scale | Settings of Lava Tint | proposed |
-| Lava, Heat | Inputs of Lava Tint (Color is reused) | proposed |
-| "Lava Flow: the Vents mask is empty, so there is no lava."; "Lava Flow: Width is too small for this Length and Simulation resolution. The flows are N m wide." | Notices of Lava Flow | proposed |
+| Steep cone, Shield, Cinder cone, Caldera | Options of Shape of Volcano | approved |
+| Shape, Placement, Size, Natural height, Height, Crater width, Crater depth, Breach, Breach direction, Gullies, Side cones, Detail, Seed | Settings of Volcano | approved |
+| Height, Volcano, Crater | Outputs of Volcano (its input is Base) | approved |
+| Flows, Length, Width, Thickness, Runny, Crater lake, Roughness, Seed, Simulation resolution | Settings of Lava Flow | approved |
+| Vents; Lava, Heat, Lava thickness | Input and outputs of Lava Flow (Height is reused) | approved |
+| Geometry, Crater, Surface; Flow, Surface, Simulation; Colors, Crust | Groups of the settings of Volcano; Lava Flow; Lava Tint | approved |
+| Glow, Hot Color, Cool Color, Cracks, Crust Scale | Settings of Lava Tint | approved |
+| Lava, Heat | Inputs of Lava Tint (Color is reused) | approved |
+| "Lava Flow: the Vents mask is empty, so there is no lava."; "Lava Flow: Width is too small for this Length and Simulation resolution. The flows are N m wide." | Notices of Lava Flow | approved |
 
 ## Lava in Water Bodies
 
-The owner asked on 2026-12-30 that lava keeps the water away. The names of this section wait for
-approval.
+The owner asked on 2026-12-30 that lava keeps the water away, and approved the names before 1.1.6.
 
 | Name | Where | Status |
 |---|---|---|
-| Lava | Input of Water Bodies (a mask) | proposed |
-| "Water Bodies: the flood point (<x> m, <y> m) lies in a hollow with lava, so no lake fills. Move the point into a hollow." | Warning of Water Bodies with Flood = From point | proposed |
+| Lava | Input of Water Bodies (a mask) | approved |
+| "Water Bodies: the flood point (<x> m, <y> m) lies in a hollow with lava, so no lake fills. Move the point into a hollow." | Warning of Water Bodies with Flood = From point | approved |
 
 ## Resources and settlements (1.2.7)
 
 The four nodes of the pack `resources` and the new inputs of Road Network. The page for the owner
-with each number and each text is `docs/dev/v127/approve.md`; its texts wait for approval too. The colors are in `docs/dev/v127/PLAN.md`.
+with each number and each text is `docs/dev/v127/approve.md`; the owner approved it on 2026-12-31. The colors are in `docs/dev/v127/PLAN.md`.
 
 | Name | Where | Status |
 |---|---|---|
 | Resource Map, Mineral Deposits, Settlements | Labels of the nodes | approved |
-| Natural Ways | Label of the node | proposed |
+| Natural Ways | Label of the node | approved |
 | Resources | Heading of the node list | approved |
-| "Nodes that show what people need, and where they live." | Help of the heading | proposed |
-| Resources | Name of the category color, a berry pink | proposed |
-| Resources and settlements | Chapter of the Tour of all nodes | proposed |
-| Trade Links, Lakes and Rivers | Inputs of Road Network | proposed |
-| First Village | Template, file `assets/templates/first-village.terrane`; its frames Land, Water and plants, Resources, People, Map, Outputs; its notes | proposed |
-| Find a place for a village (`village-place`), "See what people need, where they settle and how villages grow." | Lesson, with its summary and its texts | proposed |
-| From ore to trade routes (`ore-to-trade`), "See where ore can be, how trade helps villages and where roads go." | Lesson, with its summary and its texts | proposed |
-| "This rock node gives simple towns: the map uses only its points.", "For towns where people can live, see the template First Village." | Lesson Make a life and civilization map, step Where are the towns | proposed |
-| "A simple way to place towns: each of its points is a town. Settlements places them where people can live." | Nodes in this graph, Life and civilization map | proposed |
-| Small tracks | Setting of Road Network | proposed |
+| "Nodes that show what people need, and where they live." | Help of the heading | approved |
+| Resources | Name of the category color, a berry pink | approved |
+| Resources and settlements | Chapter of the Tour of all nodes | approved |
+| Trade Links, Lakes and Rivers | Inputs of Road Network | approved |
+| First Village | Template, file `assets/templates/first-village.terrane`; its frames Land, Water and plants, Resources, People, Map, Outputs; its notes | approved |
+| Find a place for a village (`village-place`), "See what people need, where they settle and how villages grow." | Lesson, with its summary and its texts | approved |
+| From ore to trade routes (`ore-to-trade`), "See where ore can be, how trade helps villages and where roads go." | Lesson, with its summary and its texts | approved |
+| "This rock node gives simple towns: the map uses only its points.", "For towns where people can live, see the template First Village." | Lesson Make a life and civilization map, step Where are the towns | approved |
+| "A simple way to place towns: each of its points is a town. Settlements places them where people can live." | Nodes in this graph, Life and civilization map | approved |
+| Small tracks | Setting of Road Network | approved |
 
 ### Resource Map
 
 | Name | Where | Status |
 |---|---|---|
 | Height, Masks, Soil, Rainfall, Temperature, Mineral Places | Inputs | approved |
-| Snowfall, Harbours and Passes, Natural Ways | Inputs | proposed |
+| Snowfall, Harbours and Passes, Natural Ways | Inputs | approved |
 | Map, Water, Food, Firewood and Coal, Building Material, Land, Metals and Salt, Total, People, Resource Places, Masks | Outputs | approved |
-| Natural Ways | Outputs | proposed |
+| Natural Ways | Outputs | approved |
 | Show, Values, Reach, Farm slope, Building slope, Height above water, People on best fields, Temperature, Rainfall, Simulation resolution | Settings | approved |
 | Total, Water, Food, Firewood and Coal, Building Material, Land, Metals and Salt, Natural Ways | Choices of Show | approved |
 | Within reach, At the place | Choices of Values | approved |
-| Rules, Climate, Simulation | Groups of the settings | proposed |
+| Rules, Climate, Simulation | Groups of the settings | approved |
 
 ### Mineral Deposits
 
 | Name | Where | Status |
 |---|---|---|
 | Height, Masks, Rainfall, Temperature, Area | Inputs | approved |
-| Snowfall, Volcanic Rock | Inputs | proposed |
+| Snowfall, Volcanic Rock | Inputs | approved |
 | Map, Rock Kind, Clay, Stone, Peat, Coal, Copper, Tin, Iron, Salt, Resource Places, Masks | Outputs | approved |
 | Seed, Ore amount, Follow terrain, Patch size, Clay, Stone, Peat | Settings | approved |
-| Rock, Ground | Groups of the settings | proposed |
+| Rock, Ground | Groups of the settings | approved |
 
 ### Natural Ways
 
 | Name | Where | Status |
 |---|---|---|
 | Height, Masks, Rainfall, Exposure | Inputs | approved |
-| Snowfall, Temperature | Inputs | proposed |
+| Snowfall, Temperature | Inputs | approved |
 | Map, Harbours, Passes, Boat Rivers, Resource Places, Masks | Outputs | approved |
-| Natural Ways, Easy Walking | Outputs | proposed |
+| Natural Ways, Easy Walking | Outputs | approved |
 | Harbours, Passes, Boat river | Settings | approved |
 
 ### Settlements
@@ -866,20 +863,20 @@ with each number and each text is `docs/dev/v127/approve.md`; its texts wait for
 |---|---|---|
 | Height, Masks, Mineral Places, Area | Inputs | approved |
 | Map, Masks | Outputs | approved |
-| Places, Buildings, Fields, Forest Left, Trade Links, People per km2 | Outputs | proposed |
+| Places, Buildings, Fields, Forest Left, Trade Links, People per km2 | Outputs | approved |
 | Years, Seed | Settings | approved |
-| First places, Growth, Smallest distance, Start level, Trade, Outside trade, Places come from, My places, Show, Draw as | Settings | proposed |
-| First farmers, Bronze, Iron | Choices of Start level | proposed |
-| Settlements, Scarcest need | Choices of Show | proposed |
-| History, My places only | Choices of Places come from | proposed |
-| Houses and fields, Dots | Choices of Draw as | proposed |
-| X, Y, Kind, People | Columns of My places | proposed |
-| By itself, Hamlet, Village, Town, City, Deleted | Choices of Kind in My places | proposed |
-| Growth, Level, Trade, Places, Map | Groups of the settings | proposed |
-| Keep places | Button | proposed |
-| Edit places | Button of the Inspector that starts the tool Places | proposed |
-| Places (`tool.places`, key T), "Add, move and delete villages, towns and cities." | Tool of the 3D view, its bar and its card; all words are in `docs/dev/v127/approve.md`, part 2 | proposed |
-| Hamlet, Village, Town, City, Ruin | Sizes of the places | proposed |
+| First places, Growth, Smallest distance, Start level, Trade, Outside trade, Places come from, My places, Show, Draw as | Settings | approved |
+| First farmers, Bronze, Iron | Choices of Start level | approved |
+| Settlements, Scarcest need | Choices of Show | approved |
+| History, My places only | Choices of Places come from | approved |
+| Houses and fields, Dots | Choices of Draw as | approved |
+| X, Y, Kind, People | Columns of My places | approved |
+| By itself, Hamlet, Village, Town, City, Deleted | Choices of Kind in My places | approved |
+| Growth, Level, Trade, Places, Map | Groups of the settings | approved |
+| Keep places | Button | approved |
+| Edit places | Button of the Inspector that starts the tool Places | approved |
+| Places (`tool.places`, key T), "Add, move and delete villages, towns and cities." | Tool of the 3D view, its bar and its card; all words are in `docs/dev/v127/approve.md`, part 2 | approved |
+| Hamlet, Village, Town, City, Ruin | Sizes of the places | approved |
 
 ### Notices
 
@@ -888,45 +885,45 @@ with each number and each text is `docs/dev/v127/approve.md`; its texts wait for
 | "Rain: one value everywhere. Connect Climate for a better map." | Resource Map | approved |
 | "Trees: one value everywhere. Connect Plant Cover for a better map." | Resource Map | approved |
 | "Water: estimated. Connect Water Bodies for a better map." | Resource Map | approved |
-| "No land, so no ore." | Mineral Deposits | proposed |
-| "Ore amount is 0. The map has no ore." | Mineral Deposits | proposed |
-| "No ore on this map. This is normal for a small map. Raise Ore amount to {x}." | Mineral Deposits | proposed |
-| "This map has no rock for ore. Try another Seed." | Mineral Deposits | proposed |
-| "Too many places. Ore amount {x} is used." | Mineral Deposits | proposed |
-| "No land, so nobody can live here." | Settlements | proposed |
-| "No place is good enough. {Water} is missing." | Settlements | proposed |
-| "Resources: estimated from the height. Connect Resource Map for a better result." | Settlements | proposed |
-| "Each place stands for about {n} villages, because the world is large." | Settlements | proposed |
-| "The limit of {2000} places is reached." | Settlements | proposed |
-| "No metal here, so people stay at First farmers. Raise Outside trade, or raise Ore amount in Mineral Deposits." | Settlements | proposed |
-| "{n} of My places are in water or outside the world. They are not used." | Settlements | proposed |
-| "My places is empty. Put a place on the map, or set Places come from to History." | Settlements | proposed |
-| "{n} of My places have more people than their land can feed." | Settlements | proposed |
-| "{n} points are not towns, so they get no road." | Road Network | proposed |
-| "Rock and ore do not fit together. Connect Masks of Mineral Deposits too." | Resource Map | proposed |
-| "No ore places. Connect Resource Places of Resource Map to Mineral Places." | Settlements | proposed |
+| "No land, so no ore." | Mineral Deposits | approved |
+| "Ore amount is 0. The map has no ore." | Mineral Deposits | approved |
+| "No ore on this map. This is normal for a small map. Raise Ore amount to {x}." | Mineral Deposits | approved |
+| "This map has no rock for ore. Try another Seed." | Mineral Deposits | approved |
+| "Too many places. Ore amount {x} is used." | Mineral Deposits | approved |
+| "No land, so nobody can live here." | Settlements | approved |
+| "No place is good enough. {Water} is missing." | Settlements | approved |
+| "Resources: estimated from the height. Connect Resource Map for a better result." | Settlements | approved |
+| "Each place stands for about {n} villages, because the world is large." | Settlements | approved |
+| "The limit of {2000} places is reached." | Settlements | approved |
+| "No metal here, so people stay at First farmers. Raise Outside trade, or raise Ore amount in Mineral Deposits." | Settlements | approved |
+| "{n} of My places are in water or outside the world. They are not used." | Settlements | approved |
+| "My places is empty. Put a place on the map, or set Places come from to History." | Settlements | approved |
+| "{n} of My places have more people than their land can feed." | Settlements | approved |
+| "{n} points are not towns, so they get no road." | Road Network | approved |
+| "Rock and ore do not fit together. Connect Masks of Mineral Deposits too." | Resource Map | approved |
+| "No ore places. Connect Resource Places of Resource Map to Mineral Places." | Settlements | approved |
 
 ### Reasons beside suggested wires
 
 | Name | Where | Status |
 |---|---|---|
-| "Water and trees decide where people can live." | Water Bodies or Plant Cover to a new node | proposed |
-| "The next node gets all masks." | Mineral Deposits to Natural Ways | proposed |
-| "Easy ways make a place better." | Natural Ways to Resource Map | proposed |
-| "People settle where the map is good." | Resource Map to Settlements | proposed |
-| "People can use the ore near them." | Resource Places to Mineral Places | proposed |
-| "Harbours and passes help trade." | Natural Ways places to Resource Map | proposed |
-| "A volcano has volcanic rock." | Volcano to Mineral Deposits | proposed |
-| "Deep soil gives good fields." | Soil Cover to Resource Map | proposed |
-| "Calm shore makes a good harbour." | Coastal Fetch to Natural Ways | proposed |
-| "Roads connect the places." | Settlements to Road Network | proposed |
-| "Roads go around lakes." | Water Bodies to Road Network | proposed |
+| "Water and trees decide where people can live." | Water Bodies or Plant Cover to a new node | approved |
+| "The next node gets all masks." | Mineral Deposits to Natural Ways | approved |
+| "Easy ways make a place better." | Natural Ways to Resource Map | approved |
+| "People settle where the map is good." | Resource Map to Settlements | approved |
+| "People can use the ore near them." | Resource Places to Mineral Places | approved |
+| "Harbours and passes help trade." | Natural Ways places to Resource Map | approved |
+| "A volcano has volcanic rock." | Volcano to Mineral Deposits | approved |
+| "Deep soil gives good fields." | Soil Cover to Resource Map | approved |
+| "Calm shore makes a good harbour." | Coastal Fetch to Natural Ways | approved |
+| "Roads connect the places." | Settlements to Road Network | approved |
+| "Roads go around lakes." | Water Bodies to Road Network | approved |
 
 ### Template and lessons
 
 | Name | Where | Status |
 |---|---|---|
-| Volcano Island | Template; its Output file name is `color` | proposed |
-| Make a volcano | Lesson (`volcano`); its texts are in `docs/dev/v127/approve.md`, part 10 | proposed |
-| Make a color map | Lesson (`color-map`); its texts are in `docs/dev/v127/approve.md`, part 10 | proposed |
+| Volcano Island | Template; its Output file name is `color` | approved |
+| Make a volcano | Lesson (`volcano`); its texts are in `docs/dev/v127/approve.md`, part 10 | approved |
+| Make a color map | Lesson (`color-map`); its texts are in `docs/dev/v127/approve.md`, part 10 | approved |
 | "Nine lessons, about n min." | Caption on the Welcome sheet (before: "Five lessons, about n min.") | proposed |
