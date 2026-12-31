@@ -68,6 +68,9 @@ The name of this update is **First Settlers**. Villages now begin, grow and trad
 - The header of a PLY point file said that `yaw` is in radians. The values are in degrees, and the
   header says so now.
 - Plants and other points stood high above the ground in the 3D view. They stand on it now.
+- A very large build could stop with an error when two outputs of the same node were in use, for example
+  the color image of the template 3D Picture. This could happen with 8 or more rows of tiles, as in a
+  build of 16,384 pixels.
 
 ## 1.1.7 - 2026-12-31
 
