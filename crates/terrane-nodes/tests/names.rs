@@ -367,6 +367,18 @@ enum Target {
 /// package that builds the option may narrow the target to its parameter id.
 const OPTION_TARGETS: &[(&str, Target)] = &[
     (
+        "Natural Ways names (1.2.7)",
+        Target::Nodes(&["resources.natural_ways"], None),
+    ),
+    (
+        "Settlements names (1.2.7)",
+        Target::Nodes(&["resources.settlements"], None),
+    ),
+    (
+        "Resource Map names (1.2.7)",
+        Target::Nodes(&["resources.resource_map"], None),
+    ),
+    (
         "Landform kinds (new)",
         Target::Nodes(&["landform.landform"], Some("kind")),
     ),

@@ -459,11 +459,9 @@ fn water_tint_does_not_take_a_height_as_the_water_depth() {
     // the same label is enough: Water Flow writes a Water Depth
     let flow = r.spec("water.water_flow").expect("installed");
     let depth = flow.outputs.iter().find(|o| o.label == "Water Depth");
-    assert!(
-        depth.is_none_or(
-            |o| best_input(chains, flow, o, tint, |_| true, None) == Some("water_depth")
-        )
-    );
+    assert!(depth.is_none_or(
+        |o| best_input(o, tint, |i| rank(chains, flow, o, tint, i), None) == Some("water_depth")
+    ));
     // a wire that the user pulls always works
     let land = r.spec(LANDFORM).expect("installed");
     let height = land.output("height").expect("height");
@@ -928,4 +926,242 @@ fn a_loose_node_needs_no_message_but_its_missing_inputs_are_known() {
     assert_eq!(missing_inputs(&g.g, &g.reg, NodeId(0)), ["A", "B", "Mask"]);
     assert_eq!(missing_inputs(&g.g, &g.reg, NodeId(9)), Vec::<&str>::new());
     assert_eq!(message(&g.g, &g.reg, NodeId(9), false), None);
+}
+
+const MINERALS: &str = "resources.mineral_deposits";
+const WAYS: &str = "resources.natural_ways";
+const RESOURCE_MAP: &str = "resources.resource_map";
+const SETTLEMENTS: &str = "resources.settlements";
+const ROADS: &str = "route.road_network";
+
+impl Graph {
+    /// Adds a `new` node after `from`, as [`Graph::add`], and keeps it in the graph. The wires
+    /// are in the order of the inputs.
+    fn keep(&mut self, new: &str, from: &str) -> Vec<String> {
+        let (mut wires, _) = self.add(new, from);
+        // the wire from the selected node is made first; here only the inputs matter
+        let inputs = self.reg.spec(new).expect(new).inputs;
+        wires.sort_by_key(|w| {
+            inputs
+                .iter()
+                .position(|i| w.split(" <- ").next() == Some(i.id))
+        });
+        let x = 240.0 * self.g.nodes.len() as f32;
+        let mut n = NodeDoc::new(new);
+        n.pos = [x, 0.0];
+        let id = self.g.add_node(n);
+        for w in &wires {
+            let (input, from) = w.split_once(" <- ").expect("a wire");
+            let (t, port) = from.split_once(':').expect("type:port");
+            self.wire((self.id(t), port), (id, input));
+        }
+        wires
+    }
+}
+
+/// Height, water, plants, soil, waves and a volcano: all that the resource nodes can read.
+fn land_for_people() -> Graph {
+    let mut s = Graph::new(&["landform.volcano", WATER], &[]);
+    s.wire(
+        (s.id("landform.volcano"), "height"),
+        (s.id(WATER), "height"),
+    );
+    for (new, from) in [
+        ("datamaps.soil_cover", WATER),
+        ("datamaps.coastal_fetch", WATER),
+        ("life.plant_cover", WATER),
+    ] {
+        s.keep(new, from);
+    }
+    s
+}
+
+/// The wires that end at `inputs`.
+fn into(wires: &[String], inputs: &[&str]) -> Vec<String> {
+    let of = |w: &&String| {
+        w.split_once(" <- ")
+            .is_some_and(|(i, _)| inputs.contains(&i))
+    };
+    wires.iter().filter(of).cloned().collect()
+}
+
+#[test]
+fn the_resource_nodes_connect_to_the_node_before_them() {
+    let mut s = land_for_people();
+    // soil and waves are beside the line, so they are neighbours of the new node here
+    let beside = |s: &Graph, new: &str, from: &[&str]| -> Vec<String> {
+        let start: Vec<NodeId> = from.iter().map(|t| s.id(t)).collect();
+        s.finish(new, None, &start).0
+    };
+    let got = s.keep(MINERALS, "life.plant_cover");
+    assert_eq!(
+        got,
+        [
+            "height <- water.water_bodies:height",
+            "masks <- life.plant_cover:masks",
+            "volcanic <- landform.volcano:volcano",
+        ]
+    );
+    assert_eq!(
+        into(
+            &beside(&s, WAYS, &[MINERALS, "datamaps.coastal_fetch"]),
+            &["masks", "exposure"]
+        ),
+        [
+            "masks <- resources.mineral_deposits:masks",
+            "exposure <- datamaps.coastal_fetch:exposure"
+        ]
+    );
+    let got = s.keep(WAYS, MINERALS);
+    assert_eq!(
+        got,
+        [
+            "height <- water.water_bodies:height",
+            "masks <- resources.mineral_deposits:masks",
+        ]
+    );
+    assert_eq!(
+        into(
+            &beside(&s, RESOURCE_MAP, &[WAYS, "datamaps.soil_cover"]),
+            &["soil"]
+        ),
+        ["soil <- datamaps.soil_cover:mask"]
+    );
+    let got = s.keep(RESOURCE_MAP, WAYS);
+    assert_eq!(
+        got,
+        [
+            "height <- water.water_bodies:height",
+            "masks <- resources.natural_ways:masks",
+            "mineral_places <- resources.mineral_deposits:places",
+            "harbours_and_passes <- resources.natural_ways:places",
+            "natural_ways <- resources.natural_ways:ways",
+        ]
+    );
+    let got = s.keep(SETTLEMENTS, RESOURCE_MAP);
+    assert_eq!(
+        got,
+        [
+            "height <- water.water_bodies:height",
+            "masks <- resources.resource_map:masks",
+            "mineral_places <- resources.resource_map:places",
+        ]
+    );
+    let got = s.keep(ROADS, SETTLEMENTS);
+    assert_eq!(
+        got,
+        [
+            "towns <- resources.settlements:places",
+            "height <- water.water_bodies:height",
+            "trade_links <- resources.settlements:trade_links",
+            "lakes_and_rivers <- water.water_bodies:water",
+        ]
+    );
+}
+
+#[test]
+fn settlements_reads_the_nearest_masks_without_a_resource_map() {
+    let mut s = land_for_people();
+    let masks = |s: &Graph, from: &str| {
+        let (wires, _) = s.add(SETTLEMENTS, from);
+        into(&wires, &["masks", "mineral_places"])
+    };
+    assert_eq!(masks(&s, WATER), ["masks <- water.water_bodies:masks"]);
+    s.keep(MINERALS, "life.plant_cover");
+    assert_eq!(
+        masks(&s, MINERALS),
+        [
+            "masks <- resources.mineral_deposits:masks",
+            "mineral_places <- resources.mineral_deposits:places"
+        ]
+    );
+}
+
+/// Ore, springs and passes are no towns, and plants are no towns.
+#[test]
+fn only_settlements_gives_towns() {
+    let mut s = land_for_people();
+    let towns = |s: &Graph, from: &str| into(&s.add(ROADS, from).0, &["towns", "trade_links"]);
+    assert!(towns(&s, "life.plant_cover").is_empty());
+    for (new, from) in [
+        (MINERALS, "life.plant_cover"),
+        (WAYS, MINERALS),
+        (RESOURCE_MAP, WAYS),
+    ] {
+        s.keep(new, from);
+        assert!(towns(&s, new).is_empty(), "{new}");
+    }
+}
+
+/// The Water of Resource Map says how easy it is to get water. It is not a lake.
+#[test]
+fn a_score_is_no_water_and_no_ground() {
+    let mut s = Graph::new(&[LANDFORM], &[]);
+    s.keep(RESOURCE_MAP, LANDFORM);
+    s.keep(MINERALS, RESOURCE_MAP);
+    s.keep(SETTLEMENTS, RESOURCE_MAP);
+    s.keep(PALETTE, LANDFORM);
+    let all: Vec<NodeId> = s.g.nodes.keys().copied().collect();
+    let resources = [RESOURCE_MAP, MINERALS, SETTLEMENTS];
+    let mut types: Vec<&str> = s.reg.iter().map(|n| n.spec().type_id).collect();
+    types.retain(|t| !t.starts_with("resources.") && *t != ROADS);
+    let mut found = Vec::new();
+    for t in types {
+        for wire in s.finish(t, None, &all).0 {
+            if resources.iter().any(|r| wire.contains(r)) {
+                found.push(format!("{t}: {wire}"));
+            }
+        }
+    }
+    assert!(found.is_empty(), "{found:#?}");
+    for t in [
+        "climate.climate",
+        "climate.weather_state",
+        "datamaps.coastal_fetch",
+        "water.coastline_shaper",
+        "carto.map_sheet",
+        "color.water_tint",
+        ROADS,
+    ] {
+        let (wires, _) = s.add(t, RESOURCE_MAP);
+        let bad = |w: &String| w.contains("resource_map:water");
+        assert!(!wires.iter().any(bad), "{t}: {wires:?}");
+    }
+}
+
+/// Sun Exposure has the label Exposure too, but it knows nothing about waves.
+#[test]
+fn the_sun_is_no_wave() {
+    let s = Graph::new(
+        &[LANDFORM, "datamaps.sun_exposure"],
+        &["landform.landform:height -> datamaps.sun_exposure:height"],
+    );
+    let (wires, _) = s.add(WAYS, "datamaps.sun_exposure");
+    assert_eq!(wires, ["height <- landform.landform:height"]);
+}
+
+/// The kind alone says nothing for these nodes: the density of the plants is not an area for ore,
+/// and a slope is no rain.
+#[test]
+fn a_mask_does_not_go_to_a_resource_node_by_its_kind() {
+    let mut s = land_for_people();
+    s.keep(SLOPE, WATER);
+    for new in [MINERALS, WAYS, RESOURCE_MAP, SETTLEMENTS] {
+        for from in ["life.plant_cover", SLOPE] {
+            let (wires, _) = s.add(new, from);
+            let bad = |w: &&String| w.contains(":density") || w.contains("slope:");
+            assert_eq!(wires.iter().find(bad), None, "{new} after {from}");
+        }
+    }
+}
+
+/// A wire that the user pulls: the label of the output counts, also for a score.
+#[test]
+fn a_pulled_score_goes_to_the_input_with_its_name() {
+    let s = Graph::new(&[LANDFORM, RESOURCE_MAP], &[]);
+    let (wires, _) = s.add(RESOURCE_MAP, "resources.resource_map:natural_ways");
+    assert!(
+        wires.contains(&"natural_ways <- resources.resource_map:natural_ways".to_string()),
+        "{wires:?}"
+    );
 }

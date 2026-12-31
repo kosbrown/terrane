@@ -43,6 +43,7 @@ The **label** is what you see in the app. The **type id** is the fixed internal 
 | Pack | carto (N19) | approved | |
 | Pack | render (N20) | approved | |
 | Pack | climate (N21b (end phase M5)) | approved | |
+| Pack | resources (1.2.7) | approved | The heading "Resources" of the node list is approved. |
 
 ## Nodes by pack
 
@@ -235,6 +236,15 @@ The **label** is what you see in the app. The **type id** is the fixed internal 
 | Climate | `climate.climate` | approved |
 | Weather State | `climate.weather_state` | approved |
 
+### resources (1.2.7)
+
+| Label | Type id | Status |
+|---|---|---|
+| Resource Map | `resources.resource_map` | approved |
+| Mineral Deposits | `resources.mineral_deposits` | approved |
+| Natural Ways | `resources.natural_ways` | proposed |
+| Settlements | `resources.settlements` | approved |
+
 ## Option names inside nodes
 
 | Where | Names | Status |
@@ -394,6 +404,9 @@ The user decided to keep the six approved labels that another free terrain tool 
 | Hydraulic Erosion droplet options (new) | Droplet flow (parameter) with Independent, Discharge and momentum (its options); River rounds (parameter) | HL23, M5 | approved |
 | Live link to Blender (new) | Live link to Blender... (File menu item, action id `file.live_link`); Live link to Blender (its window; panel id and probe `live_link`); Watched folder, Local socket, Status (section headers); Export to a folder, Serve a local socket (switches); Folder (row; Choose folder... is reused) and the browser title "Live link: choose a folder"; Socket (row) with Unix socket, 127.0.0.1; Copy token (button); status lines "Update <n> sent: <w> x <h> pixels with colour, in <t> ms.", "Waiting for a height in the 3D view.", "The 3D view does not show a height, so nothing is sent.", "Listening on <address>. <n> clients."; prefs key `live_link`; files `terrane-live.json`, `terrane-live-<n>.height.f32`, `terrane-live-<n>.color.png` (watched folder, default `$XDG_DATA_HOME/terrane/live-link`), `live-link.json` (connection file in the config folder), `live-link.sock`; hello line `TERRANE-LIVE/1 <token>`, frame mark `TLF1`; thread names `terrane-live-link`, `terrane-live-accept`; Blender add-on Terrane Live Link (`tools/blender-addon/terrane_live_link`) with its sidebar tab Terrane, settings Source (Watched folder, Local socket), Folder, Connection file, Scale, Max vertices per side, buttons Connect, Disconnect, the object and material Terrane Terrain and the image Terrane Color | HL31, M5 | approved |
 | Guide 2 node guide (new) | Node guide (window, Help menu item and its help "What each node does and how to connect it.", was "Node reference"; action ids `help.node_reference` and `graph.help` and pane `node_reference` unchanged); "Find in the node guide" (its search field); page headings What it does, Inputs, Outputs, Main settings, All settings (a disclosure), In a chain, Tips; lines "Comes after:", "Goes before:", "No common chain."; port words "required", "optional", "one wire", "many wires", "Takes Height and Mask wires too."; kind sentences "Heights in metres.", "A value from 0 to 1 at each point. White is 1, black is 0.", "One number at each point.", "A direction at each point.", "A color at each point.", "Lines and curves, such as roads and rivers.", "Single points, such as trees and rocks.", "Many named masks in one wire."; chain links "<node>: <output> to <input>"; Open example (button; hover text "Open a small project that uses this node."); "Node guide for <node>" (icon button "?" in the inspector Node tab header and in the help card of the Nodes tab); action argument `type_id` of `help.node_reference`; probe key `example` of `/panels/help`; docs markers `<!-- guide-tips -->`, `<!-- /guide-tips -->` and their heading "Tips:" in `docs/nodes/*.md` | Guide 2 (node guide) | approved |
+| Natural Ways names (1.2.7) | Natural Ways, Easy Walking | plan 1.2.7 | proposed |
+| Settlements names (1.2.7) | Places, Buildings, Fields, Forest Left, Trade Links, People per km2; First farmers, Bronze, Iron; Settlements, Scarcest need; Keep places | plan 1.2.7 | proposed |
+| Resource Map names (1.2.7) | Natural Ways | plan 1.2.7 | proposed |
 | Tour of all nodes (new) | Tour of all nodes (row of the Tutorials window; "See every node in one graph.", "Start at any chapter.", "<n> of <m> nodes seen", Find a node); its 13 chapter names (`assets/tour/all-nodes.tour.json`); card buttons Before, After, Go closer, Skip chapter, Open full page; action id `help.tour` (argument `type_id`), probe `/panels/tutorial/tour`, prefs key `tour` | plan 1.1.3 part 6 | approved |
 | Node page (new) | In this graph, Look for, How it works, Inputs and outputs, When to use it, When not to use it, Similar nodes (headings); Try <value>, Use default, Show in the tour (buttons); "Only when <condition>.", "Not described yet." | plan 1.1.3 part 6 | approved |
 | Globe view (new) | Globe (View menu item, viewport toolbar button, View tab section and switch); action id `view.globe`, shortcut Alt+G, palette text "Wrap the terrain onto a globe."; Relief (View tab slider; Auto is reused); hint "Best with a 2:1 planet map"; disabled and toast texts "Globe: not in the Flat 2D display mode.", "<Tool>: not in the Globe view.", "Relief: set by Auto."; caption "Not in the Globe view." (under Shadows); gesture hints "Drag to turn the globe · Scroll to zoom · Double-click to go to a point"; camera caption "Camera: globe, longitude 30° E, latitude 20.0° N"; hover texts "Wraps the terrain onto a globe.", "Wraps the terrain onto a globe (Alt+G).", "Sets the relief so the heights take 3 % of the globe radius."; project settings `viewport.view.globe`, `viewport.view.globe_relief`, `viewport.globe_camera`; probe `/panels/viewport/globe` | Globe view | approved |
@@ -790,3 +803,106 @@ approval.
 |---|---|---|
 | Lava | Input of Water Bodies (a mask) | proposed |
 | "Water Bodies: the flood point (<x> m, <y> m) lies in a hollow with lava, so no lake fills. Move the point into a hollow." | Warning of Water Bodies with Flood = From point | proposed |
+
+## Resources and settlements (1.2.7)
+
+The four nodes of the pack `resources` and the new inputs of Road Network. The page for the owner
+with each number and each help text is `docs/dev/v127/words.md`; its help texts (parts 2, 4 and 5)
+wait for approval too. The colors are in `docs/dev/v127/PLAN.md`.
+
+| Name | Where | Status |
+|---|---|---|
+| Resource Map, Mineral Deposits, Settlements | Labels of the nodes | approved |
+| Natural Ways | Label of the node | proposed |
+| Resources | Heading of the node list | approved |
+| "Nodes that show what people need, and where they live." | Help of the heading | proposed |
+| Resources | Name of the category color, a berry pink | proposed |
+| Resources and settlements | Chapter of the Tour of all nodes | proposed |
+| Trade Links, Lakes and Rivers | Inputs of Road Network | proposed |
+
+### Resource Map
+
+| Name | Where | Status |
+|---|---|---|
+| Height, Masks, Soil, Rainfall, Temperature, Mineral Places | Inputs | approved |
+| Snowfall, Harbours and Passes, Natural Ways | Inputs | proposed |
+| Map, Water, Food, Firewood and Coal, Building Material, Land, Metals and Salt, Total, People, Resource Places, Masks | Outputs | approved |
+| Natural Ways | Outputs | proposed |
+| Show, Values, Reach, Farm slope, Building slope, Height above water, People on best fields, Temperature, Rainfall, Simulation resolution | Settings | approved |
+| Total, Water, Food, Firewood and Coal, Building Material, Land, Metals and Salt, Natural Ways | Choices of Show | approved |
+| Within reach, At the place | Choices of Values | approved |
+| Rules, Climate, Simulation | Groups of the settings | proposed |
+
+### Mineral Deposits
+
+| Name | Where | Status |
+|---|---|---|
+| Height, Masks, Rainfall, Temperature, Area | Inputs | approved |
+| Snowfall, Volcanic Rock | Inputs | proposed |
+| Map, Rock Kind, Clay, Stone, Peat, Coal, Copper, Tin, Iron, Salt, Resource Places, Masks | Outputs | approved |
+| Seed, Ore amount, Follow terrain, Patch size, Clay, Stone, Peat | Settings | approved |
+| Rock, Ground | Groups of the settings | proposed |
+
+### Natural Ways
+
+| Name | Where | Status |
+|---|---|---|
+| Height, Masks, Rainfall, Exposure | Inputs | approved |
+| Snowfall, Temperature | Inputs | proposed |
+| Harbours, Passes, Boat Rivers, Resource Places, Masks | Outputs | approved |
+| Natural Ways, Easy Walking | Outputs | proposed |
+| Harbours, Passes, Boat river | Settings | approved |
+
+### Settlements
+
+| Name | Where | Status |
+|---|---|---|
+| Height, Masks, Mineral Places, Area | Inputs | approved |
+| Map, Masks | Outputs | approved |
+| Places, Buildings, Fields, Forest Left, Trade Links, People per km2 | Outputs | proposed |
+| Years, Seed | Settings | approved |
+| First places, Growth, Smallest distance, Start level, Trade, Outside trade, Drawn places, Show | Settings | proposed |
+| First farmers, Bronze, Iron | Choices of Start level | proposed |
+| Settlements, Scarcest need | Choices of Show | proposed |
+| Growth, Level, Trade, Places, Map | Groups of the settings | proposed |
+| Keep places | Button | proposed |
+| Hamlet, Village, Town, City, Ruin | Sizes of the places | proposed |
+
+### Notices
+
+| Name | Where | Status |
+|---|---|---|
+| "Rain: one value everywhere. Connect Climate for a better map." | Resource Map | approved |
+| "Trees: one value everywhere. Connect Plant Cover for a better map." | Resource Map | approved |
+| "Water: estimated. Connect Water Bodies for a better map." | Resource Map | approved |
+| "No land, so no ore." | Mineral Deposits | proposed |
+| "Ore amount is 0. The map has no ore." | Mineral Deposits | proposed |
+| "No ore on this map. This is normal for a small map. Raise Ore amount to {x}." | Mineral Deposits | proposed |
+| "This map has no rock for ore. Try another Seed." | Mineral Deposits | proposed |
+| "Too many places. Ore amount {x} is used." | Mineral Deposits | proposed |
+| "No land, so nobody can live here." | Settlements | proposed |
+| "No place is good enough. {Water} is missing." | Settlements | proposed |
+| "Resources: estimated from the height. Connect Resource Map for a better result." | Settlements | proposed |
+| "Each place stands for about {n} villages, because the world is large." | Settlements | proposed |
+| "The limit of {2000} places is reached." | Settlements | proposed |
+| "No metal here, so people stay at First farmers. Raise Outside trade, or raise Ore amount in Mineral Deposits." | Settlements | proposed |
+| "{n} drawn places are in water or outside the world. They are not used." | Settlements | proposed |
+| "{n} points are not towns, so they get no road." | Road Network | proposed |
+| "Rock and ore do not fit together. Connect Masks of Mineral Deposits too." | Resource Map | proposed |
+| "No ore places. Connect Resource Places of Resource Map to Mineral Places." | Settlements | proposed |
+
+### Reasons beside suggested wires
+
+| Name | Where | Status |
+|---|---|---|
+| "Water and trees decide where people can live." | Water Bodies or Plant Cover to a new node | proposed |
+| "The next node gets all masks." | Mineral Deposits to Natural Ways | proposed |
+| "Easy ways make a place better." | Natural Ways to Resource Map | proposed |
+| "People settle where the map is good." | Resource Map to Settlements | proposed |
+| "People can use the ore near them." | Resource Places to Mineral Places | proposed |
+| "Harbours and passes help trade." | Natural Ways places to Resource Map | proposed |
+| "A volcano has volcanic rock." | Volcano to Mineral Deposits | proposed |
+| "Deep soil gives good fields." | Soil Cover to Resource Map | proposed |
+| "Calm shore makes a good harbour." | Coastal Fetch to Natural Ways | proposed |
+| "Roads connect the places." | Settlements to Road Network | proposed |
+| "Roads go around lakes." | Water Bodies to Road Network | proposed |

@@ -333,7 +333,7 @@ fn the_headings_follow_the_filter() {
             .collect::<Vec<_>>()
     };
     let all = titles("");
-    assert_eq!(all.len(), 8);
+    assert_eq!(all.len(), 9);
     assert!(all.iter().all(|(_, open, _)| !open));
     assert_eq!(all.iter().map(|(_, _, n)| n).sum::<usize>(), reg.len());
     assert_eq!(all[0].0, "Make ground");

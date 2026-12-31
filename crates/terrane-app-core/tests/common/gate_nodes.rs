@@ -51,7 +51,7 @@ const fn spec(id: &'static str, category: &'static str) -> NodeSpec {
     }
 }
 
-pub static SPECS: [NodeSpec; 9] = [
+pub static SPECS: [NodeSpec; 10] = [
     spec("gate.landform", "landform"),
     spec("gate.erosion", "erosion"),
     spec("gate.water", "water"),
@@ -59,6 +59,7 @@ pub static SPECS: [NodeSpec; 9] = [
     spec("gate.rock", "rock"),
     spec("gate.route", "route"),
     spec("gate.color", "color"),
+    spec("gate.resources", "resources"),
     spec("gate.mask", "mask"),
     spec("gate.output", "output"),
 ];
