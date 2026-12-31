@@ -32,6 +32,7 @@ use terrane_pack_resources::resource::{
     MineralView, ResourceSettings, Resources, WayView, resources, stream_people,
 };
 use terrane_pack_resources::resource_map::ResourceMap;
+use terrane_testkit::golden::Golden;
 
 /// Common rock with a little clay and stone, and no ore.
 fn rock(l: &Land) -> MineralView {
@@ -651,6 +652,82 @@ fn the_nodes_before_it_change_nothing_at_their_first_settings() {
     let b = outputs(&e, &g, with, &world, r);
     for ((a, b), o) in a.iter().zip(&b).zip(ResourceMap.spec().outputs) {
         assert!(same(a, b), "{}", o.id);
+    }
+}
+
+/// Only Masks comes from Mineral Deposits, and its Seed is 5: the ore is the ore of the keys and
+/// not the ore that Resource Map makes on its own with seed 0.
+#[test]
+fn ore_from_the_keys_has_the_seed_of_the_node_before() {
+    let mut g = GraphDoc::new();
+    let noise = g.add_node(NodeDoc::new("basic.noise"));
+    let mut deposits = |seed: u64| {
+        let mut n = NodeDoc::new("resources.mineral_deposits");
+        n.params.set("seed", ParamValue::Seed(seed));
+        n.params.set("ore_amount", ParamValue::Float(100.0));
+        let n = g.add_node(n);
+        wire(&mut g, (noise, "height"), (n, "height"));
+        n
+    };
+    let (five, zero) = (deposits(5), deposits(0));
+    let map = g.add_node(NodeDoc::new("resources.resource_map"));
+    wire(&mut g, (noise, "height"), (map, "height"));
+    wire(&mut g, (five, "masks"), (map, "masks"));
+    let world = WorldInfo::default();
+    let (e, r) = (engine(), world.grid_region(1024));
+    let ore = |n: NodeId| {
+        let d = e.evaluate(
+            &GraphSnapshot::new(g.clone(), 0),
+            &PortRef::new(n, "places"),
+            r,
+            &EvalOpts {
+                world: world.clone(),
+                ..EvalOpts::build(1024)
+            },
+            &CancelToken::new(),
+        );
+        let Data::Points(p) = d.unwrap() else {
+            panic!("no places")
+        };
+        let all = p
+            .pos
+            .iter()
+            .zip(&p.class)
+            .map(|(p, c)| (*c, DVec2::from(*p)));
+        all.filter(|(c, _)| (class::COAL..=class::SALT).contains(c))
+            .collect::<Vec<_>>()
+    };
+    let (got, five, zero) = (ore(map), ore(five), ore(zero));
+    // a flat spot of the keys gives its south edge, up to 125 m from the middle
+    let found_in = |list: &[(u16, DVec2)]| {
+        let near = |a: &(u16, DVec2)| list.iter().any(|b| a.0 == b.0 && a.1.distance(b.1) < 200.0);
+        got.iter().filter(|p| near(p)).count()
+    };
+    assert!(got.len() > 5, "{} ore places", got.len());
+    assert_eq!(found_in(&five), got.len());
+    assert!(found_in(&zero) * 4 < got.len(), "{}", found_in(&zero));
+}
+
+/// The numbers of the node on the coast world. After a wanted change:
+/// `TERRANE_BLESS=1 cargo test -p terrane-pack-resources --test resource_map golden`.
+#[test]
+fn the_coast_world_has_its_golden_values() {
+    let w = worlds::coast();
+    let b = eval(&w, w.info.grid_region(128), &[]);
+    let goldens = Golden::for_crate(env!("CARGO_MANIFEST_DIR"));
+    for port in [
+        "total",
+        "water",
+        "food",
+        "metals_and_salt",
+        "people_possible",
+    ] {
+        let Some(Data::Field(f)) = b.output(port) else {
+            panic!("no {port}")
+        };
+        goldens
+            .check_field(&format!("resource_map_{port}"), f, 0.0)
+            .unwrap_or_else(|e| panic!("{e}"));
     }
 }
 
