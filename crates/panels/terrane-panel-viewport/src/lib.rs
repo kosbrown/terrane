@@ -217,10 +217,10 @@ impl ViewportPanel {
         }
     }
 
-    fn current_bounds(&self, app: &AppState, backend: Option<&BackendSlot>) -> Bounds {
-        backend
-            .and_then(|b| b.0.scene_bounds())
-            .unwrap_or_else(|| world_bounds(app))
+    /// The bounds of the terrain on screen. `None` while it is still that of the document before.
+    fn own_bounds(&self, app: &AppState, backend: Option<&BackendSlot>) -> Option<Bounds> {
+        let own = (self.status.generation).is_none_or(|g| app.is_document_preview(g));
+        backend.filter(|_| own)?.0.scene_bounds()
     }
 
     /// Handle one view action (forwarded by the dispatcher or from the panel's own controls).
@@ -668,6 +668,7 @@ impl Panel for ViewportPanel {
         self.sync_view_state(cx, now);
         self.want_color(cx.app);
         self.update_backend(cx.app, slot.as_mut());
+        let own_bounds = self.own_bounds(cx.app, slot.as_ref());
         let f = FrameInfo {
             pane,
             rect,
@@ -680,9 +681,11 @@ impl Panel for ViewportPanel {
             } else {
                 PRESET_ANIM_S
             },
-            bounds: self.current_bounds(cx.app, slot.as_ref()),
+            bounds: own_bounds.unwrap_or_else(|| world_bounds(cx.app)),
         };
-        self.frame_first_terrain(slot.as_ref(), &f);
+        if own_bounds.is_some() {
+            self.frame_first_terrain(&f);
+        }
         self.bounds = slot.as_ref().and_then(|b| b.0.scene_bounds());
         self.handle_forwarded(cx.app, &f);
         self.take_close_view(cx.app, &f);
@@ -832,8 +835,8 @@ impl ViewportPanel {
     }
 
     /// The first terrain of a document without a saved camera: the Isometric view framing it.
-    fn frame_first_terrain(&mut self, slot: Option<&BackendSlot>, f: &FrameInfo) {
-        if !self.ctrl.framed && slot.and_then(|b| b.0.scene_bounds()).is_some() {
+    fn frame_first_terrain(&mut self, f: &FrameInfo) {
+        if !self.ctrl.framed {
             let mut c = self.ctrl.camera;
             c.frame(f.bounds, f.aspect);
             self.ctrl.camera = c;
@@ -1552,6 +1555,29 @@ mod tests {
         let p = probe(&mut core);
         assert_eq!(p["camera"]["azimuth"], 200.0);
         assert_eq!(p["camera"]["elevation"], 60.0);
+    }
+
+    /// The terrain of the project before stays on screen until the first preview of the next one.
+    #[test]
+    fn a_new_project_is_framed_with_its_own_terrain() {
+        let (ctx, mut core, status) = window_at_rest();
+        let issued = core.app().bridge.generation_issued();
+        status.borrow_mut().generation = Some(issued);
+        let mut doc = core.app().doc.clone();
+        doc.project.settings.clear();
+        doc.project.name = "Large".into();
+        doc.project.world.rect.max = glam::DVec2::new(16_000.0, 16_000.0);
+        core.app_mut().replace_document(doc);
+        run(&ctx, &mut core, vec![]);
+        let saved = |core: &AppCore| {
+            let s = &core.app().doc.project.settings;
+            s.contains_key(camera_ctrl::SETTINGS_KEY)
+        };
+        assert!(!saved(&core), "the old terrain does not frame the view");
+        assert_eq!(probe(&mut core)["camera"]["pivot"][0], json!(8000.0));
+        status.borrow_mut().generation = Some(issued + 1);
+        run(&ctx, &mut core, vec![]);
+        assert!(saved(&core), "its own terrain does");
     }
 
     #[test]

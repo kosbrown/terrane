@@ -32,6 +32,7 @@
 {"wait": {"idle": true}, "timeout": 900}
 {"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 900}
 {"assert": {"state": "/panels/statusbar/issues", "eq": 0}}
+{"assert": {"all": [{"state": "/panels/viewport/camera/pivot/0", "eq": 1024.0}, {"state": "/panels/viewport/camera/ortho_height", "lt": 5000}]}}
 {"screenshot": "cliff_face_dark.png"}
 {"caption": "Open Imported Heightmap: its sample image is found next to the template", "seconds": 2}
 {"click": {"label": "Imported Heightmap", "role": "thumbnail"}, "count": 2}

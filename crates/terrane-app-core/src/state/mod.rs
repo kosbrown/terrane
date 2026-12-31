@@ -822,9 +822,14 @@ impl AppState {
     pub fn document_preview(&self) -> Option<&PreviewResult> {
         self.preview_target()?;
         self.bridge.latest().filter(|l| {
-            l.generation > self.foreign_previews
+            self.is_document_preview(l.generation)
                 && self.doc.project.graph.nodes.contains_key(&l.target.node)
         })
+    }
+
+    /// Whether the preview of this generation was asked for the open document.
+    pub fn is_document_preview(&self, generation: u64) -> bool {
+        generation > self.foreign_previews
     }
 
     /// Changes whenever [`AppState::replace_document`] puts another document in place, also one
