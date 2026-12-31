@@ -427,7 +427,7 @@ fn picture(l: &Land, v: &[f32], places: &[WayPlace]) -> Field {
     let w = l.region.w as usize;
     let mut f = Field::with_channels(FieldKind::Color, l.region, 4);
     let tint = [0.0, 0.16, 0.17];
-    for i in 0..l.len() {
+    for (i, v) in v.iter().enumerate() {
         let east = l.h[if i % w + 1 < w { i + 1 } else { i }] - l.h[i];
         let north = l.h[if i + w < l.len() { i + w } else { i }] - l.h[i];
         let light = 0.62 + 0.5 * ((east - north) / l.px as f32).clamp(-0.9, 0.7);
@@ -436,7 +436,7 @@ fn picture(l: &Land, v: &[f32], places: &[WayPlace]) -> Field {
         } else if l.stream[i] {
             [0.1, 0.25, 0.7]
         } else {
-            tint.map(|t| light * (1.0 - v[i]) + t * light * 1.6 * v[i])
+            tint.map(|t| light * (1.0 - v) + t * light * 1.6 * v)
         };
         for (k, c) in c.into_iter().chain([1.0]).enumerate() {
             f.data_mut()[4 * i + k] = c;
@@ -446,7 +446,10 @@ fn picture(l: &Land, v: &[f32], places: &[WayPlace]) -> Field {
     for p in places {
         let at = l.cell_of(p.pos).unwrap() as i64;
         let (x, y) = (at % w as i64, at / w as i64);
-        let fill = color::of_class(p.class).map(|v| (f32::from(v) / 255.0).powi(2));
+        let fill = color::of_class(p.class).map(|v| {
+            let v = f32::from(v) / 255.0;
+            v * v
+        });
         for dy in -s..=s {
             for dx in -s..=s {
                 let (tx, ty, d) = (x + dx, y + dy, dx * dx + dy * dy);
