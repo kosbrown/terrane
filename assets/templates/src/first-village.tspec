@@ -5,7 +5,7 @@ world rect 0 0 16384 16384
 world height -600 2600
 world sea 0
 world seed 0
-settings {"graph.frames":[{"id":1,"title":"Land","rect":[-24.0,-52.0,208.0,824.0],"nodes":[0,1,2,3,4]},{"id":2,"title":"Water and plants","rect":[280.0,-52.0,512.0,1048.0],"nodes":[5,6,7,8]},{"id":3,"title":"Resources","rect":[584.0,-52.0,816.0,912.0],"nodes":[9,10,11]},{"id":4,"title":"People","rect":[888.0,-52.0,1120.0,436.0],"nodes":[12,13]},{"id":5,"title":"Map","rect":[1192.0,-52.0,1424.0,824.0],"nodes":[14,15,16,17,18]},{"id":6,"title":"Outputs","rect":[1496.0,-52.0,1728.0,416.0],"nodes":[19,20]}],"viewport.camera":{"pivot":[8192.0,8192.0,200.0],"azimuth_deg":0.0,"elevation_deg":62.0,"distance":24000.0,"projection":"orthographic","fov_y_deg":45.0,"ortho_height":16200.0},"viewport.view":{"sun_elevation_deg":65.0,"ao":false,"water":false}}
+settings {"graph.frames":[{"id":1,"title":"Land","rect":[-24.0,-52.0,208.0,824.0],"nodes":[0,1,2,3,4]},{"id":2,"title":"Water and plants","rect":[280.0,-52.0,512.0,1048.0],"nodes":[5,6,7,8]},{"id":3,"title":"Resources","rect":[584.0,-52.0,816.0,912.0],"nodes":[9,10,11]},{"id":4,"title":"People","rect":[888.0,-52.0,1120.0,436.0],"nodes":[12,13]},{"id":5,"title":"Map","rect":[1192.0,-52.0,1664.0,648.0],"nodes":[14,15,16,17,18]},{"id":6,"title":"Outputs","rect":[1736.0,-52.0,1968.0,416.0],"nodes":[19,20]}],"viewport.camera":{"pivot":[8192.0,8192.0,200.0],"azimuth_deg":0.0,"elevation_deg":62.0,"distance":24000.0,"projection":"orthographic","fov_y_deg":45.0,"ortho_height":16200.0},"viewport.view":{"sun_elevation_deg":65.0,"ao":false,"water":false}}
 
 slope: landform.plane
   level = 75.0
@@ -121,20 +121,20 @@ boat_color: color.palette_map
 
 map: color.color_layers
   layers = [{"name":{"t":"Text","v":"Roads"},"visible":{"t":"Bool","v":true},"solo":{"t":"Bool","v":false},"opacity":{"t":"Float","v":1.0},"blend":{"t":"Enum","v":"normal"}},{"name":{"t":"Text","v":"Boats"},"visible":{"t":"Bool","v":true},"solo":{"t":"Bool","v":false},"opacity":{"t":"Float","v":1.0},"blend":{"t":"Enum","v":"normal"}},{"name":{"t":"Text","v":"Towns"},"visible":{"t":"Bool","v":true},"solo":{"t":"Bool","v":false},"opacity":{"t":"Float","v":1.0},"blend":{"t":"Enum","v":"normal"}}]
-  at 1216 664
+  at 1456 0
   note "Puts roads, boat routes and towns on the map. The eye of a layer turns it on or off."
 
 height_out: basic.output
   port = height
   name = height
-  at 1520 0
+  at 1760 0
   note "Writes the height map when you build."
 
 colour_out: basic.output
   port = color
   name = colour
   depth = u8
-  at 1520 216
+  at 1760 216
   note "Writes the color map when you build."
 
 slope.height -> sum.a

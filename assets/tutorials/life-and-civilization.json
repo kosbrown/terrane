@@ -161,7 +161,7 @@
         "Click Done to end the drawing, then click the Color Layers node in the frame Map.",
         "Click the eye next to Layer 2 to hide the fields and houses.",
         "Click the eye again to show them.",
-        "Layer 1 is the plants, Layer 3 the country, Layer 4 the border and Layer 5 the roads."
+        "Layer 1 is the plants, Layer 3 the country and Layer 4 the border."
       ],
       "target": {"node_type": "color.color_layers", "key": "layers"},
       "look_for": "The Color Layers node, in the frame Map.",

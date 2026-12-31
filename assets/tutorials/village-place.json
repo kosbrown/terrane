@@ -71,7 +71,8 @@
       "id": "settlers",
       "title": "See the first settlers",
       "body": [
-        "In the frame People, double-click Settlements.",
+        "In the frame Map, double-click Color Layers.",
+        "In the frame People, click Settlements one time.",
         "Set Years to 0.",
         "See if they chose a place near yours."
       ],
@@ -97,7 +98,7 @@
       "body": [
         "Set Years to 800.",
         "One village is now larger than the others, because others trade with it.",
-        "To see the roads, double-click Color Layers in the frame Map."
+        "Roads connect the important villages."
       ],
       "target": {"label": "Years", "pane": "inspector"},
       "look_for": "Years, in the inspector on the right.",
@@ -107,13 +108,13 @@
       "id": "yours",
       "title": "Put your village on the map",
       "body": [
-        "Double-click Settlements, and set Years to 0.",
+        "Set Years to 0.",
         "In the inspector, click Edit places.",
         "Click your place on the map.",
         "A village with 250 people stands there now."
       ],
-      "target": {"node_type": "resources.settlements"},
-      "look_for": "The Settlements node, in the frame People.",
+      "target": {"label": "Edit places", "pane": "inspector"},
+      "look_for": "Edit places, near the top of the inspector.",
       "done_when": {"kind": "param_changed", "type": "resources.settlements", "param": "my_places"}
     },
     {
