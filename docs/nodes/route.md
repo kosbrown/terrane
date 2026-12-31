@@ -164,6 +164,11 @@ More towns can give shorter roads, because other links are then built first.
 
 With Settlements it makes trade routes.
 
+![Trade routes on an island](examples/trade_routes.png)
+
+*The example of Settlements (`assets/examples/resources.settlements.terrane`) also has a Road
+Network. Set Years of Settlements to 800 to see these roads.*
+
 Inputs, all optional:
 
 - **Towns** (points): each point is a town. Its size is the number of people when the points come
@@ -205,6 +210,15 @@ Trade routes:
 3. With Trade Links, or with the number of people, each road knows its traffic: for each link that
    uses it, the product of the two town sizes over the length of the way. The width of a road is
    2 m below 5 % of the largest traffic, 4 m below 30 %, and else 6 m.
+
+Only with Trade Links:
+
+- The largest tenth of the towns, at most 100, also trade with each other over all roads. So long
+  main roads appear.
+- The roads go in 16 directions and get round lines. A round line does not go into water or onto
+  steeper ground.
+- A new road that is more than 3 times as long as the straight way is built last. It is not built
+  when the other roads give a way of at most 2 times its length.
 
 Settings:
 
@@ -251,8 +265,8 @@ effect max_grade: A low value makes long roads with many bends around steep grou
 effect grid_res: A low value gives rough roads that can miss a good way. A high value follows the ground better and takes more time. The ways can change.
 port towns: Points that are towns. The size of a point is the size of the town. You can use it together with Drawn towns.
 port height: The ground for the roads. Without a wire the ground is flat, and the roads are almost straight.
-port trade_links: The links between places, from Settlements. This input is new and has no effect yet.
-port lakes_and_rivers: The lakes and rivers, from Water of Water Bodies. This input is new and has no effect yet.
+port trade_links: The links between places, from Settlements. Then roads follow these links, and Neighbours has no effect.
+port lakes_and_rivers: The lakes and rivers, from Water of Water Bodies. Roads go around lakes and cross rivers seldom.
 port roads: The lines of the roads. Connect them to Route of Route Grade.
 when: Use it to connect many towns without drawing each road. Use it before Route Grade.
 not: Do not use it for one road with a fixed way. Draw that road with Path. Do not expect a change of the ground, because this node only makes lines.
