@@ -153,9 +153,16 @@ pub fn live(p: &PointSet) -> Vec<Live> {
 }
 
 /// The year that Keep places writes, when the setting is `year`: with My places only, kept rows
-/// stay those of their year, or the history fills the years after `year` again.
+/// stay those of their year, or the history fills the years after `year` again. Of two places with
+/// the same number the second one is a copy: a new place.
 pub fn kept_year(rows: &[Row], year: f64, only_mine: bool) -> f64 {
-    let kept = rows.iter().filter(|r| only_mine && r.number() > 0);
+    if !only_mine {
+        return year;
+    }
+    let mut numbers = std::collections::BTreeSet::new();
+    let kept = rows
+        .iter()
+        .filter(|r| r.number() > 0 && (r.is_deleted() || numbers.insert(r.number())));
     kept.map(|r| number_in(&r.all, "kept"))
         .reduce(f64::max)
         .unwrap_or(year)
