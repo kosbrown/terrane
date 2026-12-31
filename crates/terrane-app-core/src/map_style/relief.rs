@@ -37,13 +37,14 @@ const BLUR_TYPE: &str = "basic.blur";
 /// Type id of the Combine Masks node.
 const COMBINE_MASKS_TYPE: &str = "basic.combine_masks";
 /// The outputs of Water Bodies that a colour shows the water with.
-const WATER_PORTS: [&str; 6] = [
+const WATER_PORTS: [&str; 7] = [
     "water_depth",
     "water_type",
     "water",
     "sea",
     "lakes",
     "fresh_water",
+    "salt_water",
 ];
 
 /// Width in pixels of the picture that the slopes are measured on.

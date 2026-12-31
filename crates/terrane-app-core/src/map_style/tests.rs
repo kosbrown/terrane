@@ -706,6 +706,17 @@ fn the_relief_spares_only_water_that_the_colour_shows() {
     let palette = g.nodes.iter().find(|(_, n)| n.type_id == PALETTE_MAP_TYPE);
     let ground = PortRef::new(*palette.expect("palette").0, "color");
     assert_eq!(masks(g, &ground), 0);
+    // a palette that paints only the salt water shows water, too
+    let mut salt = g.clone();
+    let height = height_end(g).expect("height");
+    let bodies = water_node(g, &height).expect("water");
+    salt.connect(Edge {
+        from: PortRef::new(bodies, "salt_water"),
+        to: PortRef::new(ground.node, "salt_water"),
+        slot: 0,
+    })
+    .expect("salt wire");
+    assert_eq!(masks(&salt, &ground), 2);
 }
 
 #[test]
