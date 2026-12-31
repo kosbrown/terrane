@@ -5,7 +5,7 @@ world rect 0 0 16384 16384
 world height -600 2600
 world sea 0
 world seed 0
-settings {"graph.frames":[{"id":1,"title":"Land","rect":[-24.0,-52.0,208.0,824.0],"nodes":[0,1,2,3,4]},{"id":2,"title":"Water and plants","rect":[280.0,-52.0,512.0,1048.0],"nodes":[5,6,7,8]},{"id":3,"title":"Resources","rect":[584.0,-52.0,816.0,892.0],"nodes":[9,10,11]},{"id":4,"title":"People","rect":[888.0,-52.0,1120.0,416.0],"nodes":[12,13]},{"id":5,"title":"Map","rect":[1192.0,-52.0,1424.0,492.0],"nodes":[14,15,16]},{"id":6,"title":"Outputs","rect":[1496.0,-52.0,1728.0,416.0],"nodes":[17,18]}],"viewport.camera":{"pivot":[8192.0,8192.0,200.0],"azimuth_deg":0.0,"elevation_deg":62.0,"distance":24000.0,"projection":"orthographic","fov_y_deg":45.0,"ortho_height":16200.0}}
+settings {"graph.frames":[{"id":1,"title":"Land","rect":[-24.0,-52.0,208.0,824.0],"nodes":[0,1,2,3,4]},{"id":2,"title":"Water and plants","rect":[280.0,-52.0,512.0,1048.0],"nodes":[5,6,7,8]},{"id":3,"title":"Resources","rect":[584.0,-52.0,816.0,912.0],"nodes":[9,10,11]},{"id":4,"title":"People","rect":[888.0,-52.0,1120.0,416.0],"nodes":[12,13]},{"id":5,"title":"Map","rect":[1192.0,-52.0,1424.0,492.0],"nodes":[14,15,16]},{"id":6,"title":"Outputs","rect":[1496.0,-52.0,1728.0,416.0],"nodes":[17,18]}],"viewport.camera":{"pivot":[8192.0,8192.0,200.0],"azimuth_deg":0.0,"elevation_deg":62.0,"distance":24000.0,"projection":"orthographic","fov_y_deg":45.0,"ortho_height":16200.0}}
 
 slope: landform.plane
   level = 75.0
@@ -82,7 +82,7 @@ ways: resources.natural_ways
   note "Easy ground, passes and harbours. These are not roads."
 
 resources: resources.resource_map
-  at 608 572
+  at 608 592
   note "On a map of 200 km or more, connect Climate here."
 
 people: resources.settlements
