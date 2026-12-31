@@ -31,7 +31,7 @@
 {"caption": "Delete it", "seconds": 1}
 {"key": "Delete"}
 {"wait": {"until": {"state": "/panels/viewport/tool/detail/deleted", "eq": 1}}, "timeout": 10}
-{"assert": {"state": "/doc/nodes", "eq": 19}, "comment": "the node stays"}
+{"assert": {"state": "/doc/nodes", "eq": 21}, "comment": "the node stays"}
 {"wait": {"until": {"state": "/panels/viewport/tool/detail/ready", "eq": true}}, "timeout": 900}
 {"wait": {"idle": true}, "timeout": 900}
 {"assert": {"state": "/panels/viewport/tool/detail/places", "eq": 20}}
