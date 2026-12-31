@@ -42,6 +42,8 @@ const PEOPLE_PER_HOUSE: f64 = 5.0;
 /// From this many people on a village has a church, a city a keep.
 const CHURCH_PEOPLE: f64 = 150.0;
 const CITY_PEOPLE: f64 = 5000.0;
+/// No bridge over a river that is wider (m).
+const WIDE_RIVER_M: f64 = 130.0;
 /// Free ground between a house and a stream (m).
 const BANK_M: f64 = 6.0;
 
@@ -137,6 +139,9 @@ pub struct Look {
     size: f64,
     /// Lines from the middle to the outside and the width (m); the first `n` points are inside.
     streets: Vec<(Vec<DVec2>, f32, u32)>,
+    /// Parts of streets over a river that the plan knows, and the width (m). A build can have
+    /// a lake that the ground of the plan does not have; no bridge goes over it.
+    bridges: Vec<(Vec<DVec2>, f32)>,
     /// Middle, half sides and direction of the ground of a house; true = with a garden.
     yards: Vec<(DVec2, [f32; 2], [f32; 2], bool)>,
     greens: Vec<Poly>,
@@ -206,6 +211,7 @@ impl Look {
                 b.village();
             }
         }
+        b.bridges();
         let mut look = b.look;
         let (min, max) = look.reach();
         let ways = look.streets.iter().flat_map(|s| s.0.iter());
@@ -219,6 +225,7 @@ impl Look {
 
     pub fn bytes(&self) -> u64 {
         let points = self.streets.iter().map(|s| s.0.len()).sum::<usize>()
+            + self.bridges.iter().map(|s| s.0.len()).sum::<usize>()
             + self.greens.iter().map(Vec::len).sum::<usize>()
             + self.square.len()
             + self.wall.len()
@@ -327,7 +334,15 @@ impl Builder<'_> {
             let d = (*aim - s.pos).normalize_or(s.along);
             if to.len() < most && to.iter().all(|t| t.dot(d) < 0.82) {
                 to.push(d);
-                roads.push(if out.is_some() { way } else { Vec::new() });
+                // a road can cross narrow water, but a street ends at the shore; if that is near,
+                // a street around the water in this direction is better
+                let dry = self.dry_points(&way);
+                let long = dry as f64 * STREET_STEP_M > OUT_M * s.size;
+                roads.push(if long {
+                    way[..dry].to_vec()
+                } else {
+                    Vec::new()
+                });
             }
         }
         if to.is_empty() {
@@ -354,12 +369,57 @@ impl Builder<'_> {
                 // one step for all sizes, for the same reason
                 None => path(self.g, s.pos, d, length, STREET_STEP_M, bend),
             };
-            let line: Vec<DVec2> = line.into_iter().map(|p| p - s.pos).collect();
+            let dry = self.dry_points(&line).max(1);
+            let line: Vec<DVec2> = line[..dry].iter().map(|p| *p - s.pos).collect();
             let n = line.iter().take_while(|p| p.length() < radius).count();
             self.look
                 .streets
                 .push((line, width as f32, n.max(1) as u32));
         }
+    }
+
+    fn bridges(&mut self) {
+        let mut out = Vec::new();
+        for (line, width, inside) in &self.look.streets {
+            let last = *inside as usize + (0.4 * line.len() as f64) as usize;
+            let over = |k: usize| self.g.stream(self.s.pos + line[k], 12.0);
+            let mut part: Vec<DVec2> = Vec::new();
+            for k in 1..line.len().min(last) {
+                if over(k - 1) || over(k) {
+                    if part.is_empty() {
+                        part.push(line[k - 1]);
+                    }
+                    part.push(line[k]);
+                } else if !part.is_empty() {
+                    out.push((std::mem::take(&mut part), *width));
+                }
+            }
+            if !part.is_empty() {
+                out.push((part, *width));
+            }
+        }
+        // a longer part is a street along a river
+        let most = (WIDE_RIVER_M / STREET_STEP_M) as usize + 2;
+        out.retain(|b: &(Vec<DVec2>, f32)| b.0.len() <= most);
+        self.look.bridges = out;
+    }
+
+    /// Points of a way before open water, also before a river that is too wide for a bridge.
+    fn dry_points(&self, way: &[DVec2]) -> usize {
+        // on a coarse grid each river looks wide
+        let coarse = self.g.cell() > 0.5 * WIDE_RIVER_M;
+        let mut shore = 0;
+        for (k, p) in way.iter().enumerate() {
+            if self.g.water(*p) {
+                return shore;
+            }
+            if coarse || !self.g.stream(*p, 0.0) {
+                shore = k + 1;
+            } else if (k + 1 - shore) as f64 * STREET_STEP_M > WIDE_RIVER_M {
+                return shore;
+            }
+        }
+        way.len()
     }
 
     /// The nearest piece of a street: distance, a point of it, its direction, half its width.
@@ -817,16 +877,15 @@ impl Builder<'_> {
     /// open water: a town stands on both its banks.
     fn coast(&self, d: DVec2, length: f64) -> Option<f64> {
         const STEP: f64 = 10.0;
-        const RIVER_M: f64 = 130.0;
         let mut from: Option<f64> = None;
-        for k in 1..=((length + RIVER_M) / STEP) as usize {
+        for k in 1..=((length + WIDE_RIVER_M) / STEP) as usize {
             let at = STEP * k as f64;
             if self.g.water(self.s.pos + d * at) {
                 let start = *from.get_or_insert(at);
                 if start > length {
                     return None;
                 }
-                if at - start >= RIVER_M {
+                if at - start >= WIDE_RIVER_M {
                     return Some(start);
                 }
             } else {
@@ -1120,15 +1179,12 @@ impl Look {
         if self.ruin || c.region.px > BRIDGE_PX || self.is_away(c.region) {
             return;
         }
-        for (line, width, inside) in &self.streets {
-            let line = self.at_world(line);
-            let inside = *inside as f32;
-            let n = line.len() as f32;
+        for (line, width) in &self.bridges {
             c.line_where(
-                &line,
+                &self.at_world(line),
                 f64::from(*width) + 2.0,
                 rgb(BRIDGE),
-                |k| (1.0 - (k as f32 - inside).max(0.0) / (0.4 * n)).clamp(0.0, 1.0),
+                |_| 1.0,
                 |x, y| match water.at(x, y) {
                     Water::Stream(v) => v,
                     _ => 0.0,

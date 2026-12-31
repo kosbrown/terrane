@@ -149,6 +149,11 @@ impl<'a> Ground<'a> {
         (r.origin, side)
     }
 
+    /// The size of a cell of the grid (m).
+    pub(super) fn cell(&self) -> f64 {
+        self.land.px
+    }
+
     pub(super) fn height(&self, p: DVec2) -> f64 {
         let r = &self.land.region;
         let q = (p - r.origin) / r.px - 0.5;

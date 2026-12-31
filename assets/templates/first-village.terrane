@@ -351,7 +351,7 @@
         },
         "slot": 0,
         "to": {
-          "node": 16,
+          "node": 18,
           "port": "base"
         }
       },
@@ -362,19 +362,19 @@
         },
         "slot": 0,
         "to": {
-          "node": 16,
+          "node": 18,
           "port": "layers"
         }
       },
       {
         "from": {
-          "node": 12,
-          "port": "town_layer"
+          "node": 13,
+          "port": "boat_routes"
         },
-        "slot": 1,
+        "slot": 0,
         "to": {
           "node": 16,
-          "port": "layers"
+          "port": "path"
         }
       },
       {
@@ -385,22 +385,66 @@
         "slot": 0,
         "to": {
           "node": 17,
-          "port": "height"
+          "port": "value"
+        }
+      },
+      {
+        "from": {
+          "node": 17,
+          "port": "color"
+        },
+        "slot": 1,
+        "to": {
+          "node": 18,
+          "port": "layers"
         }
       },
       {
         "from": {
           "node": 16,
+          "port": "falloff"
+        },
+        "slot": 1,
+        "to": {
+          "node": 18,
+          "port": "layer_masks"
+        }
+      },
+      {
+        "from": {
+          "node": 12,
+          "port": "town_layer"
+        },
+        "slot": 2,
+        "to": {
+          "node": 18,
+          "port": "layers"
+        }
+      },
+      {
+        "from": {
+          "node": 5,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 19,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 18,
           "port": "color"
         },
         "slot": 0,
         "to": {
-          "node": 18,
+          "node": 20,
           "port": "color"
         }
       }
     ],
-    "next_id": 19,
+    "next_id": 21,
     "nodes": [
       {
         "bypass": false,
@@ -834,7 +878,64 @@
         "bypass": false,
         "id": 16,
         "label": null,
-        "note": "Puts the roads and the towns on the map. The eye of a layer turns it on or off.",
+        "note": "Makes the boat routes wide enough to see on the map.",
+        "override_res": null,
+        "params": {
+          "max_distance": {
+            "t": "Float",
+            "v": 45.0
+          }
+        },
+        "pos": [
+          1216.0,
+          332.0
+        ],
+        "type": "path.distance_field"
+      },
+      {
+        "bypass": false,
+        "id": 17,
+        "label": null,
+        "note": "One dark blue for the boat routes.",
+        "override_res": null,
+        "params": {
+          "colors": {
+            "t": "Gradient",
+            "v": {
+              "stops": [
+                {
+                  "color": [
+                    0.05,
+                    0.17,
+                    0.36,
+                    1.0
+                  ],
+                  "pos": 0.0
+                },
+                {
+                  "color": [
+                    0.05,
+                    0.17,
+                    0.36,
+                    1.0
+                  ],
+                  "pos": 1.0
+                }
+              ]
+            }
+          }
+        },
+        "pos": [
+          1216.0,
+          468.0
+        ],
+        "type": "color.palette_map"
+      },
+      {
+        "bypass": false,
+        "id": 18,
+        "label": null,
+        "note": "Puts roads, boat routes and towns on the map. The eye of a layer turns it on or off.",
         "override_res": null,
         "params": {
           "layers": {
@@ -848,6 +949,28 @@
                 "name": {
                   "t": "Text",
                   "v": "Roads"
+                },
+                "opacity": {
+                  "t": "Float",
+                  "v": 1.0
+                },
+                "solo": {
+                  "t": "Bool",
+                  "v": false
+                },
+                "visible": {
+                  "t": "Bool",
+                  "v": true
+                }
+              },
+              {
+                "blend": {
+                  "t": "Enum",
+                  "v": "normal"
+                },
+                "name": {
+                  "t": "Text",
+                  "v": "Boats"
                 },
                 "opacity": {
                   "t": "Float",
@@ -889,13 +1012,13 @@
         },
         "pos": [
           1216.0,
-          332.0
+          664.0
         ],
         "type": "color.color_layers"
       },
       {
         "bypass": false,
-        "id": 17,
+        "id": 19,
         "label": null,
         "note": "Writes the height map when you build.",
         "override_res": null,
@@ -917,7 +1040,7 @@
       },
       {
         "bypass": false,
-        "id": 18,
+        "id": 20,
         "label": null,
         "note": "Writes the color map when you build.",
         "override_res": null,
@@ -1014,21 +1137,23 @@
         "nodes": [
           14,
           15,
-          16
+          16,
+          17,
+          18
         ],
         "rect": [
           1192.0,
           -52.0,
           1424.0,
-          492.0
+          824.0
         ],
         "title": "Map"
       },
       {
         "id": 6,
         "nodes": [
-          17,
-          18
+          19,
+          20
         ],
         "rect": [
           1496.0,
