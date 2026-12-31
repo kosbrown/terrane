@@ -53,12 +53,8 @@
       {"name": "Much", "rgb": [0, 116, 122]}
     ]},
     {"node": "resources.settlements", "setting": "show", "choice": "settlements", "colors": [
-      {"name": "Hamlet", "rgb": [196, 168, 120]},
-      {"name": "Village", "rgb": [176, 120, 70]},
-      {"name": "Town", "rgb": [160, 74, 48]},
-      {"name": "City", "rgb": [120, 34, 40]},
-      {"name": "Ruin", "rgb": [150, 150, 140]},
-      {"name": "Fields", "rgb": [196, 178, 118]}
+      {"name": "Fields", "rgb": [196, 178, 118]},
+      {"name": "Ruin", "rgb": [150, 154, 108]}
     ]},
     {"node": "resources.settlements", "setting": "show", "choice": "need", "colors": [
       {"name": "Water", "rgb": [90, 130, 170]},

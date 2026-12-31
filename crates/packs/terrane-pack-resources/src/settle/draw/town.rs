@@ -25,7 +25,8 @@ const SALT_GROUND: u32 = 0x544F_0003;
 const EARTH: [u8; 3] = [158, 140, 116];
 const SQUARE: [u8; 3] = [184, 168, 142];
 const WALL: [u8; 3] = [128, 122, 114];
-const RUIN: [u8; 3] = [150, 154, 108];
+/// The ground of a place where nobody lives now.
+pub const RUIN: [u8; 3] = [150, 154, 108];
 const STRAW: [u8; 3] = [142, 124, 92];
 const WOOD: [u8; 3] = [112, 98, 80];
 const TILE: [u8; 3] = [150, 92, 70];

@@ -36,8 +36,8 @@ const FAR: (f64, f64) = (65.0, 270.0);
 /// "Far" begins at this walk (m of level ground).
 const FAR_WALK_M: f64 = 1200.0;
 
-/// Straw, young green, brown earth, resting grass.
-const COLORS: [[u8; 3]; 4] = [
+/// The fields: straw, young green, brown earth, resting grass.
+pub const COLORS: [[u8; 3]; 4] = [
     [196, 178, 118],
     [128, 142, 82],
     [138, 112, 82],

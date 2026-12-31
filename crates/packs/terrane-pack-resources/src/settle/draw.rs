@@ -9,9 +9,9 @@
 //! pixel, so tiles agree. The colors go below the light of [`look::relief_with`], and the water
 //! lies on top of them; so no house and no field is ever on water.
 
-mod fields;
+pub mod fields;
 mod paint;
-mod town;
+pub mod town;
 
 use super::model::{History, NEED_NONE, NO_OWNER};
 use crate::land::{Cancel, Land, WorkGrid, up};
@@ -136,7 +136,7 @@ fn sample(g: &WorkGrid, v: &[f32], p: DVec2) -> f32 {
 }
 
 /// Colors of the needs: water, food, wood, building material, land.
-const NEEDS: [[u8; 3]; 5] = [
+pub const NEEDS: [[u8; 3]; 5] = [
     [90, 130, 170],
     [190, 160, 80],
     [110, 95, 70],
