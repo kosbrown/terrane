@@ -121,6 +121,8 @@ pub struct WorkGround {
     pub land: Vec<bool>,
     /// More than half of the block is a lake or the sea.
     pub water: Vec<bool>,
+    /// A part of the block is sea.
+    pub sea: Vec<bool>,
     pub stream: Vec<bool>,
     pub boat: Vec<bool>,
     /// The most ground that drains to a stream in the block (km2); 0 without a stream.
@@ -205,6 +207,7 @@ impl WorkGround {
             block_km2,
             land_km2: blocks as f64 * block_km2,
             water: is_most(grid.share(&water)),
+            sea: any(&land.sea),
             stream: any(&land.stream),
             boat: grid
                 .max(&g.ways.boat)

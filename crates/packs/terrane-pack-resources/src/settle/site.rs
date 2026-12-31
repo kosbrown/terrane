@@ -34,7 +34,7 @@ impl Sites {
 
 /// Lets a value go down to 0 within `far` metres around each block, within 8 %: two passes with
 /// the steps 1 and `sqrt(2)`.
-fn fade(g: &WorkGround, v: &mut [f64], far: f64) {
+pub fn fade(g: &WorkGround, v: &mut [f64], far: f64) {
     let (w, h) = (g.grid.w as usize, g.grid.h as usize);
     let step = g.grid.region.px / far;
     let side = step * std::f64::consts::SQRT_2;

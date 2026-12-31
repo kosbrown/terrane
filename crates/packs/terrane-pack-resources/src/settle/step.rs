@@ -1,17 +1,19 @@
-//! Ten years of the settlements, without trade: needs, people, wood, the end of weak places and
-//! new places.
+//! Ten years of the settlements: needs, trade, people, wood, levels, the end of weak places and new
+//! places. The parts of the trade are in [`super::trade`] and [`super::economy`].
 //!
 //! In a step every place reads the state at the start of the step, so the order of the places
 //! never changes a result. Sums run in the order of the blocks.
 
+use super::economy::Work;
 use super::ground::{WorkGround, rounded};
 use super::model::{
-    Ground, LEVEL_FIRST_FARMERS, LEVEL_IRON, NEED_BUILDING, NEED_FOOD, NEED_LAND, NEED_WATER,
-    NEED_WOOD, SettleSettings, YearView,
+    Ground, LEVEL_BRONZE, LEVEL_FIRST_FARMERS, LEVEL_IRON, NEED_BUILDING, NEED_FOOD, NEED_LAND,
+    NEED_WATER, NEED_WOOD, SettleSettings, YearView,
 };
 use super::numbers as n;
-use super::site::Sites;
-use super::walk::{Owners, Walks, cost_of, metres_of};
+use super::site::{Sites, fade};
+use super::trade::{Lode, Network};
+use super::walk::{Neighbours, Owners, Walks, cost_of, metres_of};
 use crate::land::{Cancel, reach_m};
 use glam::DVec2;
 use terrane_core::error::NodeError;
@@ -43,6 +45,17 @@ pub struct Town {
     pub scarce: u8,
     /// Villages that the place stands for.
     pub villages: f64,
+    /// Years of learning.
+    pub knowledge: f64,
+    /// The last year with enough metal for bronze and for iron.
+    pub tools: [f64; 2],
+    /// The most people that it ever had, and the years with less than half of them.
+    best: f64,
+    weak_years: f64,
+    /// People that others feed for the work of the place itself.
+    pub fed_by_jobs: f64,
+    /// People that live from its own fields, also those who buy from it.
+    farmed: f64,
     /// The blocks where a group from here can settle; filled at the first use.
     sites: Option<Vec<u32>>,
 }
@@ -50,6 +63,13 @@ pub struct Town {
 impl Town {
     pub fn lives(&self) -> bool {
         self.ended.is_none()
+    }
+
+    /// People in the place itself: those who live from its work, and one village of the country
+    /// around it.
+    pub fn central(&self) -> f64 {
+        let work = self.fed_by_jobs.min(self.people);
+        work + (self.people - work) / self.villages
     }
 }
 
@@ -62,8 +82,8 @@ struct Own {
 
 /// What the own ground of a place gives, in people.
 #[derive(Clone, Copy, Debug)]
-struct Needs {
-    each: [f64; 5],
+pub(super) struct Needs {
+    pub each: [f64; 5],
     villages: f64,
 }
 
@@ -81,14 +101,14 @@ struct Drawn {
 /// The state of the simulation in one year.
 pub struct Sim<'a> {
     pub ground: WorkGround,
-    s: &'a SettleSettings,
-    seed: u64,
-    cancel: Cancel<'a>,
+    pub(super) s: &'a SettleSettings,
+    pub(super) seed: u64,
+    pub(super) cancel: Cancel<'a>,
     walks: Walks,
     /// How far people walk for food (m).
     pub reach: f64,
     /// The usual distance between two places (m); `sites` changes it with the land.
-    distance: f64,
+    pub(super) distance: f64,
     /// Villages that a full place stands for.
     villages: f64,
     /// People who found a place.
@@ -118,6 +138,15 @@ pub struct Sim<'a> {
     /// Drawn places that are not on land.
     pub drawn_in_water: usize,
     pub limit_reached: bool,
+    pub net: Network,
+    pub(super) neighbours: Vec<Neighbours>,
+    pub lodes: Vec<Lode>,
+    /// The way from each block to the edge of the map.
+    pub(super) edge: Vec<u32>,
+    /// Blocks with salt from the sea.
+    pub(super) sea_salt: Vec<bool>,
+    /// Places with iron from bogs.
+    pub(super) bog: Vec<bool>,
 }
 
 impl<'a> Sim<'a> {
@@ -146,6 +175,7 @@ impl<'a> Sim<'a> {
         };
         let walks = Walks::new(&ground);
         cancel()?;
+        let edge = walks.to_the_edge(cancel)?;
         let wood = ground.wood.iter().map(|w| full_wood(*w)).collect();
         let blocks = ground.len();
         let mut sim = Self {
@@ -173,6 +203,12 @@ impl<'a> Sim<'a> {
             kept_until: 0.0,
             drawn_in_water: 0,
             limit_reached: false,
+            net: Network::default(),
+            neighbours: Vec::new(),
+            lodes: Lode::all(g.ore, g.land, &ground),
+            edge,
+            sea_salt: near_the_sea(&ground, n::SEA_SALT_REACHES * reach),
+            bog: Vec::new(),
             ground,
         };
         sim.count_food_of_sites();
@@ -187,18 +223,24 @@ impl<'a> Sim<'a> {
         (self.cancel)()?;
         self.renew_own()?;
         let harvest = self.harvest();
-        for i in 0..self.towns.len() {
-            if self.towns[i].lives() {
-                let needs = self.needs(i, harvest);
-                self.towns[i].take(&needs);
-            }
-        }
+        let mut needs: Vec<Needs> = (0..self.towns.len())
+            .map(|i| match self.towns[i].lives() {
+                true => self.needs(i, harvest),
+                false => Needs::NONE,
+            })
+            .collect();
+        let work = self.trade(&mut needs)?;
         let (rate, years) = (n::GROWTH * self.s.growth, n::STEP_YEARS);
-        for t in self.towns.iter_mut().filter(|t| t.lives()) {
+        let before: Vec<f64> = self.towns.iter().map(|t| t.people).collect();
+        for (i, t) in self.towns.iter_mut().enumerate().filter(|(_, t)| t.lives()) {
+            t.take(&needs[i]);
             t.people = people_after(t.people, t.limit, rate, years);
+            t.fed_by_jobs = work[i].jobs;
+            t.farmed = (t.people - work[i].food_bought).max(0.0) + work[i].food_sent;
         }
         self.use_fields();
-        self.use_wood();
+        self.use_wood(&before, &work);
+        self.learn(&before, &work);
         self.year += years;
         self.end_weak_places()?;
         self.new_places()?;
@@ -240,6 +282,20 @@ impl<'a> Sim<'a> {
         for own in &mut self.own {
             own.sort_unstable_by_key(|o| (o.cost, o.block));
         }
+        self.net.resize(self.towns.len());
+        if self.s.trade {
+            self.neighbours = self.walks.neighbours(&self.owners);
+        }
+        let limit = cost_of(n::MINE_REACHES * self.reach);
+        for lode in &mut self.lodes {
+            lode.find_owner(&self.owners, limit);
+        }
+        self.bog = (0..self.towns.len())
+            .map(|i| {
+                let mut near = self.own_within(i, 1.0).iter();
+                near.any(|o| self.ground.peat[o.block as usize] >= n::BOG_PEAT)
+            })
+            .collect();
         self.own_is_old = false;
         Ok(())
     }
@@ -283,7 +339,7 @@ impl<'a> Sim<'a> {
     }
 
     /// Wood for one person in a year (m3).
-    fn wood_need(&self, block: usize) -> f64 {
+    pub(super) fn wood_need(&self, block: usize) -> f64 {
         n::WOOD_PERSON_M3 * f64::from(self.ground.cold[block]) * self.s.wood_use
     }
 
@@ -359,7 +415,7 @@ impl<'a> Sim<'a> {
             if !t.lives() {
                 continue;
             }
-            let (mut hungry, level) = (t.people, t.level);
+            let (mut hungry, level) = (t.farmed, t.level);
             let sown = n::sown_share(level);
             let cleared = n::FIELDS_CLEAR * sown + n::FALLOW_CLEARS * (1.0 - sown);
             for k in 0..self.own_within(i, 1.0).len() {
@@ -378,30 +434,29 @@ impl<'a> Sim<'a> {
         }
     }
 
-    /// People cut wood and burn peat; the forest grows.
-    fn use_wood(&mut self) {
+    /// People cut wood and burn peat; the forest grows. `people` is the number at the start of the
+    /// step.
+    fn use_wood(&mut self, people: &[f64], work: &[Work]) {
         self.grow_wood(n::STEP_YEARS / 2.0);
         for i in 0..self.towns.len() {
             if self.towns[i].lives() {
-                self.cut_wood(i);
+                self.cut_wood(i, people[i], &work[i]);
             }
         }
         self.grow_wood(n::STEP_YEARS / 2.0);
     }
 
-    fn cut_wood(&mut self, i: usize) {
-        let t = &self.towns[i];
-        let need = self.wood_need(t.block);
-        if need <= 0.0 {
-            return;
-        }
+    fn cut_wood(&mut self, i: usize, people: f64, work: &Work) {
+        let need = self.wood_need(self.towns[i].block);
         let (wood_m3, peat) = self.fuel(i);
         let most = wood_m3 + peat * need;
-        if most <= 0.0 {
+        let burnt = (people - work.wood_bought).max(0.0) + work.wood_sent;
+        let wanted = burnt * need + work.charcoal_m3;
+        if most <= 0.0 || wanted <= 0.0 {
             return;
         }
         // wood and peat are used in the same proportion
-        let used = (t.people * need / most).min(1.0);
+        let used = (wanted / most).min(1.0);
         let own: Vec<Own> = self.own_within(i, n::WOOD_REACHES).to_vec();
         for o in &own {
             let left = &mut self.peat_years[o.block as usize];
@@ -476,43 +531,70 @@ impl<'a> Sim<'a> {
             .collect()
     }
 
-    /// People for each km2: the people of a place live where their food grows.
+    /// People for each km2: farmers live where their food grows, the others in the place itself.
     pub fn density(&self) -> Vec<f32> {
-        let mut density = vec![0.0f32; self.ground.len()];
+        let mut density = vec![0.0f64; self.ground.len()];
         for (i, t) in self.towns.iter().enumerate().filter(|(_, t)| t.lives()) {
             let own = self.own_within(i, 1.0);
             let food = |o: &Own| self.food(o.block as usize, t.level, 1.0);
             let sum: f64 = own.iter().map(food).sum();
-            if sum <= 0.0 {
-                density[t.block] = (t.people / self.ground.block_km2) as f32;
-                continue;
+            let town = match sum > 0.0 {
+                true => t.fed_by_jobs.min(t.people),
+                false => t.people,
+            };
+            for o in own.iter().filter(|_| sum > 0.0) {
+                density[o.block as usize] += (t.people - town) * food(o) / sum;
             }
-            for o in own {
-                let people = t.people * food(o) / sum;
-                density[o.block as usize] = (people / self.ground.block_km2) as f32;
+            let near = self.own_within(i, n::TOWN_REACHES);
+            for o in near {
+                density[o.block as usize] += town / near.len() as f64;
             }
         }
-        density
+        let km2 = self.ground.block_km2;
+        density.into_iter().map(|p| (p / km2) as f32).collect()
     }
 
     // ---- The end of a place ------------------------------------------------------------------
 
+    /// A place ends when too few people are left, or when they leave for a much larger one.
     fn end_weak_places(&mut self) -> Result<(), NodeError> {
-        let mut ended = false;
-        for t in self.towns.iter_mut().filter(|t| t.lives()) {
-            if t.people < n::END_GROUPS * self.group {
-                t.people = 0.0;
-                t.ended = Some(self.year);
-                t.sites = None;
-                ended = true;
+        let people: Vec<f64> = self.towns.iter().map(|t| t.people).collect();
+        let mut leave = Vec::new();
+        for (i, t) in self.towns.iter_mut().enumerate().filter(|(_, t)| t.lives()) {
+            t.best = t.best.max(t.people);
+            let mut partners = self.net.partners(i);
+            let weak = t.people < n::LEAVE_BELOW * t.best
+                && partners.any(|(p, _)| people[p] >= n::LEAVE_PARTNER * t.people);
+            t.weak_years = if weak {
+                t.weak_years + n::STEP_YEARS
+            } else {
+                0.0
+            };
+            if t.people < n::END_GROUPS * self.group || t.weak_years >= n::LEAVE_YEARS {
+                leave.push(i);
             }
         }
-        if ended {
-            let living = self.living_blocks();
-            self.owners = self.walks.owners(living, self.cancel)?;
-            self.own_is_old = true;
-            self.renew_too_near();
+        if leave.is_empty() {
+            return Ok(());
         }
+        for &i in &leave {
+            let t = &mut self.towns[i];
+            t.people = 0.0;
+            t.ended = Some(self.year);
+            t.sites = None;
+        }
+        for &i in &leave {
+            // the last people go to the nearest partner
+            let near = self.net.partners(i).filter(|(p, _)| self.towns[*p].lives());
+            if let Some((p, _)) = near.min_by_key(|(p, cost)| (*cost, *p)) {
+                self.towns[p].people += people[i];
+            }
+        }
+        self.net.end(|i| self.towns[i].lives());
+        let living = self.living_blocks();
+        self.owners = self.walks.owners(living, self.cancel)?;
+        self.own_is_old = true;
+        self.renew_too_near();
         Ok(())
     }
 
@@ -568,6 +650,7 @@ impl<'a> Sim<'a> {
     }
 
     fn town(&self, pos: DVec2, block: usize, people: f64) -> Town {
+        let level = self.s.start_level.min(self.s.highest_level);
         Town {
             pos,
             block,
@@ -576,10 +659,23 @@ impl<'a> Sim<'a> {
             mother: None,
             drawn: false,
             people,
-            level: self.s.start_level.min(self.s.highest_level),
+            level,
             limit: -1.0,
             scarce: NEED_WATER,
             villages: 1.0,
+            knowledge: match level {
+                LEVEL_IRON => n::KNOWLEDGE_IRON,
+                LEVEL_BRONZE => n::KNOWLEDGE_BRONZE,
+                _ => 0.0,
+            },
+            tools: [LEVEL_BRONZE, LEVEL_IRON].map(|l| match level >= l {
+                true => self.year,
+                false => f64::NEG_INFINITY,
+            }),
+            best: people,
+            weak_years: 0.0,
+            fed_by_jobs: 0.0,
+            farmed: people,
             sites: None,
         }
     }
@@ -630,7 +726,7 @@ impl<'a> Sim<'a> {
                 let m = &mut self.towns[m as usize];
                 if m.lives() && m.people >= 2.0 * d.people {
                     m.people -= d.people;
-                    t.level = m.level;
+                    t.learn_from(m);
                 }
             }
             self.town_of_knot[d.knot] = Some(self.towns.len() as u32);
@@ -744,7 +840,7 @@ impl<'a> Sim<'a> {
             let pos = self.spot_or_ruin(block);
             let mut t = self.town(pos.0, pos.1, self.group);
             t.mother = Some(mother as u32);
-            t.level = level;
+            t.learn_from(&self.towns[mother]);
             self.towns[mother].people -= self.group;
             self.found(t)?;
             free = None;
@@ -821,13 +917,20 @@ impl<'a> Sim<'a> {
             people: living().map(|t| t.people).sum(),
             places: living().count(),
             ruins: self.towns.len() - living().count(),
-            largest: living().map(|t| t.people / t.villages).fold(0.0, f64::max),
+            largest: living().map(Town::central).fold(0.0, f64::max),
             scarce,
         }
     }
 }
 
 impl Town {
+    /// The first people bring what their mother knows.
+    fn learn_from(&mut self, mother: &Self) {
+        self.level = mother.level;
+        self.knowledge = mother.knowledge;
+        self.tools = mother.tools;
+    }
+
     fn take(&mut self, needs: &Needs) {
         (self.scarce, self.limit) = needs.scarcest();
         self.villages = needs.villages;
@@ -835,6 +938,11 @@ impl Town {
 }
 
 impl Needs {
+    const NONE: Self = Self {
+        each: [0.0; 5],
+        villages: 1.0,
+    };
+
     /// The smallest need and its people; the first one of equal ones.
     fn scarcest(&self) -> (u8, f64) {
         let mut least = (NEED_WATER, self.each[0]);
@@ -917,4 +1025,11 @@ impl FreeGround {
         }
         found
     }
+}
+
+/// The blocks within `far` metres of the sea.
+fn near_the_sea(g: &WorkGround, far: f64) -> Vec<bool> {
+    let mut near: Vec<f64> = g.sea.iter().map(|s| f64::from(u8::from(*s))).collect();
+    fade(g, &mut near, far);
+    near.into_iter().map(|v| v > 0.0).collect()
 }

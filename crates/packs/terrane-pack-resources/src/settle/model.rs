@@ -1,10 +1,9 @@
 //! The history of the settlements: villages begin, grow, use up their ground and end, in steps
 //! of ten years. The public fields of [`History`] keep their names: `draw` reads them.
-//!
-//! Trade, mines and levels are not here yet (docs/dev/v127/P3.md, step 3).
 
 use super::numbers::{STEP_YEARS, built_ha};
 use super::step::{Sim, Town};
+use super::walk::metres_of;
 use crate::geology::OrePlace;
 use crate::land::{Cancel, Land, WorkGrid};
 use crate::names::class;
@@ -310,6 +309,18 @@ fn history_of(sim: &Sim, steps: u32) -> History {
     out.field_share.clone_from(&sim.field_share);
     out.forest_left = sim.forest_left();
     out.density = sim.density();
+    out.links = links_of(sim);
+    out.mines = sim
+        .lodes
+        .iter()
+        .filter(|l| l.known)
+        .map(|l| Mine {
+            pos: l.pos,
+            class: l.class,
+            active: l.active,
+            empty: l.is_empty(),
+        })
+        .collect();
     out.drawn_in_water = sim.drawn_in_water;
     out.limit_reached = sim.limit_reached;
     let living = || sim.towns.iter().filter(|t| t.lives());
@@ -335,16 +346,36 @@ fn history_of(sim: &Sim, steps: u32) -> History {
     out
 }
 
+/// The links with their trade: the root of the part of the largest one.
+fn links_of(sim: &Sim) -> Vec<Link> {
+    let links = &sim.net.links;
+    let most = links.iter().map(|l| l.flow).fold(0.0, f64::max);
+    links
+        .iter()
+        .map(|l| Link {
+            a: l.a,
+            b: l.b,
+            first_year: l.first_year as f32,
+            trade: if most > 0.0 {
+                (l.flow / most).sqrt() as f32
+            } else {
+                0.0
+            },
+            by_boat: l.by_boat,
+            cost_m: metres_of(l.cost),
+        })
+        .collect()
+}
+
 fn place_of(sim: &Sim, t: &Town) -> Place {
-    // a place that stands for many villages: the people of one, and the country around it
-    let people = t.people / t.villages;
+    let people = t.central();
     Place {
         pos: t.pos,
         founded: t.founded as f32,
         ended: t.ended.map(|y| y as f32),
         mother: t.mother,
         people,
-        around: t.people - people,
+        around: (t.people - people).max(0.0),
         level: t.level,
         scarce: t.scarce,
         built_ha: built_ha(people),

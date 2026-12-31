@@ -125,7 +125,7 @@ fn without_trade_no_village_becomes_a_town_even_at_iron() {
         start_level: LEVEL_IRON,
         ..quiet(1500.0)
     };
-    let h = good_plain().run(&s, 1);
+    let h = good_plain().with_iron_everywhere().run(&s, 1);
     assert!(h.stats.largest <= 850.0 && h.stats.largest > 400.0);
     assert_eq!(h.stats.towns, 0);
     assert!(h.places.iter().all(|p| p.level == LEVEL_IRON));
@@ -170,7 +170,8 @@ fn a_place_shrinks_when_its_old_forest_is_used() {
             wood: f32::from(forest),
             ..GOOD
         }
-    });
+    })
+    .with_iron_everywhere();
     let s = SettleSettings {
         start_level: LEVEL_IRON,
         drawn_places: drawn(&[place]),
@@ -182,6 +183,10 @@ fn a_place_shrinks_when_its_old_forest_is_used() {
     // the forest is half used before more people are born
     assert!(most > 320.0, "{most}");
     assert!((200.0..=330.0).contains(&people(600)), "{}", people(600));
+    eprintln!(
+        "world 4: {:?}",
+        curve.iter().map(|v| v.people as i64).collect::<Vec<_>>()
+    );
     assert_eq!(h.places[0].scarce, NEED_WOOD);
     for year in (710..=1000).step_by(10) {
         let change = people(year) / people(year - 10);
@@ -212,6 +217,190 @@ fn small_long_and_large_worlds() {
     assert!(large.villages_for_each_place() > 1.5);
     assert!(large.places.iter().all(|p| p.people <= 850.0));
     assert!(large.places.iter().any(|p| p.around > p.people));
+}
+
+/// The settings of the worlds with trade: people start with iron.
+fn trade(years: f64) -> SettleSettings {
+    SettleSettings {
+        years,
+        start_level: LEVEL_IRON,
+        bad_years: 0.0,
+        outside: 0.0,
+        ..SettleSettings::default()
+    }
+}
+
+/// World 2: the good plain with one large iron place.
+#[test]
+fn trade_makes_one_town_on_the_good_plain() {
+    let forest = |x: f64, _: f64| Values {
+        wood: 1.0,
+        drink: if (x - 8000.0).abs() < 1000.0 {
+            50_000.0
+        } else {
+            1000.0
+        },
+        ..GOOD
+    };
+    let site = hand_made(worlds::good_plain().land(), forest).with_ore(
+        6000.0,
+        6000.0,
+        class::IRON,
+        true,
+        1e9,
+    );
+    let h = site.run(&trade(800.0), 1);
+    let mut people: Vec<f64> = h.places.iter().map(|p| p.people).collect();
+    people.sort_by(f64::total_cmp);
+    assert!((1000.0..=2500.0).contains(&h.stats.largest));
+    assert!((300.0..=800.0).contains(&median(people)));
+    assert!((30.0..=70.0).contains(&(h.stats.people_total / 256.0)));
+    assert!(h.links.len() + 1 >= h.places.len());
+    let off = SettleSettings {
+        trade: false,
+        ..trade(800.0)
+    };
+    assert!(site.run(&off, 1).stats.largest <= 850.0);
+}
+
+/// Worlds 5 and 9: four villages with food, and a drawn place on poor ground beside iron.
+fn mine_world(fields: f32, wild: f32) -> (Site, SettleSettings) {
+    let mine = DVec2::new(8000.0, 8000.0);
+    let towns = [
+        (3500.0, 3500.0),
+        (12_500.0, 3500.0),
+        (3500.0, 12_500.0),
+        (12_500.0, 12_500.0),
+    ];
+    let site = hand_made(worlds::good_plain().land(), |x, y| {
+        let p = DVec2::new(x, y);
+        let poor = p.distance(mine) < 3000.0;
+        Values {
+            fields: if poor { fields } else { 0.7 },
+            wild: if poor { wild } else { 1.0 },
+            wood: 1.0,
+            ..GOOD
+        }
+    })
+    .with_ore(8300.0, 8000.0, class::IRON, false, 1000.0);
+    let mut places = vec![(mine.x, mine.y)];
+    places.extend(towns);
+    let s = SettleSettings {
+        drawn_places: drawn(&places),
+        first_places: 5,
+        distance: 1e6,
+        outside: 1.0,
+        ..trade(800.0)
+    };
+    (site, s)
+}
+
+/// People of the drawn place in steps of 10 years.
+fn years_of_the_mine(site: &Site, s: &SettleSettings) -> Vec<f64> {
+    (0..=80)
+        .map(|k| {
+            let years = 10.0 * f64::from(k);
+            site.run(&SettleSettings { years, ..s.clone() }, 1).places[0].people
+        })
+        .collect()
+}
+
+#[test]
+fn a_mine_feeds_a_place_until_the_ore_ends() {
+    let (site, s) = mine_world(0.1, 0.3);
+    let people = years_of_the_mine(&site, &s);
+    let most = people.iter().copied().fold(0.0, f64::max);
+    assert!((180.0..=330.0).contains(&most), "{most}");
+    let h = site.run(&s, 1);
+    assert!(h.mines[0].empty && !h.mines[0].active);
+    // the ground alone feeds 150, and a little barter
+    assert!((140.0..=180.0).contains(&people[80]), "{}", people[80]);
+    assert_eq!(h.stats.ruins, 0);
+}
+
+#[test]
+fn people_leave_a_mine_on_very_poor_ground() {
+    let (mut site, s) = mine_world(0.02, 0.3);
+    site.ore[0].tonnes = 3000.0;
+    let people = years_of_the_mine(&site, &s);
+    let most = people.iter().copied().fold(0.0, f64::max);
+    assert!(most > 130.0, "{most}");
+    let h = site.run(&s, 1);
+    assert!(h.places[0].ended.is_some());
+    assert!(h.links.iter().all(|l| l.a != 0 && l.b != 0));
+}
+
+/// World 6: food in the west, forest in the east, a wall of 80 % with one pass between them. (Over
+/// a wall of 60 % people walk in bends: 22 km, less than a day.)
+#[test]
+fn a_pass_joins_two_valleys() {
+    let world = |open: bool| {
+        let mut w = worlds::good_plain().bare();
+        w.name = "two valleys";
+        w.height = std::sync::Arc::new(move |x, y| {
+            let wall = (1.0 - (x - 8000.0).abs() / 2000.0).max(0.0);
+            let gap = if open {
+                ((y - 8000.0).abs() / 700.0).min(1.0)
+            } else {
+                1.0
+            };
+            100.0 + 0.002 * y + 1600.0 * wall * gap
+        });
+        let site = hand_made(w.land(), |x, _| Values {
+            fields: if x < 8000.0 { 0.8 } else { 0.25 },
+            wood: if x < 8000.0 { 0.08 } else { 1.0 },
+            // nobody lives on the wall
+            building_ground: f32::from((x - 8000.0).abs() > 2000.0),
+            ..GOOD
+        });
+        site.with_iron_everywhere()
+    };
+    let west = |site: &Site, trade_on: bool| {
+        let s = SettleSettings {
+            trade: trade_on,
+            ..trade(800.0)
+        };
+        let h = site.run(&s, 1);
+        let is_west = |p: &DVec2| p.x < 8000.0;
+        let people: f64 = h
+            .places
+            .iter()
+            .filter(|p| is_west(&p.pos))
+            .map(|p| p.people)
+            .sum();
+        let over = h.links.iter().filter(|l| {
+            is_west(&h.places[l.a as usize].pos) != is_west(&h.places[l.b as usize].pos)
+        });
+        (people, over.count())
+    };
+    let (open, closed) = (world(true), world(false));
+    let (with, links) = west(&open, true);
+    let (without, _) = west(&open, false);
+    assert!(
+        links > 0 && with > 1.2 * without,
+        "{with} {without} {links}"
+    );
+    assert_eq!(west(&closed, true).1, 0);
+}
+
+#[test]
+fn a_large_world_has_cities_but_no_giant() {
+    for (km, years) in [(200.0, 800.0), (1000.0, 800.0)] {
+        let mut w = worlds::flat_rock();
+        w.info.rect.max = DVec2::splat(km * 1000.0);
+        let site = hand_made(w.land(), |_, _| Values { drink: 1e5, ..GOOD }).with_iron_everywhere();
+        let h = site.run(&trade(years), 1);
+        let mut people: Vec<f64> = h.places.iter().map(|p| p.people).collect();
+        people.sort_by(|a, b| b.total_cmp(a));
+        assert!(
+            (5000.0..=40_000.0).contains(&people[0]),
+            "{km} km: {}",
+            people[0]
+        );
+        assert!(people.len() <= 2000);
+        // the second city is smaller than the first one, and most places are villages
+        assert!(people[people.len() / 2] < 1100.0);
+    }
 }
 
 // ---- Rules -----------------------------------------------------------------------------------
@@ -346,6 +535,68 @@ fn no_group_goes_where_one_need_is_missing() {
     assert_eq!(h.stats.ruins, 0);
     assert!(h.places.len() > 3);
     assert!(h.places.iter().all(|p| (4000.0..9500.0).contains(&p.pos.x)));
+}
+
+/// The same state with and without trade: nobody gets a lower limit.
+#[test]
+fn trade_never_makes_a_place_smaller() {
+    let mut start = drawn(&[]);
+    for (k, x) in [5000.0, 7500.0, 10_000.0].into_iter().enumerate() {
+        for (j, y) in [3000.0, 6000.0, 9000.0, 12_000.0].into_iter().enumerate() {
+            start.paths[0].knots.push(Knot {
+                width: 60.0 + 90.0 * ((3 * k + 5 * j) % 7) as f32,
+                ..Knot::at(DVec2::new(x, y))
+            });
+        }
+    }
+    for w in [natural(1), natural_dry(1)] {
+        let site = estimate(w.land());
+        let run = |trade: bool| {
+            let s = SettleSettings {
+                trade,
+                years: 10.0,
+                first_places: 12,
+                distance: 1e6,
+                drawn_places: start.clone(),
+                ..SettleSettings::default()
+            };
+            site.run(&s, 1)
+        };
+        let (on, off) = (run(true), run(false));
+        assert!(!on.links.is_empty() && on.places.len() > 8);
+        let mut more = 0;
+        for (a, b) in on.places.iter().zip(&off.places) {
+            assert!(a.people >= b.people - 1e-9, "{} {}", a.people, b.people);
+            more += usize::from(a.people > b.people + 1e-6);
+        }
+        assert!(more > 0);
+    }
+}
+
+#[test]
+fn the_links_and_the_people_are_sound() {
+    for w in [natural(1), natural_dry(2)] {
+        let site = estimate(w.land());
+        for start_level in [LEVEL_FIRST_FARMERS, LEVEL_IRON] {
+            let s = SettleSettings {
+                start_level,
+                years: 900.0,
+                ..SettleSettings::default()
+            };
+            let h = site.run(&s, 4);
+            assert!(!h.links.is_empty());
+            for l in &h.links {
+                assert!(l.a != l.b && l.cost_m > 0.0 && l.cost_m <= 25_000.0);
+                assert!((0.0..=1.0).contains(&l.trade));
+                assert!(h.places[l.a as usize].ended.is_none());
+                assert!(h.places[l.b as usize].ended.is_none());
+            }
+            for p in &h.places {
+                assert!(p.people.is_finite() && p.people >= 0.0 && p.around >= 0.0);
+            }
+            assert!(h.stats.people_total.is_finite());
+        }
+    }
 }
 
 /// Keep places writes the founding year, the year of the button and the mother; the same ground
@@ -526,6 +777,8 @@ fn the_node_reads_the_keys_of_resource_map() {
         ..SettleSettings::default()
     };
     let mut same = estimate(w.land());
+    // no wire on Mineral Places
+    same.ore.clear();
     terrane_pack_resources::settle::ground::through_the_codes(&mut same.resources);
     // the seed of the node with the setting Seed 0
     let seed = terrane_core::ops::hash::combine_seeds(NODE_SEED, 0);
@@ -678,8 +931,9 @@ fn time_of_a_long_history() {
     }
 }
 
-/// The look at growth without trade (docs/dev/v127/P3.md, section 11): seeds 1 to 20 on a wet and
-/// a dry world of 16 km. Writes the curves and the maps as CSV files into `TERRANE_SETTLE_OUT`.
+/// The look at growth (docs/dev/v127/P3.md, section 11): seeds 1 to 20 on a wet and a dry world of
+/// 16 km, with trade when `TERRANE_SETTLE_TRADE` is 1. Writes the curves and the maps as CSV files
+/// into `TERRANE_SETTLE_OUT`.
 ///
 /// `TERRANE_SETTLE_OUT=/tmp/x cargo test --release -p terrane-pack-resources --test settlements --
 /// --ignored twenty_seeds`
@@ -691,6 +945,7 @@ fn twenty_seeds() {
         return;
     };
     let out = std::path::PathBuf::from(out);
+    let trade = std::env::var("TERRANE_SETTLE_TRADE").is_ok_and(|v| v == "1");
     let mut curves = String::from("world,level,seed,year,people,places,ruins,largest,w,f,o,b,l\n");
     let mut places = String::from("world,level,seed,year,x,y,people,founded,ended,scarce\n");
     let mut distances =
@@ -710,7 +965,7 @@ fn twenty_seeds() {
             let s = |years| SettleSettings {
                 years,
                 start_level,
-                trade: false,
+                trade,
                 ..SettleSettings::default()
             };
             for seed in 1..=20 {

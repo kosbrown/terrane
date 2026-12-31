@@ -12,10 +12,10 @@ use terrane_core::field::{Field, FieldKind};
 use terrane_core::ops::distance::edt_banded;
 use terrane_core::ops::fmath;
 use terrane_core::ops::hash::hash_unit;
-use terrane_pack_resources::geology::OrePlace;
+use terrane_pack_resources::geology::{MineralSettings, OrePlace, minerals};
 use terrane_pack_resources::land::keys::LandCode;
 use terrane_pack_resources::land::{Land, down, drinking_people, reach_m, up};
-use terrane_pack_resources::names::key;
+use terrane_pack_resources::names::{class, key};
 use terrane_pack_resources::resource::{Resources, WayView};
 use terrane_pack_resources::settle::model::{
     Ground, History, SettleSettings, YearView, simulate_and_watch,
@@ -47,6 +47,33 @@ impl Site {
             ore: Vec::new(),
             area: None,
         }
+    }
+
+    /// Adds an ore place.
+    pub fn with_ore(mut self, x: f64, y: f64, class: u16, large: bool, tonnes: f64) -> Self {
+        self.ore.push(OrePlace {
+            pos: glam::DVec2::new(x, y),
+            class,
+            large,
+            tonnes,
+            appear: 0.0,
+        });
+        self
+    }
+
+    /// Iron without an end beside each site, so that nobody needs trade for tools.
+    pub fn with_iron_everywhere(self) -> Self {
+        let size = self.land.world.rect.max;
+        let at = |n: f64, i: u32| (f64::from(i) + 0.5) * n / 16.0;
+        (0..256).fold(self, |s, i| {
+            s.with_ore(
+                at(size.x, i % 16),
+                at(size.y, i / 16),
+                class::IRON,
+                true,
+                1e9,
+            )
+        })
     }
 
     pub fn ground(&self) -> Ground<'_> {
@@ -217,8 +244,16 @@ pub fn distance(land: &Land, set: &[bool], most: f64) -> Vec<f32> {
     d.data().to_vec()
 }
 
-/// The values of Resource Map, in short.
+/// The values of Resource Map, in short, with the ore of Mineral Deposits.
 pub fn estimate(land: Land) -> Site {
+    let ore = minerals(&land, &MineralSettings::default(), None, 0, &|| Ok(())).unwrap();
+    Site {
+        ore: ore.places,
+        ..values(land)
+    }
+}
+
+fn values(land: Land) -> Site {
     let n = land.len();
     let reach = reach_m(0.0, land.side, land.px);
     let k = reach / 2000.0;

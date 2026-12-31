@@ -2,6 +2,7 @@
 //! in docs/dev/v127/P3.md.
 
 use super::model::{LEVEL_BRONZE, LEVEL_IRON};
+use crate::names::class;
 
 /// Years in one step.
 pub const STEP_YEARS: f64 = 10.0;
@@ -57,6 +58,8 @@ pub const BUILT_HA: f64 = 0.134;
 pub const BUILT_POWER: f64 = 2.0 / 3.0;
 /// Houses stand this near to the middle, in reaches (A).
 pub const BUILT_REACHES: f64 = 0.5;
+/// People who do not farm live this near to the middle, in reaches (A).
+pub const TOWN_REACHES: f64 = 0.12;
 /// The harvest of a decade is `1 - bad_years x 0.25 h^3`; with h above 0.97 it is
 /// `1 - 0.4 bad_years` (A).
 pub const HARVEST_LOSS: f64 = 0.25;
@@ -158,6 +161,181 @@ pub const RUIN_REACHES: f64 = 0.3;
 /// First places: one for this many villages of ground (A), and the most of them.
 pub const FIRST_PLACE_VILLAGES: f64 = 10.0;
 pub const FIRST_PLACES_MAX: f64 = 150.0;
+
+// ---- Links and centers -----------------------------------------------------------------------
+
+/// A link begins when both places have this many people (for the reach of a village), at least the
+/// second number: as many as a place that sends people. A place with ore, a harbour, a pass or a boat river needs only the second (A).
+pub const LINK_PEOPLE: f64 = 80.0;
+pub const LINK_PEOPLE_MIN: f64 = 20.0;
+/// The longest link: one day of walking, or this many distances (m, A).
+pub const LINK_LONGEST_M: f64 = 25_000.0;
+pub const LINK_LONGEST_DISTANCES: f64 = 3.0;
+/// No link when the others give a way of this length or less; as Detour of Road Network.
+pub const LINK_DETOUR: f64 = 1.3;
+/// A harbour, a pass or a boat river counts above this value.
+pub const GATE_MIN: f64 = 0.5;
+/// A center is at least this much stronger, and pulls less over this way (m) (A).
+pub const CENTER_LARGER: f64 = 1.1;
+pub const CENTER_REACH_M: f64 = 15_000.0;
+/// Nobody looks farther for a center (m) (A).
+pub const CENTER_LONGEST_M: f64 = 120_000.0;
+/// A river mouth, a bay or a pass makes a center stronger, by at most this share (A).
+pub const CENTER_PULL: f64 = 1.0;
+
+// ---- Trade -----------------------------------------------------------------------------------
+
+/// Sellers that a buyer looks at, the nearest ones (A).
+pub const SELLERS: usize = 24;
+/// The same for a place without a stronger one near it: a town lives from many villages (A).
+pub const SELLERS_FAR: usize = 400;
+/// Food, wood and building material: the way (m) after which 1/e is left, and the price in
+/// people of income (A). Transport on water was much cheaper than on land: see `WATER_COST`.
+pub const GOODS_REACH_M: [f64; 3] = [40_000.0, 15_000.0, 15_000.0];
+pub const GOODS_PRICE: [f64; 3] = [1.0, 0.3, 0.1];
+/// Extra harvest that people make only because they can sell it (A).
+pub const EXTRA_HARVEST: f64 = 0.15;
+/// A place buys food, wood and building material for at most this many times its people (A).
+pub const WANTS: f64 = 2.0;
+/// Income of a market from the people that it serves (A).
+pub const MARKET_INCOME: f64 = 0.06;
+/// Income at a harbour, a pass or a boat river from the own people (A).
+pub const WAY_INCOME: f64 = 0.05;
+/// Barter of a place with a link, from the own people (A).
+pub const BARTER: f64 = 0.1;
+/// Outside trade gets less with the way to the edge of the map (m); a gate makes it stronger (A).
+pub const DOOR_REACH_M: f64 = 20_000.0;
+pub const DOOR_GATE: f64 = 2.0;
+/// The full need of one metal or of salt from outside costs this share of the people (A).
+pub const OUTSIDE_PRICE: f64 = 0.02;
+/// People outside the map who buy ore and salt (A).
+pub const OUTSIDE_PEOPLE: f64 = 5000.0;
+
+// ---- Ore, coal and salt ----------------------------------------------------------------------
+
+/// Numbers of one mineral. All (A).
+#[derive(Clone, Copy, Debug)]
+pub struct Mineral {
+    pub class: u16,
+    /// People can mine it from this knowledge on (years).
+    pub knowledge: f64,
+    /// One miner makes this much in a year (kg).
+    pub miner_kg: f64,
+    /// Wood for one kg (m3).
+    pub wood_m3: f64,
+    /// People that one miner feeds.
+    pub feeds: f64,
+    /// A small place holds this, when the point does not say it; a large one has no end.
+    pub small_tonnes: f64,
+    /// One person needs this in a year (kg). For coal see [`COAL_M3_KG`].
+    pub need_kg: f64,
+    /// The way (m) after which 1/e is left.
+    pub reach_m: f64,
+}
+
+pub const COPPER: usize = 0;
+pub const TIN: usize = 1;
+pub const IRON: usize = 2;
+pub const COAL: usize = 3;
+pub const SALT: usize = 4;
+/// Places without an end.
+pub const ENDLESS_TONNES: f64 = 1e9;
+
+pub const MINERALS: [Mineral; 5] = [
+    Mineral {
+        class: class::COPPER,
+        knowledge: 0.0,
+        miner_kg: 50.0,
+        wood_m3: 0.3,
+        feeds: 4.0,
+        small_tonnes: 30.0,
+        need_kg: 0.09,
+        reach_m: 400_000.0,
+    },
+    Mineral {
+        class: class::TIN,
+        knowledge: 0.0,
+        miner_kg: 20.0,
+        wood_m3: 0.3,
+        feeds: 6.0,
+        small_tonnes: 3.0,
+        need_kg: 0.01,
+        reach_m: 400_000.0,
+    },
+    Mineral {
+        class: class::IRON,
+        knowledge: 300.0,
+        miner_kg: 200.0,
+        wood_m3: 0.08,
+        feeds: 3.0,
+        small_tonnes: 3000.0,
+        need_kg: 1.0,
+        reach_m: 400_000.0,
+    },
+    Mineral {
+        class: class::COAL,
+        knowledge: 600.0,
+        miner_kg: 20_000.0,
+        wood_m3: 0.0,
+        feeds: 2.0,
+        small_tonnes: 5_000_000.0,
+        need_kg: 0.0,
+        reach_m: 15_000.0,
+    },
+    Mineral {
+        class: class::SALT,
+        knowledge: 0.0,
+        miner_kg: 2000.0,
+        wood_m3: 0.0,
+        feeds: 3.0,
+        small_tonnes: ENDLESS_TONNES,
+        need_kg: 6.0,
+        reach_m: 200_000.0,
+    },
+];
+/// One kg of coal is as good as this much wood (m3) (A).
+pub const COAL_M3_KG: f64 = 0.0025;
+/// Coal lets a place grow to this many times its people (A).
+pub const COAL_ROOM: f64 = 2.0;
+/// Miners: the most of them as a share of the people, and for a small and a large place (A).
+pub const MINERS_SHARE: f64 = 0.25;
+pub const MINERS_SMALL: f64 = 100.0;
+pub const MINERS_LARGE: f64 = 2000.0;
+/// People walk this far to an ore place, in reaches (A).
+pub const MINE_REACHES: f64 = 2.0;
+/// Iron from bogs: from this value of the peat on, for this share of the need (A).
+pub const BOG_PEAT: f32 = 0.3;
+pub const BOG_IRON: f64 = 0.2;
+/// Salt from the sea within this many reaches; with salt the food is enough for more people (A).
+pub const SEA_SALT_REACHES: f64 = 2.0;
+pub const SALT_FOOD: f64 = 1.05;
+
+// ---- Levels ----------------------------------------------------------------------------------
+
+/// Knowledge (years of learning) for bronze and for iron. A game speed: real history took
+/// thousands of years (A).
+pub const KNOWLEDGE_BRONZE: f64 = 300.0;
+pub const KNOWLEDGE_IRON: f64 = 600.0;
+/// Years of learning in one year: alone, more in a large place, more with links (A).
+pub const LEARN_ALONE: f64 = 0.5;
+pub const LEARN_LARGE: f64 = 0.5;
+pub const LEARN_LINKS: f64 = 0.5;
+pub const LEARN_LARGE_PEOPLE: f64 = 500.0;
+pub const LEARN_LINKS_FULL: f64 = 3.0;
+/// The share of the lead of the best partner that people learn in one year (A).
+pub const LEARN_FROM_OTHERS: f64 = 0.02;
+/// A level needs this share of its metal (A).
+pub const METAL_ENOUGH: f64 = 0.5;
+/// Tools last this many years (A).
+pub const TOOLS_YEARS: f64 = 50.0;
+
+// ---- The end by leaving ----------------------------------------------------------------------
+
+/// People leave a place that has less than this share of its best number for this many years, when
+/// a partner has this many times its people (A).
+pub const LEAVE_BELOW: f64 = 0.5;
+pub const LEAVE_YEARS: f64 = 50.0;
+pub const LEAVE_PARTNER: f64 = 3.0;
 
 /// Built ground in hectares of `people` in one place.
 pub fn built_ha(people: f64) -> f64 {

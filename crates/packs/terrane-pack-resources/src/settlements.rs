@@ -2,7 +2,7 @@
 //! [`crate::settle::model`] (package P3, docs/dev/v127/P3.md), the pictures are in
 //! [`crate::settle::draw`] (package P1).
 //!
-//! Not here yet (package P3, steps 3 and 4): trade, levels, mines and the action Keep places.
+//! Not here yet (package P3, step 4): the action Keep places.
 
 use crate::common::{
     self, DEFAULT_RAIN_MM, DEFAULT_TEMPERATURE_C, LOCALITY, height_input, land_input, mask_set,
@@ -15,7 +15,10 @@ use crate::names::{self, class, color, column, key, notice, port};
 use crate::resource::{ResourceSettings, Resources, WayView, resources};
 use crate::settle::draw::{self, Scene, Show};
 use crate::settle::ground;
-use crate::settle::model::{Ground, History, NEED_NONE, Place, SettleSettings, simulate};
+use crate::settle::model::{
+    Ground, History, LEVEL_FIRST_FARMERS, NEED_NONE, Place, SettleSettings, simulate,
+};
+use crate::settle::numbers as n;
 use crate::ways::{WaySettings, ways};
 use std::sync::Arc;
 use terrane_core::ctx::{ActionCtx, EvalCtx, PrepareCtx};
@@ -24,7 +27,7 @@ use terrane_core::error::NodeError;
 use terrane_core::field::{Field, FieldKind, Unit};
 use terrane_core::node::{ActionResult, ConformanceCfg, GlobalState, InputPlan, Node, SimState};
 use terrane_core::params::{ParamKind, ParamSpec, Params};
-use terrane_core::paths::PathSet;
+use terrane_core::paths::{CurveKind, Knot, PathCurve, PathSet};
 use terrane_core::points::{NOT_KNOWN, Point, PointSet};
 use terrane_core::region::Region;
 use terrane_core::spec::{ActionNeeds, ActionSpec, InputSpec, NodeCost, NodeSpec, OutputSpec};
@@ -229,8 +232,8 @@ impl Node for Settlements {
             water: LandWater::of(&read.land),
             plan,
             places: Arc::new(points_of(&history, &read.land)),
+            links: Arc::new(lines_of(&history)),
             history: Arc::new(history),
-            links: Arc::default(),
         }))
     }
 
@@ -386,6 +389,9 @@ fn notice_of(read: &ReadGround, h: &History, s: &SettleSettings) -> Option<Strin
     if !read.has_ore_wire {
         return Some(notice::N20_NO_ORE_PLACES.into());
     }
+    if is_without_metal(h, &read.ore) {
+        return Some(notice::N15_NO_METAL.into());
+    }
     (h.villages_for_each_place() > MANY_VILLAGES)
         .then(|| notice::n13_many_villages(h.villages_for_each_place().round() as u64))
 }
@@ -455,6 +461,34 @@ fn points_of(h: &History, land: &Land) -> PointSet {
         .set(column::LEVEL, column(&|p| f32::from(p.level)));
     out.extra.set(column::AROUND, column(&|p| p.around as f32));
     out
+}
+
+/// The output Trade Links: one straight line for each link. `attrs[0]` stays 0, because Route Grade
+/// reads it.
+fn lines_of(h: &History) -> PathSet {
+    let paths = h.links.iter().map(|l| {
+        let knot = |place: u32| Knot {
+            strength: l.trade,
+            attrs: [0.0, f32::from(u8::from(l.by_boat)), l.first_year, 0.0],
+            ..Knot::at(h.places[place as usize].pos)
+        };
+        PathCurve {
+            knots: vec![knot(l.a), knot(l.b)],
+            closed: false,
+            kind: CurveKind::Polyline,
+        }
+    });
+    PathSet {
+        paths: paths.collect(),
+    }
+}
+
+/// Nobody has metal, though there was time to learn (N15).
+fn is_without_metal(h: &History, ore: &[OrePlace]) -> bool {
+    let metals = [class::COPPER, class::TIN, class::IRON];
+    f64::from(h.year) >= n::KNOWLEDGE_BRONZE
+        && h.places.iter().all(|p| p.level == LEVEL_FIRST_FARMERS)
+        && !ore.iter().any(|o| metals.contains(&o.class))
 }
 
 /// A map of the history on the request; 0 on the sea and on lakes.
