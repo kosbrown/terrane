@@ -36,6 +36,9 @@ The name of this update is **First Settlers**.
 
 ### Changed
 
+- **A clear licence.** Terrane is free to use, for private and for commercial work, and what you make
+  with it is yours. This applies to earlier releases too. The source code stays closed: you may read
+  it, but you may not sell or distribute the app. See `LICENSE`.
 - **The 3D view shows salt water dark blue and fresh water light blue.**
 - **A new Water Tint has light blue rivers and lakes** (Bright Lake; before: Clear and Alpine), so
   that they look different from the sea, and it shows the depth. The water colors of your projects
