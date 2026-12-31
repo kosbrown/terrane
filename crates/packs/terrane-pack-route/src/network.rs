@@ -56,7 +56,7 @@ use terrane_core::ops::resample::{Filter, resample};
 use terrane_core::params::{ParamKind, ParamSpec, Params};
 use terrane_core::paths::{CurveKind, Knot, PathCurve, PathSet};
 use terrane_core::points::PointSet;
-use terrane_core::region::Region;
+use terrane_core::region::{DRect, Region};
 use terrane_core::spec::{Combine, InputSpec, Locality, NodeCost, NodeSpec, OutputSpec};
 use terrane_core::world::WorldInfo;
 
@@ -422,6 +422,8 @@ pub struct SearchGrid {
     /// Input Lakes and Rivers.
     water: Option<Vec<Water>>,
     sea: f64,
+    /// A cell of the grid can be higher than the world, so its middle can lie outside.
+    world: DRect,
     w: i64,
     h: i64,
 }
@@ -445,6 +447,7 @@ impl SearchGrid {
             heights,
             water: None,
             sea,
+            world: world.rect,
             w: region.w as i64,
             h: region.h as i64,
         }
@@ -725,6 +728,8 @@ impl RoadGraph {
                 }
             }
         }
+        let inside = |p: DVec2| p.clamp(grid.world.min, grid.world.max);
+        let pos = pos.into_iter().map(inside);
         self.cells.iter().copied().zip(pos).collect()
     }
 
@@ -1477,7 +1482,6 @@ mod tests {
     use terrane_core::field::FieldKind;
     use terrane_core::params::ParamValue;
     use terrane_core::points::Point;
-    use terrane_core::region::DRect;
 
     #[test]
     fn drawn_towns_show_no_second_width_column() {

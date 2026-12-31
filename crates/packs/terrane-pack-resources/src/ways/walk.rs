@@ -117,7 +117,9 @@ pub fn walks(
     let ground = Ground::new(land, g, &blocks, &slope, flow, reach, cancel)?;
     let starts = ground.starts(&slope, &blocks);
     let starts = ground.without_high_ones(starts, &blocks, HIGH_START_M * size_factor(land));
-    let saddles = ground.saddles(reach, SADDLE_RISE_M * size_factor(land));
+    // a setting above 1 also takes lower saddles
+    let rise = SADDLE_RISE_M * size_factor(land) / passes.max(1.0).sqrt();
+    let saddles = ground.saddles(reach, rise);
     cancel()?;
 
     let mut half_uses = vec![0u32; g.len()];
@@ -126,7 +128,7 @@ pub fn walks(
         cancel()?;
         let parts = par::map_chunks(some.len(), 1, |k| {
             let (block, from) = some[k.start];
-            ground.walks_from((block, from), &blocks, &starts, &saddles)
+            ground.walks_from((block, from), &blocks, &starts, (&saddles, rise))
         });
         for (cells, passes) in parts {
             cells.into_iter().for_each(|c| half_uses[c as usize] += 1);
@@ -428,7 +430,7 @@ impl Ground {
         (block, from): (u32, u32),
         blocks: &Blocks,
         starts: &[(u32, u32)],
-        saddles: &[bool],
+        (saddles, rise): (&[bool], f64),
     ) -> (Vec<u32>, Vec<u32>) {
         let home = blocks.xy(block);
         let mut targets: Vec<u32> = Vec::new();
@@ -521,13 +523,16 @@ impl Ground {
             }
             let middle = walk.iter().filter(|c| counts(**c));
             cells.extend(middle.filter_map(|c| self.inside(*c)).flat_map(|i| [i; 2]));
-            tops.extend(self.pass_of(&walk, saddles).and_then(|c| self.inside(c)));
+            tops.extend(
+                self.pass_of(&walk, saddles, rise)
+                    .and_then(|c| self.inside(c)),
+            );
         }
         (cells, tops)
     }
 
-    /// The highest saddle of a walk, when the walk really climbs to it from both sides.
-    fn pass_of(&self, walk: &[u32], saddles: &[bool]) -> Option<u32> {
+    /// The highest saddle of a walk, when the walk climbs at least `rise` m to it from both sides.
+    fn pass_of(&self, walk: &[u32], saddles: &[bool], rise: f64) -> Option<u32> {
         let h = |i: u32| self.h[self.shown(i as usize)];
         let (k, top) = walk
             .iter()
@@ -536,12 +541,7 @@ impl Ground {
             .max_by(|(_, a), (_, b)| h(**a).total_cmp(&h(**b)).then(b.cmp(a)))?;
         let lowest = |part: &[u32]| part.iter().fold(f32::INFINITY, |m, i| m.min(h(*i)));
         let both = lowest(&walk[..k]).max(lowest(&walk[k..]));
-        let rise = SADDLE_RISE_M * (self.side() / 16_000.0).min(1.0);
         (f64::from(h(*top) - both) >= rise).then_some(*top)
-    }
-
-    fn side(&self) -> f64 {
-        f64::from(self.g.w.min(self.g.h)) * self.g.region.px
     }
 }
 
@@ -642,10 +642,9 @@ fn pick_passes(land: &Land, g: &WorkGrid, tops: &[u32], amount: f64) -> Vec<WayP
     for (b, own) in tops.iter().enumerate().filter(|(_, n)| **n > 0) {
         let (x, y) = (b as u32 % g.w, b as u32 / g.w);
         let walks = all(x, y);
-        let middle = g.region.pixel_center(i64::from(x), i64::from(y));
         if f64::from(walks) > 1.0 / amount
             && !near_edge(g, x, y)
-            && let Some(cell) = land.cell_of(middle)
+            && let Some(cell) = g.middle_cell(b, |i| land.land[i])
         {
             candidates.push(Candidate {
                 cell: cell as u32,
@@ -655,7 +654,8 @@ fn pick_passes(land: &Land, g: &WorkGrid, tops: &[u32], amount: f64) -> Vec<WayP
             });
         }
     }
-    let spacing = (PASS_SPACING_M * size_factor(land)).max(PASS_SPACING_CELLS * land.px);
+    let spacing =
+        (PASS_SPACING_M * size_factor(land) / amount.sqrt()).max(PASS_SPACING_CELLS * land.px);
     spaced(land, candidates, &[], spacing, MOST_PLACES)
         .into_iter()
         .map(|c| {
