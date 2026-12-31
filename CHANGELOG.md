@@ -4,7 +4,7 @@ All notable changes to Terrane are in this file. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The version numbers follow the rule in
 [docs/dev/versions.md](docs/dev/versions.md).
 
-## 1.1.7 - unreleased
+## 1.1.7 - 2026-12-31
 
 The name of this update is **Swift Current**. It makes Terrane faster and steadier, and it needs less
 memory. Your terrain does not change.
