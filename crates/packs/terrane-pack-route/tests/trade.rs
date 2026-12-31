@@ -273,6 +273,89 @@ fn without_people_and_links_the_knots_stay_plain() {
     }
 }
 
+/// Points along the curves, close to each other.
+fn points_on(roads: &PathSet) -> Vec<DVec2> {
+    let mut out = Vec::new();
+    for k in roads.paths.iter().flat_map(|c| c.knots.windows(2)) {
+        let p = [
+            k[0].pos,
+            k[0].pos + k[0].handle_out,
+            k[1].pos + k[1].handle_in,
+            k[1].pos,
+        ];
+        for i in 0..=16 {
+            let t = f64::from(i) / 16.0;
+            let ab = [0, 1, 2].map(|j| p[j].lerp(p[j + 1], t));
+            let abc = [ab[0].lerp(ab[1], t), ab[1].lerp(ab[2], t)];
+            out.push(abc[0].lerp(abc[1], t));
+        }
+    }
+    out
+}
+
+/// A road between directions of 45 degrees was a straight piece, a corner and a slanting piece.
+#[test]
+fn a_trade_route_over_a_plain_is_straight_in_every_direction() {
+    for (x, y) in [
+        (8000.0, 4000.0),
+        (3000.0, 8000.0),
+        (9000.0, 1500.0),
+        (7000.0, 5000.0),
+    ] {
+        let towns = places(&[
+            (3000.0, 3000.0, 300.0, 302),
+            (3000.0 + x, 3000.0 + y, 300.0, 302),
+        ]);
+        let mut run = Run::new(towns.clone());
+        run.links = Some(vec![link(&towns, 0, 1, false, 0.0)]);
+        let (roads, _) = run.go();
+        let points = points_on(&roads);
+        let far: f64 = points.windows(2).map(|p| p[0].distance(p[1])).sum();
+        let straight = DVec2::new(x, y).length();
+        assert!(far < 1.03 * straight, "({x}, {y}): {far} for {straight}");
+    }
+}
+
+#[test]
+fn a_round_line_stays_out_of_the_lake() {
+    let lake = |p: DVec2| (p - DVec2::new(8000.0, 8500.0)).abs().max_element() < 2500.0;
+    let towns = places(&[(3000.0, 8000.0, 300.0, 302), (13_000.0, 8000.0, 300.0, 302)]);
+    let mut run = Run::new(towns.clone());
+    run.links = Some(vec![link(&towns, 0, 1, false, 0.0)]);
+    run.water = Some(lake);
+    let points = points_on(&run.go().0);
+    assert!(!points.is_empty());
+    for p in points {
+        // a cell of the search grid is 64 m; a cell half in the lake is no lake
+        let inside = (p - DVec2::new(8000.0, 8500.0)).abs().max_element();
+        assert!(inside > 2500.0 - 64.0, "{p}");
+    }
+}
+
+/// Twenty villages in a row with a city at each end: only trade between the cities makes the
+/// middle of the row a main road.
+#[test]
+fn the_way_between_two_cities_is_one_main_road() {
+    let list: Vec<(f64, f64, f32, u16)> = (0..20)
+        .map(|i| {
+            let people = if i == 0 || i == 19 { 20_000.0 } else { 100.0 };
+            (1000.0 + 750.0 * f64::from(i), 8000.0, people, 302)
+        })
+        .collect();
+    let towns = places(&list);
+    let mut run = Run::new(towns.clone());
+    run.links = Some(
+        (0..19)
+            .map(|i| link(&towns, i, i + 1, false, 0.0))
+            .collect(),
+    );
+    let (roads, _) = run.go();
+    for c in &roads.paths {
+        assert_eq!(c.knots[0].width, 6.0, "{}", c.knots[0].pos);
+        assert_eq!(c.knots[0].attrs[2], 0.0);
+    }
+}
+
 /// 2,000 towns with 3,000 links on hills with rivers. Goal: 2 s.
 /// `cargo test --release -p terrane-pack-route --test trade -- --ignored --nocapture`
 #[test]

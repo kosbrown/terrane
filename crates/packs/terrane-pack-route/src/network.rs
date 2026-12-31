@@ -68,11 +68,36 @@ pub const MIN_TOWN_SIZE: f64 = 1e-6;
 const TIE_SALT: u32 = 0x4829;
 /// The search checks for cancel every this many expanded cells.
 const CANCEL_EVERY_STEPS: u64 = 4096;
+/// Trade routes: how often a line is made rounder, how far a point can go from its cell, and the
+/// tolerance of the curves, in cells.
+const ROUND_PASSES: usize = 24;
+const ROUND_CELLS: f64 = 1.5;
+const ROUND_TOLERANCE: f64 = 0.2;
 /// Marks a grid cell without a road node.
 const NO_NODE: u32 = u32::MAX;
 /// The eight moves to the next cells: the even entries of [`MOVES`] (so the turn cost of
 /// Assist route applies unchanged).
 const NEIGHBOUR_MOVES: [usize; 8] = [0, 2, 4, 6, 8, 10, 12, 14];
+/// Number of steps: the eight moves, and with Trade Links the eight long moves of [`MOVES`], each
+/// over one of its two middle cells. A road over a middle cell stays a chain of next cells, so
+/// roads still meet in shared cells.
+const STEPS: usize = 24;
+
+/// Step `k`: its index in [`MOVES`], and the middle cell of a long one.
+fn step(k: usize) -> (usize, Option<(i64, i64)>) {
+    if k < NEIGHBOUR_MOVES.len() {
+        return (NEIGHBOUR_MOVES[k], None);
+    }
+    let long = k - NEIGHBOUR_MOVES.len();
+    let index = long / 2 * 2 + 1;
+    let (dx, dy) = MOVES[index];
+    let straight = long.is_multiple_of(2);
+    let middle = match dx.abs() {
+        2 => (dx / 2, if straight { 0 } else { dy }),
+        _ => (if straight { 0 } else { dx }, dy / 2),
+    };
+    (index, Some(middle))
+}
 
 static PARAMS: &[ParamSpec] = &[
     ParamSpec::new(
@@ -375,6 +400,7 @@ pub struct SearchGrid {
     heights: Vec<f64>,
     /// Input Lakes and Rivers.
     water: Option<Vec<Water>>,
+    sea: f64,
     w: i64,
     h: i64,
 }
@@ -397,6 +423,7 @@ impl SearchGrid {
             region,
             heights,
             water: None,
+            sea,
             w: region.w as i64,
             h: region.h as i64,
         }
@@ -410,6 +437,16 @@ impl SearchGrid {
         let water = share.data().iter().map(|w| Water::of_share(*w, px));
         self.water = Some(water.collect());
         self
+    }
+
+    /// The largest grade from a cell to the four beside it.
+    fn steepness(&self, cell: usize) -> f64 {
+        let (x, y) = self.xy(cell);
+        [(1, 0), (-1, 0), (0, 1), (0, -1)]
+            .into_iter()
+            .filter_map(|(dx, dy)| self.cell_at(x + dx, y + dy))
+            .map(|c| (self.heights[c] - self.heights[cell]).abs() / self.region.px)
+            .fold(0.0, f64::max)
     }
 
     fn water(&self, cell: usize) -> Water {
@@ -562,6 +599,20 @@ impl RoadGraph {
         limit: f64,
     ) -> Option<(f64, Vec<usize>)> {
         let (start, goal) = (self.node(a)?, self.node(b)?);
+        let (cost, from) = self.shortest(grid, start, Some(goal), limit);
+        let c = cost[goal as usize];
+        c.is_finite().then(|| (c, self.trace(&from, goal)))
+    }
+
+    /// Dijkstra from node `start`, up to `goal` and within `limit` metres: the cost of each node
+    /// and the node before it.
+    fn shortest(
+        &self,
+        grid: &SearchGrid,
+        start: u32,
+        goal: Option<u32>,
+        limit: f64,
+    ) -> (Vec<f64>, Vec<u32>) {
         let mut cost = vec![f64::INFINITY; self.cells.len()];
         let mut from = vec![NO_NODE; self.cells.len()];
         let mut heap = BinaryHeap::new();
@@ -572,11 +623,8 @@ impl RoadGraph {
             if c > cost[n as usize] {
                 continue;
             }
-            if n == goal {
-                let nodes = std::iter::successors(Some(goal), |n| {
-                    Some(from[*n as usize]).filter(|n| *n != NO_NODE)
-                });
-                return Some((c, nodes.map(|n| self.cells[n as usize]).collect()));
+            if Some(n) == goal {
+                break;
             }
             for &m in &self.edges[n as usize] {
                 let nc = c + grid.distance(self.cells[n as usize], self.cells[m as usize]);
@@ -587,7 +635,72 @@ impl RoadGraph {
                 }
             }
         }
-        None
+        (cost, from)
+    }
+
+    /// The cells from node `goal` back to the start.
+    fn trace(&self, from: &[u32], goal: u32) -> Vec<usize> {
+        std::iter::successors(Some(goal), |n| {
+            Some(from[*n as usize]).filter(|n| *n != NO_NODE)
+        })
+        .map(|n| self.cells[n as usize])
+        .collect()
+    }
+
+    /// The positions of the road cells as round lines: each point goes to the middle of its
+    /// neighbours, but not far from its cell, and never into water or onto steeper ground.
+    /// `fixed` has the cells that keep their place.
+    fn rounded(
+        &self,
+        grid: &SearchGrid,
+        max_grade: f64,
+        fixed: &HashMap<usize, DVec2>,
+    ) -> HashMap<usize, DVec2> {
+        let steep: Vec<f64> = self.cells.iter().map(|&c| grid.steepness(c)).collect();
+        let mut pos: Vec<DVec2> = self.cells.iter().map(|&c| grid.center(c)).collect();
+        for (p, c) in pos.iter_mut().zip(&self.cells) {
+            *p = fixed.get(c).copied().unwrap_or(*p);
+        }
+        for _ in 0..ROUND_PASSES {
+            let before = pos.clone();
+            for (n, &cell) in self.cells.iter().enumerate() {
+                let next = &self.edges[n];
+                if fixed.contains_key(&cell) || next.len() < 2 {
+                    continue;
+                }
+                let sum: DVec2 = next.iter().map(|&m| before[m as usize]).sum();
+                let to = 0.5 * (before[n] + sum / next.len() as f64);
+                let there = grid.cell_of(to);
+                let wetter = grid.water(there) > grid.water(cell)
+                    || (grid.heights[there] < grid.sea && grid.heights[cell] >= grid.sea);
+                let steeper = there != cell && grid.steepness(there) > steep[n].max(max_grade);
+                let far = to.distance(grid.center(cell)) > ROUND_CELLS * grid.region.px;
+                if !(wetter || steeper || far) {
+                    pos[n] = to;
+                }
+            }
+        }
+        self.cells.iter().copied().zip(pos).collect()
+    }
+
+    /// The shortest ways from cell `a` to each of `to`: length and cells.
+    pub fn ways(
+        &self,
+        grid: &SearchGrid,
+        a: usize,
+        to: &[usize],
+    ) -> Vec<Option<(f64, Vec<usize>)>> {
+        let Some(start) = self.node(a) else {
+            return vec![None; to.len()];
+        };
+        let (cost, from) = self.shortest(grid, start, None, f64::INFINITY);
+        to.iter()
+            .map(|&b| {
+                let goal = self.node(b)?;
+                let c = cost[goal as usize];
+                c.is_finite().then(|| (c, self.trace(&from, goal)))
+            })
+            .collect()
     }
 
     /// The road graph as chains of cells from junction to junction (`is_junction` marks the
@@ -680,6 +793,8 @@ pub struct Network {
     pub direct_length: f64,
     /// Only with Trade Links or `people`.
     pub traffic: Option<Traffic>,
+    /// The lines are round (Trade Links); the largest grade of a road.
+    pub round: Option<f64>,
 }
 
 /// Grows the network for `towns` on `grid` (module docs, steps 2 to 4). `cancel` is checked
@@ -693,7 +808,9 @@ pub fn build_network(
     progress: &dyn Fn(f32),
 ) -> Result<Network, NodeError> {
     let links = near_links(towns, s);
-    build_links(towns, &links, None, grid, s, sea_level, cancel, progress)
+    build_links(
+        towns, &links, None, false, grid, s, sea_level, cancel, progress,
+    )
 }
 
 /// The links of steps 2 and 3 of the module docs.
@@ -705,12 +822,15 @@ fn near_links(towns: &[Town], s: &NetworkSettings) -> Vec<Link> {
         .collect()
 }
 
-/// Builds `links` in their order. With `traffic` it also counts the traffic of each step.
-#[allow(clippy::too_many_arguments)] // the six of `build_network`, the links and the traffic
+/// Builds `links` in their order. With `traffic` it also counts the traffic of each step. `trade`:
+/// the links are those of Trade Links, so the roads have 16 directions, and a long track waits
+/// until all other roads are there: a way round can then be better.
+#[allow(clippy::too_many_arguments)] // the six of `build_network`, and three of the links
 fn build_links(
     towns: &[Town],
     links: &[Link],
     traffic: Option<Traffic>,
+    trade: bool,
     grid: &SearchGrid,
     s: &NetworkSettings,
     sea_level: f64,
@@ -723,58 +843,151 @@ fn build_links(
         direct_length: links.iter().map(direct).sum(),
         roads: RoadGraph::new(grid.len()),
         traffic,
+        round: trade.then_some(s.max_grade),
         ..Network::default()
     };
     let assist_settings = AssistSettings {
         max_grade: s.max_grade,
         sea_level,
     };
-    let costs = MoveCosts::new(assist_settings, s.reuse, grid.region.px);
+    let costs = MoveCosts::new(assist_settings, s.reuse, grid.region.px, trade);
     let mut search = Search::new(grid.len());
-    for (done, &Link { a, b, year }) in links.iter().enumerate() {
-        cancel()?;
-        progress(done as f32 / links.len() as f32);
-        let (ca, cb) = (net.town_cells[a], net.town_cells[b]);
-        let limit = (1.0 + s.detour) * grid.distance(ca, cb);
-        if ca == cb {
-            net.links_reused += 1;
-            continue;
-        }
-        let path = if let Some((_, way)) = net.roads.way(grid, ca, cb, limit) {
-            net.links_reused += 1;
-            way
+    let limits = Limits {
+        detour: 1.0 + s.detour,
+        track: if trade {
+            trade::LONG_TRACK
         } else {
-            let path = search.run(grid, &net.roads, ca, cb, &costs, cancel)?;
-            net.roads.add_path(&path);
-            net.links_built += 1;
-            path
-        };
-        if let Some(traffic) = &mut net.traffic {
-            let length: f64 = path.windows(2).map(|s| grid.distance(s[0], s[1])).sum();
-            let size = |t: usize| towns[t].size.max(MIN_TOWN_SIZE);
-            traffic.add(&path, size(a) * size(b) / length, year);
+            f64::INFINITY
+        },
+    };
+    let mut waiting = Vec::new();
+    for (done, link) in links.iter().enumerate() {
+        progress(done as f32 / links.len() as f32);
+        if !build_link(
+            &mut net,
+            &mut search,
+            towns,
+            grid,
+            link,
+            limits,
+            &costs,
+            cancel,
+        )? {
+            waiting.push(*link);
+        }
+    }
+    let last = Limits {
+        track: f64::INFINITY,
+        ..limits
+    };
+    for link in &waiting {
+        build_link(
+            &mut net,
+            &mut search,
+            towns,
+            grid,
+            link,
+            last,
+            &costs,
+            cancel,
+        )?;
+    }
+    if trade && let Some(traffic) = &mut net.traffic {
+        let large = trade::largest_towns(towns);
+        for (k, &a) in large.iter().enumerate() {
+            cancel()?;
+            let to: Vec<usize> = large[k + 1..].iter().map(|&b| net.town_cells[b]).collect();
+            let ways = net.roads.ways(grid, net.town_cells[a], &to);
+            for (&b, way) in large[k + 1..].iter().zip(ways) {
+                if let Some((length, cells)) = way.filter(|(length, _)| *length > 0.0) {
+                    traffic.add(&cells, trade::amount(&towns[a], &towns[b], length), None);
+                }
+            }
         }
     }
     Ok(net)
 }
 
+/// Lengths of a way, as parts of the straight way.
+#[derive(Clone, Copy)]
+struct Limits {
+    /// No new road when the roads give a way up to this.
+    detour: f64,
+    /// A new road that is longer waits.
+    track: f64,
+}
+
+/// Builds the road of one link, or finds that the roads are good enough. False when the link
+/// must wait.
+#[allow(clippy::too_many_arguments)] // one step of the loop in `build_links`
+fn build_link(
+    net: &mut Network,
+    search: &mut Search,
+    towns: &[Town],
+    grid: &SearchGrid,
+    &Link { a, b, year }: &Link,
+    limits: Limits,
+    costs: &MoveCosts,
+    cancel: &dyn Fn() -> Result<(), NodeError>,
+) -> Result<bool, NodeError> {
+    cancel()?;
+    let (ca, cb) = (net.town_cells[a], net.town_cells[b]);
+    let straight = grid.distance(ca, cb);
+    if ca == cb {
+        net.links_reused += 1;
+        return Ok(true);
+    }
+    let length =
+        |path: &[usize]| -> f64 { path.windows(2).map(|s| grid.distance(s[0], s[1])).sum() };
+    let path = if let Some((_, way)) = net.roads.way(grid, ca, cb, limits.detour * straight) {
+        net.links_reused += 1;
+        way
+    } else {
+        let path = search.run(grid, &net.roads, ca, cb, costs, cancel)?;
+        let track = length(&path);
+        if track > limits.track * straight {
+            return Ok(false);
+        }
+        let round = match costs.steps == STEPS && track > trade::LONG_TRACK * straight {
+            true => net.roads.way(grid, ca, cb, trade::ROUND_A_TRACK * track),
+            false => None,
+        };
+        if let Some((_, way)) = round {
+            net.links_reused += 1;
+            way
+        } else {
+            net.roads.add_path(&path);
+            net.links_built += 1;
+            path
+        }
+    };
+    if let Some(traffic) = &mut net.traffic {
+        let amount = trade::amount(&towns[a], &towns[b], length(&path));
+        traffic.add(&path, amount, Some(year));
+    }
+    Ok(true)
+}
+
 /// Cost settings of the search.
 struct MoveCosts {
+    /// 8 or [`STEPS`].
+    steps: usize,
     assist: AssistSettings,
     reuse: f64,
-    /// Turn cost in metres from move `i` to move `j` of [`NEIGHBOUR_MOVES`].
-    turn_m: [[f64; 8]; 8],
+    /// Turn cost in metres from [`step`] `i` to step `j`.
+    turn_m: [[f64; STEPS]; STEPS],
 }
 
 impl MoveCosts {
-    fn new(assist: AssistSettings, reuse: f64, px: f64) -> Self {
-        let mut turn_m = [[0.0; 8]; 8];
+    fn new(assist: AssistSettings, reuse: f64, px: f64, trade: bool) -> Self {
+        let mut turn_m = [[0.0; STEPS]; STEPS];
         for (i, row) in turn_m.iter_mut().enumerate() {
             for (j, t) in row.iter_mut().enumerate() {
-                *t = assist::turn_cost(NEIGHBOUR_MOVES[i], NEIGHBOUR_MOVES[j]) * px;
+                *t = assist::turn_cost(step(i).0, step(j).0) * px;
             }
         }
         Self {
+            steps: if trade { STEPS } else { NEIGHBOUR_MOVES.len() },
             assist,
             reuse,
             turn_m,
@@ -825,7 +1038,7 @@ impl Window {
 struct Search {
     cost: Vec<f64>,
     from: Vec<u32>,
-    /// Index into [`NEIGHBOUR_MOVES`] of the move that reached the cell.
+    /// The [`step`] that reached the cell.
     dir: Vec<u8>,
     done: Vec<bool>,
     touched: Vec<usize>,
@@ -878,13 +1091,13 @@ impl Search {
             }
             self.done[ci] = true;
             if ci == b {
-                return self.trace_back(a, b);
+                return self.trace_back(grid, a, b);
             }
             steps += 1;
             if steps.is_multiple_of(CANCEL_EVERY_STEPS) {
                 cancel()?;
             }
-            let mut moves = [(0, 0.0, 0); NEIGHBOUR_MOVES.len()];
+            let mut moves = [(0, 0.0, 0); STEPS];
             let count = self.moves_from(grid, roads, ci, costs, &window, &mut moves);
             for &(ni, nc, k) in &moves[..count] {
                 if nc < self.cost[ni] {
@@ -904,7 +1117,7 @@ impl Search {
     }
 
     /// Writes the allowed moves from `ci` inside `window` into `out` (next cell, its cost,
-    /// index into [`NEIGHBOUR_MOVES`]) and returns their number.
+    /// index of the [`step`]) and returns their number.
     fn moves_from(
         &self,
         grid: &SearchGrid,
@@ -912,20 +1125,32 @@ impl Search {
         ci: usize,
         costs: &MoveCosts,
         window: &Window,
-        out: &mut [(usize, f64, usize); NEIGHBOUR_MOVES.len()],
+        out: &mut [(usize, f64, usize); STEPS],
     ) -> usize {
         let (cx, cy) = grid.xy(ci);
         let hc = grid.heights[ci];
         let mut count = 0;
-        for (k, &move_index) in NEIGHBOUR_MOVES.iter().enumerate() {
-            let (dx, dy) = MOVES[move_index];
+        for k in 0..costs.steps {
+            let (index, middle) = step(k);
+            let (dx, dy) = MOVES[index];
             if !window.contains(cx + dx, cy + dy) {
                 continue;
             }
             let Some(ni) = grid.cell_at(cx + dx, cy + dy) else {
                 continue;
             };
-            if self.done[ni] || crosses_road(grid, roads, cx, cy, dx, dy) {
+            if self.done[ni] || (middle.is_none() && crosses_road(grid, roads, cx, cy, dx, dy)) {
+                continue;
+            }
+            if let Some(middle) = middle {
+                if let Some(c) = long_step(grid, roads, (cx, cy), (dx, dy), middle, costs) {
+                    let turn = match self.dir[ci] {
+                        u8::MAX => 0.0,
+                        from => costs.turn_m[from as usize][k],
+                    };
+                    out[count] = (ni, self.cost[ci] + c + turn, k);
+                    count += 1;
+                }
                 continue;
             }
             let length = (((dx * dx + dy * dy) as f64).sqrt()) * grid.region.px;
@@ -947,7 +1172,7 @@ impl Search {
         count
     }
 
-    fn trace_back(&self, a: usize, b: usize) -> Result<Vec<usize>, NodeError> {
+    fn trace_back(&self, grid: &SearchGrid, a: usize, b: usize) -> Result<Vec<usize>, NodeError> {
         let mut path = vec![b];
         let mut c = b;
         while c != a {
@@ -957,12 +1182,46 @@ impl Search {
                     "Road Network: the found road is broken".into(),
                 ));
             }
+            if let Some((dx, dy)) = step(self.dir[c] as usize).1 {
+                let (x, y) = grid.xy(p as usize);
+                path.extend(grid.cell_at(x + dx, y + dy));
+            }
             c = p as usize;
             path.push(c);
         }
         path.reverse();
         Ok(path)
     }
+}
+
+/// The cost of a long step over its middle cell without the turn; `None` where it would cross a
+/// road.
+fn long_step(
+    grid: &SearchGrid,
+    roads: &RoadGraph,
+    (cx, cy): (i64, i64),
+    (dx, dy): (i64, i64),
+    (mx, my): (i64, i64),
+    costs: &MoveCosts,
+) -> Option<f64> {
+    let half = 0.5 * (((dx * dx + dy * dy) as f64).sqrt()) * grid.region.px;
+    let mut cost = 0.0;
+    for ((x, y), (dx, dy)) in [
+        ((cx, cy), (mx, my)),
+        ((cx + mx, cy + my), (dx - mx, dy - my)),
+    ] {
+        if crosses_road(grid, roads, x, y, dx, dy) {
+            return None;
+        }
+        let (from, to) = (grid.cell_at(x, y)?, grid.cell_at(x + dx, y + dy)?);
+        let mut c = assist::step_cost(grid.heights[from], grid.heights[to], half, &costs.assist);
+        let road = roads.has_edge(from, to);
+        if grid.heights[to] >= costs.assist.sea_level {
+            c += grid.water_cost((x, y), to, half, road);
+        }
+        cost += if road { c * costs.reuse } else { c };
+    }
+    Some(cost)
 }
 
 /// True if the diagonal move `(dx, dy)` from cell `(cx, cy)` crosses a diagonal road step
@@ -984,8 +1243,16 @@ pub fn network_paths(net: &Network, towns: &[Town], grid: &SearchGrid) -> PathSe
     for (t, &cell) in towns.iter().zip(&net.town_cells) {
         town_at.entry(cell).or_insert(t.pos);
     }
-    let position = |cell: usize| town_at.get(&cell).copied().unwrap_or(grid.center(cell));
-    let tolerance = SIMPLIFY_CELLS * grid.region.px;
+    let round = net
+        .round
+        .map(|max_grade| net.roads.rounded(grid, max_grade, &town_at));
+    let at = round.as_ref().unwrap_or(&town_at);
+    let position = |cell: usize| at.get(&cell).copied().unwrap_or(grid.center(cell));
+    let tolerance = grid.region.px
+        * match net.round {
+            Some(_) => ROUND_TOLERANCE,
+            None => SIMPLIFY_CELLS,
+        };
     let chains = net.roads.chains(&|cell| town_at.contains_key(&cell));
     let mut paths: Vec<PathCurve> = chains
         .iter()
@@ -1053,6 +1320,7 @@ impl Node for RoadNetwork {
                 &list.towns,
                 &links,
                 traffic,
+                trade_links.is_some(),
                 &grid,
                 &settings,
                 world.sea_level as f64,
