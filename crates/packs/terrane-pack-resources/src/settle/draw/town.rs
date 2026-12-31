@@ -23,6 +23,10 @@ const SALT_HOUSE: u32 = 0x544F_0002;
 const SALT_GROUND: u32 = 0x544F_0003;
 
 const EARTH: [u8; 3] = [158, 140, 116];
+/// The roofs of a place on pixels that are too large for houses, and a light rim around them, so
+/// that a person finds the place between brown fields.
+const ROOFS: [u8; 3] = [146, 72, 50];
+const RIM: [u8; 3] = [226, 214, 188];
 const SQUARE: [u8; 3] = [184, 168, 142];
 const WALL: [u8; 3] = [128, 122, 114];
 const RUIN: [u8; 3] = [150, 154, 108];
@@ -758,12 +762,20 @@ impl Town {
             return;
         }
         let far = up(px, 25.0, 120.0) as f32;
-        let earth = mix(rgb(EARTH), rgb(FAR_PLACE), far);
+        // from 4 m pixels up a place is one spot
+        let spot = (up(px, 2.5, 4.0) * (1.0 - up(px, 40.0, 120.0))) as f32;
+        let earth = mix(rgb(EARTH), rgb(ROOFS), 0.8 * spot);
+        let earth = mix(earth, rgb(FAR_PLACE), far);
         let grain = Freq::from_period_m(23.0).unwrap_or(Freq(1));
         // on pixels that are too large for houses, roofs and yards are a texture
         let texture = (up(px, 0.8 * HOUSE_PX, HOUSE_PX) * (1.0 - up(px, 14.0, 30.0))) as f32;
         c.each(min, max, |p, o| {
             let t = self.share(p, px);
+            if spot > 0.0 && t < 1.0 {
+                let d = self.outline.distance(p) / px;
+                let rim = (1.6 - (d - 0.6).abs()).clamp(0.0, 1.0) as f32;
+                *o = mix(*o, rgb(RIM), 0.6 * spot * rim);
+            }
             if t <= 0.0 {
                 return;
             }

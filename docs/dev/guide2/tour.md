@@ -17,7 +17,7 @@ step.
 | File | Content |
 |---|---|
 | `assets/tour/all-nodes.terrane` | The project: one example of each node type, with a note |
-| `assets/tour/all-nodes.tour.json` | The order: 13 chapters, and the rules for the view |
+| `assets/tour/all-nodes.tour.json` | The order: 14 chapters, and the rules for the view |
 | `crates/terrane-app-core/src/guide/tour.rs` | The order, the search, the place of the user |
 | `crates/panels/terrane-panel-sidebar/src/tour_card.rs` | The card of a step |
 

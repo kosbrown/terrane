@@ -1,6 +1,6 @@
 //! The tour of all nodes in the real core with the real packs: it starts from the Tutorials
-//! window with the keyboard, each of the 107 steps shows its node, Skip chapter goes through the
-//! 13 chapters, a step is found with the search, the place is kept, a try button is one undo
+//! window with the keyboard, each of the 111 steps shows its node, Skip chapter goes through the
+//! 14 chapters, a step is found with the search, the place is kept, a try button is one undo
 //! step, and the card stays inside a small window. The pictures of the tour are looked at with
 //! the UI script `tests/ui/tour_of_all_nodes.jsonl`.
 
@@ -183,7 +183,7 @@ fn the_lines_of_a_path_come_on_their_ground() {
 fn skip_chapter_goes_through_the_chapters() {
     let mut rig = Rig::new();
     let tour = Tour::builtin();
-    assert_eq!(tour.chapters.len(), 13);
+    assert_eq!(tour.chapters.len(), 14);
     rig.start(tour.nodes().next());
     for (i, chapter) in tour.chapters.iter().enumerate() {
         assert_eq!(rig.shown().0, chapter.nodes[0], "chapter {}", i + 1);
@@ -195,14 +195,14 @@ fn skip_chapter_goes_through_the_chapters() {
     rig.run(r#"{"assert": {"not": {"label": "Skip chapter", "role": "button"}}}"#);
     // Back crosses the border of a chapter
     rig.run("{\"action\": \"tutorial.back\"}\n{\"wait\": {\"frames\": 4}}");
-    let before = tour.chapters[11].nodes.last().expect("a node");
+    let before = tour.chapters[12].nodes.last().expect("a node");
     assert_eq!(&rig.shown().0, before);
 }
 
 #[test]
 fn a_node_is_found_and_the_tour_goes_on_after_a_close_and_a_restart() {
     let mut rig = Rig::new();
-    rig.run("{\"action\": \"help.tutorials\"}\n{\"wait\": {\"until\": {\"state\": \"/panels/tutorial/window\", \"eq\": true}}, \"timeout\": 5}\n{\"wait\": {\"frames\": 3}}\n{\"assert\": {\"label\": \"0 of 107 nodes seen\"}}");
+    rig.run("{\"action\": \"help.tutorials\"}\n{\"wait\": {\"until\": {\"state\": \"/panels/tutorial/window\", \"eq\": true}}, \"timeout\": 5}\n{\"wait\": {\"frames\": 3}}\n{\"assert\": {\"label\": \"0 of 111 nodes seen\"}}");
     rig.tab_to("Tab", "Find a node", HitRole::Search);
     rig.run("{\"type\": \"coastline\"}\n{\"wait\": {\"frames\": 4}}");
     rig.tab_to("Tab", "Coastline Shaper", HitRole::Row);
