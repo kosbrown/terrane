@@ -352,6 +352,71 @@ ISLAND_AND_COAST = {
     "camera": {"view_azimuth": 200.0, "view_elevation": 40.0, "distance": 1.2},
 }
 
+VOLCANO_ISLAND = {
+    # PROPOSED words: docs/dev/v127/words.md
+    "name": "Volcano Island",
+    "world": {"rect": (0, 0, 16384, 16384), "height": (-1000, 2600), "sea": 0},
+    "steps": [
+        ("Shape", [
+            node("seabed", "basic.noise",
+                 "The sea floor. The volcano stands on it.",
+                 seed=21, period=5000.0, octaves=6, amplitude=140.0, base=-170.0),
+            node("volcano", "landform.volcano",
+                 "The volcano. Change Shape for another kind, and Seed for other valleys.",
+                 shape="steep_cone", size=6800.0, natural_height=False, height=2300.0,
+                 gullies=0.8, breach=0.3, seed=3),
+        ]),
+        ("Erosion", [
+            node("water", "erosion.hydraulic_erosion",
+                 "Rain cuts valleys into the sides. The lava comes later, so it stays fresh.",
+                 iterations=30, seed=2),
+        ]),
+        ("Lava", [
+            node("lava", "landform.lava_flow",
+                 "Lava runs out of the crater. Runny and Length change its streams.",
+                 flows=9, length=6500.0, width=330.0, thickness=22.0, runny=0.6,
+                 crater_lake=0.6),
+        ]),
+        ("Water", [
+            node("sea", "water.water_bodies",
+                 "The sea around the island. The Lava wire keeps water out of the crater."),
+        ]),
+        ("Color", [
+            node("color", "color.palette_map",
+                 "Natural colors of the ground, from the sea to the top.",
+                 mode="natural", range="land"),
+            node("tint", "color.water_tint",
+                 "Colors the sea by its depth.", **NEW_WATER),
+            node("glow", "color.lava_tint",
+                 "Colors the lava. Glow makes more of it hot."),
+        ]),
+        ("Outputs", [
+            output("height_out", "height", "height", "Writes the height map when you build."),
+            output("color_out", "color", "color", "Writes the color map when you build."),
+        ]),
+    ],
+    "links": [
+        "seabed.height -> volcano.base",
+        "volcano.height -> water.height",
+        "water.height -> lava.height",
+        "volcano.crater -> lava.vents",
+        "lava.height -> sea.height",
+        "lava.lava -> sea.lava",
+        "sea.height -> color.value",
+        "water.flow -> color.flow",
+        "color.color -> tint.color",
+        "sea.water_depth -> tint.water_depth",
+        "sea.water_type -> tint.water_type",
+        "tint.color -> glow.color",
+        "lava.lava -> glow.lava",
+        "lava.heat -> glow.heat",
+        "sea.height -> height_out.height",
+        "glow.color -> color_out.color",
+    ],
+    "render": ("sea.height", "glow.color"),
+    "camera": {"view_azimuth": 200.0, "view_elevation": 44.0, "distance": 1.1},
+}
+
 ISLAND_WITH_CLIMATE = {
     "name": "Island with climate",
     "world": {"rect": (0, 0, 204800, 204800), "height": (-2000, 3000), "sea": 0},
@@ -871,6 +936,7 @@ TEMPLATES_LIST = [
     MOUNTAIN_RANGE, CANYON, DUNE_FIELD, RIVER_VALLEY, ISLAND_AND_COAST, GLACIAL_VALLEY,
     IMPORTED_HEIGHTMAP, ROCK_OUTCROP, CLIFF_FACE, LAYERED_CONSTRUCTION, LAYERED_EROSION,
     PLANET_MATERIAL_TILE, *MAPS, ISLAND_WITH_CLIMATE, FIRST_VILLAGE,
+    VOLCANO_ISLAND,
 ]
 
 
