@@ -1,22 +1,22 @@
 //! Natural Ways (`resources.natural_ways`): where the land lets people and boats pass easily. The
-//! method is in [`crate::ways`] (package P4, docs/dev/v127/P4.md). Until it is filled, the node
-//! gives empty maps.
+//! method is in [`crate::ways`] (package P4, docs/dev/v127/P4.md).
 
 use crate::common::{
-    self, DEFAULT_RAIN_MM, DEFAULT_TEMPERATURE_C, Empty, LOCALITY, height_input, land_input,
-    mask_set, masks_input, number, scalar_input, set_empty,
+    self, DEFAULT_RAIN_MM, DEFAULT_TEMPERATURE_C, LOCALITY, height_input, land_input, mask_set,
+    masks_input, needs_climate, number, scalar_input, set_empty,
 };
-use crate::land;
-use crate::names::{self, key, port};
-use crate::ways::{WaySettings, Ways, ways};
+use crate::land::{self, Land};
+use crate::names::{self, color, key, notice, port};
+use crate::ways::{WayPlace, WaySettings, Ways, ways};
 use std::sync::Arc;
 use terrane_core::ctx::{EvalCtx, PrepareCtx};
 use terrane_core::data::PortKind;
 use terrane_core::error::NodeError;
-use terrane_core::field::Unit;
+use terrane_core::field::{Field, FieldKind, Unit};
 use terrane_core::node::{ConformanceCfg, GlobalState, InputPlan, Node, SimState};
+use terrane_core::ops::resample::{Filter, resample};
 use terrane_core::params::{ParamSpec, Params, UiHint};
-use terrane_core::points::PointSet;
+use terrane_core::points::{Point, PointSet};
 use terrane_core::region::Region;
 use terrane_core::spec::{InputSpec, NodeCost, NodeSpec, OutputSpec};
 use terrane_core::world::WorldInfo;
@@ -89,16 +89,56 @@ pub static SPEC: NodeSpec = NodeSpec {
     ..NodeSpec::new(names::NATURAL_WAYS, "Natural Ways", names::CATEGORY)
 };
 
-/// The result of `prepare`.
-pub struct WaysState {
-    pub ways: Ways,
-    pub places: Arc<PointSet>,
+/// Outputs and the mask keys with the same map, in the order of [`WaysState::maps`].
+const MAPS: [(&str, &str); 5] = [
+    (port::WAYS, key::WAY_VALUE),
+    (port::EASY_WALKING, key::WAY_EASY_WALKING),
+    (port::HARBOURS, key::WAY_HARBOURS),
+    (port::PASSES, key::WAY_PASSES),
+    (port::BOAT_RIVERS, key::WAY_BOAT_RIVERS),
+];
+/// Statistic: the largest flow of a stream in m3 per second.
+const LARGEST_RIVER: &str = "largest_river";
+
+/// The result of `prepare`: maps on the grid S.
+struct WaysState {
+    maps: [Arc<Field>; 5],
+    places: Arc<PointSet>,
+    largest_river: f64,
+    notice: Option<&'static str>,
 }
 
 impl SimState for WaysState {
     fn bytes(&self) -> u64 {
-        5 * 4 * self.ways.value.len() as u64
+        self.maps.iter().map(|f| f.bytes()).sum::<u64>() + 64 * self.places.len() as u64
     }
+}
+
+/// The first notice that fits.
+fn notice_of(land: &Land, ways: &Ways) -> Option<&'static str> {
+    if ways.value.iter().all(|v| *v == 0.0) {
+        Some(notice::N4_NO_BOAT_RIVER)
+    } else if !land.given.water {
+        Some(notice::N3_WATER)
+    } else if !land.given.rain && needs_climate(&land.world) {
+        Some(notice::N1_RAIN)
+    } else {
+        None
+    }
+}
+
+fn points(land: &Land, places: &[WayPlace]) -> PointSet {
+    places
+        .iter()
+        .map(|p| Point {
+            pos: [p.pos.x, p.pos.y],
+            z: land.cell_of(p.pos).map_or(0.0, |i| land.h[i]),
+            scale: p.score,
+            yaw: 0.0,
+            class: p.class,
+            color: color::point(p.class),
+        })
+        .collect()
 }
 
 /// The node.
@@ -128,33 +168,53 @@ impl Node for NaturalWays {
         let land = land::read(&input, ctx.world(), &cancel)?;
         ctx.progress(0.5);
         let ways = ways(&land, &s, &cancel)?;
+        ctx.progress(0.95);
+        let notice = notice_of(&land, &ways);
+        let field = |v: &[f32]| land::field(FieldKind::Mask, land.region, v).map(Arc::new);
         Ok(GlobalState::new(WaysState {
-            ways,
-            places: Arc::default(),
+            maps: [
+                field(&ways.value)?,
+                field(&ways.easy)?,
+                field(&ways.harbour)?,
+                field(&ways.pass)?,
+                field(&ways.boat)?,
+            ],
+            places: Arc::new(points(&land, &ways.places)),
+            largest_river: ways.largest_river,
+            notice,
         }))
     }
 
     fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError> {
-        set_empty(ctx, &SPEC);
         if !ctx.level().is_final {
+            set_empty(ctx, &SPEC);
             return Ok(());
         }
-        let places = ctx
-            .global::<WaysState>()
-            .ok_or_else(|| NodeError::Contract("Natural Ways: no state".into()))?
-            .places
-            .clone();
-        let empty = Empty::new(ctx.region());
-        let own = [
-            key::WAY_VALUE,
-            key::WAY_EASY_WALKING,
-            key::WAY_HARBOURS,
-            key::WAY_PASSES,
-            key::WAY_BOAT_RIVERS,
-        ];
-        let masks = mask_set(ctx.masks(port::MASKS), None, own.map(|k| (k, empty.mask())))?;
-        ctx.set(port::PLACES, places);
+        let r = ctx.region();
+        let state = ctx.global_state();
+        let st = state
+            .as_ref()
+            .and_then(|s| s.get::<WaysState>())
+            .ok_or_else(|| NodeError::Contract("Natural Ways: no state".into()))?;
+        let mut maps = Vec::with_capacity(MAPS.len());
+        for f in &st.maps {
+            ctx.cancelled()?;
+            maps.push(match f.region == r {
+                true => f.clone(),
+                false => Arc::new(resample(f, r, Filter::Bilinear)),
+            });
+        }
+        let own = MAPS.iter().zip(&maps).map(|((_, k), f)| (*k, f.clone()));
+        let masks = mask_set(ctx.masks(port::MASKS), None, own)?;
+        for ((id, _), f) in MAPS.iter().zip(maps) {
+            ctx.set(id, f);
+        }
+        ctx.set(port::PLACES, st.places.clone());
         ctx.set(port::MASKS, masks);
+        ctx.stat(LARGEST_RIVER, st.largest_river);
+        if let Some(n) = st.notice {
+            ctx.warn(n.into());
+        }
         Ok(())
     }
 }
