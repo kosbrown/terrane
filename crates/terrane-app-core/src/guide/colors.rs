@@ -107,7 +107,7 @@ mod tests {
             }
         }
         // no picture, no colors
-        assert!(of_node("resources.natural_ways", &Params::default()).is_empty());
+        assert!(of_node("water.water_bodies", &Params::default()).is_empty());
     }
 
     #[test]

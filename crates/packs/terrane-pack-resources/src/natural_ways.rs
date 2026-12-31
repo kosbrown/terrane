@@ -3,10 +3,14 @@
 
 use crate::common::{
     self, DEFAULT_RAIN_MM, DEFAULT_TEMPERATURE_C, LOCALITY, height_input, land_input, mask_set,
-    masks_input, needs_climate, number, scalar_input, set_empty,
+    masks_input, needs_climate, number, scalar_input, set_empty, tile_height, tile_water,
 };
 use crate::land::{self, Land};
-use crate::names::{self, color, key, notice, port};
+use crate::look::{
+    Disc, GROUND, LandWater, Rgb, WaterView, draw_discs, mix, relief, rgb, to_color,
+};
+use crate::names::{self, class, color, key, notice, port};
+use crate::ways::lines::{self, EASY_GROUND, WayLine};
 use crate::ways::{WayPlace, WaySettings, Ways, ways};
 use std::sync::Arc;
 use terrane_core::ctx::{EvalCtx, PrepareCtx};
@@ -72,6 +76,7 @@ pub static SPEC: NodeSpec = NodeSpec {
         InputSpec::new(port::EXPOSURE, "Exposure", PortKind::Mask).optional(),
     ],
     outputs: &[
+        OutputSpec::new(port::MAP, "Map", PortKind::Color),
         OutputSpec::new(port::WAYS, "Natural Ways", PortKind::Mask),
         OutputSpec::new(port::EASY_WALKING, "Easy Walking", PortKind::Mask),
         OutputSpec::new(port::HARBOURS, "Harbours", PortKind::Mask),
@@ -102,6 +107,9 @@ const LARGEST_RIVER: &str = "largest_river";
 
 /// The result of `prepare`: maps on the grid S.
 struct WaysState {
+    water: LandWater,
+    lines: Vec<WayLine>,
+    discs: Vec<Disc>,
     maps: [Arc<Field>; 5],
     places: Arc<PointSet>,
     largest_river: f64,
@@ -110,7 +118,11 @@ struct WaysState {
 
 impl SimState for WaysState {
     fn bytes(&self) -> u64 {
-        self.maps.iter().map(|f| f.bytes()).sum::<u64>() + 64 * self.places.len() as u64
+        self.maps.iter().map(|f| f.bytes()).sum::<u64>()
+            + self.water.bytes()
+            + 64 * self.places.len() as u64
+            + size_of_val(self.lines.as_slice()) as u64
+            + size_of_val(self.discs.as_slice()) as u64
     }
 }
 
@@ -141,6 +153,36 @@ fn points(land: &Land, places: &[WayPlace]) -> PointSet {
         .collect()
 }
 
+/// The places as discs with a fixed size on the ground: about 9 pixels wide at 1024. Passes are
+/// few, so they lie on top.
+fn discs(land: &Land, places: &[WayPlace]) -> Vec<Disc> {
+    let pixel = land.world.rect.size().x / 1024.0;
+    let mut out: Vec<(bool, Disc)> = places
+        .iter()
+        .map(|p| {
+            let disc = Disc {
+                pos: p.pos,
+                color: rgb(color::of_class(p.class)),
+                radius: 4.5 * pixel,
+            };
+            (p.class == class::PASS, disc)
+        })
+        .collect();
+    out.sort_by_key(|d| d.0);
+    out.into_iter().map(|d| d.1).collect()
+}
+
+/// Lays `easy` in its color on the ground; the relief stays visible in it.
+/// Water keeps its color.
+fn tint(picture: &mut [Rgb], easy: &[f32], water: &WaterView, r: Region) {
+    let (ground, hue) = (rgb(GROUND), rgb(EASY_GROUND));
+    for (i, (p, v)) in picture.iter_mut().zip(easy).enumerate() {
+        let dry = 1.0 - water.at(i as u32 % r.w, i as u32 / r.w).share();
+        let shaded = [0, 1, 2].map(|c| hue[c] * p[c] / ground[c]);
+        *p = mix(*p, shaded, v.clamp(0.0, 1.0) * dry);
+    }
+}
+
 /// The node.
 pub struct NaturalWays;
 
@@ -154,7 +196,7 @@ impl Node for NaturalWays {
     }
 
     fn input_regions(&self, _p: &Params, out: Region, _w: &WorldInfo) -> InputPlan {
-        common::tile_inputs(out, false)
+        common::tile_inputs(out, true)
     }
 
     fn conformance(&self) -> ConformanceCfg {
@@ -172,6 +214,9 @@ impl Node for NaturalWays {
         let notice = notice_of(&land, &ways);
         let field = |v: &[f32]| land::field(FieldKind::Mask, land.region, v).map(Arc::new);
         Ok(GlobalState::new(WaysState {
+            water: LandWater::of(&land),
+            lines: ways.lines,
+            discs: discs(&land, &ways.places),
             maps: [
                 field(&ways.value)?,
                 field(&ways.easy)?,
@@ -204,8 +249,18 @@ impl Node for NaturalWays {
                 false => Arc::new(resample(f, r, Filter::Bilinear)),
             });
         }
+        let water = tile_water(ctx, &st.water);
+        let mut picture = relief(tile_height(ctx)?, &water, r, ctx.world());
+        ctx.cancelled()?;
+        tint(&mut picture, maps[1].data(), &water, r);
+        let side = ctx.world().rect.size().max_element();
+        lines::draw(&mut picture, r, &st.lines, &water, side);
+        ctx.cancelled()?;
+        draw_discs(&mut picture, r, &st.discs);
+        let map = to_color(r, &picture)?;
         let own = MAPS.iter().zip(&maps).map(|((_, k), f)| (*k, f.clone()));
         let masks = mask_set(ctx.masks(port::MASKS), None, own)?;
+        ctx.set(port::MAP, map);
         for ((id, _), f) in MAPS.iter().zip(maps) {
             ctx.set(id, f);
         }

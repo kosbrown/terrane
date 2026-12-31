@@ -205,7 +205,8 @@ try follow_terrain: 0
 Finds where the land lets people and boats pass easily: easy ground, passes, calm harbours and
 rivers for boats. It makes no roads. Road Network makes roads after the settlements.
 
-The output Natural Ways is the best of the four outputs after it. Resource Places has the harbours,
+The output Map shows the easy ways, and the harbours, landings and passes as dots. The output
+Natural Ways is the best of the four outputs after it. Resource Places has the harbours,
 the landings on rivers and lakes, and the passes as points.
 
 Settings:
@@ -240,6 +241,7 @@ port rainfall: Rain in a year, in mm. Without a wire it is 800 mm.
 port snowfall: Snow in a year, as mm of water. Connect it together with Rainfall.
 port temperature: The mean temperature of the year. Without a wire it is 12 degrees. Warm land loses more water, so its rivers are smaller.
 port exposure: How strong the waves are, from Coastal Fetch. Do not connect Sun Exposure here.
+port map: A picture of the easy ways, with harbours, landings and passes as dots.
 port ways: The best of the next four outputs. Connect it to Natural Ways of Resource Map.
 port easy_walking: Ground where many easy ways pass.
 port harbours: Calm shore with flat land.
