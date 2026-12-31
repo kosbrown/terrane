@@ -1049,8 +1049,9 @@ fn my_places_have_their_notices() {
     };
     let sea = OwnPlace::at(DVec2::splat(-500.0));
     for from in ["history", "mine"] {
-        assert!(notice(&[city], from).starts_with("1 of My places have more people"));
-        assert!(notice(&[city, sea], from).starts_with("1 of My places are in water"));
+        assert!(notice(&[city], from).starts_with("1 of My places has more people than its land"));
+        assert!(notice(&[city, sea], from).starts_with("1 of My places is in water"));
+        assert!(notice(&[sea, sea], from).starts_with("2 of My places are in water"));
     }
     assert!(notice(&[], "mine").starts_with("My places is empty."));
     assert_eq!(notice(&[OwnPlace::at(land)], "mine"), "");

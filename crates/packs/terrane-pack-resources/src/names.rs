@@ -299,10 +299,16 @@ pub mod notice {
          come from to History.";
     // Words: docs/dev/v127/approve.md
     pub fn n22_too_many_people(n: usize) -> String {
-        format!("{n} of My places have more people than their land can feed.")
+        match n {
+            1 => "1 of My places has more people than its land can feed.".into(),
+            _ => format!("{n} of My places have more people than their land can feed."),
+        }
     }
     pub fn n16_my_places(n: usize) -> String {
-        format!("{n} of My places are in water or outside the world. They are not used.")
+        match n {
+            1 => "1 of My places is in water or outside the world. It is not used.".into(),
+            _ => format!("{n} of My places are in water or outside the world. They are not used."),
+        }
     }
 }
 
