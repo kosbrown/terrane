@@ -789,13 +789,54 @@ pub struct Words<'a> {
     pub id: &'a str,
     /// Its groups: the function heading, the category and the tags.
     pub groups: &'a [&'a str],
+    /// Its port names, the outputs first. The names in [`COMMON_PORTS`] do not count.
+    pub ports: &'a [&'a str],
     pub help: &'a str,
+}
+
+/// Port names that so many nodes have that they say nothing about a node.
+const COMMON_PORTS: [&str; 10] = [
+    "height", "mask", "masks", "color", "points", "places", "value", "map", "a", "b",
+];
+
+/// A port name counts from this many letters on.
+const PORT_LETTERS: usize = 3;
+
+/// The best port for the text `q` (lower case) and its score: 280 for the whole name, 250 when
+/// a word of the name starts with the text.
+fn port_score<'a>(ports: &[&'a str], q: &str) -> Option<(u32, &'a str)> {
+    if q.chars().count() < PORT_LETTERS {
+        return None;
+    }
+    let mut best: Option<(u32, &str)> = None;
+    for port in ports {
+        let name = port.to_lowercase();
+        if COMMON_PORTS.contains(&name.as_str()) {
+            continue;
+        }
+        let word = || {
+            let mut starts = name.match_indices(' ').map(|(i, _)| i + 1);
+            name.starts_with(q) || starts.any(|i| name[i..].starts_with(q))
+        };
+        let s = if name == q {
+            280
+        } else if word() {
+            250
+        } else {
+            continue;
+        };
+        // of two equal ones the first
+        if best.is_none_or(|(b, _)| s > b) {
+            best = Some((s, port));
+        }
+    }
+    best
 }
 
 /// How well `query` matches an entry; `None` = no match. Higher is better.
 ///
 /// Label equal 1000, label prefix 800, word prefix 600, label substring 400, id substring 300,
-/// group 200, help text 100, letters in order 50. A shorter label adds up to 63.
+/// port name 280, word prefix of a port name 250, group 200, help text 100, letters in order 50. A shorter label adds up to 63.
 pub fn score(e: &Words<'_>, query: &str) -> Option<u32> {
     let q = query.trim().to_lowercase();
     if q.is_empty() {
@@ -812,6 +853,8 @@ pub fn score(e: &Words<'_>, query: &str) -> Option<u32> {
         400
     } else if e.id.to_lowercase().contains(&q) {
         300
+    } else if let Some((s, _)) = port_score(e.ports, &q) {
+        s
     } else if e.groups.iter().any(|g| g.to_lowercase().contains(&q)) {
         200
     } else if e.help.to_lowercase().contains(&q) {
@@ -834,6 +877,22 @@ pub fn subsequence(needle: &str, hay: &str) -> bool {
         .all(|c| h.any(|x| x == c))
 }
 
+/// The port names of a node type, the outputs first.
+fn port_names(spec: &NodeSpec) -> Vec<&'static str> {
+    let outputs = spec.outputs.iter().map(|p| p.label);
+    outputs.chain(spec.inputs.iter().map(|p| p.label)).collect()
+}
+
+/// The port that `query` finds, when neither the name nor the id of the node has the text.
+pub fn found_port(spec: &NodeSpec, query: &str) -> Option<&'static str> {
+    let q = query.trim().to_lowercase();
+    let has = |s: &str| s.to_lowercase().contains(&q);
+    if has(spec.label) || has(spec.type_id) {
+        return None;
+    }
+    port_score(&port_names(spec), &q).map(|(_, port)| port)
+}
+
 /// [`score`] of a node type.
 pub fn score_node(catalog: &Catalog, spec: &NodeSpec, query: &str) -> Option<u32> {
     let mut groups = vec![catalog.group_label(spec.type_id), spec.category];
@@ -842,6 +901,7 @@ pub fn score_node(catalog: &Catalog, spec: &NodeSpec, query: &str) -> Option<u32
         label: spec.label,
         id: spec.type_id,
         groups: &groups,
+        ports: &port_names(spec),
         help: spec.help,
     };
     score(&words, query)
@@ -935,6 +995,11 @@ impl<'a> Finder<'a> {
             return None;
         }
         score_node(self.scene.catalog, spec, &self.text)
+    }
+
+    /// The port of `spec` that the text finds ([`found_port`]).
+    pub fn port(&self, spec: &NodeSpec) -> Option<&'static str> {
+        found_port(spec, &self.text)
     }
 
     /// The nodes of `specs` that match the filters and the text, best first, then by name.

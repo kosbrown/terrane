@@ -5,6 +5,7 @@
 //!   types and its uses.
 //! - [`chains`]: the common chains of nodes (`assets/guide/chains.json`), read by the graph
 //!   hints and the node guide.
+//! - [`colors`]: what the colors in the pictures of nodes mean (`assets/guide/color_names.json`).
 //! - [`find`]: the filters and the search of the node list, quick-add and the node guide.
 //! - [`pages`]: the node guide pages (Help > Node guide), made from the node definitions, the
 //!   common chains and the tips in `docs/nodes/*.md`.
@@ -13,6 +14,7 @@
 
 pub mod catalog;
 pub mod chains;
+pub mod colors;
 pub mod find;
 pub mod maps;
 pub mod page_text;

@@ -384,15 +384,18 @@ fn the_score_is_in_the_documented_order() {
         label: "Soft Blur",
         id: "basic.smooth",
         groups: &groups,
+        ports: &["Wet Ground", "Mask", "Sand"],
         help: "Box mean.",
     };
-    let s = |q: &str| score(&e, q).map(|v| v / 50 * 50);
+    let s = |q: &str| score(&e, q).map(|v| v / 10 * 10);
     let order = [
         "soft blur",
         "soft",
         "blu",
         "ft b",
         "smoo",
+        "sand",
+        "grou",
         "erosion",
         "mean",
         "sfbr",
@@ -401,4 +404,43 @@ fn the_score_is_in_the_documented_order() {
     assert!(scores.windows(2).all(|w| w[0] > w[1]), "{scores:?}");
     assert_eq!(score(&e, " "), Some(0));
     assert_eq!(score(&e, "zzz"), None);
+}
+
+#[test]
+fn a_port_name_finds_its_node() {
+    let reg = registry();
+    let search = |text: &str| found(&reg, &GraphDoc::new(), None, text);
+    let port = |t: &str, text: &str| found_port(reg.spec(t).unwrap(), text);
+    let resources = "resources.resource_map";
+    for (text, t, name) in [
+        ("firewood", resources, Some("Firewood and Coal")),
+        ("Firewood and", resources, Some("Firewood and Coal")),
+        ("coal", resources, Some("Firewood and Coal")),
+        ("iron", "resources.mineral_deposits", Some("Iron")),
+        ("harbour", "resources.natural_ways", Some("Harbours")),
+        // a tag, no port
+        ("fuel", resources, None),
+        // the name of the node: the row needs no port
+        ("resource", resources, None),
+    ] {
+        assert!(search(text).contains(&t), "{text}");
+        assert_eq!(port(t, text), name, "{text}");
+    }
+    // two letters and the common names find no port
+    assert_eq!(port(resources, "fi"), None);
+    for text in ["height", "masks", "places", "map"] {
+        for s in specs(&reg) {
+            let p = found_port(s, text);
+            assert!(!p.is_some_and(|p| p.eq_ignore_ascii_case(text)), "{text}");
+        }
+    }
+}
+
+#[test]
+fn the_name_of_a_node_gives_it_first() {
+    let reg = registry();
+    for s in specs(&reg) {
+        let first = found(&reg, &GraphDoc::new(), None, s.label)[0];
+        assert_eq!(reg.spec(first).unwrap().label, s.label);
+    }
 }

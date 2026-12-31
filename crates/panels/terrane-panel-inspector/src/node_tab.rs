@@ -36,6 +36,7 @@ use terrane_ui_kit::widgets::disclosure::Disclosure;
 use terrane_ui_kit::widgets::popup_menu::{MenuItem, PopupMenu};
 use terrane_ui_kit::widgets::thumbnail::Thumbnail;
 
+use crate::color_names::color_names_ui;
 use crate::convert::{copy_value, time_text};
 use crate::model::{
     backend_tooltip, common_type, effective_params, effective_value, folded_value, groups,
@@ -314,6 +315,8 @@ impl InspectorPanel {
         let none = std::collections::BTreeSet::new();
         probe["groups"] =
             json!(self.param_groups(ui, cx, spec, &[id], std::slice::from_ref(&nd), &none));
+        let values = effective_params(spec.params, &nd.params);
+        color_names_ui(ui, spec, &values, &mut probe);
         probe["rows"] = rows_probe(spec, &nd);
         probe["histogram"] = self.histogram_probe();
         probe["values"] = values_probe(spec, &nd);
