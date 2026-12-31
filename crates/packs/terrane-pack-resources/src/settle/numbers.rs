@@ -79,9 +79,10 @@ pub fn field_people_km2(level: u8) -> f64 {
 /// is fallow: 85 % with first farmers, 70 % with bronze, 55 % with iron.
 pub const SOWN_HA_PERSON: f64 = 0.5;
 
-/// The share of the fields that is sown in one year at a level.
-pub fn sown_share(level: u8) -> f64 {
-    (SOWN_HA_PERSON * field_people_km2(level) / 100.0).min(1.0)
+/// The share of the fields that is sown in one year when the best fields feed this many people on
+/// a km2.
+pub fn sown_share(field_people: f64) -> f64 {
+    (SOWN_HA_PERSON * field_people / 100.0).min(1.0)
 }
 
 // ---- The pull of a site ----------------------------------------------------------------------
@@ -336,8 +337,16 @@ pub const LEARN_LINKS_FULL: f64 = 3.0;
 pub const LEARN_FROM_OTHERS: f64 = 0.02;
 /// A level needs this share of its metal (A).
 pub const METAL_ENOUGH: f64 = 0.5;
-/// Tools last this many years (A).
-pub const TOOLS_YEARS: f64 = 50.0;
+/// Old metal is melted and used again. Without new metal the tools shrink to a third in this many
+/// years (A).
+pub const METAL_YEARS: f64 = 150.0;
+/// A place keeps its level down to this share of the tools. Below [`METAL_ENOUGH`] its harvest
+/// falls slowly to that of First farmers (A).
+pub const METAL_LEAST: f64 = 0.1;
+/// Below this share of its first content an ore place gives less and less in a year, because only
+/// deep and poor ore is left; below the second one it is empty (A).
+pub const RICH_ORE: f64 = 0.5;
+pub const LAST_ORE: f64 = 0.02;
 
 // ---- The end by leaving ----------------------------------------------------------------------
 
