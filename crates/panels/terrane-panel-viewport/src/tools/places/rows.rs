@@ -112,6 +112,12 @@ pub struct Live {
     /// The people that the land and the trade feed.
     pub can_feed: Option<f64>,
     pub founded: f64,
+    /// The level of the tools, as Settlements counts it; 0 = not known.
+    pub level: f64,
+    /// The people in the country around the place.
+    pub around: f64,
+    pub farmed: f64,
+    pub field_people: f64,
     /// The point that the first people came from.
     pub mother: Option<usize>,
     /// The row in the table that this result was made from.
@@ -135,6 +141,10 @@ pub fn live(p: &PointSet) -> Vec<Live> {
             people: value("people", i).unwrap_or(0.0),
             can_feed: value("can_feed", i),
             founded: value("founded", i).unwrap_or(0.0),
+            level: value("level", i).unwrap_or(0.0),
+            around: value("around", i).unwrap_or(0.0),
+            farmed: value("farmed", i).unwrap_or(0.0),
+            field_people: value("field_people", i).unwrap_or(0.0),
             mother: index("mother", i),
             row: index("row", i),
         })
@@ -158,6 +168,11 @@ pub fn keep(rows: &[Row], live: &[Live], year: f64) -> (Vec<Row>, Vec<usize>) {
         row.all.set("founded", whole(p.founded));
         row.all.set("kept", whole(year));
         row.all.set("kept_people", ParamValue::Float(p.people));
+        row.all.set("level", whole(p.level));
+        row.all.set("around", ParamValue::Float(p.around));
+        row.all.set("farmed", ParamValue::Float(p.farmed));
+        row.all
+            .set("field_people", ParamValue::Float(p.field_people));
         row.all.set("number", count(i + 1));
         row.all.set("mother", count(p.mother.map_or(0, |m| m + 1)));
         out.push(row);
@@ -225,7 +240,7 @@ impl Row {
     /// Nobody lived here in the year of the last keep, and the user gave no number.
     pub fn is_ruin(&self) -> bool {
         let empty = number_in(&self.all, "kept_people") <= 0.0;
-        self.what == What::ByItself && self.whole("kept") > 0 && empty
+        self.what == What::ByItself && self.number() > 0 && empty
     }
 
     /// Equal but for the last bits of the people: the points have single precision.
@@ -236,6 +251,9 @@ impl Row {
             (a - b).abs() <= 1e-6 * a.abs().max(b.abs())
         };
         let columns = ["founded", "kept", "kept_people", "number", "mother"];
+        let columns = columns
+            .into_iter()
+            .chain(["level", "around", "farmed", "field_people"]);
         self.pos == o.pos && self.what == o.what && columns.into_iter().all(same)
     }
 
