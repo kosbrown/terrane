@@ -214,6 +214,30 @@ fn every_place_is_on_dry_land_and_every_value_is_from_0_to_1() {
     }
 }
 
+/// The land outside is not known, but level ground at the edge is as good as in the middle.
+#[test]
+fn easy_ground_does_not_fade_at_the_map_edge() {
+    let l = worlds::good_plain().land();
+    let easy = run(&l).easy;
+    let (w, h) = (l.region.w as usize, l.region.h as usize);
+    let band = w / 16;
+    let mean = |edge: bool| {
+        let cells = (0..l.len()).filter(|&i| {
+            let (x, y) = (i % w, i / w);
+            let d = x.min(y).min(w - 1 - x).min(h - 1 - y);
+            l.land[i] && if edge { d < band } else { d > w / 4 }
+        });
+        let (sum, n) = cells.fold((0.0, 0), |(s, n), i| (s + easy[i], n + 1));
+        sum / n as f32
+    };
+    let (edge, middle) = (mean(true), mean(false));
+    println!("edge {edge}, middle {middle}");
+    assert!(
+        (edge / middle - 1.0).abs() < 0.15,
+        "edge {edge}, middle {middle}"
+    );
+}
+
 /// The trial had long ways along the edge of the map.
 #[test]
 fn no_way_follows_the_map_edge() {
