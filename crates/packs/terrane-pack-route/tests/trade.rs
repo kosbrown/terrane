@@ -49,6 +49,7 @@ struct Run {
     /// Pixels across the world of the request and of the inputs.
     res: u32,
     grid: i64,
+    small_tracks: bool,
 }
 
 impl Run {
@@ -59,13 +60,16 @@ impl Run {
             water: None,
             res: 512,
             grid: 256,
+            small_tracks: true,
         }
     }
 
     fn go(&self) -> (PathSet, Vec<String>) {
         let w = WorldInfo::default();
         let r = w.grid_region(self.res);
-        let p = Params::new().with("grid_res", ParamValue::Int(self.grid));
+        let p = Params::new()
+            .with("grid_res", ParamValue::Int(self.grid))
+            .with("small_tracks", ParamValue::Bool(self.small_tracks));
         let mut b = MemBackend::new(&SPEC, r)
             .with_world(w)
             .with_params(&p)
@@ -356,6 +360,108 @@ fn the_way_between_two_cities_is_one_main_road() {
     }
 }
 
+// ---- main routes ----
+
+/// Villages on a grid with a step of 1 km, each with a link to the next ones, and four towns.
+fn villages() -> Run {
+    let town = |i: u32| matches!(i, 17 | 27 | 117 | 208);
+    let list: Vec<(f64, f64, f32, u16)> = (0..225)
+        .map(|i| {
+            let at = |k: u32| 1200.0 + 1000.0 * f64::from(k);
+            let (people, class) = if town(i) { (2000.0, 303) } else { (100.0, 302) };
+            (at(i % 15), at(i / 15), people, class)
+        })
+        .collect();
+    let towns = places(&list);
+    let mut run = Run::new(towns.clone());
+    let mut links = Vec::new();
+    for i in 0..225 {
+        if i % 15 < 14 {
+            links.push(link(&towns, i, i + 1, false, 100.0));
+        }
+        if i < 210 {
+            links.push(link(&towns, i, i + 15, false, 250.0));
+        }
+    }
+    run.links = Some(links);
+    run.small_tracks = false;
+    run
+}
+
+/// The places that a road ends at.
+fn hubs(run: &Run, roads: &PathSet) -> Vec<DVec2> {
+    let ends: Vec<DVec2> = roads
+        .paths
+        .iter()
+        .flat_map(|c| [c.knots[0].pos, c.knots[c.knots.len() - 1].pos])
+        .collect();
+    let places = run.towns.pos.iter().map(|p| DVec2::from(*p));
+    places.filter(|p| ends.contains(p)).collect()
+}
+
+#[test]
+fn only_a_few_main_routes_are_there_at_first() {
+    let mut run = villages();
+    let (main, notices) = run.go();
+    assert!(notices.is_empty(), "{notices:?}");
+    let hubs = hubs(&run, &main);
+    assert!((6..=10).contains(&hubs.len()), "{hubs:?}");
+    for i in [17, 27, 117, 208] {
+        assert!(hubs.contains(&DVec2::from(run.towns.pos[i])), "town {i}");
+    }
+    for (k, a) in hubs.iter().enumerate() {
+        assert!(hubs[k + 1..].iter().all(|b| a.distance(*b) > 2500.0));
+    }
+    // no tracks, and the first year of the ways that they use
+    for c in &main.paths {
+        assert!(c.knots[0].width >= 4.0);
+        assert!([100.0, 250.0].contains(&c.knots[0].attrs[2]));
+    }
+    assert!(main.paths.iter().any(|c| c.knots[0].width == 6.0));
+    run.small_tracks = true;
+    let (all, _) = run.go();
+    assert!(length(&main) < 0.35 * length(&all));
+}
+
+/// From each hub a way leads to each other one.
+#[test]
+fn the_main_routes_are_one_net() {
+    let (roads, _) = villages().go();
+    let ends = |c: &PathCurve| [c.knots[0].pos, c.knots[c.knots.len() - 1].pos];
+    let mut seen = ends(&roads.paths[0]).to_vec();
+    for _ in 0..roads.paths.len() {
+        for c in &roads.paths {
+            if ends(c).iter().any(|p| seen.contains(p)) {
+                seen.extend(ends(c));
+            }
+        }
+    }
+    assert!(roads.paths.iter().all(|c| seen.contains(&ends(c)[0])));
+}
+
+#[test]
+fn two_places_with_a_link_always_get_a_road() {
+    let towns = places(&[(3000.0, 3000.0, 80.0, 301), (3900.0, 3000.0, 80.0, 301)]);
+    let mut run = Run::new(towns.clone());
+    run.links = Some(vec![link(&towns, 0, 1, false, 30.0)]);
+    run.small_tracks = false;
+    assert_eq!(hubs(&run, &run.go().0).len(), 2);
+    // a link by boat only: no road, and no notice
+    run.links = Some(vec![link(&towns, 0, 1, true, 30.0)]);
+    let (roads, notices) = run.go();
+    assert!(roads.paths.is_empty() && notices.is_empty(), "{notices:?}");
+}
+
+/// The check box is for trade routes only.
+#[test]
+fn small_tracks_have_no_effect_without_trade_links() {
+    let mut run = villages();
+    run.links = None;
+    let off = run.go().0;
+    run.small_tracks = true;
+    assert_eq!(off, run.go().0);
+}
+
 /// 2,000 towns with 3,000 links on hills with rivers. Goal: 2 s.
 /// `cargo test --release -p terrane-pack-route --test trade -- --ignored --nocapture`
 #[test]
@@ -390,18 +496,26 @@ fn time_of_two_thousand_towns() {
     let water = Field::from_fn(FieldKind::Mask, r, |x, y, _| {
         f32::from((x + y / 3).is_multiple_of(90) || (x / 60 + y / 70).is_multiple_of(11))
     });
-    let mut b = MemBackend::new(&SPEC, r)
-        .with_world(w)
-        .coarse_input("height", height)
-        .input("towns", towns)
-        .input("trade_links", PathSet { paths: links })
-        .coarse_input("lakes_and_rivers", water);
-    let start = std::time::Instant::now();
-    b.run(&RoadNetwork).unwrap();
-    println!(
-        "{} links: {:?} {:?}",
-        pairs.len(),
-        start.elapsed(),
-        b.stats()
-    );
+    let links = PathSet { paths: links };
+    for (grid, small_tracks) in [(256, true), (256, false), (1024, true), (1024, false)] {
+        let p = Params::new()
+            .with("grid_res", ParamValue::Int(grid))
+            .with("small_tracks", ParamValue::Bool(small_tracks));
+        let mut b = MemBackend::new(&SPEC, r)
+            .with_world(w.clone())
+            .with_params(&p)
+            .unwrap()
+            .coarse_input("height", height.clone())
+            .input("towns", towns.clone())
+            .input("trade_links", links.clone())
+            .coarse_input("lakes_and_rivers", water.clone());
+        let start = std::time::Instant::now();
+        b.run(&RoadNetwork).unwrap();
+        println!(
+            "grid {grid}, small tracks {small_tracks}, {} links: {:?} {:?}",
+            pairs.len(),
+            start.elapsed(),
+            b.stats()
+        );
+    }
 }

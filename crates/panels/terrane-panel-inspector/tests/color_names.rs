@@ -76,7 +76,7 @@ fn the_list_follows_show_and_is_absent_without_names() {
     assert_eq!(much.value.as_deref(), Some("#0c54be"));
     select(&mut c, "resources.mineral_deposits", None);
     assert_eq!(probe(&mut c)["colors"].as_array().map(Vec::len), Some(11));
-    for t in ["resources.natural_ways", "basic.noise"] {
+    for t in ["water.water_bodies", "basic.noise"] {
         select(&mut c, t, None);
         assert!(probe(&mut c)["colors"].is_null(), "{t}");
         assert!(heading(&ctx).is_none(), "{t}");

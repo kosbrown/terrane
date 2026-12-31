@@ -186,6 +186,7 @@ Already approved, not asked again: Resource Map, Mineral Deposits, Settlements, 
 | 142 | Settlements | The limit of {2000} places is reached. (N14) | 2,000 places |
 | 143 | Settlements | No metal here, so people stay at First farmers. Raise Outside trade, or raise Ore amount in Mineral Deposits. (N15) | Years is 300 or more, no place is above First farmers, and no copper, tin or iron is on the map |
 | 144 | Settlements | {n} drawn places are in water or outside the world. They are not used. (N16) | steep or poor ground is allowed and gives no notice |
+| 144a | Road Network | **Small tracks** | Setting, off at first: "Also shows the roads to all villages. Off: only the main routes between important places. It works when Trade Links has a wire." |
 | 145 | Road Network | {n} points are not towns, so they get no road. (N18) | mines, springs, harbours and so on are connected to Towns. Ruins give no notice |
 | 146 | Resource Map | Rock and ore do not fit together. Connect Masks of Mineral Deposits too. (N19) | Mineral Places has a wire, but not Masks of Mineral Deposits |
 | 147 | Settlements | No ore places. Connect Resource Places of Resource Map to Mineral Places. (N20) | Masks comes from Resource Map, but Mineral Places has no wire |

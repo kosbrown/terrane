@@ -14,6 +14,13 @@
       {"name": "Iron", "rgb": [140, 30, 30]},
       {"name": "Salt", "rgb": [70, 110, 150]}
     ]},
+    {"node": "resources.natural_ways", "colors": [
+      {"name": "Easy Walking", "rgb": [185, 211, 190]},
+      {"name": "Natural Ways", "rgb": [0, 70, 75]},
+      {"name": "Harbour", "rgb": [0, 96, 110]},
+      {"name": "Landing", "rgb": [0, 140, 150]},
+      {"name": "Pass", "rgb": [110, 70, 30]}
+    ]},
     {"node": "resources.resource_map", "setting": "show", "choice": "total", "colors": [
       {"name": "Little", "rgb": [232, 174, 204]},
       {"name": "Much", "rgb": [190, 24, 110]}

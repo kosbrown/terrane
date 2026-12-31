@@ -4,6 +4,7 @@
 //! Colors are sRGB values from 0 to 1 until [`to_color`] turns them into a color field, so a mix
 //! of two colors looks as in a drawing program.
 
+use glam::DVec2;
 use terrane_color::oklab::srgb_decode;
 use terrane_core::error::NodeError;
 use terrane_core::field::{Field, FieldKind};
@@ -103,6 +104,37 @@ pub fn relief_with(
         out
     });
     rows.concat()
+}
+
+/// A small disc on the picture.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Disc {
+    pub pos: DVec2,
+    pub color: Rgb,
+    /// m.
+    pub radius: f64,
+}
+
+/// Draws the discs with a light edge.
+pub fn draw_discs(picture: &mut [Rgb], r: Region, discs: &[Disc]) {
+    const EDGE: Rgb = [0.98, 0.98, 0.96];
+    let w = i64::from(r.w);
+    for d in discs {
+        let edge = d.radius * 1.3;
+        let lo = ((d.pos - edge - r.origin) / r.px).floor() - 1.0;
+        let hi = ((d.pos + edge - r.origin) / r.px).ceil() + 1.0;
+        let (x0, x1) = ((lo.x as i64).max(0), (hi.x as i64).min(w - 1));
+        let (y0, y1) = ((lo.y as i64).max(0), (hi.y as i64).min(i64::from(r.h) - 1));
+        for y in y0..=y1 {
+            for x in x0..=x1 {
+                let far = r.pixel_center(x, y).distance(d.pos);
+                let inside = |radius: f64| ((radius - far) / r.px + 0.5).clamp(0.0, 1.0) as f32;
+                let p = &mut picture[(y * w + x) as usize];
+                *p = mix(*p, EDGE, inside(edge));
+                *p = mix(*p, d.color, inside(d.radius));
+            }
+        }
+    }
 }
 
 /// Steps of the table in [`linear`].

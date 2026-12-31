@@ -33,7 +33,7 @@ const SCRIPT: &str = r#"
 {"dump_ui": "welcome.json"}
 {"key": "Escape"}
 {"wait": {"until": {"state": "/panels/welcome/coach", "eq": 0}}, "timeout": 10}
-{"assert": {"all": [{"label": "New to Terrane?", "role": "popover"}, {"label": "Start tutorial", "role": "button"}, {"label": "Not now", "role": "button"}, {"state": "/panels/tutorial/available", "eq": ["first-terrain", "import-and-refine", "color-and-render", "from-scratch", "how-nodes-work", "topographic-map", "3d-picture", "weather-map", "life-and-civilization"]}]}}
+{"assert": {"all": [{"label": "New to Terrane?", "role": "popover"}, {"label": "Start tutorial", "role": "button"}, {"label": "Not now", "role": "button"}, {"state": "/panels/tutorial/available", "eq": ["first-terrain", "import-and-refine", "color-and-render", "from-scratch", "how-nodes-work", "village-place", "topographic-map", "3d-picture", "weather-map", "life-and-civilization"]}]}}
 {"click": {"label": "Start tutorial"}}
 {"wait": {"until": {"state": "/panels/tutorial/lesson", "eq": "first-terrain"}}, "timeout": 5}
 {"wait": {"frames": 3}}
@@ -172,6 +172,8 @@ const KEYBOARD: &str = r#"
 {"key": "Up"}
 {"wait": {"frames": 3}}
 {"assert": {"target": {"label": "Start", "role": "button", "index": 0}, "focused": true}}
+{"key": "Down"}
+{"wait": {"frames": 3}}
 {"key": "Down"}
 {"wait": {"frames": 3}}
 {"key": "Down"}

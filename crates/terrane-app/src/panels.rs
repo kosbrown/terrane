@@ -142,6 +142,7 @@ mod tests {
                 "color-and-render",
                 "from-scratch",
                 "how-nodes-work",
+                "village-place",
                 "topographic-map",
                 "3d-picture",
                 "weather-map",
