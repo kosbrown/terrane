@@ -193,6 +193,19 @@ fn boat_grid(land: &SearchGrid, open: &[bool]) -> Result<SearchGrid, NodeError> 
     })
 }
 
+/// The cost of a step of a boat on open water, `turn` for its turn: calm water, so only the
+/// length counts. The cells give the direction. Wind and currents would come in here. The shore is
+/// in [`SearchGrid::ground`].
+pub(super) fn step_cost(
+    _grid: &SearchGrid,
+    _from: usize,
+    _to: usize,
+    length: f64,
+    turn: f64,
+) -> f64 {
+    length + turn
+}
+
 /// The number of the water of each cell; two cells side by side have the same water.
 fn waters(grid: &SearchGrid, open: &[bool]) -> Vec<u32> {
     let mut water = vec![NO_WATER; open.len()];

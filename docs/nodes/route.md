@@ -270,7 +270,7 @@ Limits:
   road; Route Grade smooths the profile, not the plan.
 - The roads are found on the whole-world height at the context resolution. A preview at a lower
   resolution can give slightly different roads than the final build. The places of Settlements do
-  not change.
+  not change. A boat route can then take the other way round an island.
 - A small town can get two short roads to the same main road when the way over the first
   junction is a long detour (the model builds what the detour rule asks for).
 - There are no tunnels, and no bridge is built into the terrain: water and steep ground are only

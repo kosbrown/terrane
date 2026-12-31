@@ -1107,6 +1107,43 @@ impl MoveCosts {
         }
     }
 
+    /// The cost of a step of `length` m between two cells side by side. `turn`: the cost of the
+    /// turn before it. `road`: a road or a boat route is there.
+    fn step(
+        &self,
+        grid: &SearchGrid,
+        (from, to): (usize, usize),
+        length: f64,
+        turn: f64,
+        road: bool,
+    ) -> f64 {
+        let cost = if grid.ground.is_some() {
+            boats::step_cost(grid, from, to, length, turn)
+        } else {
+            self.road_step(grid, from, to, length, turn, road)
+        };
+        cost * self.factor(to, road)
+    }
+
+    /// The cost of a step of a road on open ground.
+    fn road_step(
+        &self,
+        grid: &SearchGrid,
+        from: usize,
+        to: usize,
+        length: f64,
+        turn: f64,
+        road: bool,
+    ) -> f64 {
+        let (hf, ht) = (grid.heights[from], grid.heights[to]);
+        let mut cost = assist::step_cost(hf, ht, length, &self.assist) + turn;
+        // below the sea level the step already has the cost of water
+        if ht >= self.assist.sea_level {
+            cost += grid.water_cost(grid.xy(from), to, length, road);
+        }
+        cost
+    }
+
     /// The factor of a step to `cell`.
     fn factor(&self, cell: usize, road: bool) -> f64 {
         match &self.ground {
@@ -1250,7 +1287,6 @@ impl Search {
         out: &mut [(usize, f64, usize); STEPS],
     ) -> usize {
         let (cx, cy) = grid.xy(ci);
-        let hc = grid.heights[ci];
         let mut count = 0;
         for k in 0..costs.steps {
             let (index, middle) = step(k);
@@ -1276,16 +1312,12 @@ impl Search {
                 continue;
             }
             let length = (((dx * dx + dy * dy) as f64).sqrt()) * grid.region.px;
-            let mut c = assist::step_cost(hc, grid.heights[ni], length, &costs.assist);
-            if self.dir[ci] != u8::MAX {
-                c += costs.turn_m[self.dir[ci] as usize][k];
-            }
+            let turn = match self.dir[ci] {
+                u8::MAX => 0.0,
+                from => costs.turn_m[from as usize][k],
+            };
             let road = roads.has_edge(ci, ni);
-            // below the sea level the step already has the cost of water
-            if grid.heights[ni] >= costs.assist.sea_level {
-                c += grid.water_cost((cx, cy), ni, length, road);
-            }
-            c *= costs.factor(ni, road);
+            let c = costs.step(grid, (ci, ni), length, turn, road);
             out[count] = (ni, self.cost[ci] + c, k);
             count += 1;
         }
@@ -1334,12 +1366,7 @@ fn long_step(
             return None;
         }
         let (from, to) = (grid.cell_at(x, y)?, grid.cell_at(x + dx, y + dy)?);
-        let mut c = assist::step_cost(grid.heights[from], grid.heights[to], half, &costs.assist);
-        let road = roads.has_edge(from, to);
-        if grid.heights[to] >= costs.assist.sea_level {
-            c += grid.water_cost((x, y), to, half, road);
-        }
-        cost += c * costs.factor(to, road);
+        cost += costs.step(grid, (from, to), half, 0.0, roads.has_edge(from, to));
     }
     Some(cost)
 }
