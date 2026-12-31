@@ -169,14 +169,14 @@ pub static SPEC: NodeSpec = NodeSpec {
 pub struct SettleState {
     pub water: LandWater,
     pub history: Arc<History>,
+    pub plan: draw::Plan,
     pub places: Arc<PointSet>,
     pub links: Arc<PathSet>,
-    pub seed: u64,
 }
 
 impl SimState for SettleState {
     fn bytes(&self) -> u64 {
-        self.water.bytes() + self.history.bytes()
+        self.water.bytes() + self.history.bytes() + self.plan.bytes()
     }
 }
 
@@ -225,12 +225,13 @@ impl Node for Settlements {
         };
         let progress = |f: f32| ctx.progress(0.3 + 0.7 * f);
         let history = simulate(&ground, &s, seed, &cancel, &progress)?;
+        let farm_slope = ResourceSettings::default().farm_slope as f32;
         Ok(GlobalState::new(SettleState {
             water: LandWater::of(&land),
+            plan: draw::plan(&history, &land, farm_slope, seed, &cancel)?,
             history: Arc::new(history),
             places: Arc::default(),
             links: Arc::default(),
-            seed,
         }))
     }
 
@@ -245,15 +246,15 @@ impl Node for Settlements {
             .ok_or_else(|| NodeError::Contract("Settlements: no state".into()))?;
         let scene = Scene {
             history: &st.history,
+            plan: &st.plan,
             height: tile_height(ctx)?,
             water: &tile_water(ctx, &st.water),
             world: ctx.world(),
-            farm_slope_percent: ResourceSettings::default().farm_slope as f32,
             show: match ctx.p().choice("show")? {
                 "need" => Show::Need,
                 _ => Show::Settlements,
             },
-            seed: st.seed,
+            cancel: &|| ctx.cancelled(),
         };
         let map = draw::map(&scene, r)?;
         let buildings = Arc::new(draw::buildings(&scene, r)?);

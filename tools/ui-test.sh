@@ -53,7 +53,7 @@ if [ "$tier" = b ] || [ "$tier" = all ]; then
     . "$root/tools/lavapipe-icd.sh"
     export VK_ICD_FILENAMES="${VK_ICD_FILENAMES:-$(lavapipe_icd_or_default)}"
     export LP_NUM_THREADS="${LP_NUM_THREADS:-2}"
-    xvfb=(xvfb-run -a -s "-screen 0 1920x1200x24")
+    xvfb=(xvfb-run -a -s "-screen 0 1920x1200x24 -noreset")
 
     check "window: screenshot and UI dump" \
         "${xvfb[@]}" "$bin" --screenshot "$out/window.png" --dump-ui "$out/window.json"

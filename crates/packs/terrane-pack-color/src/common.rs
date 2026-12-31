@@ -279,11 +279,25 @@ const SHADE_START_M: f32 = 2.0;
 /// pond and an ocean both show their depth.
 #[inline]
 pub fn depth_shade(color: [f32; 3], d: f32, full: f32) -> [f32; 3] {
+    shade_at(color, depth_share(d, full), DARKEST)
+}
+
+/// The part of `color` that is left in the deepest water of [`depth_shade`].
+const DARKEST: f32 = 0.3;
+
+/// The place of the depth `d` on the scale of [`depth_shade`]: 0 at the shore, 1 from `full`.
+#[inline]
+pub fn depth_share(d: f32, full: f32) -> f32 {
     let scale = |v: f32| fmath::ln(1.0 + v / SHADE_START_M);
     let d = if d > 0.0 { d.min(full) } else { 0.0 };
-    let t = (scale(d) / scale(full)).clamp(0.0, 1.0);
+    (scale(d) / scale(full)).clamp(0.0, 1.0)
+}
+
+/// `color` at the place `t` of [`depth_share`]; `darkest` is the part of it that is left at 1.
+#[inline]
+pub fn shade_at(color: [f32; 3], t: f32, darkest: f32) -> [f32; 3] {
     color.map(|c| {
-        let (light, dark) = ((2.4 * c + 0.025).min(1.0), 0.3 * c);
+        let (light, dark) = ((2.4 * c + 0.025).min(1.0), darkest * c);
         if t < 0.5 {
             light + (c - light) * 2.0 * t
         } else {
