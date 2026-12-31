@@ -14,6 +14,7 @@
 
 use crate::data::Data;
 use crate::eval::budget::Budget;
+use crate::field::Field;
 use crate::node::GlobalState;
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
@@ -108,10 +109,29 @@ pub struct Messages {
 }
 
 impl CacheValue {
-    /// Bytes charged for the value.
+    /// Bytes charged for the value. A field that several outputs or masks of the node share is
+    /// one allocation, so it counts once.
     pub fn bytes(&self) -> u64 {
         match self {
-            CacheValue::Outputs(o) => o.values().map(Data::bytes).sum(),
+            CacheValue::Outputs(o) => {
+                let mut seen: Vec<*const Field> = Vec::new();
+                let mut field = |f: &Arc<Field>| {
+                    let new = !seen.contains(&Arc::as_ptr(f));
+                    if new {
+                        seen.push(Arc::as_ptr(f));
+                        f.bytes()
+                    } else {
+                        0
+                    }
+                };
+                o.values()
+                    .map(|d| match d {
+                        Data::Field(f) => field(f),
+                        Data::Masks(m) => m.maps.values().map(&mut field).sum(),
+                        other => other.bytes(),
+                    })
+                    .sum()
+            }
             CacheValue::State(s, _) => s.bytes(),
         }
     }
@@ -587,5 +607,14 @@ mod tests {
         let o = outputs(2);
         assert_eq!(o.bytes(), 16);
         assert!(o.as_outputs().is_some() && o.as_state().is_none());
+        // one field as an output and twice in a mask set is one allocation
+        let r = crate::region::Region::on_grid(1.0, 0, 0, 4, 4);
+        let f = Arc::new(Field::new(crate::field::FieldKind::Mask, r));
+        let mut m = crate::maskset::MaskSet::default();
+        m.insert("user.a", f.clone()).unwrap();
+        m.insert("user.b", f.clone()).unwrap();
+        m.insert("user.c", Arc::new(Field::clone(&f))).unwrap();
+        let o = Outputs::from([("a".into(), Data::from(f.clone())), ("m".into(), m.into())]);
+        assert_eq!(CacheValue::Outputs(Arc::new(o)).bytes(), 2 * f.bytes());
     }
 }

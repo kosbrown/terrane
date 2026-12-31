@@ -1,6 +1,6 @@
 {
   "format": "terrane.project",
-  "generator": "terrane-core 1.1.2",
+  "generator": "terrane-core 1.2.7",
   "graph": {
     "edges": [
       {
@@ -484,7 +484,7 @@
         },
         "pos": [
           1328.0,
-          136.0
+          196.0
         ],
         "type": "color.palette_map"
       },
@@ -671,7 +671,7 @@
           1000.0,
           -52.0,
           1232.0,
-          556.0
+          576.0
         ],
         "title": "Snow and water"
       },
@@ -686,7 +686,7 @@
           1304.0,
           -52.0,
           1776.0,
-          256.0
+          376.0
         ],
         "title": "Color"
       },

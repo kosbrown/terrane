@@ -1,6 +1,6 @@
 {
   "format": "terrane.project",
-  "generator": "terrane-core 1.0.0",
+  "generator": "terrane-core 1.2.7",
   "graph": {
     "edges": [
       {
@@ -366,7 +366,7 @@
         },
         "pos": [
           912.0,
-          356.0
+          376.0
         ],
         "type": "color.palette_map"
       },
@@ -376,10 +376,23 @@
         "label": null,
         "note": "Colours the sea and the lakes by their depth.",
         "override_res": null,
-        "params": {},
+        "params": {
+          "depth_shading": {
+            "t": "Float",
+            "v": 1.0
+          },
+          "lake": {
+            "t": "Enum",
+            "v": "bright_lake"
+          },
+          "river": {
+            "t": "Enum",
+            "v": "bright_lake"
+          }
+        },
         "pos": [
           912.0,
-          492.0
+          572.0
         ],
         "type": "color.water_tint"
       },
@@ -515,7 +528,7 @@
           888.0,
           -52.0,
           1120.0,
-          652.0
+          732.0
         ],
         "title": "Coast and colour"
       },

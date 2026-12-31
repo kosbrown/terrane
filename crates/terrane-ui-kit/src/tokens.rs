@@ -298,6 +298,8 @@ impl Tokens {
             (Category::RoutePath, _) => hex(0xC78BF0),
             (Category::Color, _) => hex(0xE5708F),
             (Category::Life, _) | (Category::Mask, _) => hex(0x58C27D),
+            (Category::Resources, true) => hex(0xC2378F),
+            (Category::Resources, false) => hex(0xB0307A),
             (Category::Output, true) => hex(0x9A9EA7),
             (Category::Output, false) => hex(0x6E727B),
         }
@@ -523,6 +525,8 @@ pub enum Category {
     Color,
     /// Life.
     Life,
+    /// Resources and settlements.
+    Resources,
     /// Mask.
     Mask,
     /// Output.
@@ -543,6 +547,7 @@ impl Category {
             "route" | "path" => Category::RoutePath,
             "color" | "colour" => Category::Color,
             "life" => Category::Life,
+            "resources" => Category::Resources,
             "mask" => Category::Mask,
             "output" => Category::Output,
             _ => return None,
@@ -550,7 +555,7 @@ impl Category {
     }
 
     /// All categories.
-    pub const ALL: [Category; 10] = [
+    pub const ALL: [Category; 11] = [
         Category::Landform,
         Category::Erosion,
         Category::Water,
@@ -559,6 +564,7 @@ impl Category {
         Category::RoutePath,
         Category::Color,
         Category::Life,
+        Category::Resources,
         Category::Mask,
         Category::Output,
     ];
@@ -574,6 +580,8 @@ impl Category {
             Category::RoutePath => "Route and path",
             Category::Color => "Color",
             Category::Life => "Life",
+            // Words: docs/dev/v127/approve.md
+            Category::Resources => "Resources",
             Category::Mask => "Mask",
             Category::Output => "Output",
         }

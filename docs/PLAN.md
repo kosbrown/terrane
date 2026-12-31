@@ -165,8 +165,8 @@ pub struct Knot { pub pos: DVec2, pub handle_in: DVec2, pub handle_out: DVec2, p
 pub struct PointSet { pub pos: Vec<[f64;2]>, pub z: Vec<f32>, pub scale: Vec<f32>, pub yaw: Vec<f32>,
                       pub class: Vec<u16>, pub color: Vec<[u8;4]> }
 pub struct MaskSet { pub maps: BTreeMap<Cow<'static, str>, Arc<Field>> }
-// fixed keys: snow, snow_depth, water, water_depth, fresh_water, sea, sand, sand_depth, ice, ice_depth,
-//             debris, debris_depth, trees, vegetation, wear, deposit, flow
+// fixed keys: snow, snow_depth, water, water_depth, fresh_water, salt_water, sea, sand, sand_depth, ice,
+//             ice_depth, debris, debris_depth, trees, vegetation, wear, deposit, flow
 // open keys: any key that starts with "user." (for example "user.species.pine", "user.layer.2")
 ```
 

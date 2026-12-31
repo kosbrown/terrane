@@ -1,0 +1,100 @@
+# The lesson "Make a color map" from Help > Tutorials... to its end, by mouse, through the real UI:
+# the colors, the range, the depth of the water, and Export color image with its save browser.
+# Runs in tier A and tier B through tests/ui/_harness/run.sh.
+{"wait": {"until": {"label": "About Terrane", "role": "popover"}}, "timeout": 10}
+{"key": "Escape"}
+{"wait": {"until": {"state": "/panels/welcome/coach", "eq": 0}}, "timeout": 10}
+{"click": {"label": "Not now"}}
+{"wait": {"until": {"state": "/panels/welcome/coach", "eq": null}}, "timeout": 5}
+{"click": {"label": "Help", "role": "menu_button"}}
+{"wait": {"until": {"label": "Tutorials...", "role": "menu_item"}}, "timeout": 5}
+{"click": {"label": "Tutorials...", "role": "menu_item"}}
+{"wait": {"until": {"state": "/panels/tutorial/window", "eq": true}}, "timeout": 5}
+{"wait": {"frames": 5}}
+{"screenshot": "tutorials.png"}
+{"click": {"label": "Start", "role": "button", "index": 7}}
+{"wait": {"until": {"state": "/panels/tutorial/lesson", "eq": "color-map"}}, "timeout": 5}
+{"caption": "1. Open Island and Coast", "seconds": 2}
+{"click": {"label": "Templates", "role": "tab"}}
+{"wait": {"until": {"target": {"label": "Blank", "role": "thumbnail"}, "enabled": true}}, "timeout": 300}
+{"scroll": {"at": {"label": "Blank", "role": "thumbnail"}, "delta": [0, 0]}}
+{"wait": {"frames": 20}}
+{"wait": {"until": {"target": {"label": "Island and Coast", "role": "thumbnail"}, "enabled": true}}, "timeout": 300}
+{"click": {"label": "Island and Coast", "role": "thumbnail"}, "count": 2}
+{"wait": {"until": {"state": "/title", "eq": "Island and Coast - Terrane"}}, "timeout": 30}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 2}}, "timeout": 900}
+{"wait": {"frames": 10}}
+{"action": "file.save_to", "args": {"path": "${out}/color-map.terrane"}, "comment": "files go into this run's folder"}
+{"wait": {"until": {"state": "/title", "eq": "color-map - Terrane"}}, "timeout": 30}
+{"wait": {"idle": true}, "timeout": 900}
+{"caption": "2. Mode Gradient", "seconds": 2}
+{"click": {"node": 5, "uv": [0.5, 0.08]}, "count": 1}
+{"wait": {"until": {"state": "/panels/inspector/type", "eq": "color.palette_map"}}, "timeout": 10}
+{"click": {"label": "Gradient", "role": "segment", "pane": "inspector"}}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 3}}, "timeout": 900}
+{"wait": {"frames": 10}}
+{"caption": "3. Choose a palette", "seconds": 2}
+{"click": {"label": "Palette", "role": "menu_button", "pane": "inspector"}}
+{"wait": {"until": {"label": "Highland summer", "role": "menu_item"}}, "timeout": 5}
+{"click": {"label": "Highland summer", "role": "menu_item"}}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 4}}, "timeout": 900}
+{"wait": {"frames": 10}}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"seconds": 2.5}, "comment": "the caption fades out"}
+{"screenshot": "step4.png"}
+{"caption": "4. Range Auto, then Land heights", "seconds": 2}
+{"click": {"label": "Range", "role": "menu_button", "pane": "inspector"}}
+{"wait": {"until": {"label": "Auto", "role": "menu_item"}}, "timeout": 5}
+{"click": {"label": "Auto", "role": "menu_item"}}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"seconds": 2.5}, "comment": "the caption fades out"}
+{"screenshot": "step4_auto.png"}
+{"assert": {"state": "/panels/tutorial/step", "eq": 4}}
+{"click": {"label": "Range", "role": "menu_button", "pane": "inspector"}}
+{"wait": {"until": {"label": "Land heights", "role": "menu_item"}}, "timeout": 5}
+{"click": {"label": "Land heights", "role": "menu_item"}}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 5}}, "timeout": 900}
+{"wait": {"frames": 10}}
+{"caption": "5. Depth Shading 0, then 1", "seconds": 2}
+{"click": {"node": 6, "uv": [0.5, 0.08]}, "count": 1}
+{"wait": {"until": {"state": "/panels/inspector/type", "eq": "color.water_tint"}}, "timeout": 10}
+{"click": {"label": "Depth Shading value", "role": "number_field", "pane": "inspector"}}
+{"key": "Ctrl+A"}
+{"type": "0"}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/inspector/values/depth_shading/v", "eq": 0.0}}, "timeout": 10}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"seconds": 2.5}, "comment": "the caption fades out"}
+{"screenshot": "step5_flat.png"}
+{"assert": {"state": "/panels/tutorial/step", "eq": 5}}
+{"click": {"label": "Depth Shading value", "role": "number_field", "pane": "inspector"}}
+{"key": "Ctrl+A"}
+{"type": "1"}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/inspector/values/depth_shading/v", "eq": 1.0}}, "timeout": 10}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 6}}, "timeout": 900}
+{"wait": {"frames": 10}}
+{"caption": "6. File, Export color image, Export...", "seconds": 2}
+{"click": {"label": "File", "role": "menu_button"}}
+{"wait": {"until": {"label": "Export color image...", "role": "menu_item"}}, "timeout": 5}
+{"click": {"label": "Export color image...", "role": "menu_item"}}
+{"wait": {"until": {"label": "Export color image", "role": "sheet"}}, "timeout": 10}
+{"wait": {"frames": 10}}
+{"assert": {"all": [{"state": "/panels/export_color/relief", "eq": true}, {"state": "/panels/export_color/waves", "eq": true}]}}
+{"wait": {"seconds": 2.5}, "comment": "the caption fades out"}
+{"screenshot": "step6_sheet.png"}
+{"click": {"label": "Export...", "role": "button"}}
+{"wait": {"until": {"state": "/panels/export_color/browsing", "eq": true}}, "timeout": 10}
+{"wait": {"frames": 10}}
+{"screenshot": "save_browser.png"}
+{"click": {"label": "Export", "role": "button"}}
+{"wait": {"until": {"state": "/panels/export_color/last/outcome", "eq": "saved"}}, "timeout": 900}
+{"assert": {"all": [{"state": "/panels/export_color/last/relief", "eq": true}, {"state": "/panels/export_color/last/waves", "eq": true}]}}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 7}}, "timeout": 900}
+{"wait": {"frames": 10}}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"seconds": 2.5}, "comment": "the caption fades out"}
+{"screenshot": "step7.png"}
+{"click": {"label": "Finish", "role": "button"}}
+{"wait": {"until": {"state": "/panels/tutorial/open", "eq": false}}, "timeout": 5}
+{"assert": {"all": [{"state": "/panels/tutorial/progress/color-map/done", "eq": true}, {"state": "/panels/statusbar/issues", "eq": 0}]}}

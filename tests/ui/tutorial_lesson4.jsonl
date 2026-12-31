@@ -244,18 +244,13 @@
 {"key": "F"}
 {"wait": {"frames": 30}}
 {"click": {"node": 8, "uv": [0.5, 0.06]}, "count": 2}
-{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 22}}, "timeout": 60}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 23}}, "timeout": 60, "comment": "22 is passed: Water is on in a new view"}
 {"wait": {"idle": true}, "timeout": 900}
 {"screenshot": "step21_dark.png"}
 {"action": "view.theme"}
 {"wait": {"seconds": 1}}
 {"screenshot": "step21_light.png"}
 {"action": "view.theme"}
-{"caption": "22. Layers > Water", "seconds": 2}
-{"click": {"label": "Layers", "role": "button"}}
-{"wait": {"until": {"label": "Water", "role": "toggle"}}, "timeout": 10}
-{"click": {"label": "Water", "role": "toggle"}}
-{"key": "Escape"}
 {"wait": {"until": {"state": "/panels/tutorial/step", "eq": 23}}, "timeout": 60}
 {"caption": "23. Save (into this run's folder)", "seconds": 2}
 {"action": "file.save_to", "args": {"path": "${out}/from-scratch.terrane"}}

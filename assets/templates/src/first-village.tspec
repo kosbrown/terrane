@@ -1,0 +1,179 @@
+# Terrane graph spec (docs/dev/graph-spec.md). Written by assets/templates/src/templates.py; edit that file, not this one.
+terrane-spec 1
+name "First Village"
+world rect 0 0 16384 16384
+world height -600 2600
+world sea 0
+world seed 0
+settings {"graph.frames":[{"id":1,"title":"Land","rect":[-24.0,-52.0,208.0,824.0],"nodes":[0,1,2,3,4]},{"id":2,"title":"Water and plants","rect":[280.0,-52.0,512.0,1048.0],"nodes":[5,6,7,8]},{"id":3,"title":"Resources","rect":[584.0,-52.0,816.0,912.0],"nodes":[9,10,11]},{"id":4,"title":"People","rect":[888.0,-52.0,1120.0,436.0],"nodes":[12,13]},{"id":5,"title":"Map","rect":[1192.0,-52.0,1664.0,648.0],"nodes":[14,15,16,17,18]},{"id":6,"title":"Outputs","rect":[1736.0,-52.0,1968.0,416.0],"nodes":[19,20]}],"viewport.camera":{"pivot":[8192.0,8192.0,200.0],"azimuth_deg":0.0,"elevation_deg":62.0,"distance":24000.0,"projection":"orthographic","fov_y_deg":45.0,"ortho_height":16200.0},"viewport.view":{"sun_elevation_deg":65.0,"ao":false,"water":false}}
+
+slope: landform.plane
+  level = 75.0
+  tilt = 1.05
+  direction = 0.0
+  at 0 0
+  note "The land falls to the south, so the sea is there."
+
+hills: basic.noise
+  seed = 21
+  period = 6500.0
+  octaves = 7
+  amplitude = 460.0
+  base = -215.0
+  at 0 116
+  note "Low hills, bays and islands. Change Seed for another coast."
+
+sum: basic.field_math
+  at 0 232
+  note "Puts the hills on the slope."
+
+range: landform.landform
+  kind = range
+  size = 6800.0
+  height = 1300.0
+  irregularity = 0.6
+  irregularity_scale = 2048.0
+  warp_amount = 819.2
+  warp_scale = 3276.8
+  detail_scale = 1489.5
+  skirt = 1024.0
+  seed = 4
+  placement = {"rotate_deg":12.0,"scale":[1.0,0.62],"translate":[1800.0,4600.0]}
+  at 0 388
+  note "Mountains in the north. People find little good land there."
+
+erosion: erosion.hydraulic_erosion
+  iterations = 24
+  seed = 2
+  channel_area = 0.5
+  sim_res = 1024
+  at 0 564
+  note "Rivers cut valleys and leave flat ground for fields."
+
+water: water.water_bodies
+  min_depth = 1.0
+  stream_area = 2.0
+  stream_width = 10.0
+  sim_res = 1024
+  at 304 0
+  note "The sea, the lakes and the rivers. People need fresh water."
+
+soil: datamaps.soil_cover
+  at 304 376
+  note "Deep soil is good for fields."
+
+waves: datamaps.coastal_fetch
+  at 304 552
+  note "Shows where the sea is calm enough for a harbour."
+
+plants: life.plant_cover
+  biome = temperate
+  spacing = 40.0
+  at 304 688
+  note "The forest gives firewood and wood for houses."
+
+minerals: resources.mineral_deposits
+  seed = 34
+  at 608 0
+  note "This seed has ore. About half of such maps have none."
+
+ways: resources.natural_ways
+  at 608 336
+  note "Easy ground, passes and harbours. These are not roads."
+
+resources: resources.resource_map
+  at 608 592
+  note "On a map of 200 km or more, connect Climate here."
+
+people: resources.settlements
+  years = 800.0
+  seed = 1
+  draw_towns = false
+  at 912 0
+  note "A coast with a plain and mountains. Move Years to see people settle."
+
+roads: route.road_network
+  at 912 276
+  note "Roads between places that trade. They go around lakes and steep ground."
+
+road_line: path.distance_field
+  max_distance = 40.0
+  at 1216 0
+  note "Makes the roads wide enough to see on the map."
+
+road_color: color.palette_map
+  range = manual
+  low = 0.0
+  high = 1.0
+  colors = {"stops":[{"color":[0.09,0.05,0.025,0.0],"pos":0.15},{"color":[0.09,0.05,0.025,1.0],"pos":0.36},{"color":[0.09,0.05,0.025,1.0],"pos":0.64},{"color":[0.88,0.78,0.56,1.0],"pos":0.8},{"color":[0.88,0.78,0.56,1.0],"pos":1.0}]}
+  at 1216 136
+  note "Light roads with a thin dark edge."
+
+boat_line: path.distance_field
+  max_distance = 45.0
+  at 1216 332
+  note "Makes the boat routes wide enough to see on the map."
+
+boat_color: color.palette_map
+  colors = {"stops":[{"color":[0.05,0.17,0.36,1.0],"pos":0.0},{"color":[0.05,0.17,0.36,1.0],"pos":1.0}]}
+  at 1216 468
+  note "One dark blue for the boat routes."
+
+map: color.color_layers
+  layers = [{"name":{"t":"Text","v":"Roads"},"visible":{"t":"Bool","v":true},"solo":{"t":"Bool","v":false},"opacity":{"t":"Float","v":1.0},"blend":{"t":"Enum","v":"normal"}},{"name":{"t":"Text","v":"Boats"},"visible":{"t":"Bool","v":true},"solo":{"t":"Bool","v":false},"opacity":{"t":"Float","v":1.0},"blend":{"t":"Enum","v":"normal"}},{"name":{"t":"Text","v":"Towns"},"visible":{"t":"Bool","v":true},"solo":{"t":"Bool","v":false},"opacity":{"t":"Float","v":1.0},"blend":{"t":"Enum","v":"normal"}}]
+  at 1456 0
+  note "Puts roads, boat routes and towns on the map. The eye of a layer turns it on or off."
+
+height_out: basic.output
+  port = height
+  name = height
+  at 1760 0
+  note "Writes the height map when you build."
+
+colour_out: basic.output
+  port = color
+  name = colour
+  depth = u8
+  at 1760 216
+  note "Writes the color map when you build."
+
+slope.height -> sum.a
+hills.height -> sum.b
+sum.height -> range.base
+range.height -> erosion.height
+erosion.height -> water.height
+water.height -> soil.height
+water.height -> waves.height
+water.sea -> waves.water
+water.height -> plants.height
+water.fresh_water -> plants.water
+water.masks -> plants.masks
+water.height -> minerals.height
+plants.masks -> minerals.masks
+water.height -> ways.height
+minerals.masks -> ways.masks
+waves.exposure -> ways.exposure
+water.height -> resources.height
+ways.masks -> resources.masks
+soil.mask -> resources.soil
+minerals.places -> resources.mineral_places
+ways.places -> resources.harbours_and_passes
+ways.ways -> resources.natural_ways
+water.height -> people.height
+resources.masks -> people.masks
+resources.places -> people.mineral_places
+people.places -> roads.towns
+water.height -> roads.height
+people.trade_links -> roads.trade_links
+water.water -> roads.lakes_and_rivers
+roads.roads -> road_line.path
+road_line.falloff -> road_color.value
+people.map -> map.base
+road_color.color -> map.layers
+roads.boat_routes -> boat_line.path
+water.height -> boat_color.value
+boat_color.color -> map.layers slot 1
+boat_line.falloff -> map.layer_masks slot 1
+people.town_layer -> map.layers slot 2
+water.height -> height_out.height
+map.color -> colour_out.color

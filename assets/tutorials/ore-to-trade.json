@@ -1,0 +1,170 @@
+{
+  "id": "ore-to-trade",
+  "version": 1,
+  "title": "From ore to trade routes",
+  "minutes": 10,
+  "summary": [
+    "See where ore can be, how trade helps villages and where roads go."
+  ],
+  "steps": [
+    {
+      "id": "open",
+      "title": "Open the map",
+      "body": [
+        "Click Templates in the sidebar.",
+        "Scroll down, and double-click First Village.",
+        "The first picture can take a minute."
+      ],
+      "target": {"label": "Templates", "role": "tab"},
+      "look_for": "Templates, at the top of the sidebar.",
+      "done_when": {"kind": "document_opened", "template": "First Village"},
+      "checkpoint": true
+    },
+    {
+      "id": "water",
+      "title": "Salt water and fresh water",
+      "body": [
+        "In the viewport toolbar, click Layers.",
+        "Turn Water on.",
+        "The salt water of the sea is dark blue.",
+        "Rivers and lakes are light blue."
+      ],
+      "target": {"label": "Layers", "pane": "viewport"},
+      "look_for": "Layers, at the top of the 3D view.",
+      "done_when": {"kind": "layer_is", "layer": "water", "on": true}
+    },
+    {
+      "id": "rock",
+      "title": "See the rocks",
+      "body": [
+        "In the frame Resources, double-click Mineral Deposits.",
+        "Each color is a rock kind.",
+        "The dots are ore: copper in the mountains, iron on the plain."
+      ],
+      "target": {"node_type": "resources.mineral_deposits"},
+      "look_for": "The Mineral Deposits node, in the frame Resources.",
+      "done_when": {"kind": "node_viewed", "type": "resources.mineral_deposits"}
+    },
+    {
+      "id": "ore",
+      "title": "Add more ore",
+      "body": [
+        "Ore is rare in nature.",
+        "Set Ore amount to 10.",
+        "New ore places come, but only in the right rock kinds."
+      ],
+      "target": {"label": "Ore amount", "pane": "inspector"},
+      "look_for": "Ore amount, in the inspector on the right.",
+      "done_when": {"kind": "param_is", "type": "resources.mineral_deposits", "param": "ore_amount", "value": 10.0}
+    },
+    {
+      "id": "ways",
+      "title": "Find the easy ways",
+      "body": [
+        "In the frame Resources, double-click Natural Ways.",
+        "Dark green lines show where people can walk easily.",
+        "Brown dots are passes across the mountains.",
+        "Blue dots at the coast are harbours."
+      ],
+      "target": {"node_type": "resources.natural_ways"},
+      "look_for": "The Natural Ways node, in the frame Resources.",
+      "done_when": {"kind": "node_viewed", "type": "resources.natural_ways"}
+    },
+    {
+      "id": "alone",
+      "title": "Stop the trade",
+      "body": [
+        "In the frame Map, double-click Color Layers.",
+        "In the frame People, click Settlements one time.",
+        "In the group Trade, turn Trade off.",
+        "Now each village lives alone, and the villages are smaller."
+      ],
+      "target": {"node_type": "resources.settlements"},
+      "look_for": "The Settlements node, in the frame People.",
+      "done_when": {"kind": "param_is", "type": "resources.settlements", "param": "trade", "value": false}
+    },
+    {
+      "id": "outside",
+      "title": "Trade with other lands",
+      "body": [
+        "Turn Trade on.",
+        "Set Outside trade to 1.",
+        "Goods now also come from outside the map.",
+        "The largest village grows more than before."
+      ],
+      "target": {"label": "Outside trade", "pane": "inspector"},
+      "look_for": "Outside trade, in the group Trade of the inspector.",
+      "done_when": {"kind": "all", "of": [
+        {"kind": "param_is", "type": "resources.settlements", "param": "trade", "value": true},
+        {"kind": "param_is", "type": "resources.settlements", "param": "outside", "value": 1.0}
+      ]}
+    },
+    {
+      "id": "iron",
+      "title": "Start with iron tools",
+      "body": [
+        "In the group Level, set Start level to Iron.",
+        "The first people now have iron tools.",
+        "Some villages now stand in other places."
+      ],
+      "target": {"label": "Start level", "pane": "inspector"},
+      "look_for": "Start level, in the group Level of the inspector.",
+      "done_when": {"kind": "param_is", "type": "resources.settlements", "param": "start_level", "value": "iron"}
+    },
+    {
+      "id": "roads",
+      "title": "See the trade routes",
+      "body": [
+        "In the frame People, click Road Network one time.",
+        "The main routes connect the important villages.",
+        "They avoid steep ground.",
+        "Turn Small tracks on to see the roads to all villages."
+      ],
+      "target": {"node_type": "route.road_network"},
+      "look_for": "The Road Network node, in the frame People.",
+      "done_when": {"kind": "param_is", "type": "route.road_network", "param": "small_tracks", "value": true}
+    },
+    {
+      "id": "boats",
+      "title": "See the boat routes",
+      "body": [
+        "In the viewport toolbar, click Layers, and turn Water off.",
+        "The blue lines on the sea are boat routes.",
+        "Boats carry goods from place to place."
+      ],
+      "target": {"label": "Layers", "pane": "viewport"},
+      "look_for": "Layers, at the top of the 3D view.",
+      "done_when": {"kind": "layer_is", "layer": "water", "on": false}
+    },
+    {
+      "id": "layers",
+      "title": "Hide and show the layers",
+      "body": [
+        "In the frame Map, click Color Layers.",
+        "In the inspector, find the layers Towns, Boats and Roads.",
+        "Click the eye of each layer two times.",
+        "Each eye hides or shows one layer of the map."
+      ],
+      "target": {"node_type": "color.color_layers"},
+      "look_for": "The Color Layers node, in the frame Map.",
+      "done_when": {"kind": "sequence", "of": [
+        {"kind": "param_changed", "type": "color.color_layers", "param": "layers"},
+        {"kind": "param_changed", "type": "color.color_layers", "param": "layers"},
+        {"kind": "param_changed", "type": "color.color_layers", "param": "layers"},
+        {"kind": "param_changed", "type": "color.color_layers", "param": "layers"},
+        {"kind": "param_changed", "type": "color.color_layers", "param": "layers"},
+        {"kind": "param_changed", "type": "color.color_layers", "param": "layers"}
+      ]}
+    },
+    {
+      "id": "learned",
+      "title": "What you learned",
+      "body": [
+        "Rock decides where ore can be.",
+        "Trade lets villages grow.",
+        "Roads follow the trade."
+      ],
+      "done_when": {"kind": "manual"}
+    }
+  ]
+}

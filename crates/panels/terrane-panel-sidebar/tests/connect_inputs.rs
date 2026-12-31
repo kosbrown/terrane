@@ -75,7 +75,10 @@ fn by_graph(s: &mut AppState, add: impl Fn(&AppState) -> (Plan, Vec<NodeId>)) {
         &AddRules::of(s),
     )
     .1;
-    assert_eq!(text.as_deref(), Some("Connected: Value, Flow."));
+    assert_eq!(
+        text.as_deref(),
+        Some("Connected: Value, Flow, Salt water, Fresh water, Water depth.")
+    );
     assert_eq!(dispatch(s, Action::Apply(plan.into_tx())), Outcome::Done);
 }
 
@@ -119,14 +122,20 @@ fn every_route_makes_the_same_wires_in_one_undo_step() {
                 s.selection.select(water);
                 assert!(nodes_tab::insert(s, PALETTE, None));
                 run_queue(s);
-                assert_eq!(s.pending_toasts()[0].1, "Connected: Value, Flow.");
+                assert_eq!(
+                    s.pending_toasts()[0].1,
+                    "Connected: Value, Flow, Salt water, Fresh water, Water depth."
+                );
             }),
         ),
         (
             "graph.connect_types",
             Box::new(|s| {
                 connect_types(s, (WATER, "height"), (PALETTE, "value"));
-                assert_eq!(s.pending_toasts()[0].1, "Connected: Value, Flow.");
+                assert_eq!(
+                    s.pending_toasts()[0].1,
+                    "Connected: Value, Flow, Salt water, Fresh water, Water depth."
+                );
             }),
         ),
     ];
@@ -139,6 +148,11 @@ fn every_route_makes_the_same_wires_in_one_undo_step() {
         let mut want = before.clone();
         want.insert("water.water_bodies:height -> color.palette_map:value".into());
         want.insert("erosion.hydraulic_erosion:flow -> color.palette_map:flow".into());
+        for water in ["salt_water", "fresh_water", "water_depth"] {
+            want.insert(format!(
+                "water.water_bodies:{water} -> color.palette_map:{water}"
+            ));
+        }
         assert_eq!(wires(&s), want, "{name}");
         assert_eq!(s.history.len(), steps + 1, "{name}: one undo step");
         assert_eq!(s.history.undo_label(), Some("Add Palette Map"), "{name}");

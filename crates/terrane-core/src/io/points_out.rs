@@ -8,9 +8,12 @@
 //! header and patches it in [`PlyPointWriter::finish`] (the sink must be seekable), so the count
 //! need not be known in advance. Number text is Rust's shortest round-trip form: the same points
 //! give the same bytes on every machine.
+//!
+//! Extra columns ([`crate::points::PointExtra`]) come after `b` in CSV and after `blue` in PLY
+//! (`property float <name>`). A set without extra columns gives the same bytes as before.
 
 use crate::io::common::{IoError, IoResult};
-use crate::points::{Point, PointSet};
+use crate::points::{NOT_KNOWN, Point, PointExtra, PointSet};
 use std::io::{Seek, SeekFrom, Write};
 
 /// The CSV header line (without the newline).
@@ -21,40 +24,61 @@ pub struct CsvPointWriter<W: Write> {
     w: W,
     count: u64,
     line: String,
+    extra: Vec<String>,
 }
 
 impl<W: Write> CsvPointWriter<W> {
-    /// Writes the header.
-    pub fn new(mut w: W) -> IoResult<Self> {
-        writeln!(w, "{CSV_HEADER}")?;
+    /// Writes the header of points without extra columns.
+    pub fn new(w: W) -> IoResult<Self> {
+        Self::with_columns(w, &PointExtra::default())
+    }
+
+    /// Writes the header with the names of the extra columns of `extra`.
+    pub fn with_columns(mut w: W, extra: &PointExtra) -> IoResult<Self> {
+        let extra = column_names(extra)?;
+        write!(w, "{CSV_HEADER}")?;
+        for name in &extra {
+            write!(w, ",{name}")?;
+        }
+        writeln!(w)?;
         Ok(Self {
+            extra,
             w,
             count: 0,
             line: String::with_capacity(128),
         })
     }
 
-    /// Writes one point.
+    /// Writes one point. Extra columns get [`NOT_KNOWN`].
     pub fn push(&mut self, p: &Point) -> IoResult<()> {
+        self.push_with(p, std::iter::empty())
+    }
+
+    /// Writes one point with the values of the extra columns, in the order of the header.
+    pub fn push_with(&mut self, p: &Point, extra: impl Iterator<Item = f32>) -> IoResult<()> {
         use std::fmt::Write as _;
         self.line.clear();
         let [r, g, b, _] = p.color;
-        let _ = writeln!(
+        let _ = write!(
             self.line,
             "{},{},{},{},{},{},{},{},{}",
             p.pos[0], p.pos[1], p.z, p.scale, p.yaw, p.class, r, g, b
         );
+        for v in fill(extra, self.extra.len()) {
+            let _ = write!(self.line, ",{v}");
+        }
+        self.line.push('\n');
         self.w.write_all(self.line.as_bytes())?;
         self.count += 1;
         Ok(())
     }
 
-    /// Writes every point of a set.
+    /// Writes every point of a set. Its extra columns must be those of the header.
     pub fn push_set(&mut self, s: &PointSet) -> IoResult<()> {
-        check_set(s)?;
+        check_set(s, &self.extra)?;
         for i in 0..s.len() {
             if let Some(p) = s.get(i) {
-                self.push(&p)?;
+                self.push_with(&p, s.extra.row(i))?;
             }
         }
         Ok(())
@@ -72,10 +96,36 @@ impl<W: Write> CsvPointWriter<W> {
     }
 }
 
-fn check_set(s: &PointSet) -> IoResult<()> {
+/// The names of the extra columns: simple words, so that they need no quotes in CSV and are
+/// valid names in PLY.
+fn column_names(extra: &PointExtra) -> IoResult<Vec<String>> {
+    let simple = |n: &str| {
+        !n.is_empty()
+            && n.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    };
+    match extra.names().find(|n| !simple(n)) {
+        Some(n) => Err(IoError::Invalid(format!(
+            "`{n}` is no valid name of a point column"
+        ))),
+        None => Ok(extra.names().map(str::to_owned).collect()),
+    }
+}
+
+/// `n` values: those of `extra`, then [`NOT_KNOWN`].
+fn fill(extra: impl Iterator<Item = f32>, n: usize) -> impl Iterator<Item = f32> {
+    extra.chain(std::iter::repeat(NOT_KNOWN)).take(n)
+}
+
+fn check_set(s: &PointSet, extra: &[String]) -> IoResult<()> {
     if !s.is_consistent() {
         return Err(IoError::Invalid(
             "point set columns have different lengths".into(),
+        ));
+    }
+    if !s.extra.names().eq(extra.iter().map(String::as_str)) {
+        return Err(IoError::Invalid(
+            "the extra columns of the point set differ from the header".into(),
         ));
     }
     Ok(())
@@ -83,37 +133,54 @@ fn check_set(s: &PointSet) -> IoResult<()> {
 
 /// Width of the patched vertex count in the PLY header.
 const COUNT_DIGITS: usize = 20;
-/// Bytes of one PLY point record.
+/// Bytes of one PLY point record without extra columns.
 pub const PLY_POINT_BYTES: usize = 8 + 8 + 4 + 4 + 4 + 2 + 3;
 
 /// Writes points as binary little-endian PLY: `double x, double y, float z, float scale,
-/// float yaw, ushort class, uchar red, green, blue`.
+/// float yaw, ushort class, uchar red, green, blue`, then one `float` for each extra column.
 pub struct PlyPointWriter<W: Write + Seek> {
     w: W,
     count: u64,
     count_at: u64,
+    extra: Vec<String>,
 }
 
 impl<W: Write + Seek> PlyPointWriter<W> {
-    /// Writes the header with a placeholder count.
-    pub fn new(mut w: W) -> IoResult<Self> {
+    /// Writes the header of points without extra columns, with a placeholder count.
+    pub fn new(w: W) -> IoResult<Self> {
+        Self::with_columns(w, &PointExtra::default())
+    }
+
+    /// Writes the header with the extra columns of `extra`, with a placeholder count.
+    pub fn with_columns(mut w: W, extra: &PointExtra) -> IoResult<Self> {
+        let extra = column_names(extra)?;
         let start = w.stream_position()?;
-        let pre = "ply\nformat binary_little_endian 1.0\ncomment Terrane points, z up, yaw in radians\nelement vertex ";
+        let pre = "ply\nformat binary_little_endian 1.0\ncomment Terrane points, z up, yaw in degrees\nelement vertex ";
         w.write_all(pre.as_bytes())?;
         let count_at = start + pre.len() as u64;
         w.write_all(format!("{:0width$}\n", 0, width = COUNT_DIGITS).as_bytes())?;
         w.write_all(
-            b"property double x\nproperty double y\nproperty float z\nproperty float scale\nproperty float yaw\nproperty ushort class\nproperty uchar red\nproperty uchar green\nproperty uchar blue\nend_header\n",
+            b"property double x\nproperty double y\nproperty float z\nproperty float scale\nproperty float yaw\nproperty ushort class\nproperty uchar red\nproperty uchar green\nproperty uchar blue\n",
         )?;
+        for name in &extra {
+            writeln!(w, "property float {name}")?;
+        }
+        w.write_all(b"end_header\n")?;
         Ok(Self {
+            extra,
             w,
             count: 0,
             count_at,
         })
     }
 
-    /// Writes one point.
+    /// Writes one point. Extra columns get [`NOT_KNOWN`].
     pub fn push(&mut self, p: &Point) -> IoResult<()> {
+        self.push_with(p, std::iter::empty())
+    }
+
+    /// Writes one point with the values of the extra columns, in the order of the header.
+    pub fn push_with(&mut self, p: &Point, extra: impl Iterator<Item = f32>) -> IoResult<()> {
         let mut b = [0u8; PLY_POINT_BYTES];
         b[0..8].copy_from_slice(&p.pos[0].to_le_bytes());
         b[8..16].copy_from_slice(&p.pos[1].to_le_bytes());
@@ -123,16 +190,19 @@ impl<W: Write + Seek> PlyPointWriter<W> {
         b[28..30].copy_from_slice(&p.class.to_le_bytes());
         b[30..33].copy_from_slice(&p.color[..3]);
         self.w.write_all(&b)?;
+        for v in fill(extra, self.extra.len()) {
+            self.w.write_all(&v.to_le_bytes())?;
+        }
         self.count += 1;
         Ok(())
     }
 
-    /// Writes every point of a set.
+    /// Writes every point of a set. Its extra columns must be those of the header.
     pub fn push_set(&mut self, s: &PointSet) -> IoResult<()> {
-        check_set(s)?;
+        check_set(s, &self.extra)?;
         for i in 0..s.len() {
             if let Some(p) = s.get(i) {
-                self.push(&p)?;
+                self.push_with(&p, s.extra.row(i))?;
             }
         }
         Ok(())
@@ -159,7 +229,7 @@ impl<W: Write + Seek> PlyPointWriter<W> {
 pub fn write_points_csv(path: &std::path::Path, s: &PointSet) -> IoResult<u64> {
     let mut n = 0;
     crate::io::common::write_file_with(path, |w| {
-        let mut cw = CsvPointWriter::new(w)?;
+        let mut cw = CsvPointWriter::with_columns(w, &s.extra)?;
         cw.push_set(s)?;
         n = cw.finish()?.1;
         Ok(())
@@ -171,7 +241,7 @@ pub fn write_points_csv(path: &std::path::Path, s: &PointSet) -> IoResult<u64> {
 pub fn write_points_ply(path: &std::path::Path, s: &PointSet) -> IoResult<u64> {
     let mut n = 0;
     crate::io::common::write_file_with(path, |w| {
-        let mut pw = PlyPointWriter::new(w)?;
+        let mut pw = PlyPointWriter::with_columns(w, &s.extra)?;
         pw.push_set(s)?;
         n = pw.finish()?.1;
         Ok(())
@@ -286,6 +356,83 @@ mod tests {
                 .push_set(&bad)
                 .is_err()
         );
+    }
+
+    fn csv_of(s: &PointSet) -> String {
+        let mut w = CsvPointWriter::with_columns(Vec::new(), &s.extra).unwrap();
+        w.push_set(s).unwrap();
+        String::from_utf8(w.finish().unwrap().0).unwrap()
+    }
+
+    fn ply_of(s: &PointSet) -> Vec<u8> {
+        let mut w = PlyPointWriter::with_columns(Cursor::new(Vec::new()), &s.extra).unwrap();
+        w.push_set(s).unwrap();
+        w.finish().unwrap().0.into_inner()
+    }
+
+    fn two_points() -> PointSet {
+        let mut set = PointSet::default();
+        set.push(Point::at([1.5, -2.0]));
+        set.push(Point {
+            pos: [1024.25, 7.0],
+            z: 12.5,
+            scale: 0.5,
+            yaw: 90.0,
+            class: 303,
+            color: [1, 2, 3, 255],
+        });
+        set
+    }
+
+    #[test]
+    fn files_without_extra_columns_keep_their_bytes() {
+        let set = two_points();
+        assert_eq!(
+            csv_of(&set),
+            "x,y,z,scale,yaw,class,r,g,b\n1.5,-2,0,1,0,0,255,255,255\n1024.25,7,12.5,0.5,90,303,1,2,3\n"
+        );
+        // the comment line is the only part that changed in 1.2.7
+        let head = "ply\nformat binary_little_endian 1.0\ncomment Terrane points, z up, yaw in degrees\nelement vertex 00000000000000000002\nproperty double x\nproperty double y\nproperty float z\nproperty float scale\nproperty float yaw\nproperty ushort class\nproperty uchar red\nproperty uchar green\nproperty uchar blue\nend_header\n";
+        let ply = ply_of(&set);
+        assert_eq!(&ply[..head.len()], head.as_bytes());
+        assert_eq!(ply.len(), head.len() + 2 * PLY_POINT_BYTES);
+        assert_eq!(parse_ply_points(&ply)[1].class, 303);
+    }
+
+    #[test]
+    fn extra_columns_come_last() {
+        let mut set = two_points();
+        let plain = ply_of(&set);
+        set.extra.set("people", vec![120.0, 4000.5]);
+        set.extra
+            .set("ended", vec![crate::points::NOT_KNOWN, 380.0]);
+        assert_eq!(
+            csv_of(&set),
+            "x,y,z,scale,yaw,class,r,g,b,people,ended\n1.5,-2,0,1,0,0,255,255,255,120,-1\n1024.25,7,12.5,0.5,90,303,1,2,3,4000.5,380\n"
+        );
+        let ply = ply_of(&set);
+        let body = |b: &[u8]| b.windows(11).position(|w| w == b"end_header\n").unwrap() + 11;
+        let head = std::str::from_utf8(&ply[..body(&ply)]).unwrap();
+        assert!(head.ends_with(
+            "property uchar blue\nproperty float people\nproperty float ended\nend_header\n"
+        ));
+        let (new, old) = (&ply[body(&ply)..], &plain[body(&plain)..]);
+        let long = PLY_POINT_BYTES + 8;
+        assert_eq!(new.len(), 2 * long);
+        for i in 0..2 {
+            let r = &new[i * long..][..long];
+            assert_eq!(
+                &r[..PLY_POINT_BYTES],
+                &old[i * PLY_POINT_BYTES..][..PLY_POINT_BYTES]
+            );
+            let people = f32::from_le_bytes(r[PLY_POINT_BYTES..][..4].try_into().unwrap());
+            assert_eq!(people, [120.0, 4000.5][i]);
+        }
+        // a header of other columns, and a name that needs quotes
+        let mut w = CsvPointWriter::new(Vec::new()).unwrap();
+        assert!(w.push_set(&set).is_err());
+        set.extra.set("a,b", vec![0.0, 0.0]);
+        assert!(CsvPointWriter::with_columns(Vec::new(), &set.extra).is_err());
     }
 
     #[test]

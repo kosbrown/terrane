@@ -64,6 +64,11 @@ Turns values into colours. Connect a height (or any map) to Value.
   - **Ramp**: how much lighter each class gets from low to high ground.
 - Input **Flow** (optional, a mask such as the `flow` output of Hydraulic Erosion): where water
   runs. Without it there is no sediment.
+- Inputs **Salt water** and **Fresh water** (optional masks, from Water Bodies): water in its own
+  color over the ramp or the natural colors. The settings **Salt water** and **Fresh water** hold the
+  two colors.
+- Input **Water depth** (optional, metres): the water is lighter than its color in shallow water and
+  darker in deep water, darkest from **Full depth** metres. The scale is logarithmic.
 - Action **Make palette**: saves the colours in use as a new palette (the ramp, or the eight
   role swatches in Natural mode).
 
@@ -76,9 +81,9 @@ plants, soil), and mixes the role colours in Oklab. Details: `crates/packs/terra
 <!-- guide-tips -->
 Tips:
 
-- Connect the final height to Value.
-- Connect Flow of Hydraulic Erosion to Flow to color the stream beds.
+- Connect the final height to Value, and Flow of Hydraulic Erosion to Flow to color the stream beds.
 - Set Mode to Natural mode to color rock, grass, snow and sediment.
+- Connect Salt water and Fresh water of Water Bodies to give the sea and the lakes their own colors.
 - Connect Color to Water Tint, then to an Output.
 <!-- /guide-tips -->
 
@@ -98,8 +103,14 @@ effect rock_slope: Only when Mode is Natural mode. A lower value shows gray rock
 effect stream: Only when Mode is Natural mode and Flow has a wire. A higher value draws more and stronger stream lines. With 0 there are no stream lines.
 effect softness: Only when Mode is Natural mode. With 0 the colors have sharp borders. A high value mixes them softly, and a little snow color reaches lower ground.
 effect ramp: Only when Mode is Natural mode. A higher value makes low ground darker and high ground lighter. The snow does not change.
+effect salt_water: Only when the input Salt water has a wire. The color of the sea and the salt lakes.
+effect fresh_water: Only when the input Fresh water has a wire. The color of the lakes and rivers.
+effect full_depth: Only when the input Water depth has a wire. At this depth the water has its darkest color. A lower value makes small lakes darker.
 port value: The numbers that become colors. This is usually the final height. A mask or a slope also works in Gradient mode.
 port flow: White where water runs. Natural mode paints stream lines there. Connect Flow of Hydraulic Erosion.
+port salt_water: White on the sea and the salt lakes. They get the color Salt water. Connect Salt water of Water Bodies.
+port fresh_water: White on lakes and rivers. They get the color Fresh water. Connect Fresh water of Water Bodies.
+port water_depth: The depth of the water, in metres. Shallow water gets lighter and deep water gets darker. Connect Water depth of Water Bodies.
 port color: One color for each point. The height does not change.
 when: Use it as the first color node after the height is ready. Use Natural mode for real ground. Use Gradient for a height map or to show any other value.
 not: Do not use it when two values must decide the color. Lookup Map does that. Do not use Natural mode on a mask, because it needs a real height for the slopes.
@@ -176,6 +187,7 @@ order, masks to Layer Masks.
 - Each layer has **Blend** (Normal, Multiply, Screen, Overlay, Soft Light, Add, Subtract,
   Darken, Lighten, Difference), **Opacity**, **Visible** and **Solo** (when any layer is Solo,
   only Solo layers show).
+- **Name** gives a layer its own name in the list. Without a name it is Layer 1, Layer 2 and so on.
 - A layer shows where its mask is white and its own alpha is 1. A missing mask means the whole
   layer.
 - Layer 3 always uses the third entry of the list and the third slot of Layer Masks. When a slot
@@ -195,7 +207,7 @@ Tips:
 
 <!-- guide-page -->
 how: The node starts with the color from Base. Then it puts the layers on it, one after the other. A layer shows only where its mask is white. Only the first 16 layers are used.
-effect layers: The list has one entry for each wire. Blend: Normal covers the color below. Multiply and Darken make it darker. Screen, Add and Lighten make it lighter. Overlay and Soft Light change the ground color less than Normal. Subtract with a light layer gives black. Difference gives colors that are not natural. Opacity: a lower value lets the color below show through. Visible off hides the layer. Solo hides all layers without Solo, but the Base stays.
+effect layers: The list has one entry for each wire. Name changes only the name in the list. Blend: Normal covers the color below. Multiply and Darken make it darker. Screen, Add and Lighten make it lighter. Overlay and Soft Light change the ground color less than Normal. Subtract with a light layer gives black. Difference gives colors that are not natural. Opacity: a lower value lets the color below show through. Visible off hides the layer. Solo hides all layers without Solo, but the Base stays.
 port base: The color below all layers. Without a wire, the ground without a layer is transparent and can look black.
 port layers: The extra colors. The first wire is the bottom layer. This input takes many wires.
 port layer_masks: One mask for each layer, in the same order. White shows the layer. A layer without a mask covers all of the ground. This input takes many wires.
@@ -225,6 +237,8 @@ Takes the main colours of a photo or bitmap, from dark to light, and colours a m
   equal bands from dark to light.
 - **Colors**: how many colours (2 to 16). **Seed**: another start for Clusters.
 - **Range**, **Low**, **High**: as in Palette Map.
+- Inputs and settings **Salt water** and **Fresh water**, input **Water depth**, setting **Full
+  depth**: as in Palette Map.
 - Actions: **Make palette** saves the colours as a palette; **Make lookup** writes the image as
   `photo-lookup.png` (256 x 256) into a folder you choose, for Lookup Map's Image file.
 
@@ -248,8 +262,14 @@ effect seed: Only when Method is Clusters. Starts the search again and can find 
 effect range: Auto shows all colors on this terrain. World heights uses the height range of the world, so a low terrain shows mainly the dark colors. Manual uses Low and High.
 effect low: Only when Range is Manual. All ground below this value gets the darkest color. A higher value makes the dark area larger.
 effect high: Only when Range is Manual. A lower value brings the light colors farther down. A higher value makes most of the terrain dark.
+effect salt_water: Only when the input Salt water has a wire. The color of the sea and the salt lakes.
+effect fresh_water: Only when the input Fresh water has a wire. The color of the lakes and rivers.
+effect full_depth: Only when the input Water depth has a wire. At this depth the water has its darkest color. A lower value makes small lakes darker.
 port value: The numbers that become colors. Usually this is the final height.
 port image: A color map as the picture. It is used instead of the file.
+port salt_water: White on the sea and the salt lakes. They get the color Salt water. Connect Salt water of Water Bodies.
+port fresh_water: White on lakes and rivers. They get the color Fresh water. Connect Fresh water of Water Bodies.
+port water_depth: The depth of the water, in metres. Shallow water gets lighter and deep water gets darker. Connect Water depth of Water Bodies.
 port color: One color for each point.
 when: Use it when you have a photo with the colors that you want. A photo with a few clear colors works best.
 not: Do not use it to put the photo itself on the ground. The Color output of Import does that. Do not use it when each color needs its own height. Palette Map does that.
@@ -270,16 +290,21 @@ try count: 2
 Tints rivers, lakes and the sea over a colour map in one pass.
 
 - Inputs: **Color** (the map to tint), **Water Depth** in metres (0 or less is dry), **Water
-  Type** (optional: 0 none, 1 river, 2 lake, 3 sea, like the `water_type` output of the water
+  Type** (optional: 0 none, 1 river, 2 lake, 3 sea, 4 salt lake, like the `water_type` output of the water
   nodes).
-- **Rivers**, **Lakes**, **Sea**: a look per water type: Clear, Alpine, Tropical, Deep ocean,
+- **Rivers**, **Lakes**, **Sea**, **Salt lakes**: a look per water type: Clear, Alpine, Tropical, Deep ocean,
   Murky, Glacial milk, Peat brown, Night Sea (very clear water that turns a very dark blue over
   some hundreds of metres; over a dark blue sea floor it gives the depth-graded sea of a map,
   lighter over a wide shelf),
-  Bright Lake (saturated light blue fresh water).
+  Bright Lake (saturated light blue fresh water). In a new node, Rivers and Lakes
+  are Bright Lake, so fresh water is lighter than the sea. A node of an older project keeps Clear and
+  Alpine.
 - **Water Type**: the kind of all water when the Water Type input is not connected.
 - **Clarity**: higher values let you see deeper. **Turbidity**: mud and silt, browner water.
 - **Shore Band**, **Foam**: water shallower than Shore Band metres turns lighter towards foam.
+- **Depth Shading**, **Full Depth**: the deep-water colour is lighter in shallow water and darker in
+  deep water, darkest from Full Depth metres. The scale is logarithmic: a pond and an ocean both
+  show their depth. A node of an older project has Depth Shading 0 (off).
 
 How it is computed: per colour channel, light is absorbed on the way down and back up
 (Beer-Lambert): `T = exp(-2 d (a + 3 turbidity) / clarity)` and `out = base T + deep (1 - T)`,
@@ -299,11 +324,14 @@ how: The node looks at the depth of the water. In shallow water you still see th
 effect river: The color of the rivers. Tropical is blue-green, Glacial milk is light gray-blue, Murky is green-brown and Peat brown is dark brown. In a far view, rivers are thin and you see only a small change.
 effect lake: The color of the lakes, with the same nine choices. Alpine is dark blue-green.
 effect sea: The color of the sea. Deep ocean is dark blue, Tropical is blue-green and Bright Lake is strong light blue. Night Sea shows more of the sea floor and then becomes almost black.
+effect salt_lake: The color of the salt lakes, with the same nine choices. Water Bodies finds salt lakes only when Climate is connected to it.
 effect water_type: Only when Water Type has no wire. All water then gets the color of this kind.
 effect clarity: A higher value lets you see the ground through deeper water. You see it at the shore and in rivers. Deep water changes little. Below 1 the change is very small.
 effect turbidity: A higher value makes all water brown, as after much rain. With 0 the water has a clean, dark color.
 effect shore: Makes the water light where it is less deep than this value. A higher value gives a wider light band along the shore. With 0 there is no band. The normal value is hard to see on a large map.
 effect foam: A higher value makes the shore band whiter. With 0 there is no band. It needs a Shore Band above 0.
+effect depth_shading: Shallow water gets lighter and deep water gets darker. With 0 deep water has one color. Night Sea does not change, because it shows the depth itself.
+effect full_depth: At this depth the water has its darkest color. A lower value makes small lakes darker.
 port color: The color map of the land.
 port water_depth: The depth of the water, in metres. Connect Water depth of Water Bodies. Do not connect Water surface.
 port water_type: Which kind of water is at each point. Connect Water type of Water Bodies. Without a wire, the sea, lakes and rivers all have the same color.

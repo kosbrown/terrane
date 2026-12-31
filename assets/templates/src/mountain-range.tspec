@@ -5,7 +5,7 @@ world rect 0 0 16384 16384
 world height 0 4096
 world sea 0
 world seed 0
-settings {"graph.frames":[{"id":1,"title":"Shape","rect":[-24.0,-52.0,208.0,276.0],"nodes":[0,1]},{"id":2,"title":"Erosion","rect":[280.0,-52.0,512.0,456.0],"nodes":[2,3]},{"id":3,"title":"Snow and colour","rect":[584.0,-52.0,816.0,336.0],"nodes":[4,5]},{"id":4,"title":"Outputs","rect":[888.0,-52.0,1120.0,376.0],"nodes":[6,7]}]}
+settings {"graph.frames":[{"id":1,"title":"Shape","rect":[-24.0,-52.0,208.0,276.0],"nodes":[0,1]},{"id":2,"title":"Erosion","rect":[280.0,-52.0,512.0,456.0],"nodes":[2,3]},{"id":3,"title":"Snow and colour","rect":[584.0,-52.0,816.0,396.0],"nodes":[4,5]},{"id":4,"title":"Outputs","rect":[888.0,-52.0,1120.0,416.0],"nodes":[6,7]}]}
 
 hills: basic.noise
   seed = 5
@@ -58,7 +58,7 @@ colour_out: basic.output
   port = color
   name = colour
   depth = u8
-  at 912 196
+  at 912 216
   note "Writes the colour map when you build."
 
 hills.height -> range.base

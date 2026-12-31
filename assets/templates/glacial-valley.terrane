@@ -1,6 +1,6 @@
 {
   "format": "terrane.project",
-  "generator": "terrane-core 1.0.0",
+  "generator": "terrane-core 1.2.7",
   "graph": {
     "edges": [
       {
@@ -301,7 +301,7 @@
         },
         "pos": [
           608.0,
-          352.0
+          412.0
         ],
         "type": "color.palette_map"
       },
@@ -338,7 +338,7 @@
         },
         "pos": [
           608.0,
-          488.0
+          608.0
         ],
         "type": "color.color_layers"
       },
@@ -386,7 +386,7 @@
         },
         "pos": [
           912.0,
-          196.0
+          216.0
         ],
         "type": "basic.output"
       }
@@ -436,7 +436,7 @@
           584.0,
           -52.0,
           816.0,
-          648.0
+          768.0
         ],
         "title": "Snow and colour"
       },
@@ -450,7 +450,7 @@
           888.0,
           -52.0,
           1120.0,
-          376.0
+          416.0
         ],
         "title": "Outputs"
       }

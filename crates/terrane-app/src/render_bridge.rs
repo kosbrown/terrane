@@ -48,13 +48,14 @@ use crossbeam_channel::{Receiver, Sender, unbounded};
 use glam::{DVec2, DVec3};
 use terrane_app_core::action::ViewLayer;
 use terrane_app_core::core::AppCore;
-use terrane_app_core::engine_bridge::PreviewTile;
+use terrane_app_core::engine_bridge::{PreviewTile, WATER_TYPE_PORT};
 use terrane_app_core::panel::Panel;
 use terrane_app_core::state::AppState;
 use terrane_core::data::Data;
 use terrane_core::eval::resample_adapter::{adapt_field, box_down};
 use terrane_core::eval::threads::EvalPool;
 use terrane_core::field::{Field, FieldKind};
+use terrane_core::maskset::MaskSet;
 use terrane_core::paths::PathSet;
 use terrane_core::points::PointSet;
 use terrane_core::region::{DRect, Region};
@@ -80,11 +81,11 @@ use terrane_view::lines::{LineVertex, drape_polyline};
 use terrane_view::modes::{DisplayMode as RenderMode, FlatView};
 use terrane_view::overlay::{DEFAULT_MASK_COLOR, MASK_CAP, MaskImage};
 use terrane_view::pages::{PageId, TerrainLayout, TerrainLevels};
-use terrane_view::points::{PointLayer, PreparedPoints};
+use terrane_view::points::{PreparedPoints, ground_layers};
 use terrane_view::reference::ReferenceImage;
 use terrane_view::renderer::{Caps, OffscreenTarget, ViewRenderer, ViewSettings};
 use terrane_view::uploads::UploadStats;
-use terrane_view::water::{WATER_CAP, WaterInput, WaterMap};
+use terrane_view::water::{WATER_CAP, WaterInput, WaterKinds, WaterMap};
 
 /// Format of the offscreen image (sRGB is encoded in the shader: egui-wgpu samples native
 /// textures as gamma data, see A0's `Scene`).
@@ -209,7 +210,7 @@ pub fn render_mode(m: DisplayMode) -> RenderMode {
 
 /// Port id of a water depth output (plan 2.2, standard output names).
 pub const WATER_DEPTH_PORT: &str = terrane_app_core::engine_bridge::WATER_DEPTH_PORT;
-/// Colour of viewed points (sRGB RGBA8).
+/// Colour of viewed points that are no places (sRGB RGBA8).
 pub const POINT_COLOR: [u8; 4] = [229, 167, 59, 255];
 /// Colour of viewed paths (linear RGBA).
 pub const PATH_COLOR: [f32; 4] = [0.80, 0.42, 0.95, 1.0];
@@ -218,11 +219,55 @@ pub const GRID_COLOR: [f32; 4] = [0.85, 0.85, 0.85, 0.6];
 /// Longest edge of the reference image the bridge uploads.
 pub const REFERENCE_CAP: u32 = 2048;
 
+/// A water depth and what says which water is salt and which is fresh.
+#[derive(Clone, Debug)]
+pub struct WaterSource {
+    /// The depth in metres.
+    pub depth: Arc<Field>,
+    pub kinds: Option<WaterKind>,
+}
+
+/// See [`WaterKinds`].
+#[derive(Clone, Debug)]
+pub enum WaterKind {
+    /// A water type output.
+    Types(Arc<Field>),
+    /// The masks `salt_water` and `sea` of a mask set.
+    Salt([Option<Arc<Field>>; 2]),
+    /// The mask `fresh_water` of a mask set without salt water.
+    Fresh(Arc<Field>),
+}
+
+impl WaterSource {
+    /// The water depth of a mask set, with its kinds of water.
+    fn of_masks(m: &MaskSet) -> Option<WaterSource> {
+        let map = |k: &str| m.maps.get(k).cloned();
+        let salt = [map("salt_water"), map("sea")];
+        let kinds = if salt.iter().any(Option::is_some) {
+            Some(WaterKind::Salt(salt))
+        } else {
+            map("fresh_water").map(WaterKind::Fresh)
+        };
+        Some(WaterSource {
+            depth: map(WATER_DEPTH_PORT)?,
+            kinds,
+        })
+    }
+
+    fn kinds(&self) -> Option<WaterKinds<'_>> {
+        Some(match self.kinds.as_ref()? {
+            WaterKind::Types(f) => WaterKinds::Types(f),
+            WaterKind::Salt([a, b]) => WaterKinds::Salt([a.as_deref(), b.as_deref()]),
+            WaterKind::Fresh(f) => WaterKinds::Fresh(f),
+        })
+    }
+}
+
 /// What a viewed output adds on top of the height terrain on screen (V2).
 #[derive(Clone, Debug)]
 pub enum Overlay {
     /// A water depth in metres (drawn as the water surface).
-    Water(Arc<Field>),
+    Water(WaterSource),
     /// A mask 0 ... 1 (the Mask overlay mode).
     Mask(Arc<Field>),
     Points(Arc<PointSet>),
@@ -238,13 +283,18 @@ pub fn overlay_of(port: &str, data: &Data, view: &ViewOptions) -> Option<Overlay
     match data {
         Data::Points(p) => Some(Overlay::Points(p.clone())),
         Data::Paths(p) => Some(Overlay::Paths(p.clone())),
-        Data::Field(f) if view.water && port == WATER_DEPTH_PORT => Some(Overlay::Water(f.clone())),
+        Data::Field(f) if view.water && port == WATER_DEPTH_PORT => {
+            Some(Overlay::Water(WaterSource {
+                depth: f.clone(),
+                kinds: None,
+            }))
+        }
         Data::Field(f) if mask_mode && f.kind == FieldKind::Mask => Some(Overlay::Mask(f.clone())),
         Data::Masks(m) => {
             if view.water
-                && let Some(d) = m.maps.get(WATER_DEPTH_PORT)
+                && let Some(w) = WaterSource::of_masks(m)
             {
-                return Some(Overlay::Water(d.clone()));
+                return Some(Overlay::Water(w));
             }
             if mask_mode {
                 return m
@@ -259,12 +309,21 @@ pub fn overlay_of(port: &str, data: &Data, view: &ViewOptions) -> Option<Overlay
     }
 }
 
-/// The water depth among the further outputs `also` of a viewed height (HA1), under `view`.
-pub fn water_of(also: &[(String, Data)], view: &ViewOptions) -> Option<Arc<Field>> {
-    also.iter().find_map(|(p, d)| match overlay_of(p, d, view) {
-        Some(Overlay::Water(f)) => Some(f),
+/// The water depth among the further outputs `also` of a viewed height (HA1), under `view`, with
+/// the water type next to it.
+pub fn water_of(also: &[(String, Data)], view: &ViewOptions) -> Option<WaterSource> {
+    let mut water = also
+        .iter()
+        .find_map(|(p, d)| match overlay_of(p, d, view) {
+            Some(Overlay::Water(w)) => Some(w),
+            _ => None,
+        })?;
+    let types = also.iter().find_map(|(p, d)| match d {
+        Data::Field(f) if p == WATER_TYPE_PORT => Some(WaterKind::Types(f.clone())),
         _ => None,
-    })
+    });
+    water.kinds = types.or(water.kinds);
+    Some(water)
 }
 
 /// Spacing of the grid lines over `extent` metres: a 1-2-5 step that gives about 8 lines.
@@ -340,7 +399,7 @@ pub enum WaterGround {
 /// The water surface of a depth on its ground with the vertical exaggeration applied, prepared
 /// for the renderer. `None` without water (or without a level in the scene).
 pub fn water_map(
-    depth: &Field,
+    water: &WaterSource,
     ground: &WaterGround,
     exaggeration: f64,
     caps: &Caps,
@@ -360,10 +419,11 @@ pub fn water_map(
         }
     };
     let input = WaterInput {
-        depth,
+        depth: &water.depth,
         ground,
         depth_scale: exaggeration as f32,
         ground_scale: ground_scale as f32,
+        kinds: water.kinds(),
     };
     WaterMap::new(&input, cap, min)
 }
@@ -1123,7 +1183,7 @@ pub struct RenderBridge {
     /// Job serial per [`OverlayKind`] (older results are dropped).
     overlay_serial: [u64; 4],
     /// The water depth on screen.
-    water_src: Option<Arc<Field>>,
+    water_src: Option<WaterSource>,
     /// The height that the water depth on screen came with (metres); `None`: the depth stands
     /// on the terrain on screen.
     water_height: Option<Arc<Field>>,
@@ -1524,10 +1584,7 @@ impl RenderBridge {
                 (
                     OverlayKind::Points,
                     Box::new(move || {
-                        OverlayReady::Points(PreparedPoints::build(&[PointLayer::new(
-                            p,
-                            POINT_COLOR,
-                        )]))
+                        OverlayReady::Points(PreparedPoints::build(&ground_layers(p, POINT_COLOR)))
                     }),
                 )
             }
@@ -1548,16 +1605,16 @@ impl RenderBridge {
         });
     }
 
-    /// Prepare the water surface of `depth` in a job: on `height` (the height it came with, in
+    /// Prepare the water surface of `water` in a job: on `height` (the height it came with, in
     /// metres), else on the terrain on screen.
-    fn set_water(&mut self, depth: Arc<Field>, height: Option<Arc<Field>>, revision: u64) {
+    fn set_water(&mut self, water: WaterSource, height: Option<Arc<Field>>, revision: u64) {
         let ground = match (&height, &self.scene) {
             (Some(h), _) => WaterGround::Height(h.clone()),
             (None, Some(s)) => WaterGround::Scene(s.clone()),
             (None, None) => return self.clear_water(),
         };
         self.overlay_revision = revision;
-        self.water_src = Some(depth.clone());
+        self.water_src = Some(water.clone());
         self.water_height = height;
         let (caps, k) = (self.caps, self.view.shown_exaggeration());
         self.overlay_serial[OverlayKind::Water as usize] += 1;
@@ -1565,7 +1622,7 @@ impl RenderBridge {
         self.spawn(move || Done::Overlay {
             kind: OverlayKind::Water,
             serial,
-            ready: OverlayReady::Water(water_map(&depth, &ground, k, &caps)),
+            ready: OverlayReady::Water(water_map(&water, &ground, k, &caps)),
         });
     }
 
@@ -1864,7 +1921,7 @@ impl RenderBridge {
         }
         self.also_key = Some(key);
         match (water_of(also, &self.view), data) {
-            (Some(depth), Data::Field(h)) => self.set_water(depth, Some(h.clone()), revision),
+            (Some(water), Data::Field(h)) => self.set_water(water, Some(h.clone()), revision),
             _ => self.clear_water(),
         }
     }
@@ -3360,6 +3417,14 @@ mod tests {
         })
     }
 
+    /// The default look with the Water layer off.
+    fn no_water() -> ViewOptions {
+        ViewOptions {
+            water: false,
+            ..ViewOptions::default()
+        }
+    }
+
     fn lake(f: &Field) -> Field {
         let r = f.region;
         Field::from_fn(FieldKind::Height, r, |x, y, _| {
@@ -3372,7 +3437,7 @@ mod tests {
     fn v2_options_map_onto_the_renderer() {
         let s = view_settings(&ViewOptions::default(), 0.0, 0.0);
         assert_eq!(s.display.mode, RenderMode::Lit);
-        assert!(!s.display.water && !s.display.reference && !s.display.tiling.repeat);
+        assert!(s.display.water && !s.display.reference && !s.display.tiling.repeat);
         for (m, r) in [
             (DisplayMode::MaskOverlay, RenderMode::MaskOverlay),
             (DisplayMode::ContourOverlay, RenderMode::ContourOverlay),
@@ -3443,7 +3508,7 @@ mod tests {
     #[test]
     fn overlays_are_recognised() {
         let f = Arc::new(terrain(32));
-        let v = ViewOptions::default();
+        let v = no_water();
         let water = ViewOptions { water: true, ..v };
         let mask_mode = ViewOptions {
             mode: DisplayMode::MaskOverlay,
@@ -3479,7 +3544,7 @@ mod tests {
             overlay_of("mask", &mask, &mask_mode),
             Some(Overlay::Mask(_))
         ));
-        let mut set = terrane_core::maskset::MaskSet::default();
+        let mut set = MaskSet::default();
         set.insert("snow", m).unwrap();
         set.insert(WATER_DEPTH_PORT, f.clone()).unwrap();
         let set = Data::Masks(Arc::new(set));
@@ -3523,12 +3588,16 @@ mod tests {
         assert_eq!(flat_ground(DVec2::NAN, &b, true), None);
         // the water surface follows the exaggeration
         let caps = Caps::software(None);
-        let d = lake(&f);
+        let source = |depth: Field| WaterSource {
+            depth: Arc::new(depth),
+            kinds: None,
+        };
+        let d = source(lake(&f));
         let rung = WaterGround::Height(Arc::new(f.clone()));
         let a = water_map(&d, &rung, 1.0, &caps).expect("water");
         let b2 = water_map(&d, &rung, 2.0, &caps).expect("water");
         assert_ne!(a, b2);
-        let dry = Field::new(FieldKind::Height, f.region);
+        let dry = source(Field::new(FieldKind::Height, f.region));
         assert!(water_map(&dry, &rung, 1.0, &caps).is_none());
         // on the terrain on screen: the same surface, whatever exaggeration the scene has
         let scene = prepare_scene(&Shown::Height(Arc::new(f.clone())), &caps, 3.0).unwrap();
@@ -3571,12 +3640,57 @@ mod tests {
         };
         let also = vec![(WATER_DEPTH_PORT.to_string(), depth.clone())];
         assert!(water_of(&also, &water).is_some());
-        assert!(
-            water_of(&also, &ViewOptions::default()).is_none(),
-            "Water off"
-        );
+        assert!(water_of(&also, &no_water()).is_none(), "Water off");
         assert!(water_of(&[("lakes".into(), depth)], &water).is_none());
         assert!(water_of(&[], &water).is_none());
+    }
+
+    /// The kinds of water come from the water type output next to the depth, else from the masks
+    /// next to it in its mask set; a depth alone says nothing.
+    #[test]
+    fn the_water_says_what_is_salt_and_what_is_fresh() {
+        let f = terrain(64);
+        let depth = Arc::new(lake(&f));
+        let types = Arc::new(Field::filled(FieldKind::Scalar, f.region, 4.0));
+        let on = ViewOptions {
+            water: true,
+            ..ViewOptions::default()
+        };
+        let d = (WATER_DEPTH_PORT.to_string(), Data::Field(depth.clone()));
+        let t = (WATER_TYPE_PORT.to_string(), Data::Field(types.clone()));
+        assert!(
+            water_of(std::slice::from_ref(&d), &on)
+                .unwrap()
+                .kinds
+                .is_none()
+        );
+        assert!(
+            water_of(std::slice::from_ref(&t), &on).is_none(),
+            "no depth"
+        );
+        let w = water_of(&[d, t], &on).unwrap();
+        assert!(matches!(&w.kinds, Some(WaterKind::Types(k)) if Arc::ptr_eq(k, &types)));
+        let ground = WaterGround::Height(Arc::new(f.clone()));
+        let map = water_map(&w, &ground, 1.0, &Caps::hardware()).expect("water");
+        assert_eq!(map.is_fresh(0, 0), Some(false));
+        let of = |keys: &[&'static str]| {
+            let mut m = MaskSet::default();
+            m.maps.insert(WATER_DEPTH_PORT.into(), depth.clone());
+            for k in keys {
+                m.maps.insert((*k).into(), types.clone());
+            }
+            WaterSource::of_masks(&m).unwrap().kinds
+        };
+        assert!(of(&[]).is_none());
+        assert!(matches!(of(&["fresh_water"]), Some(WaterKind::Fresh(_))));
+        assert!(matches!(
+            of(&["fresh_water", "salt_water"]),
+            Some(WaterKind::Salt([Some(_), None]))
+        ));
+        assert!(matches!(
+            of(&["fresh_water", "sea"]),
+            Some(WaterKind::Salt([None, Some(_)]))
+        ));
     }
 
     /// HA1: the water depth that comes with a viewed height is drawn with View > Water only;
@@ -3589,7 +3703,7 @@ mod tests {
         let f = terrain(256);
         let bounds = shown(&mut b, f.clone());
         let cam = CameraState::isometric(bounds, 1.6);
-        let lit = shot(&mut b, cam, ViewOptions::default());
+        let lit = shot(&mut b, cam, no_water());
         let stats = |b: &RenderBridge| b.renderer.as_ref().unwrap().feature_stats();
         let height = Data::Field(Arc::new(f.clone()));
         let also = vec![(
@@ -3598,10 +3712,11 @@ mod tests {
         )];
         // Water off: the water depth next to the height is not drawn
         b.show_output_with(2, 256, "height", 1, &height, &also);
-        let _ = shot(&mut b, cam, ViewOptions::default());
+        let _ = shot(&mut b, cam, no_water());
         assert_eq!(stats(&b).water_nodes, 0);
         assert_eq!(b.status().water_nodes, 0);
         // Water on: drawn on the height
+        let dry_bytes = b.status().texture_bytes;
         let water = ViewOptions {
             water: true,
             ..ViewOptions::default()
@@ -3609,6 +3724,8 @@ mod tests {
         b.set_view(&water);
         b.show_output_with(3, 256, "height", 1, &height, &also);
         let wet = shot(&mut b, cam, water);
+        // one texture instead of the empty one of one pixel
+        assert_eq!(b.status().texture_bytes, dry_bytes - 4 + 256 * 256 * 4);
         assert!(stats(&b).water_nodes > 0);
         assert!(b.status().water_nodes > 0, "the probe counts it");
         assert!(mean_diff(&lit, &wet) > 0.2, "water changes the image");
@@ -3617,8 +3734,8 @@ mod tests {
         let _ = shot(&mut b, cam, water);
         assert!(stats(&b).water_nodes > 0);
         // off: gone; on again: the latest rung's water comes back
-        b.set_view(&ViewOptions::default());
-        let _ = shot(&mut b, cam, ViewOptions::default());
+        b.set_view(&no_water());
+        let _ = shot(&mut b, cam, no_water());
         assert_eq!(stats(&b).water_nodes, 0);
         b.set_view(&water);
         b.show_output_with(3, 256, "height", 1, &height, &also);
@@ -3628,6 +3745,11 @@ mod tests {
         b.show_output_with(4, 256, "height", 1, &height, &[]);
         let dry = shot(&mut b, cam, water);
         assert_eq!(stats(&b).water_nodes, 0);
+        assert_eq!(
+            b.status().texture_bytes,
+            dry_bytes,
+            "no memory for water that is not there"
+        );
         assert!(mean_diff(&lit, &dry) < 0.05, "the dry terrain again");
         assert!(b.status().error.is_none() && b.status().message.is_none());
     }

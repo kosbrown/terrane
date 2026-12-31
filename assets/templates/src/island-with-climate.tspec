@@ -5,7 +5,7 @@ world rect 0 0 204800 204800
 world height -2000 3000
 world sea 0
 world seed 0
-settings {"graph.frames":[{"id":1,"title":"Shape","rect":[-24.0,-52.0,208.0,276.0],"nodes":[0,1]},{"id":2,"title":"Climate","rect":[280.0,-52.0,512.0,300.0],"nodes":[2]},{"id":3,"title":"Erosion","rect":[584.0,-52.0,816.0,476.0],"nodes":[3,4]},{"id":4,"title":"Coast and colour","rect":[888.0,-52.0,1120.0,652.0],"nodes":[5,6,7]},{"id":5,"title":"Outputs","rect":[1192.0,-52.0,1424.0,632.0],"nodes":[8,9,10]}]}
+settings {"graph.frames":[{"id":1,"title":"Shape","rect":[-24.0,-52.0,208.0,276.0],"nodes":[0,1]},{"id":2,"title":"Climate","rect":[280.0,-52.0,512.0,300.0],"nodes":[2]},{"id":3,"title":"Erosion","rect":[584.0,-52.0,816.0,476.0],"nodes":[3,4]},{"id":4,"title":"Coast and colour","rect":[888.0,-52.0,1120.0,732.0],"nodes":[5,6,7]},{"id":5,"title":"Outputs","rect":[1192.0,-52.0,1424.0,632.0],"nodes":[8,9,10]}]}
 
 seabed: basic.noise
   seed = 21
@@ -55,11 +55,14 @@ sea: water.water_bodies
 colour: color.palette_map
   mode = natural
   range = world
-  at 912 356
+  at 912 376
   note "Natural colours with beaches near the sea level."
 
 tint: color.water_tint
-  at 912 492
+  river = bright_lake
+  lake = bright_lake
+  depth_shading = 1.0
+  at 912 572
   note "Colours the sea and the lakes by their depth."
 
 height_out: basic.output

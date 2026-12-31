@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use egui::{Align, Layout, Ui, vec2};
 use serde_json::{Value, json};
-use terrane_app_core::action::{Action, Tool};
+use terrane_app_core::action::{Action, Tool, is_places_table};
 use terrane_app_core::edits::{Edit, Transaction};
 use terrane_app_core::engine_bridge::{Issue, NodeStatusInfo};
 use terrane_app_core::file_browser::{FileBrowser, home_dir};
@@ -36,10 +36,11 @@ use terrane_ui_kit::widgets::disclosure::Disclosure;
 use terrane_ui_kit::widgets::popup_menu::{MenuItem, PopupMenu};
 use terrane_ui_kit::widgets::thumbnail::Thumbnail;
 
+use crate::color_names::color_names_ui;
 use crate::convert::{copy_value, time_text};
 use crate::model::{
-    backend_tooltip, common_type, effective_params, effective_value, folded_value, groups,
-    is_changed, is_visible, lead_sentences, mask_inputs, mask_strength, mixed_params,
+    backend_tooltip, common_type, effective_params, effective_value, folded_value, for_display,
+    groups, is_changed, is_visible, lead_sentences, mask_inputs, mask_strength, mixed_params,
     paint_mask_plan, preview_sim_res, res_choices, res_label, rows, set_on_all,
     set_preview_sim_res, sim_choices, sim_label, state_tag, wires_into,
 };
@@ -199,16 +200,16 @@ impl InspectorPanel {
         self.paint_lookup(cx, &rids);
         let paint_cache = self.paint_cache.clone();
         let paint = move |r: ResourceId| paint_cache.get(&r).and_then(|(_, i)| i.clone());
-        let graph = cx.app.doc.project.graph.clone();
         let world = cx.app.doc.project.world.rect;
         let clipboard = self.clipboard.clone();
         let now = ui.input(|i| (i.time * 1000.0) as u64);
         let histogram = self.histogram_strip(ui.ctx(), cx, spec, ids, &eff);
+        let graph = &cx.app.doc.project.graph;
         let mut changes: Vec<(String, Change)> = Vec::new();
         let mut env = Env {
             node: ids[0],
             world,
-            graph: &graph,
+            graph,
             palettes: &palettes,
             paint: &paint,
             clipboard: clipboard.as_deref(),
@@ -249,7 +250,7 @@ impl InspectorPanel {
                     visible.len().to_string()
                 } else {
                     folded_value(spec, &visible, &eff, |port| {
-                        !wires_into(&graph, ids[0], port).is_empty()
+                        !wires_into(graph, ids[0], port).is_empty()
                     })
                 };
                 let open = d.is_open(ui);
@@ -267,11 +268,12 @@ impl InspectorPanel {
     }
 
     fn single_ui(&mut self, ui: &mut Ui, cx: &mut AppCtx<'_>, id: NodeId) -> Value {
-        let Some(nd) = cx.app.doc.project.graph.nodes.get(&id).cloned() else {
+        let reg: Arc<Registry> = cx.app.registry().clone();
+        let Some(stored) = cx.app.doc.project.graph.nodes.get(&id) else {
             return json!({"mode": "missing"});
         };
-        let reg: Arc<Registry> = cx.app.registry().clone();
-        let spec = reg.spec(&nd.type_id);
+        let spec = reg.spec(&stored.type_id);
+        let nd = spec.map_or_else(|| stored.clone(), |s| for_display(s, stored));
         let status = cx.app.bridge.node_status(id).cloned();
         let issues: Vec<Issue> = cx
             .app
@@ -295,6 +297,7 @@ impl InspectorPanel {
             card_preview_ui(ui, cx, spec, id, &mut probe);
         });
         ui.add_space(6.0);
+        edit_places_ui(ui, cx, spec, id);
         if NODES_WITH_IMAGE_SIZE.contains(&spec.type_id) {
             probe["image_size"] = self.image_size_ui(ui, cx, true);
         }
@@ -314,6 +317,8 @@ impl InspectorPanel {
         let none = std::collections::BTreeSet::new();
         probe["groups"] =
             json!(self.param_groups(ui, cx, spec, &[id], std::slice::from_ref(&nd), &none));
+        let values = effective_params(spec.params, &nd.params);
+        color_names_ui(ui, spec, &values, &mut probe);
         probe["rows"] = rows_probe(spec, &nd);
         probe["histogram"] = self.histogram_probe();
         probe["values"] = values_probe(spec, &nd);
@@ -622,7 +627,8 @@ impl InspectorPanel {
                 ordered.extend(ids.iter().copied().filter(|n| *n != primary));
                 let ordered_nodes: Vec<NodeDoc> = ordered
                     .iter()
-                    .filter_map(|n| cx.app.doc.project.graph.nodes.get(n).cloned())
+                    .filter_map(|n| cx.app.doc.project.graph.nodes.get(n))
+                    .map(|n| for_display(spec, n))
                     .collect();
                 self.param_groups(ui, cx, spec, &ordered, &ordered_nodes, &mixed);
                 probe["type"] = json!(spec.type_id);
@@ -1069,6 +1075,23 @@ pub fn card_preview_edit(settings: Option<&Value>, id: NodeId, mode: Option<&str
         key: new_node_previews::SETTING.to_string(),
         value: (!map.is_empty()).then_some(Value::Object(map)),
     }
+}
+
+/// The button that starts the tool Places, near the top of a node with a table of places. While
+/// the tool is on, the button is selected and a click ends the tool.
+fn edit_places_ui(ui: &mut Ui, cx: &mut AppCtx<'_>, spec: &NodeSpec, id: NodeId) {
+    if !spec.params.iter().any(|p| is_places_table(&p.kind)) {
+        return;
+    }
+    let on = cx.app.ui.tool == Tool::Places;
+    // Words: docs/dev/v127/approve.md
+    let button = Button::new("Edit places").icon(Icon::Pencil).selected(on);
+    if ui.add(button).clicked() {
+        cx.app.queue(Action::Select(vec![id]));
+        let tool = if on { Tool::Navigate } else { Tool::Places };
+        cx.app.queue(Action::Tool(tool));
+    }
+    ui.add_space(6.0);
 }
 
 /// The "Card preview" toggle beside Presets: the picture of the node's output on its graph card

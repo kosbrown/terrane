@@ -102,6 +102,9 @@ pub enum UiHint {
     #[default]
     Auto,
     Slider,
+    /// A Float slider with equal steps for equal factors (1, 10, 100): for a value of a very wide
+    /// range. When the hard minimum is 0, the left end of the slider is 0.
+    LogSlider,
     Drag,
     Dial,
     Dropdown,

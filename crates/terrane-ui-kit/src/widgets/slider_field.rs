@@ -3,7 +3,8 @@
 //! Keyboard: the slider takes focus with Tab; Left/Down and Right/Up step by `step`, with Shift
 //! by ten steps, Home and End go to the ends. The value field is a JetBrains Mono drag value
 //! that also accepts typed numbers (Enter commits). A field can name the start of its range
-//! ([`SliderField::start_text`], e.g. "Auto (7.5 GiB)" for a budget where 0 means Auto).
+//! ([`SliderField::start_text`], e.g. "Auto (7.5 GiB)" for a budget where 0 means Auto). With
+//! [`SliderField::log`] each step to the right multiplies the value ([`LogScale`]).
 
 use std::ops::RangeInclusive;
 
@@ -30,6 +31,7 @@ pub struct SliderField<'a> {
     suffix: String,
     show_label: bool,
     start_text: Option<String>,
+    log: Option<LogScale>,
 }
 
 impl<'a> SliderField<'a> {
@@ -45,6 +47,7 @@ impl<'a> SliderField<'a> {
             suffix: String::new(),
             show_label: true,
             start_text: None,
+            log: None,
         }
     }
 
@@ -81,6 +84,93 @@ impl<'a> SliderField<'a> {
         self.start_text = Some(text.into());
         self
     }
+
+    /// A logarithmic track. The range of the slider stays the range of typed values, which may be
+    /// wider than the track. The number shows about two digits.
+    pub fn log(mut self, scale: LogScale) -> Self {
+        self.log = Some(scale);
+        self
+    }
+}
+
+/// The track of a logarithmic slider: from `low` to `high`, both above 0. With `zero`, the first
+/// 2 % of the track are the value 0.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LogScale {
+    low: f64,
+    high: f64,
+    zero: bool,
+}
+
+/// The part of the track that is 0.
+const ZERO_PART: f64 = 0.02;
+/// One keyboard step, as a part of the track.
+const LOG_STEP: f64 = 0.02;
+
+impl LogScale {
+    /// `None` when `low` is not above 0 or `high` is not above `low`.
+    pub fn new(low: f64, high: f64, zero: bool) -> Option<Self> {
+        (low > 0.0 && high > low && high.is_finite()).then_some(Self { low, high, zero })
+    }
+
+    fn start(&self) -> f64 {
+        if self.zero { ZERO_PART } else { 0.0 }
+    }
+
+    /// The value at fraction `t` (0..1) of the track, rounded to two digits.
+    pub fn value_at(&self, t: f64) -> f64 {
+        let t = t.clamp(0.0, 1.0);
+        if self.zero && t < ZERO_PART {
+            return 0.0;
+        }
+        let part = (t - self.start()) / (1.0 - self.start());
+        two_digits(self.low * (self.high / self.low).powf(part)).clamp(self.low, self.high)
+    }
+
+    /// The fraction (0..1) of `value` on the track.
+    pub fn fraction(&self, value: f64) -> f64 {
+        if self.zero && value <= 0.0 {
+            return 0.0;
+        }
+        let v = value.clamp(self.low, self.high);
+        let part = (v / self.low).ln() / (self.high / self.low).ln();
+        self.start() + part * (1.0 - self.start())
+    }
+
+    /// `value` after `steps` keyboard steps. Every step changes the value.
+    pub fn step_value(&self, value: f64, steps: f64) -> f64 {
+        let up = steps > 0.0;
+        if self.zero && value <= 0.0 && up {
+            return self.low;
+        }
+        if self.zero && value <= self.low && !up {
+            return 0.0;
+        }
+        let next = self.value_at(self.fraction(value) + steps * LOG_STEP);
+        // two digits can round a short step back to the same value
+        let digit = 10f64.powf(value.max(self.low).log10().floor() - 1.0);
+        let next = if up {
+            next.max(two_digits(value + digit))
+        } else {
+            next.min(two_digits(value - digit))
+        };
+        next.clamp(self.low, self.high)
+    }
+}
+
+/// `v` with two significant digits.
+fn two_digits(v: f64) -> f64 {
+    format!("{v:.1e}").parse().unwrap_or(v)
+}
+
+/// The decimals that show two digits of `v` (0 to 3), more when the value has more of them.
+fn log_decimals(v: f64) -> usize {
+    (0..3)
+        .find(|&d| {
+            let shown: f64 = format!("{v:.d$}").parse().unwrap_or(f64::NAN);
+            (shown - v).abs() <= v.abs() * 1e-9
+        })
+        .unwrap_or(3)
 }
 
 /// `value` after a keyboard step: `steps` steps of `step`, clamped to `range`.
@@ -184,11 +274,17 @@ impl Widget for SliderField<'_> {
             suffix,
             show_label,
             start_text,
+            log,
         } = self;
         let (lo, hi) = ordered(&range);
         if !value.is_finite() {
             *value = lo;
         }
+        let decimals = if log.is_some() {
+            log_decimals(*value)
+        } else {
+            decimals
+        };
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
             if show_label {
@@ -219,7 +315,10 @@ impl Widget for SliderField<'_> {
                     && (slider.dragged() || slider.clicked())
                 {
                     let tt = f64::from((p.x - rect.left() - 6.0) / (rect.width() - 12.0).max(1.0));
-                    let nv = value_at(&range, tt, step);
+                    let nv = match log {
+                        Some(s) => s.value_at(tt),
+                        None => value_at(&range, tt, step),
+                    };
                     if nv != *value {
                         *value = nv;
                         changed = true;
@@ -251,11 +350,14 @@ impl Widget for SliderField<'_> {
                         )
                     });
                     let nv = if home {
-                        lo
+                        log.map_or(lo, |s| s.value_at(0.0))
                     } else if end {
-                        hi
+                        log.map_or(hi, |s| s.value_at(1.0))
                     } else if steps != 0.0 {
-                        step_value(*value, &range, step, steps)
+                        match log {
+                            Some(s) => s.step_value(*value, steps),
+                            None => step_value(*value, &range, step, steps),
+                        }
                     } else {
                         *value
                     };
@@ -283,7 +385,7 @@ impl Widget for SliderField<'_> {
                         egui::pos2(rect.left() + 6.0, cy - 2.0),
                         egui::pos2(rect.right() - 6.0, cy + 2.0),
                     );
-                    let f = fraction(&range, v) as f32;
+                    let f = log.map_or_else(|| fraction(&range, v), |s| s.fraction(v)) as f32;
                     let x = rail.left() + rail.width() * f;
                     let p = ui.painter();
                     p.rect_filled(rail, CornerRadius::same(2), t.control_border);
@@ -311,10 +413,12 @@ impl Widget for SliderField<'_> {
                         .with_value(value_text(v)),
                 );
                 // Value field.
-                let drag = DragValue::new(value)
-                    .range(lo..=hi)
-                    .speed(step)
-                    .fixed_decimals(decimals);
+                let speed = log.map_or(step, |s| (*value).max(s.low) / 100.0);
+                let drag = DragValue::new(value).range(lo..=hi).speed(speed);
+                let drag = match log {
+                    Some(_) => drag.max_decimals(3),
+                    None => drag.fixed_decimals(decimals),
+                };
                 let drag = match shown_start {
                     Some(text) => drag.custom_formatter(move |_, _| text.clone()),
                     None => drag.suffix(suffix.as_str()),
@@ -351,6 +455,37 @@ mod tests {
         assert_eq!(fraction(&r, 0.25), 0.25);
         assert_eq!(fraction(&(0.0..=0.0), 0.25), 0.0);
         assert_eq!(fraction(&(10.0..=20.0), 30.0), 1.0);
+    }
+
+    #[test]
+    fn log_track() {
+        let s = LogScale::new(0.1, 1000.0, true).unwrap();
+        // every tenth of a power of ten can be set with the mouse
+        for v in [0.0, 0.1, 1.0, 10.0, 1000.0] {
+            assert_eq!(s.value_at(s.fraction(v)), v);
+        }
+        assert_eq!([s.value_at(0.0), s.value_at(0.019)], [0.0, 0.0]);
+        assert_eq!([s.value_at(0.02), s.value_at(1.0)], [0.1, 1000.0]);
+        assert!((s.fraction(10.0) - 0.51).abs() < 1e-9);
+        assert_eq!(s.fraction(5000.0), 1.0);
+        // from one end to the other with the keyboard, without a stop
+        let (mut v, mut n) = (0.0, 0);
+        while v < 1000.0 {
+            let next = s.step_value(v, 1.0);
+            assert!(next > v, "{v}");
+            (v, n) = (next, n + 1);
+        }
+        assert!((40..70).contains(&n), "{n} steps");
+        while v > 0.0 {
+            let next = s.step_value(v, -1.0);
+            assert!(next < v, "{v}");
+            v = next;
+        }
+        let t = LogScale::new(0.1, 1000.0, false).unwrap();
+        assert_eq!([t.value_at(0.0), t.step_value(0.1, -1.0)], [0.1, 0.1]);
+        assert_eq!(LogScale::new(0.0, 1.0, true), None);
+        let d = [0.0, 0.1, 0.25, 3.0, 440.0, 0.123].map(log_decimals);
+        assert_eq!(d, [0, 1, 2, 0, 0, 3]);
     }
 
     #[test]

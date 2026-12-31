@@ -96,6 +96,9 @@ fn hints_pick_widgets() {
     );
     let names: BTreeSet<&str> = WidgetKind::ALL.iter().map(|w| w.name()).collect();
     assert_eq!(names.len(), WidgetKind::ALL.len());
+    // the slider for values over many powers of ten
+    let log = HINTS[0].ui(UiHint::LogSlider);
+    assert_eq!(widget_for(&log), Some(WidgetKind::LogSlider));
     // segmented by hint even with many options; dropdown never for a 2-option Auto enum
     let seg = ParamSpec::new(
         "s",
@@ -608,6 +611,71 @@ fn tables_map_to_cells_and_back() {
         table_cell(&COLS[3], &ParamValue::Bool(true)),
         Cell::Bool(true)
     );
+}
+
+/// A person does not see the hidden columns, and an edit keeps their values.
+#[test]
+fn hidden_columns_stay_with_their_row() {
+    const fn whole(id: &'static str) -> ParamSpec {
+        ParamSpec::new(
+            id,
+            id,
+            ParamKind::Int {
+                min: 0,
+                max: 9,
+                default: 0,
+            },
+        )
+    }
+    static COLS: &[ParamSpec] = &[whole("a"), whole("h").ui(UiHint::Hidden), whole("b")];
+    assert_eq!(shown_columns(COLS).count(), 2);
+    let row = |a, h, b| {
+        Params::new()
+            .with("a", ParamValue::Int(a))
+            .with("h", ParamValue::Int(h))
+            .with("b", ParamValue::Int(b))
+    };
+    let rows = [row(1, 2, 3), row(4, 5, 6)];
+    let mut cells = table_cells(COLS, &rows);
+    assert_eq!(cells[1], [Cell::Int(4), Cell::Int(6)]);
+    cells[1][1] = Cell::Int(7);
+    assert_eq!(
+        table_rows(COLS, &cells, &rows),
+        [row(1, 2, 3), row(4, 5, 7)]
+    );
+}
+
+/// The panel has one row of a long table; short tables and other values are complete.
+#[test]
+fn a_long_table_is_not_copied_for_the_panel() {
+    static COLS: &[ParamSpec] = &[ParamSpec::float("x", "X", 0.0, 9.0, 1.0)];
+    static PARAMS: &[ParamSpec] = &[
+        ParamSpec::new(
+            "t",
+            "T",
+            ParamKind::Table {
+                columns: COLS,
+                max_rows: 5000,
+            },
+        ),
+        ParamSpec::float("v", "V", 0.0, 9.0, 1.0),
+    ];
+    static SPEC: NodeSpec = NodeSpec {
+        params: PARAMS,
+        ..NodeSpec::new("t.long", "Long", "Test")
+    };
+    let node = |n: usize| {
+        let mut nd = NodeDoc::new("t.long");
+        nd.params
+            .set("t", ParamValue::List(vec![Params::defaults(COLS); n]));
+        nd.params.set("v", ParamValue::Float(3.0));
+        nd
+    };
+    let short = node(MOST_ROWS_SHOWN);
+    assert_eq!(for_display(&SPEC, &short), short);
+    let long = node(MOST_ROWS_SHOWN + 1);
+    assert_eq!(for_display(&SPEC, &long), node(1));
+    assert!(long_table(&PARAMS[0], &long.params).is_some());
 }
 
 #[test]

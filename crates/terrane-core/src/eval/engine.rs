@@ -60,7 +60,7 @@ use crate::region::Region;
 use crate::registry::Registry;
 use crate::spec::{Locality, NodeSpec, Upsample};
 use crate::world::WorldInfo;
-use std::cell::Cell;
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::ThreadId;
@@ -970,7 +970,7 @@ impl<'a> Planner<'a> {
         let spec = node.spec();
         let s = sim_res(spec, params, raw, self.opts).unwrap_or(self.opts.context_res.max(1));
         let p = prepare_region(self.world(), s);
-        let ss = supersample(self.world(), s, &r);
+        let ss = !spec.plain_prepare && supersample(self.world(), s, &r);
         let ctx = f.context();
         let mut prep = self.base_step(id, spec.type_id, spec.impl_version, StepKind::Prepare, p);
         prep.params = prepare_params(node, params);
@@ -1044,6 +1044,15 @@ impl<'a> Planner<'a> {
 // The step backend
 // ---------------------------------------------------------------------------------------------
 
+/// An output of the level below. The layer on the region of the step has the full size of the
+/// request, so it is made and counted when the node reads it first: most nodes read none.
+struct ParentLayer {
+    coarse: Arc<Field>,
+    upsample: Upsample,
+    delta: Option<Arc<Field>>,
+    layer: OnceCell<Option<Arc<Field>>>,
+}
+
 /// The real [`CtxBackend`] of one step.
 struct StepBackend<'a> {
     spec: &'static NodeSpec,
@@ -1060,7 +1069,9 @@ struct StepBackend<'a> {
     masks: BTreeMap<String, Arc<MaskSet>>,
     declared: Vec<(String, Region, Option<Arc<Field>>)>,
     coarse: BTreeMap<String, Arc<Field>>,
-    parents: BTreeMap<String, Arc<Field>>,
+    parents: BTreeMap<String, ParentLayer>,
+    /// The first parent layer that could not be made; it fails the step.
+    parent_error: RefCell<Option<NodeError>>,
     global: Option<GlobalState>,
     resources: &'a ResourceTable,
     outputs: Outputs,
@@ -1118,7 +1129,20 @@ impl CtxBackend for StepBackend<'_> {
         self.global.as_ref()
     }
     fn parent(&self, output: &str) -> Option<&Field> {
-        self.parents.get(output).map(|f| f.as_ref())
+        let p = self.parents.get(output)?;
+        let made = p.layer.get_or_init(|| {
+            // counted, but never refused: the step has no result without it
+            let bytes = self.region.pixel_count() * p.coarse.channels as u64 * BYTES_PER_SAMPLE;
+            if !self.cache.charge_needed(bytes) {
+                self.cache.budget().force_charge(bytes);
+            }
+            self.charged.set(self.charged.get() + bytes);
+            let up = adapt_field(&p.coarse, self.region, p.upsample, p.delta.as_deref());
+            up.map(Arc::new)
+                .map_err(|e| self.parent_error.borrow_mut().get_or_insert(e).clone())
+                .ok()
+        });
+        made.as_deref()
     }
     fn fetch(&self, id: &str, r: Region) -> Result<Arc<Field>, NodeError> {
         let hit = self
@@ -1217,6 +1241,7 @@ impl<'a> StepBackend<'a> {
             declared: Vec::new(),
             coarse: BTreeMap::new(),
             parents: BTreeMap::new(),
+            parent_error: RefCell::new(None),
             global: None,
             resources: &opts.resources,
             outputs: Outputs::new(),
@@ -1237,6 +1262,8 @@ impl<'a> StepBackend<'a> {
             Err(NodeError::OutOfBudget {
                 bytes: self.failed_alloc.get(),
             })
+        } else if let Some(e) = self.parent_error.borrow().as_ref() {
+            Err(e.clone())
         } else {
             self.validate()
         }
@@ -1617,7 +1644,7 @@ fn bind_inputs(b: &mut StepBackend, st: &Step, slots: &[Option<Slot>]) -> Result
 }
 
 /// Bind the context of a step: its coarse inputs, the global state of an eval step, and the
-/// outputs of its parent level, upsampled to the step's region.
+/// outputs of its parent level ([`ParentLayer`]).
 fn bind_context(
     b: &mut StepBackend,
     spec: &NodeSpec,
@@ -1647,9 +1674,13 @@ fn bind_context(
                 Upsample::DeltaOf(inp) => b.fields(inp).first().cloned(),
                 _ => None,
             };
-            let up =
-                adapt_field(f, st.region, o.upsample, delta.as_deref()).map_err(StepFail::Node)?;
-            b.parents.insert(o.id.to_string(), Arc::new(up));
+            let parent = ParentLayer {
+                coarse: f.clone(),
+                upsample: o.upsample,
+                delta,
+                layer: OnceCell::new(),
+            };
+            b.parents.insert(o.id.to_string(), parent);
         }
     }
     Ok(())
@@ -2792,6 +2823,45 @@ mod tests {
                 }
             }
             ctx.set("height", o);
+            Ok(())
+        }
+    }
+
+    static P_READS: &[ParamSpec] = &[ParamSpec::float("reads", "Reads", 0.0, 9.0, 0.0)];
+    static PSIM: NodeSpec = NodeSpec {
+        params: P_READS,
+        outputs: &[OutputSpec::new("height", "Height", PortKind::Height)],
+        locality: Locality::Global {
+            base_res: 64,
+            default_res: 256,
+            max_res: 8192,
+        },
+        ..NodeSpec::new("t.psim", "Parent sim", "t")
+    };
+    /// Global: reads its parent layer `reads` times and notes the address of each layer and the
+    /// bytes that the budget counts before and after.
+    struct ParentSim(Budget, ParentLog);
+    type ParentLog = Arc<Mutex<Vec<(Vec<usize>, u64)>>>;
+    impl Node for ParentSim {
+        fn spec(&self) -> &'static NodeSpec {
+            &PSIM
+        }
+        fn prepare(&self, _ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError> {
+            Ok(GlobalState::new(Mean(0.0)))
+        }
+        fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError> {
+            if ctx.level().is_final {
+                let before = self.0.used();
+                let reads = ctx.p().float("reads")? as usize;
+                let at = |_| ctx.parent("height").map(|f| f.data().as_ptr() as usize);
+                let layers: Vec<usize> = (0..reads).filter_map(at).collect();
+                self.1
+                    .lock()
+                    .unwrap()
+                    .push((layers, self.0.used() - before));
+            }
+            let f = Field::filled(FieldKind::Height, ctx.region(), 1.0);
+            ctx.set("height", f);
             Ok(())
         }
     }
@@ -4429,5 +4499,46 @@ mod tests {
         );
         assert!(out.result.unwrap_err().is_cancelled());
         assert!(comps[0].1.as_ref().unwrap_err().is_cancelled());
+    }
+
+    /// A layer of the level below has the size of the request: it is made at the first read,
+    /// once, and the budget counts it until the step ends.
+    #[test]
+    fn a_parent_layer_is_made_once_and_only_when_the_node_reads_it() {
+        let budget = Budget::new(64 << 20);
+        let log = ParentLog::default();
+        let mut reg = Registry::new();
+        reg.add(ParentSim(budget.clone(), log.clone()));
+        let engine = Engine::new(Arc::new(reg), budget.clone());
+        let world = WorldInfo::default();
+        let region = world.grid_region(256);
+        let layer = region.pixel_count() * BYTES_PER_SAMPLE;
+        for reads in [0, 1, 3] {
+            let mut g = GraphDoc::new();
+            let n = g.add_node(node(
+                "t.psim",
+                &[("reads", ParamValue::Float(reads as f64))],
+            ));
+            let opts = EvalOpts {
+                world: world.clone(),
+                bypass_cache: true,
+                ..EvalOpts::build(64)
+            };
+            let used = budget.used();
+            engine
+                .evaluate(
+                    &GraphSnapshot::new(g, 0),
+                    &PortRef::new(n, "height"),
+                    region,
+                    &opts,
+                    &CancelToken::new(),
+                )
+                .unwrap();
+            assert_eq!(budget.used(), used, "{reads} reads: all bytes came back");
+            let seen = log.lock().unwrap().pop().unwrap();
+            assert_eq!(seen.0.len(), reads);
+            assert!(seen.0.windows(2).all(|w| w[0] == w[1]), "made once");
+            assert_eq!(seen.1, if reads == 0 { 0 } else { layer });
+        }
     }
 }

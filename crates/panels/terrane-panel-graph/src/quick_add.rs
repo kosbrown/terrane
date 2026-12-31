@@ -5,6 +5,7 @@
 
 use std::cmp::Reverse;
 
+use egui::text::{LayoutJob, TextFormat, TextWrapping};
 use egui::{Align2, Key, Pos2, Rect, Sense, Stroke, Ui, vec2};
 use terrane_app_core::guide::find::{Finder, Scene};
 use terrane_core::graph::GraphDoc;
@@ -71,6 +72,15 @@ pub fn rank(finder: &Finder<'_>, spec: &NodeSpec) -> Option<Reverse<u32>> {
     finder.score(spec).map(Reverse)
 }
 
+/// The text of a row: the name of the node, and the port when the search found that.
+// Words: docs/dev/v127/approve.md
+pub fn row_text(finder: &Finder<'_>, spec: &NodeSpec) -> String {
+    match finder.port(spec) {
+        Some(port) => format!("{}: {port}", spec.label),
+        None => spec.label.to_string(),
+    }
+}
+
 /// The node types offered for `query` and `pending`, best first (then by label).
 pub fn candidates(
     reg: &Registry,
@@ -79,6 +89,14 @@ pub fn candidates(
     pending: &Pending,
 ) -> Vec<&'static NodeSpec> {
     ranked(reg, g, query, pending, &[])
+}
+
+fn finder<'a>(reg: &'a Registry, g: &'a GraphDoc, query: &str, pending: &Pending) -> Finder<'a> {
+    let selected = match pending {
+        Pending::Node(n) => Some(*n),
+        _ => None,
+    };
+    Finder::of_field(Scene::new(reg, g, selected), query)
 }
 
 /// [`candidates`], with the types of `first` at the top in their order while the query is
@@ -100,11 +118,7 @@ pub fn ranked(
             usize::MAX
         }
     };
-    let selected = match pending {
-        Pending::Node(n) => Some(*n),
-        _ => None,
-    };
-    let finder = Finder::of_field(Scene::new(reg, g, selected), query);
+    let finder = finder(reg, g, query, pending);
     let mut v: Vec<(usize, Reverse<u32>, &'static NodeSpec)> = ops::addable(reg, g, pending)
         .into_iter()
         .filter_map(|s| rank(&finder, s).map(|r| (lead(s), r, s)))
@@ -189,13 +203,15 @@ pub fn show(ui: &mut Ui, qa: &mut QuickAdd, reg: &Registry, g: &GraphDoc) -> Out
                                 .color(t.text_secondary),
                         );
                     }
+                    let finder = finder(reg, g, &qa.query, &qa.pending);
                     for (i, s) in list.iter().enumerate().skip(first).take(shown) {
                         let (rect, resp) = ui.allocate_exact_size(vec2(WIDTH, ROW), Sense::click());
                         let selected = i == qa.index;
-                        row(ui, rect, s, selected, resp.hovered());
+                        let text = row_text(&finder, s);
+                        row(ui, rect, s, &text, (selected, resp.hovered()));
                         HitRegistry::register(
                             ui.ctx(),
-                            HitEntry::from_response(s.label, HitRole::MenuItem, &resp)
+                            HitEntry::from_response(text, HitRole::MenuItem, &resp)
                                 .with_selected(selected)
                                 .with_value(s.type_id),
                         );
@@ -215,7 +231,7 @@ pub fn show(ui: &mut Ui, qa: &mut QuickAdd, reg: &Registry, g: &GraphDoc) -> Out
     out
 }
 
-fn row(ui: &Ui, rect: Rect, s: &NodeSpec, selected: bool, hovered: bool) {
+fn row(ui: &Ui, rect: Rect, s: &NodeSpec, text: &str, (selected, hovered): (bool, bool)) {
     let t = tokens(ui.ctx());
     let p = ui.painter();
     if selected {
@@ -228,20 +244,26 @@ fn row(ui: &Ui, rect: Rect, s: &NodeSpec, selected: bool, hovered: bool) {
         vec2(metrics::CATEGORY_SQUARE, metrics::CATEGORY_SQUARE),
     );
     p.rect_filled(sq, 2.0, model::category_color(&t, s.category));
-    p.text(
-        rect.left_center() + vec2(24.0, 0.0),
-        Align2::LEFT_CENTER,
-        s.label,
-        TextRole::Body.font(),
-        t.text,
-    );
-    p.text(
-        rect.right_center() - vec2(6.0, 0.0),
-        Align2::RIGHT_CENTER,
-        s.category,
-        TextRole::Caption.font(),
-        t.text_secondary,
-    );
+    let mut right = rect.right() - 6.0;
+    // a row that names a port needs all its room for the names
+    if text == s.label {
+        let category = p.text(
+            rect.right_center() - vec2(6.0, 0.0),
+            Align2::RIGHT_CENTER,
+            s.category,
+            TextRole::Caption.font(),
+            t.text_secondary,
+        );
+        right = category.left() - 8.0;
+    }
+    // a longer name ends with three dots
+    let left = rect.left() + 24.0;
+    let format = TextFormat::simple(TextRole::Body.font(), t.text);
+    let mut job = LayoutJob::single_section(text.to_string(), format);
+    job.wrap = TextWrapping::truncate_at_width((right - left).max(0.0));
+    let name = p.layout_job(job);
+    let at = Pos2::new(left, rect.center().y - name.size().y / 2.0);
+    p.galley(at, name, t.text);
 }
 
 #[cfg(test)]

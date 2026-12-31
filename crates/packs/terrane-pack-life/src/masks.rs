@@ -114,6 +114,7 @@ pub static SPLIT_SPEC: NodeSpec = NodeSpec {
         "water", "Water", Mask;
         "water_depth", "Water depth", Scalar;
         "fresh_water", "Fresh water", Mask;
+        "salt_water", "Salt water", Mask;
         "sea", "Sea", Mask;
         "sand", "Sand", Mask;
         "sand_depth", "Sand depth", Scalar;
@@ -131,7 +132,7 @@ pub static SPLIT_SPEC: NodeSpec = NodeSpec {
     ],
     cost: NodeCost {
         ns_per_px: 17.0, // Q1b: measured, docs/perf/final/node-costs.json
-        mem_layers: 19,
+        mem_layers: 20,
     },
     ..NodeSpec::new("life.mask_split", "Mask Split", "life")
 };

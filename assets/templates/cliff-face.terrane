@@ -1,6 +1,6 @@
 {
   "format": "terrane.project",
-  "generator": "terrane-core 1.0.0",
+  "generator": "terrane-core 1.2.7",
   "graph": {
     "edges": [
       {
@@ -347,7 +347,7 @@
         },
         "pos": [
           1216.0,
-          196.0
+          216.0
         ],
         "type": "basic.output"
       }
@@ -408,7 +408,7 @@
           888.0,
           -52.0,
           1120.0,
-          120.0
+          180.0
         ],
         "title": "Colour"
       },
@@ -422,7 +422,7 @@
           1192.0,
           -52.0,
           1424.0,
-          376.0
+          416.0
         ],
         "title": "Outputs"
       }

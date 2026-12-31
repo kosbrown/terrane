@@ -1273,6 +1273,14 @@ impl Rig {
                             .find(|o| o.kind == i.kind)
                             .map(|o| (i.id, o.id))
                     });
+                if let Some((i, o)) = pair
+                    && self.setup.cfg.no_primary
+                {
+                    notes.push(format!(
+                        "no primary pair on purpose (`{i}`, `{o}`): muted, the node gives zeros"
+                    ));
+                    return Ok(None);
+                }
                 if let Some((i, o)) = pair {
                     return Ok(Some(Outcome::Fail(format!(
                         "no primary pair: bypass would give zeros; declare primary (`{i}`, `{o}`)"

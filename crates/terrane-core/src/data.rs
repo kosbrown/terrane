@@ -123,7 +123,7 @@ impl Data {
             Data::Field(f) => f.bytes(),
             Data::Masks(m) => m.maps.values().map(|f| f.bytes()).sum(),
             Data::Paths(p) => p.paths.iter().map(|c| c.knots.len() as u64 * 96).sum(),
-            Data::Points(p) => p.len() as u64 * 34,
+            Data::Points(p) => p.len() as u64 * (34 + 4 * p.extra.len() as u64),
         }
     }
 }

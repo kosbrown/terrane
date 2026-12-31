@@ -24,7 +24,7 @@ struct Features {
     water_rect: vec4<f32>,
     // x = reference opacity
     ref_params: vec4<f32>,
-    // x, y = water texels; z, w unused
+    // x, y = water texels; z = 1 when the texels say salt or fresh; w unused
     water_size: vec4<u32>,
     // rgb absorption (1/m), w = smallest shown depth (m)
     water_absorb: vec4<f32>,
@@ -32,6 +32,12 @@ struct Features {
     water_scatter: vec4<f32>,
     // x = ripple wavelength (m), y = time (s), z = sun glint strength, w = unused
     water_ripple: vec4<f32>,
+    // The looks of salt and of fresh water, for texels that say their kind: rgb absorption (1/m),
+    // rgb scattering colour, a unused
+    water_salt_absorb: vec4<f32>,
+    water_salt_scatter: vec4<f32>,
+    water_fresh_absorb: vec4<f32>,
+    water_fresh_scatter: vec4<f32>,
     // Flat 2D: x, y = view centre (local), z = metres per pixel, w = tiling period scale (unused)
     flat_view: vec4<f32>,
     // x, y = image size (px), z, w = terrain extent (local metres, the tiling period)

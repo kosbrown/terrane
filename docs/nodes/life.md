@@ -415,7 +415,7 @@ look: The one wire has the snow and the water. Mask Split after it gives both ma
 <!-- /example -->
 
 Takes the masks out of a mask set: one output per standard key (snow, snow_depth, water,
-water_depth, fresh_water, sea, sand, sand_depth, ice, ice_depth, debris, debris_depth, trees,
+water_depth, fresh_water, salt_water, sea, sand, sand_depth, ice, ice_depth, debris, debris_depth, trees,
 vegetation, wear, deposit, flow), **depth** (the sum of all depths in the set), and
 **selected** (the key named in **Key**, for example `user.species.oak`). A key that is not in
 the set gives 0.
@@ -437,6 +437,7 @@ port snow_depth: The depth of the snow, in metres.
 port water: White where water is: sea, lakes and streams.
 port water_depth: The depth of the water, in metres.
 port fresh_water: White on lakes and streams, but not on the sea. Connect it to Fresh water of Plant Cover.
+port salt_water: White on the sea and on salt lakes. Connect it to Salt water of Palette Map.
 port sea: White on the sea.
 port sand: White where sand lies.
 port sand_depth: The depth of the sand, in metres.

@@ -5,7 +5,7 @@ world rect 0 0 8192 8192
 world height 0 2048
 world sea 0
 world seed 0
-settings {"graph.frames":[{"id":1,"title":"Import","rect":[-24.0,-52.0,208.0,140.0],"nodes":[0]},{"id":2,"title":"Erosion","rect":[280.0,-52.0,512.0,456.0],"nodes":[1,2]},{"id":3,"title":"Colour","rect":[584.0,-52.0,816.0,652.0],"nodes":[3,4,5]},{"id":4,"title":"Outputs","rect":[888.0,-52.0,1120.0,376.0],"nodes":[6,7]}]}
+settings {"graph.frames":[{"id":1,"title":"Import","rect":[-24.0,-52.0,208.0,140.0],"nodes":[0]},{"id":2,"title":"Erosion","rect":[280.0,-52.0,512.0,456.0],"nodes":[1,2]},{"id":3,"title":"Colour","rect":[584.0,-52.0,816.0,732.0],"nodes":[3,4,5]},{"id":4,"title":"Outputs","rect":[888.0,-52.0,1120.0,416.0],"nodes":[6,7]}]}
 
 heightmap: import.import
   file = "imported-heightmap.files/heightmap.png"
@@ -32,11 +32,14 @@ lakes: water.water_bodies
 colour: color.palette_map
   mode = natural
   range = land
-  at 608 356
+  at 608 376
   note "Natural colours from height, slope and the river flow."
 
 tint: color.water_tint
-  at 608 492
+  river = bright_lake
+  lake = bright_lake
+  depth_shading = 1.0
+  at 608 572
   note "Colours the lakes by their depth."
 
 height_out: basic.output
@@ -49,7 +52,7 @@ colour_out: basic.output
   port = color
   name = colour
   depth = u8
-  at 912 196
+  at 912 216
   note "Writes the colour map when you build."
 
 heightmap.height -> water.height

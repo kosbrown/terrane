@@ -1,0 +1,131 @@
+# The lesson "Make a volcano" from Help > Tutorials... to its end, by mouse, through the real UI.
+# Each step is done the way its card says.
+# Runs in tier A and tier B through tests/ui/_harness/run.sh (needs TERRANE_CLI for the build).
+{"wait": {"until": {"label": "About Terrane", "role": "popover"}}, "timeout": 10}
+{"key": "Escape"}
+{"wait": {"until": {"state": "/panels/welcome/coach", "eq": 0}}, "timeout": 10}
+{"click": {"label": "Not now"}}
+{"wait": {"until": {"state": "/panels/welcome/coach", "eq": null}}, "timeout": 5}
+{"click": {"label": "Help", "role": "menu_button"}}
+{"wait": {"until": {"label": "Tutorials...", "role": "menu_item"}}, "timeout": 5}
+{"click": {"label": "Tutorials...", "role": "menu_item"}}
+{"wait": {"until": {"state": "/panels/tutorial/window", "eq": true}}, "timeout": 5}
+{"wait": {"frames": 5}}
+{"screenshot": "tutorials.png"}
+{"click": {"label": "Start", "role": "button", "index": 8}}
+{"wait": {"until": {"state": "/panels/tutorial/lesson", "eq": "volcano"}}, "timeout": 5}
+{"caption": "1. Open Volcano Island", "seconds": 2}
+{"click": {"label": "Templates", "role": "tab"}}
+{"wait": {"until": {"target": {"label": "Blank", "role": "thumbnail"}, "enabled": true}}, "timeout": 300}
+{"scroll": {"at": {"label": "Blank", "role": "thumbnail"}, "delta": [0, -4000]}}
+{"wait": {"frames": 20}}
+{"wait": {"until": {"target": {"label": "Volcano Island", "role": "thumbnail"}, "enabled": true}}, "timeout": 300}
+{"click": {"label": "Volcano Island", "role": "thumbnail"}, "count": 2}
+{"wait": {"until": {"state": "/title", "eq": "Volcano Island - Terrane"}}, "timeout": 30}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 2}}, "timeout": 900}
+{"wait": {"frames": 10}}
+{"action": "file.save_to", "args": {"path": "${out}/volcano.terrane"}, "comment": "files go into this run's folder"}
+{"wait": {"until": {"state": "/title", "eq": "volcano - Terrane"}}, "timeout": 30}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"seconds": 2.5}, "comment": "the caption fades out"}
+{"screenshot": "step2.png"}
+{"caption": "2. See the Volcano", "seconds": 2}
+{"click": {"node": 1, "uv": [0.5, 0.08]}, "count": 2}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 3}}, "timeout": 900}
+{"wait": {"frames": 10}}
+{"caption": "3. Crater width 1.5", "seconds": 2}
+{"click": {"label": "Crater width value", "role": "number_field", "pane": "inspector"}}
+{"key": "Ctrl+A"}
+{"type": "1.5"}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/inspector/values/crater_width/v", "eq": 1.5}}, "timeout": 10}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 4}}, "timeout": 900}
+{"wait": {"frames": 10}}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"seconds": 2.5}, "comment": "the caption fades out"}
+{"screenshot": "step4.png"}
+{"caption": "4. See the erosion", "seconds": 2}
+{"click": {"node": 2, "uv": [0.5, 0.08]}, "count": 2}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 5}}, "timeout": 900}
+{"wait": {"frames": 10}}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"seconds": 2.5}, "comment": "the caption fades out"}
+{"screenshot": "step5.png"}
+{"caption": "5. See the lava", "seconds": 2}
+{"click": {"node": 7, "uv": [0.5, 0.08]}, "count": 2}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 6}}, "timeout": 900}
+{"wait": {"frames": 10}}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"seconds": 2.5}, "comment": "the caption fades out"}
+{"screenshot": "step6.png"}
+{"caption": "6. Runny 1, Length 9000 m", "seconds": 2}
+{"click": {"node": 3, "uv": [0.5, 0.08]}}
+{"wait": {"until": {"state": "/panels/inspector/type", "eq": "landform.lava_flow"}}, "timeout": 10}
+{"click": {"label": "Runny value", "role": "number_field", "pane": "inspector"}}
+{"key": "Ctrl+A"}
+{"type": "1"}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/inspector/values/runny/v", "eq": 1.0}}, "timeout": 10}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"seconds": 2.5}, "comment": "the caption fades out"}
+{"screenshot": "step6_runny.png"}
+{"assert": {"state": "/panels/tutorial/step", "eq": 6}}
+{"click": {"label": "Length value", "role": "number_field", "pane": "inspector"}}
+{"key": "Ctrl+A"}
+{"type": "9000"}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/inspector/values/length/v", "eq": 9000.0}}, "timeout": 10}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 7}}, "timeout": 900}
+{"wait": {"frames": 10}}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"seconds": 2.5}, "comment": "the caption fades out"}
+{"screenshot": "step7.png"}
+{"caption": "7. Crater lake 1", "seconds": 2}
+{"click": {"label": "Crater lake value", "role": "number_field", "pane": "inspector"}}
+{"key": "Ctrl+A"}
+{"type": "1"}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/inspector/values/crater_lake/v", "eq": 1.0}}, "timeout": 10}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 8}}, "timeout": 900}
+{"wait": {"frames": 10}}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"seconds": 2.5}, "comment": "the caption fades out"}
+{"screenshot": "step8.png"}
+{"caption": "8. Water Bodies and the Water layer", "seconds": 2}
+{"click": {"node": 4, "uv": [0.5, 0.08]}, "count": 2}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 9}}, "timeout": 900}
+{"wait": {"frames": 10}}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"seconds": 2.5}, "comment": "the caption fades out"}
+{"screenshot": "step9.png"}
+{"caption": "9. Lava Tint, Glow 0.6", "seconds": 2}
+{"click": {"node": 7, "uv": [0.5, 0.08]}}
+{"wait": {"until": {"state": "/panels/inspector/type", "eq": "color.lava_tint"}}, "timeout": 10}
+{"click": {"label": "Glow value", "role": "number_field", "pane": "inspector"}}
+{"key": "Ctrl+A"}
+{"type": "0.6"}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/inspector/values/glow/v", "eq": 0.6}}, "timeout": 10}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 10}}, "timeout": 900}
+{"wait": {"frames": 10}}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"seconds": 2.5}, "comment": "the caption fades out"}
+{"screenshot": "step10.png"}
+{"caption": "10. Crust Scale 400 m", "seconds": 2}
+{"click": {"label": "Crust Scale value", "role": "number_field", "pane": "inspector"}}
+{"key": "Ctrl+A"}
+{"type": "400"}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/inspector/values/crust_scale/v", "eq": 400.0}}, "timeout": 10}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 11}}, "timeout": 900}
+{"wait": {"frames": 10}}
+{"caption": "11. Build", "seconds": 2}
+{"click": {"label": "Build", "role": "button", "pane": "toolbar"}}
+{"wait": {"until": {"state": "/panels/build/state", "eq": "finished"}}, "timeout": 1800}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"seconds": 2.5}, "comment": "the caption fades out"}
+{"screenshot": "step11.png"}
+{"click": {"label": "Finish", "role": "button"}}
+{"wait": {"until": {"state": "/panels/tutorial/open", "eq": false}}, "timeout": 5}
+{"assert": {"all": [{"state": "/panels/tutorial/progress/volcano/done", "eq": true}, {"state": "/panels/statusbar/issues", "eq": 0}]}}

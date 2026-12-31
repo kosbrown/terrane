@@ -51,12 +51,14 @@ fn blend(c: &mut Criterion) {
 
 fn water(c: &mut Criterion) {
     let s = TintSettings {
-        presets: [PRESETS[0].2, PRESETS[1].2, PRESETS[3].2],
+        presets: [PRESETS[0].2, PRESETS[1].2, PRESETS[3].2, PRESETS[2].2],
         default_type: 2,
         clarity: 1.0,
         turbidity: 0.1,
         shore: 1.0,
         foam: 0.3,
+        depth_shading: 1.0,
+        full_depth: 500.0,
     };
     c.bench_function("water_tint_512", |b| {
         b.iter(|| {

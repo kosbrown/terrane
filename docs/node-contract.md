@@ -35,13 +35,14 @@ contract), 2.4 (evaluator), 2.5 (Global nodes), 2.9 (threads), 2.10 (GPU).
 | `Field` | `kind, region, channels, unit` + 64-byte aligned f32 storage (`AlignedVec`, no unsafe). `new, with_channels, filled, from_vec, from_fn, data, data_mut, index, get, get_clamped, set, row, row_mut, crop, paste, min_max, all_finite, bits_eq, bytes` |
 | `PathSet` / `PathCurve` / `Knot` / `CurveKind` | Bezier or polyline curves; knot `pos, handle_in, handle_out` (offsets), `elevation, width, strength, corner, attrs[4]`. `flatten(tol)` via kurbo: drawing `draw_tolerance(px) = max(0.25 px, 0.05 m)`, global work `GLOBAL_TOLERANCE_M = 0.5` |
 | `PointSet` / `Point` | columns `pos [f64;2], z, scale, yaw, class u16, color [u8;4]` of equal length |
-| `MaskSet` | `BTreeMap<Cow<'static, str>, Arc<Field>>`. Fixed keys `FIXED_KEYS` (snow, snow_depth, water, water_depth, fresh_water, sea, sand, sand_depth, ice, ice_depth, debris, debris_depth, trees, vegetation, wear, deposit, flow); open keys `user.<seg>(.<seg>)*` with `a-z 0-9 _ -`. `insert` rejects other keys |
+| `MaskSet` | `BTreeMap<Cow<'static, str>, Arc<Field>>`. Fixed keys `FIXED_KEYS` (snow, snow_depth, water, water_depth, fresh_water, salt_water, sea, sand, sand_depth, ice, ice_depth, debris, debris_depth, trees, vegetation, wear, deposit, flow); open keys `user.<seg>(.<seg>)*` with `a-z 0-9 _ -`. `insert` rejects other keys |
 | `Data` | `Field(Arc<Field>) Paths(Arc<PathSet>) Points(Arc<PointSet>) Masks(Arc<MaskSet>)`; `From` for owned and `Arc` values |
 | `PortKind` | `Height Mask Scalar Vector2 Color Path Points Masks`; `connect_to` gives `Direct`, `Implicit` (Mask to Scalar, Height to Scalar) or `NeedsConvert` (the canvas inserts the node tagged `convert`) |
 | `ResourceId(u64)` / `Resource` | `Field`, `Bytes{name, bytes}`, `Text`, `Json` (draft; the store is E6's `project::resources`) |
 
 Standard output names: `height mask flow flow_dir wear deposit sediment soil_flow debris
-snow_depth water_depth water_type (0 none, 1 river, 2 lake, 3 sea) points masks`.
+snow_depth water_depth water_type (0 none, 1 river, 2 lake, 3 sea,
+4 salt lake) points masks`.
 
 ## 3. Parameters (`params.rs`)
 
@@ -54,7 +55,7 @@ snow_depth water_depth water_type (0 none, 1 river, 2 lake, 3 sea) points masks`
   `i` of each named input belongs to item `i`), `Table{columns, max_rows}`.
 - `ParamSpec { id, label, group, kind, ui: UiHint, help, visible_when: Option<Cond>, mutation: Option<f32> }`
   with const builders `new`, `float`, `.group() .help() .ui() .visible_when() .mutation()`.
-  `UiHint`: `Auto Slider Drag Dial Dropdown Segmented Multiline Hidden`. `Cond`: `Is IsNot
+  `UiHint`: `Auto Slider LogSlider Drag Dial Dropdown Segmented Multiline Hidden`. `Cond`: `Is IsNot
   Greater Less All Any` over `CondValue::{Bool, Int, Enum}`.
 - `ParamValue` (JSON tagged `{"t":..,"v":..}`): `Float(f64) Int(i64) Bool Enum(String) Seed(u64)
   Vec2 Vec3 Angle Color([f32;4]) Gradient(GradientValue) Curve1D(Vec<[f32;2]>) Text FilePath
@@ -344,6 +345,11 @@ Rows 1-7 applied by E1b at the freeze (the requests came from the M0 handoff not
 | 18 | Empty slots of a variadic input keep their number: new `CtxBackend::slots(&self, id) -> &[u32]` (the slot of each field of `fields(id)`, in the same order), `EvalCtx::slots(id)` and `EvalCtx::slot_fields(id)` (the fields by slot; the same on `PrepareCtx` and `ActionCtx`), `MemBackend::input_at(id, slot, data)` (`input` appends as before), `GraphSnapshot::input_slots(id, port)` and `InputBinding::slots`. A node whose list or second input belongs to a slot (Color Layers, Layer Stack, Switch, the Splat layers of Output) must use the slot, not the position in `fields`. Wires with the same slot number, from old files, take one slot after the other. The slots enter the cache key only when one is empty, so the keys of all other graphs stay | `ctx.rs`, `graph.rs`, `eval/engine.rs`, `eval/backend.rs`, `build/plan.rs`, `build/export_splat.rs` | v1.1.3 |
 | 19 | What a second wire on an input means: new field `InputSpec::combine: Combine` with the const builder `.combine(..)`, the enum `spec::Combine` (`Auto`, `Ground`, `Add`, `Max`, `Union`, `Overlap`, `Mix`, `Same`, `Collect`, `Own`, `Choose`, `One`) and `InputSpec::combine_rule(primary)`, which gives the usual meaning of the kind for `Auto` and `None` where the node must say it. `InputSpec::new` sets `Auto`, so old specs compile. Evaluation and cache keys do not read it. The test `terrane-nodes/tests/combine_rules.rs` fails for an input without a rule. New tag `combine`: a node that the app can add for a second wire, or that takes one more wire itself | `spec.rs` | v1.1.3 |
 | 20 | Parameters that only the tile phase uses: new method `Node::eval_only_params(&self) -> &'static [&'static str]` (default: none). The planner gives `prepare` the default values of these parameters, so a change of one keeps the state, and `prepare` cannot read the real value. List a parameter only with a test that `prepare` is a cache hit and the bits equal a run with an empty cache. `CacheValue::State` also keeps the warnings and statistics of `prepare`, and a request that takes the state from the cache reports them again. Additive | `node.rs`, `eval/engine.rs`, `eval/exec.rs`, `eval/cache.rs`, `eval/request.rs` | 1.1.7 |
+| 21 | Salt water: the fixed mask key `salt_water` (`FIXED_KEYS` has 18 keys now; the mask set nodes read the list) and the value 4 (salt lake) of the output `water_type`. A file without them reads as before. Additive | `maskset.rs` | 1.2.7 |
+| 22 | `NodeSpec::plain_prepare: bool` (default `false`): `prepare` always reads its inputs directly on the grid S. Without it, a request finer than S gives `prepare` the box-filtered inputs of a 2x supersample, so a preview and a build get slightly different numbers. For nodes that place things (villages, ore), which must not move. Off, every result and cache key stays. Additive | `spec.rs`, `eval/engine.rs` | 1.2.7 |
+| 23 | `ConformanceCfg::no_primary: bool` (default `false`): rule 9 gives a note, not a fault, for a node without a primary pair on purpose (its first output is a picture or a new map). Muted, such a node gives zeros, as before. Additive | `node.rs`, `terrane-testkit/src/conformance.rs` | 1.2.7 |
+| 24 | Extra number columns of points: new field `PointSet::extra: PointExtra` (`names`, `values`; -1 = `points::NOT_KNOWN`). `push` and `FromIterator` fill -1; `get` does not read them; `is_consistent` checks them. A node that filters points keeps the columns in step (`PointExtra::select`) or drops all of them. CSV and PLY write them after the known columns; USD leaves them out. A set without extra columns saves and exports the same bytes as before, but for the PLY comment, which now says that the yaw is in degrees. Additive | `points.rs`, `data.rs`, `io/points_out.rs` | 1.2.7 |
+| 25 | `UiHint::LogSlider`: a Float slider with equal steps for equal factors, for a value of a very wide range. The track goes from `soft_min` (above 0) to `soft_max`; when the hard minimum is 0, the first 2 % of the track are 0. A typed number can be anything in the hard range. The field `log` of `ParamKind::Float` is still not read. Additive | `params.rs`, `terrane-ui-kit/src/widgets/slider_field.rs`, `terrane-panel-inspector/src/{model,param_ui}.rs` | 1.2.7 |
 
 Deferred (not contract, or additive later; owners named in the E1b handoff): preview and
 sliding-window changes of the executor (E1c, E1d), one-call reservations in the scheduler and

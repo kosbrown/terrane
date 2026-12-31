@@ -26,6 +26,8 @@ use crate::convert::{coerce, decimals_for};
 pub enum WidgetKind {
     /// Float: slider + field.
     Slider,
+    /// Float with `UiHint::LogSlider`: a slider with equal steps for equal factors + field.
+    LogSlider,
     /// Float with `UiHint::Drag`: a drag field.
     Drag,
     /// Int: stepper.
@@ -62,8 +64,9 @@ pub enum WidgetKind {
 
 impl WidgetKind {
     /// Every widget kind.
-    pub const ALL: [WidgetKind; 22] = [
+    pub const ALL: [WidgetKind; 23] = [
         WidgetKind::Slider,
+        WidgetKind::LogSlider,
         WidgetKind::Drag,
         WidgetKind::Stepper,
         WidgetKind::Checkbox,
@@ -91,6 +94,7 @@ impl WidgetKind {
     pub const fn name(self) -> &'static str {
         match self {
             WidgetKind::Slider => "slider",
+            WidgetKind::LogSlider => "log_slider",
             WidgetKind::Drag => "drag",
             WidgetKind::Stepper => "stepper",
             WidgetKind::Checkbox => "checkbox",
@@ -153,6 +157,7 @@ pub fn widget_for(spec: &ParamSpec) -> Option<WidgetKind> {
         ParamKind::Float { .. } => match spec.ui {
             UiHint::Drag => W::Drag,
             UiHint::Dial => W::Dial,
+            UiHint::LogSlider => W::LogSlider,
             _ => W::Slider,
         },
         ParamKind::Int { .. } => match spec.ui {
@@ -205,6 +210,43 @@ pub fn effective_params(specs: &[ParamSpec], raw: &Params) -> Params {
         p.set(s.id, effective_value(s, raw));
     }
     p
+}
+
+/// A table with more rows is not shown as a list: every row is drawn in every frame.
+pub const MOST_ROWS_SHOWN: usize = 100;
+
+/// The rows of a stored table that is too long for the list.
+pub fn long_table<'a>(spec: &ParamSpec, raw: &'a Params) -> Option<&'a ParamValue> {
+    let v = raw.get(spec.id)?;
+    let long = matches!(v, ParamValue::List(rows) if rows.len() > MOST_ROWS_SHOWN);
+    (long && matches!(spec.kind, ParamKind::Table { .. })).then_some(v)
+}
+
+/// The node for one frame of the panel. Of a long table it has only the first row: the panel reads
+/// the values many times in each frame, and 2,000 rows took 0.2 s. Never store these values.
+pub fn for_display(spec: &NodeSpec, nd: &NodeDoc) -> NodeDoc {
+    let mut params = Params::new();
+    for (id, v) in nd.params.iter() {
+        let long = spec
+            .params
+            .iter()
+            .find(|s| s.id == id)
+            .and_then(|s| long_table(s, &nd.params));
+        let v = match long {
+            Some(ParamValue::List(rows)) => ParamValue::List(rows[..1].to_vec()),
+            _ => v.clone(),
+        };
+        params.set(id, v);
+    }
+    NodeDoc {
+        type_id: nd.type_id.clone(),
+        label: nd.label.clone(),
+        params,
+        pos: nd.pos,
+        bypass: nd.bypass,
+        override_res: nd.override_res,
+        note: nd.note.clone(),
+    }
 }
 
 /// Whether the parameter differs from the one of a new node (Reset is offered, a dot marks the label).
@@ -863,13 +905,17 @@ pub fn cell_value(spec: &ParamSpec, c: &Cell) -> Option<ParamValue> {
     spec.check(&v).ok()
 }
 
-/// Rows of a table value as cells.
+/// The columns that a person sees; a node fills the hidden ones.
+pub fn shown_columns(columns: &[ParamSpec]) -> impl Iterator<Item = &ParamSpec> {
+    columns.iter().filter(|c| c.ui != UiHint::Hidden)
+}
+
+/// Rows of a table value as cells, without the hidden columns.
 pub fn table_cells(columns: &[ParamSpec], rows: &[Params]) -> Vec<Vec<Cell>> {
     rows.iter()
         .map(|r| {
             let p = effective_params(columns, r);
-            columns
-                .iter()
+            shown_columns(columns)
                 .map(|c| {
                     let v = p.get(c.id).cloned().unwrap_or_else(|| c.default_value());
                     table_cell(c, &v)
@@ -881,13 +927,13 @@ pub fn table_cells(columns: &[ParamSpec], rows: &[Params]) -> Vec<Vec<Cell>> {
 
 /// The cells of a new row: every column's declared default.
 pub fn default_cells(columns: &[ParamSpec]) -> Vec<Cell> {
-    columns
-        .iter()
+    shown_columns(columns)
         .map(|c| table_cell(c, &c.default_value()))
         .collect()
 }
 
-/// Cells back to rows; values of cells that do not fit keep the old row's value.
+/// Cells back to rows. Hidden columns, and values of cells that do not fit, keep the value of the
+/// old row at the same index.
 pub fn table_rows(columns: &[ParamSpec], cells: &[Vec<Cell>], old: &[Params]) -> Vec<Params> {
     cells
         .iter()
@@ -897,7 +943,7 @@ pub fn table_rows(columns: &[ParamSpec], cells: &[Vec<Cell>], old: &[Params]) ->
                 .get(i)
                 .map(|o| effective_params(columns, o))
                 .unwrap_or_else(|| Params::defaults(columns));
-            for (c, cell) in columns.iter().zip(row) {
+            for (c, cell) in shown_columns(columns).zip(row) {
                 if let Some(v) = cell_value(c, cell) {
                     p.set(c.id, v);
                 }

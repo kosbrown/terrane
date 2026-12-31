@@ -161,7 +161,10 @@ fn the_next_output_gets_suggestions_when_the_first_has_a_wire() {
     let groups = w.suggestions(g.id(WATER), false);
     assert_eq!(
         show(&groups),
-        ["AddNext 3:out:water_surface>+color.palette_map:in:value"]
+        [
+            "AddNext 3:out:water_surface>+color.palette_map:in:value",
+            "ConnectTo 3:out:water_depth>4:in:water_depth 3:out:fresh_water>4:in:fresh_water 3:out:salt_water>4:in:salt_water",
+        ]
     );
     assert_eq!(groups[0].entries[0].why, None, "a default has no sentence");
 }

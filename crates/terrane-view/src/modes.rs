@@ -359,6 +359,10 @@ pub(crate) struct FeatureUniform {
     pub water_absorb: [f32; 4],
     pub water_scatter: [f32; 4],
     pub water_ripple: [f32; 4],
+    pub water_salt_absorb: [f32; 4],
+    pub water_salt_scatter: [f32; 4],
+    pub water_fresh_absorb: [f32; 4],
+    pub water_fresh_scatter: [f32; 4],
     pub flat_view: [f32; 4],
     pub flat_size: [f32; 4],
     pub clear: [f32; 4],
@@ -618,6 +622,7 @@ impl FeaturePasses {
             None => (DVec2::ZERO, 1.0, [1.0, 1.0]),
         };
         let wsize = self.water.size();
+        let vec4 = |c: [f32; 3]| [c[0], c[1], c[2], 0.0];
         let interval = s.contour_interval(range);
         FeatureUniform {
             view_proj: crate::camera::to_f32_cols(&vp),
@@ -629,7 +634,7 @@ impl FeaturePasses {
             ref_rect: rel(self.reference.rect()),
             water_rect: rel(self.water.rect()),
             ref_params: [self.reference.opacity(), 0.0, 0.0, 0.0],
-            water_size: [wsize[0], wsize[1], 0, 0],
+            water_size: [wsize[0], wsize[1], u32::from(self.water.has_kinds()), 0],
             water_absorb: [
                 ws.absorption[0],
                 ws.absorption[1],
@@ -643,6 +648,10 @@ impl FeaturePasses {
                 ws.ripple_strength,
             ],
             water_ripple: [ws.ripple_wavelength_m, ws.time_s, ws.glint, 0.0],
+            water_salt_absorb: vec4(ws.salt.absorption),
+            water_salt_scatter: vec4(ws.salt.scatter),
+            water_fresh_absorb: vec4(ws.fresh.absorption),
+            water_fresh_scatter: vec4(ws.fresh.scatter),
             flat_view: [fc.x as f32, fc.y as f32, fm as f32, 0.0],
             flat_size: [fsz[0], fsz[1], f.extent.x as f32, f.extent.y as f32],
             clear: f.clear,
@@ -872,7 +881,7 @@ mod tests {
         assert_eq!(std::mem::size_of::<FeatureUniform>() % 16, 0);
         assert_eq!(
             std::mem::size_of::<FeatureUniform>(),
-            64 + 17 * 16 + std::mem::size_of::<TopographicUniform>()
+            64 + 21 * 16 + std::mem::size_of::<TopographicUniform>()
         );
     }
 

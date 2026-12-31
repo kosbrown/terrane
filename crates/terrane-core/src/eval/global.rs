@@ -6,7 +6,8 @@
 //! - Preview: `S = min(S_build, preview_sim_res)`; the framework param [`PREVIEW_SIM_RES_PARAM`]
 //!   of a node (0 = "Same as build") overrides the request's `EvalOpts::preview_sim_res`.
 //! - `prepare` runs once at S on the world plus a 5 % margin ([`prepare_region`]). Its inputs are
-//!   box-filtered from a 2x supersample when the request is finer than S ([`supersample`]).
+//!   box-filtered from a 2x supersample when the request is finer than S ([`supersample`]),
+//!   except with `NodeSpec::plain_prepare`: then they are read directly on the grid of S.
 //! - Stable layout: a Global node never runs below S; requests at or below S share the one
 //!   result at S (see `levels`).
 

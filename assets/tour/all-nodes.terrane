@@ -1960,9 +1960,141 @@
           "node": 134,
           "port": "heat"
         }
+      },
+      {
+        "from": {
+          "node": 91,
+          "port": "masks"
+        },
+        "slot": 0,
+        "to": {
+          "node": 93,
+          "port": "masks"
+        }
+      },
+      {
+        "from": {
+          "node": 135,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 136,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 135,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 137,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 135,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 138,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 135,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 139,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 136,
+          "port": "masks"
+        },
+        "slot": 0,
+        "to": {
+          "node": 137,
+          "port": "masks"
+        }
+      },
+      {
+        "from": {
+          "node": 137,
+          "port": "masks"
+        },
+        "slot": 0,
+        "to": {
+          "node": 138,
+          "port": "masks"
+        }
+      },
+      {
+        "from": {
+          "node": 138,
+          "port": "masks"
+        },
+        "slot": 0,
+        "to": {
+          "node": 139,
+          "port": "masks"
+        }
+      },
+      {
+        "from": {
+          "node": 136,
+          "port": "places"
+        },
+        "slot": 0,
+        "to": {
+          "node": 138,
+          "port": "mineral_places"
+        }
+      },
+      {
+        "from": {
+          "node": 137,
+          "port": "places"
+        },
+        "slot": 0,
+        "to": {
+          "node": 138,
+          "port": "harbours_and_passes"
+        }
+      },
+      {
+        "from": {
+          "node": 137,
+          "port": "ways"
+        },
+        "slot": 0,
+        "to": {
+          "node": 138,
+          "port": "natural_ways"
+        }
+      },
+      {
+        "from": {
+          "node": 138,
+          "port": "places"
+        },
+        "slot": 0,
+        "to": {
+          "node": 139,
+          "port": "mineral_places"
+        }
       }
     ],
-    "next_id": 135,
+    "next_id": 140,
     "nodes": [
       {
         "bypass": false,
@@ -6238,7 +6370,7 @@
         },
         "pos": [
           0.0,
-          8390.0
+          9034.0
         ],
         "type": "basic.receive"
       },
@@ -6256,7 +6388,7 @@
         },
         "pos": [
           264.0,
-          8390.0
+          9034.0
         ],
         "type": "datamaps.occlusion"
       },
@@ -6274,7 +6406,7 @@
         },
         "pos": [
           264.0,
-          8520.0
+          9164.0
         ],
         "type": "datamaps.sun_exposure"
       },
@@ -6296,7 +6428,7 @@
         },
         "pos": [
           264.0,
-          8670.0
+          9314.0
         ],
         "type": "datamaps.sun_shadow"
       },
@@ -6314,7 +6446,7 @@
         },
         "pos": [
           264.0,
-          8820.0
+          9464.0
         ],
         "type": "datamaps.terrain_metrics"
       },
@@ -6332,7 +6464,7 @@
         },
         "pos": [
           264.0,
-          8950.0
+          9594.0
         ],
         "type": "datamaps.landform_classes"
       },
@@ -6354,7 +6486,7 @@
         },
         "pos": [
           528.0,
-          8390.0
+          9034.0
         ],
         "type": "datamaps.map_clusters"
       },
@@ -6367,7 +6499,7 @@
         "params": {},
         "pos": [
           264.0,
-          9100.0
+          9744.0
         ],
         "type": "datamaps.direction_hue"
       },
@@ -6385,7 +6517,7 @@
         },
         "pos": [
           0.0,
-          9370.0
+          10014.0
         ],
         "type": "basic.receive"
       },
@@ -6419,7 +6551,7 @@
         },
         "pos": [
           264.0,
-          9370.0
+          10014.0
         ],
         "type": "color.palette_map"
       },
@@ -6445,7 +6577,7 @@
         },
         "pos": [
           528.0,
-          9370.0
+          10014.0
         ],
         "type": "weather.mineral_staining"
       },
@@ -6463,7 +6595,7 @@
         },
         "pos": [
           792.0,
-          9370.0
+          10014.0
         ],
         "type": "weather.pigment_transport"
       },
@@ -6539,7 +6671,7 @@
         },
         "pos": [
           264.0,
-          9520.0
+          10164.0
         ],
         "type": "color.lookup_map"
       },
@@ -6557,7 +6689,7 @@
         },
         "pos": [
           264.0,
-          9670.0
+          10314.0
         ],
         "type": "color.photo_gradient"
       },
@@ -6612,7 +6744,7 @@
         },
         "pos": [
           1056.0,
-          9370.0
+          10014.0
         ],
         "type": "color.color_layers"
       },
@@ -6625,7 +6757,7 @@
         "params": {},
         "pos": [
           1320.0,
-          9370.0
+          10014.0
         ],
         "type": "color.water_tint"
       },
@@ -6643,7 +6775,7 @@
         },
         "pos": [
           0.0,
-          9940.0
+          10584.0
         ],
         "type": "basic.receive"
       },
@@ -6661,7 +6793,7 @@
         },
         "pos": [
           264.0,
-          9940.0
+          10584.0
         ],
         "type": "carto.map_sheet"
       },
@@ -6679,7 +6811,7 @@
         },
         "pos": [
           264.0,
-          10110.0
+          10754.0
         ],
         "type": "carto.value_lines"
       },
@@ -6692,7 +6824,7 @@
         "params": {},
         "pos": [
           264.0,
-          10260.0
+          10904.0
         ],
         "type": "render.relief_shade"
       },
@@ -6714,7 +6846,7 @@
         },
         "pos": [
           264.0,
-          10450.0
+          11094.0
         ],
         "type": "render.light_bake"
       },
@@ -6744,7 +6876,7 @@
         },
         "pos": [
           264.0,
-          10720.0
+          11364.0
         ],
         "type": "render.camera_view"
       },
@@ -6762,7 +6894,7 @@
         },
         "pos": [
           264.0,
-          10930.0
+          11574.0
         ],
         "type": "basic.switch"
       },
@@ -6784,7 +6916,7 @@
         },
         "pos": [
           528.0,
-          9940.0
+          10584.0
         ],
         "type": "basic.output"
       },
@@ -6810,7 +6942,7 @@
         },
         "pos": [
           0.0,
-          10070.0
+          10714.0
         ],
         "type": "basic.output"
       },
@@ -6836,7 +6968,7 @@
         },
         "pos": [
           528.0,
-          10230.0
+          10874.0
         ],
         "type": "basic.output"
       },
@@ -6862,7 +6994,7 @@
         },
         "pos": [
           528.0,
-          10520.0
+          11164.0
         ],
         "type": "basic.output"
       },
@@ -6892,7 +7024,7 @@
         },
         "pos": [
           0.0,
-          10360.0
+          11004.0
         ],
         "type": "basic.output"
       },
@@ -6918,7 +7050,7 @@
         },
         "pos": [
           528.0,
-          10810.0
+          11454.0
         ],
         "type": "basic.output"
       },
@@ -7257,7 +7389,7 @@
         },
         "pos": [
           792.0,
-          9620.0
+          10264.0
         ],
         "type": "color.palette_map"
       },
@@ -7275,9 +7407,95 @@
         },
         "pos": [
           1056.0,
-          9620.0
+          10264.0
         ],
         "type": "color.lava_tint"
+      },
+      {
+        "bypass": false,
+        "id": 135,
+        "label": null,
+        "note": "Makes a land with a coast, hills and lakes.",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 650.0
+          },
+          "base": {
+            "t": "Float",
+            "v": -300.0
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 6
+          },
+          "period": {
+            "t": "Float",
+            "v": 9000.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 21
+          }
+        },
+        "pos": [
+          0.0,
+          8390.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 136,
+        "label": null,
+        "note": "Gives the land rock, clay and ore.",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          264.0,
+          8390.0
+        ],
+        "type": "resources.mineral_deposits"
+      },
+      {
+        "bypass": false,
+        "id": 137,
+        "label": null,
+        "note": "Finds where people and boats pass easily.",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          528.0,
+          8390.0
+        ],
+        "type": "resources.natural_ways"
+      },
+      {
+        "bypass": false,
+        "id": 138,
+        "label": null,
+        "note": "Shows how well people can live at each place.",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          792.0,
+          8390.0
+        ],
+        "type": "resources.resource_map"
+      },
+      {
+        "bypass": false,
+        "id": 139,
+        "label": null,
+        "note": "Lets villages grow over the years.",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          1056.0,
+          8390.0
+        ],
+        "type": "resources.settlements"
       }
     ]
   },
@@ -7529,6 +7747,23 @@
         "title": "10 Plants, rocks and roads"
       },
       {
+        "id": 14,
+        "nodes": [
+          135,
+          136,
+          137,
+          138,
+          139
+        ],
+        "rect": [
+          -24.0,
+          8338.0,
+          1264.0,
+          8898.0
+        ],
+        "title": "11 Resources and settlements"
+      },
+      {
         "id": 11,
         "nodes": [
           100,
@@ -7542,11 +7777,11 @@
         ],
         "rect": [
           -24.0,
-          8338.0,
+          8982.0,
           736.0,
-          9234.0
+          9878.0
         ],
-        "title": "11 Measure the terrain"
+        "title": "12 Measure the terrain"
       },
       {
         "id": 12,
@@ -7564,11 +7799,11 @@
         ],
         "rect": [
           -24.0,
-          9318.0,
+          9962.0,
           1528.0,
-          9804.0
+          10448.0
         ],
-        "title": "12 Color"
+        "title": "13 Color"
       },
       {
         "id": 13,
@@ -7589,11 +7824,11 @@
         ],
         "rect": [
           -24.0,
-          9888.0,
+          10532.0,
           736.0,
-          11084.0
+          11728.0
         ],
-        "title": "13 Maps, light and files"
+        "title": "14 Maps, light and files"
       }
     ]
   },

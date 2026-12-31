@@ -1,0 +1,58 @@
+P3 step 4, 20 seeds, 16 km, trade on, Outside trade 0.3.
+
+world level | places@400 places@2000 people@800 largest@800 ruins@800 | median_m spread near_land near_people size_ratio
+wet farmers | 16.5 23.0 5284 640 1.0 | 2303 0.11 0.33 0.66 1.52 min places 20.0
+wet iron | 18.0 23.0 5338 584 1.0 | 2334 0.11 0.33 0.65 1.6 min places 21.0
+dry farmers | 15.0 16.5 2170 309 0.0 | 2742 0.11 0.33 0.7 1.44 min places 15.0
+dry iron | 16.0 17.0 2182 320 2.0 | 2693 0.11 0.33 0.69 1.42 min places 15.0
+year 800 medians: living ruins% people/km2 largest towns town_people% bronze iron links link_km mines
+wet farmers 23.0 ruins 4 (max 8) 25.1 640 (456-1064) 0.0 0.0 0.0 4.0 53.0 3.4 0.0
+wet iron 23.0 ruins 4 (max 17) 25.3 584 (437-867) 0.0 0.0 0.0 5.0 50.5 3.5 0.0
+dry farmers 16.5 ruins 0 (max 0) 10.3 309 (226-350) 0.0 0.0 0.0 3.0 29.0 3.9 0.0
+dry iron 17.0 ruins 11 (max 23) 10.3 320 (266-352) 0.0 0.0 0.0 3.0 29.0 3.7 0.0
+wet farmers metal 20/20 bronze 0/20 iron 20/20, metal places mean 8.0 median 4.0 of 23; ruins 4.3% in 16; people med 5284; largest med 640 max 1064
+wet iron metal 20/20 bronze 0/20 iron 20/20, metal places mean 7.5 median 5.0 of 23; ruins 6.1% in 18; people med 5338; largest med 584 max 867
+dry farmers metal 20/20 bronze 0/20 iron 20/20, metal places mean 4.0 median 3.0 of 16; ruins 0.0% in 0; people med 2170; largest med 309 max 350
+dry iron metal 20/20 bronze 0/20 iron 20/20, metal places mean 3.0 median 3.0 of 17; ruins 12.3% in 20; people med 2182; largest med 320 max 352
+before: falls (level, seed, most, least, years): [('farmers', '2', 11606, 4444, 100), ('farmers', '3', 7353, 5087, 140), ('farmers', '8', 11209, 4585, 90), ('farmers', '14', 11466, 4470, 110), ('iron', '2', 11492, 4579, 90), ('iron', '8', 11744, 4421, 100), ('iron', '11', 11686, 4573, 100), ('iron', '14', 11612, 4641, 100)]
+after: falls (level, seed, most, least, years): [('farmers', '2', 11666, 4626, 260), ('farmers', '3', 9022, 4294, 190), ('iron', '2', 11876, 4873, 230), ('iron', '3', 7597, 4508, 100)]
+
+== 20 different lands and seven values of Outside trade (year 800; measured at step 3)
+wet level 2 outside 0: metal on 5 of 20, median share of places 0.00, ruins on 13, no people on 0
+wet level 2 outside 0.1: metal on 5 of 20, median share of places 0.00, ruins on 13, no people on 0
+wet level 2 outside 0.2: metal on 20 of 20, median share of places 0.16, ruins on 12, no people on 0
+wet level 2 outside 0.3: metal on 20 of 20, median share of places 0.15, ruins on 11, no people on 0
+wet level 2 outside 0.4: metal on 20 of 20, median share of places 0.64, ruins on 11, no people on 0
+wet level 2 outside 0.6: metal on 20 of 20, median share of places 0.81, ruins on 8, no people on 0
+wet level 2 outside 1: metal on 20 of 20, median share of places 0.86, ruins on 8, no people on 0
+wet level 4 outside 0: metal on 4 of 20, median share of places 0.00, ruins on 18, no people on 0
+wet level 4 outside 0.1: metal on 4 of 20, median share of places 0.00, ruins on 18, no people on 0
+wet level 4 outside 0.2: metal on 20 of 20, median share of places 0.14, ruins on 12, no people on 0
+wet level 4 outside 0.3: metal on 20 of 20, median share of places 0.14, ruins on 11, no people on 0
+wet level 4 outside 0.4: metal on 20 of 20, median share of places 0.63, ruins on 8, no people on 0
+wet level 4 outside 0.6: metal on 20 of 20, median share of places 0.86, ruins on 6, no people on 0
+wet level 4 outside 1: metal on 20 of 20, median share of places 0.93, ruins on 3, no people on 0
+dry level 2 outside 0: metal on 2 of 20, median share of places 0.00, ruins on 3, no people on 0
+dry level 2 outside 0.1: metal on 2 of 20, median share of places 0.00, ruins on 3, no people on 0
+dry level 2 outside 0.2: metal on 3 of 20, median share of places 0.00, ruins on 3, no people on 0
+dry level 2 outside 0.3: metal on 20 of 20, median share of places 0.17, ruins on 3, no people on 0
+dry level 2 outside 0.4: metal on 20 of 20, median share of places 0.19, ruins on 5, no people on 0
+dry level 2 outside 0.6: metal on 20 of 20, median share of places 0.50, ruins on 9, no people on 0
+dry level 2 outside 1: metal on 20 of 20, median share of places 0.72, ruins on 14, no people on 0
+dry level 4 outside 0: metal on 1 of 20, median share of places 0.00, ruins on 17, no people on 0
+dry level 4 outside 0.1: metal on 2 of 20, median share of places 0.00, ruins on 16, no people on 0
+dry level 4 outside 0.2: metal on 3 of 20, median share of places 0.00, ruins on 18, no people on 0
+dry level 4 outside 0.3: metal on 20 of 20, median share of places 0.17, ruins on 16, no people on 0
+dry level 4 outside 0.4: metal on 20 of 20, median share of places 0.18, ruins on 15, no people on 0
+dry level 4 outside 0.6: metal on 20 of 20, median share of places 0.47, ruins on 17, no people on 0
+dry level 4 outside 1: metal on 20 of 20, median share of places 0.75, ruins on 17, no people on 0
+
+== Worlds of 200 and 1000 km (y = year, o = Outside trade, L = start level)
+n200 y400 o0.3 L2: 1228 places, ruins 62 (5%), people/km2 7.2, first [1995, 1968, 1839, 1400, 1111, 1021], over 1000: 6, bronze 36, iron 0, links 3554, 2.113392936s
+n200 y800 o0 L2: 1835 places, ruins 125 (6%), people/km2 34.0, first [6380, 4832, 3095, 2929, 2352, 2291], over 1000: 52, bronze 0, iron 875, links 6847, 5.101284156s
+n200 y800 o0.3 L2: 1844 places, ruins 114 (6%), people/km2 38.2, first [5458, 4726, 4010, 3830, 3559, 2697], over 1000: 101, bronze 0, iron 1188, links 6907, 5.100790208s
+n200 y800 o0.3 L4: 1905 places, ruins 249 (12%), people/km2 36.2, first [7335, 6588, 3577, 2990, 2740, 2738], over 1000: 102, bronze 0, iron 1063, links 6155, 5.593722073s
+n1000 y400 o0.3 L2: 351 places, ruins 15 (4%), people/km2 1.8, first [11177, 8306, 6819, 6690, 6266, 5385], over 1000: 23, bronze 5, iron 0, links 853, 1.37475352s
+n1000 y800 o0 L2: 2000 places, ruins 200 (9%), people/km2 20.5, first [67308, 58096, 57212, 56059, 55440, 38102], over 1000: 320, bronze 0, iron 1646, links 7076, 5.810353076s
+n1000 y800 o0.3 L2: 2000 places, ruins 170 (8%), people/km2 21.5, first [68288, 64572, 57223, 55841, 54488, 37692], over 1000: 327, bronze 0, iron 1741, links 7109, 5.644243075s
+n1000 y800 o0.3 L4: 2000 places, ruins 435 (18%), people/km2 21.9, first [28048, 18364, 11553, 11430, 10762, 10579], over 1000: 335, bronze 0, iron 1128, links 6422, 7.061443724s

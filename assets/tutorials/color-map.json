@@ -1,0 +1,110 @@
+{
+  "id": "color-map",
+  "version": 1,
+  "title": "Make a color map",
+  "minutes": 7,
+  "summary": [
+    "Color land and water by height and depth, and save one image."
+  ],
+  "steps": [
+    {
+      "id": "open",
+      "title": "Open an island",
+      "body": [
+        "Click Templates in the sidebar.",
+        "Double-click Island and Coast.",
+        "You see an island with the colors of nature."
+      ],
+      "target": {"label": "Templates", "role": "tab"},
+      "look_for": "Templates, at the top of the sidebar.",
+      "done_when": {"kind": "document_opened", "template": "Island and Coast"},
+      "checkpoint": true
+    },
+    {
+      "id": "gradient",
+      "title": "Color by height",
+      "body": [
+        "Click the Palette Map node in the graph.",
+        "Set Mode to Gradient in the inspector.",
+        "Each height now has one color."
+      ],
+      "target": {"node_type": "color.palette_map"},
+      "look_for": "The Palette Map node, in the graph below the 3D view.",
+      "done_when": {"kind": "param_is", "type": "color.palette_map", "param": "mode", "value": "gradient"}
+    },
+    {
+      "id": "palette",
+      "title": "Choose the colors",
+      "body": [
+        "Click Palette in the inspector.",
+        "Select a palette from the list.",
+        "Low land gets its first color, and high land gets its last color."
+      ],
+      "target": {"label": "Palette", "pane": "inspector"},
+      "look_for": "Palette, in the inspector on the right.",
+      "done_when": {"kind": "param_changed", "type": "color.palette_map", "param": "palette"}
+    },
+    {
+      "id": "range",
+      "title": "Use all colors on land",
+      "body": [
+        "Set Range to Auto.",
+        "The sea floor takes the first colors now, so the coast starts with a later color.",
+        "Set Range to Land heights again.",
+        "The first color is at the sea level, so the land has all colors."
+      ],
+      "target": {"label": "Range", "pane": "inspector"},
+      "look_for": "Range, in the inspector on the right.",
+      "done_when": {
+        "kind": "sequence",
+        "of": [
+          {"kind": "param_is", "type": "color.palette_map", "param": "range", "value": "auto"},
+          {"kind": "param_is", "type": "color.palette_map", "param": "range", "value": "land"}
+        ]
+      }
+    },
+    {
+      "id": "depth",
+      "title": "Show how deep the water is",
+      "body": [
+        "Click the Water Tint node, and set Depth Shading to 0.",
+        "The sea does not get lighter near the coast now.",
+        "Set Depth Shading to 1 again.",
+        "Shallow water is light, and deep water is dark."
+      ],
+      "target": {"node_type": "color.water_tint"},
+      "look_for": "The Water Tint node, below Palette Map in the graph.",
+      "done_when": {
+        "kind": "sequence",
+        "of": [
+          {"kind": "param_is", "type": "color.water_tint", "param": "depth_shading", "value": 0.0},
+          {"kind": "param_is", "type": "color.water_tint", "param": "depth_shading", "value": 1.0}
+        ]
+      }
+    },
+    {
+      "id": "save",
+      "title": "Save the image",
+      "body": [
+        "Click File, and then Export color image.",
+        "Keep Show relief on for light and shade on the mountains.",
+        "Keep Show waves on for waves and foam on the water.",
+        "Click Export, choose a folder, and click Export again."
+      ],
+      "target": {"label": "File", "role": "menu_button"},
+      "look_for": "File, at the left end of the menu bar.",
+      "done_when": {"kind": "action_ran", "id": "file.export_color_image_to", "ok": true}
+    },
+    {
+      "id": "finish",
+      "title": "Look at your map",
+      "body": [
+        "A message shows the name of the image file.",
+        "Open the file to see your map from above.",
+        "For a game engine, turn Show relief and Show waves off.",
+        "Click Finish to end the lesson."
+      ],
+      "done_when": {"kind": "manual"}
+    }
+  ]
+}

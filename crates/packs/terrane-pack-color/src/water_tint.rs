@@ -1,24 +1,29 @@
 //! `color.water_tint`: tints all water bodies in one pass (plan 3.17). Pointwise, maskable.
 //!
 //! Per pixel with depth `d > 0` and a water type (the `water_type` input: 0 none, 1 river,
-//! 2 lake, 3 sea, rounded; without it the Water Type setting), each channel follows
+//! 2 lake, 3 sea, 4 salt lake, rounded; without it the Water Type setting), each channel follows
 //! Beer-Lambert absorption on the way down and back up:
 //!
 //! `T = exp(-2 d (a + 3 turbidity) / clarity)`, `out = base T + W (1 - T)`,
 //!
-//! where `a` is the preset's absorption per metre and `W` its deep-water colour mixed towards
-//! silt by Turbidity. In the Shore Band (depth below Shore Band metres) the water turns lighter
+//! where `a` is the preset's absorption per metre and `W` its deep-water colour, shaded by the
+//! depth (Depth Shading, [`crate::common::shade_at`]) and mixed towards silt by Turbidity. With
+//! Depth Shading a little silt stays near the shore: deep water keeps its clear colour, and the
+//! sea never gets darker than [`DARKEST_SEA`] of it, so that it stays blue. In the Shore Band
+//! (depth below Shore Band metres) the water turns lighter
 //! towards foam: `out = lerp(out, foam, Foam (1 - d / band)^2)`. Dry pixels and pixels of type
 //! 0 keep their colour bit for bit; alpha is kept.
 
-use crate::common::{input_on, number, opt_input_on, ratio};
+use crate::common::{
+    FULL_DEPTH, depth_share, full_depth, input_on, number, opt_input_on, ratio, shade_at,
+};
 use terrane_core::ctx::EvalCtx;
 use terrane_core::data::PortKind;
 use terrane_core::error::NodeError;
 use terrane_core::field::Unit;
 use terrane_core::node::{ConformanceCfg, Node};
 use terrane_core::ops::{fmath, par};
-use terrane_core::params::{ParamKind, ParamSpec, Params};
+use terrane_core::params::{ParamKind, ParamSpec, Params, StartValue};
 use terrane_core::spec::{Combine, InputSpec, Locality, NodeCost, NodeSpec, OutputSpec};
 
 /// A water preset: absorption per metre and deep-water colour (linear RGB).
@@ -26,6 +31,13 @@ use terrane_core::spec::{Combine, InputSpec, Locality, NodeCost, NodeSpec, Outpu
 pub struct Preset {
     pub absorb: [f32; 3],
     pub deep: [f32; 3],
+}
+
+impl Preset {
+    /// Very clear water (Night Sea): its absorption alone shows some hundreds of metres of depth.
+    fn grades_itself(&self) -> bool {
+        self.absorb[0] < 0.05
+    }
 }
 
 /// The presets (id, label, values).
@@ -114,6 +126,12 @@ pub const PRESETS: &[(&str, &str, Preset)] = &[
 pub const SILT: [f32; 3] = [0.20, 0.15, 0.09];
 /// Colour of foam in the shore band (linear RGB).
 pub const FOAM: [f32; 3] = [0.80, 0.85, 0.85];
+/// The part of the deep-water colour that is left in the deepest sea and in other deep water, with
+/// Depth Shading 1.
+pub const DARKEST_SEA: f32 = 0.6;
+const DARKEST_OTHER: f32 = 0.3;
+/// The number of the sea in `water_type`.
+const SEA: u8 = 3;
 /// Extra absorption per metre at Turbidity 1.
 pub const TURBID_ABSORB: f32 = 3.0;
 
@@ -142,14 +160,25 @@ const fn preset(id: &'static str, label: &'static str, default: &'static str) ->
 }
 
 static PARAMS: &[ParamSpec] = &[
-    preset("river", "Rivers", "clear").help("The look of river water."),
-    preset("lake", "Lakes", "alpine").help("The look of lake water."),
+    // A file without these values keeps the colours of the versions up to 1.1.7.
+    preset("river", "Rivers", "clear")
+        .help("The look of river water.")
+        .start(StartValue::Enum("bright_lake")),
+    preset("lake", "Lakes", "alpine")
+        .help("The look of lake water.")
+        .start(StartValue::Enum("bright_lake")),
     preset("sea", "Sea", "ocean").help("The look of sea water."),
+    preset("salt_lake", "Salt lakes", "tropical").help("The look of salt lake water."),
     ParamSpec::new(
         "water_type",
         "Water Type",
         ParamKind::Enum {
-            options: &[("river", "River"), ("lake", "Lake"), ("sea", "Sea")],
+            options: &[
+                ("river", "River"),
+                ("lake", "Lake"),
+                ("sea", "Sea"),
+                ("salt_lake", "Salt lake"),
+            ],
             default: "lake",
         },
     )
@@ -177,6 +206,10 @@ static PARAMS: &[ParamSpec] = &[
     )
     .help("Water shallower than this turns lighter near the shore. 0 turns it off."),
     ratio("foam", "Foam", 0.3).help("How light the shore band gets."),
+    ratio("depth_shading", "Depth Shading", 0.0)
+        .help("Shallow water gets lighter and deep water gets darker. 0 turns it off.")
+        .start(StartValue::Float(1.0)),
+    full_depth("Full Depth").help("At this depth the water has its darkest color."),
 ];
 
 pub static SPEC: NodeSpec = NodeSpec {
@@ -213,14 +246,17 @@ pub fn preset_of(id: &str) -> Result<Preset, NodeError> {
 /// The settings of a Water Tint node.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TintSettings {
-    /// River, lake, sea.
-    pub presets: [Preset; 3],
-    /// 1 river, 2 lake, 3 sea when no type input is connected.
+    /// River, lake, sea, salt lake.
+    pub presets: [Preset; 4],
+    /// 1 river, 2 lake, 3 sea, 4 salt lake when no type input is connected.
     pub default_type: u8,
     pub clarity: f32,
     pub turbidity: f32,
     pub shore: f32,
     pub foam: f32,
+    /// 0 to 1: how much the depth changes the deep-water colour ([`shade_at`]).
+    pub depth_shading: f32,
+    pub full_depth: f32,
 }
 
 impl TintSettings {
@@ -230,24 +266,28 @@ impl TintSettings {
                 preset_of(p.choice("river")?)?,
                 preset_of(p.choice("lake")?)?,
                 preset_of(p.choice("sea")?)?,
+                preset_of(p.choice("salt_lake")?)?,
             ],
             default_type: match p.choice("water_type")? {
                 "river" => 1,
                 "sea" => 3,
+                "salt_lake" => 4,
                 _ => 2,
             },
             clarity: p.float32("clarity")?.max(0.05),
             turbidity: p.float32("turbidity")?.clamp(0.0, 1.0),
             shore: p.float32("shore")?.max(0.0),
             foam: p.float32("foam")?.clamp(0.0, 1.0),
+            depth_shading: p.float32("depth_shading")?.clamp(0.0, 1.0),
+            full_depth: p.float32(FULL_DEPTH)?.max(1.0),
         })
     }
 
-    /// The water type of a `water_type` value (0 none, 1..3), rounded.
+    /// The water type of a `water_type` value (0 none, 1..4), rounded.
     #[inline]
     pub fn type_of(v: f32) -> u8 {
         if v.is_finite() {
-            v.round().clamp(0.0, 3.0) as u8
+            v.round().clamp(0.0, 4.0) as u8
         } else {
             0
         }
@@ -267,10 +307,29 @@ impl TintSettings {
         } else {
             0.0
         };
+        let shading = if p.grades_itself() {
+            0.0
+        } else {
+            self.depth_shading
+        };
+        let (shaded, silt) = if shading > 0.0 {
+            let t = depth_share(d, self.full_depth);
+            let darkest = if ty == SEA {
+                DARKEST_SEA
+            } else {
+                DARKEST_OTHER
+            };
+            // much silt (Turbidity near 1) also reaches the deep water
+            let clear = shading * t * (1.0 - self.turbidity);
+            (shade_at(p.deep, t, darkest), self.turbidity * (1.0 - clear))
+        } else {
+            (p.deep, self.turbidity)
+        };
         for c in 0..3 {
+            let deep = p.deep[c] + (shaded[c] - p.deep[c]) * shading;
             let a = p.absorb[c] + TURBID_ABSORB * self.turbidity;
             let t = fmath::exp(-k * a);
-            let w = p.deep[c] + (SILT[c] - p.deep[c]) * self.turbidity;
+            let w = deep + (SILT[c] - deep) * silt;
             let v = px[c] * t + w * (1.0 - t);
             px[c] = v + (FOAM[c] - v) * band;
         }
@@ -334,9 +393,33 @@ mod tests {
         TintSettings::from_params(&Params::defaults(PARAMS)).unwrap()
     }
 
+    /// The settings of a node that the user adds now.
+    fn new_node() -> TintSettings {
+        let mut p = Params::defaults(PARAMS);
+        for spec in PARAMS {
+            p.set(spec.id, spec.new_value());
+        }
+        TintSettings::from_params(&p).unwrap()
+    }
+
+    /// A project of a version up to 1.1.7 has none of the new values: its colours stay.
+    #[test]
+    fn an_old_project_keeps_its_water_colours() {
+        let old = settings();
+        assert_eq!(old.presets[0], preset_of("clear").unwrap());
+        assert_eq!(old.presets[1], preset_of("alpine").unwrap());
+        assert_eq!(old.presets[2], preset_of("ocean").unwrap());
+        assert_eq!(old.depth_shading, 0.0);
+        let new = new_node();
+        assert_eq!(new.presets[0], preset_of("bright_lake").unwrap());
+        assert_eq!(new.presets[1], preset_of("bright_lake").unwrap());
+        assert_eq!(new.depth_shading, 1.0);
+    }
+
     #[test]
     fn beer_lambert_by_depth() {
         let s = TintSettings {
+            presets: ["clear", "alpine", "ocean", "tropical"].map(|p| preset_of(p).unwrap()),
             turbidity: 0.0,
             shore: 0.0,
             ..settings()
@@ -377,6 +460,50 @@ mod tests {
         assert!((b[0] - base[0]).abs() < (a[0] - base[0]).abs());
     }
 
+    /// Deeper water is darker, from a pond to the ocean; at Full Depth it is darkest.
+    #[test]
+    fn deeper_water_is_darker() {
+        let s = new_node();
+        let blue = |d: f32, kind| {
+            let mut px = [0.0, 0.0, 0.0, 1.0];
+            s.tint(&mut px, d, kind);
+            px[2]
+        };
+        for kind in 1..=4 {
+            let v = [20.0, 60.0, 150.0, 400.0].map(|d| blue(d, kind));
+            assert!(v.windows(2).all(|w| w[1] < 0.9 * w[0]), "{kind}: {v:?}");
+            assert!(
+                (blue(500.0, kind) - blue(5000.0, kind)).abs() < 1e-6,
+                "{kind}"
+            );
+        }
+    }
+
+    /// The deepest sea of a new node is a clear dark blue: not black, not grey.
+    #[test]
+    fn the_deepest_sea_stays_blue() {
+        for depth in [500.0, 4000.0] {
+            let mut px = [0.5, 0.4, 0.3, 1.0];
+            new_node().tint(&mut px, depth, SEA);
+            let [r, g, b] = [0, 1, 2].map(|c| 255.0 * terrane_color::oklab::srgb_encode(px[c]));
+            assert!((50.0..90.0).contains(&b), "{r} {g} {b}");
+            assert!(b > 1.5 * g && g > 1.5 * r, "{r} {g} {b}");
+        }
+    }
+
+    /// In a new node, fresh water (streams, lakes) is clearly lighter than salt water (sea, salt lakes).
+    #[test]
+    fn fresh_water_is_lighter_than_the_sea() {
+        let deep = |kind| {
+            let mut px = [0.5, 0.4, 0.3, 1.0];
+            new_node().tint(&mut px, 300.0, kind);
+            px
+        };
+        for (fresh, salt) in [(1, 3), (2, 3), (1, 4), (2, 4)] {
+            assert!(deep(fresh)[2] > 1.5 * deep(salt)[2], "{fresh} {salt}");
+        }
+    }
+
     #[test]
     fn turbidity_and_shore_band() {
         let s = TintSettings {
@@ -413,7 +540,7 @@ mod tests {
         .tint(&mut plain, 2.5, 2);
         assert_eq!(deep, plain);
         assert_eq!(TintSettings::type_of(2.4), 2);
-        assert_eq!(TintSettings::type_of(9.0), 3);
+        assert_eq!(TintSettings::type_of(9.0), 4);
         assert_eq!(TintSettings::type_of(f32::NAN), 0);
         assert!(preset_of("x").is_err());
         assert_eq!(PRESETS.len(), PRESET_OPTIONS.len());
@@ -428,7 +555,7 @@ mod tests {
         let sea = preset_of("night_sea").unwrap();
         let lake = preset_of("bright_lake").unwrap();
         let s = TintSettings {
-            presets: [preset_of("clear").unwrap(), lake, sea],
+            presets: [preset_of("clear").unwrap(), lake, sea, sea],
             turbidity: 0.0,
             shore: 0.0,
             ..settings()
@@ -475,10 +602,7 @@ mod tests {
         assert_eq!(&o.data()[0..4], &[0.5; 4]); // dry
         assert!(o.get(1, 0, 0).unwrap() < 0.5);
         assert_eq!(&o.data()[12..16], &[0.5; 4]); // type 0
-        let s = TintSettings {
-            shore: 0.0,
-            ..settings()
-        };
+        let s = TintSettings::from_params(&p).unwrap();
         let mut want2 = [0.5f32; 4];
         s.tint(&mut want2, 2.0, 3);
         assert_eq!(&o.data()[8..12], &want2);

@@ -63,7 +63,8 @@ fn executor(plain: bool) -> ParallelExecutor {
     ParallelExecutor::new(Arc::new(engine))
 }
 
-/// Ridged mountains of 1500 m in a world 240 km or 16 km wide, and the node on them.
+/// Ridged mountains of 1500 m (hills of 300 m for Settlements) in a world 240 km or 16 km wide,
+/// and the node on them.
 fn world_of(type_id: &str) -> WorldInfo {
     let side = if type_id.starts_with("climate.") {
         245_760.0
@@ -80,11 +81,17 @@ fn graph(type_id: &str, set: &[(&str, ParamValue)]) -> (GraphSnapshot, NodeId) {
     let mut g = GraphDoc::new();
     let mut noise = NodeDoc::new("basic.noise");
     let period = world_of(type_id).rect.size().x / 3.0;
+    // people need land that is not too steep
+    let (amplitude, base) = if type_id == "resources.settlements" {
+        (300.0, 20.0)
+    } else {
+        (1500.0, 200.0)
+    };
     for (k, v) in [
         ("kind", ParamValue::Enum("ridged".into())),
         ("period", ParamValue::Float(period)),
-        ("amplitude", ParamValue::Float(1500.0)),
-        ("base", ParamValue::Float(200.0)),
+        ("amplitude", ParamValue::Float(amplitude)),
+        ("base", ParamValue::Float(base)),
     ] {
         noise.params.set(k, v);
     }
@@ -114,6 +121,9 @@ fn outputs(
     let r = if spec.type_id == "landform.lava_flow" {
         // the lava is only on a part of the ground, and its blocks need small pixels
         world.grid_region(1024)
+    } else if spec.type_id == "resources.settlements" {
+        // the villages are only on a part of the ground
+        world.grid_region(512)
     } else {
         Region::on_grid(world.grid_region(1024).px, 330, 410, 160, 160)
     };
@@ -155,19 +165,20 @@ fn same(a: &Data, b: &Data) -> bool {
     }
 }
 
-/// Two values that are not the default.
-fn values(s: &ParamSpec) -> [ParamValue; 2] {
+/// One or two values that are not the default.
+fn values(s: &ParamSpec) -> Vec<ParamValue> {
     match &s.kind {
         ParamKind::Float {
             soft_min, soft_max, ..
         } => {
             let at = |t: f64| ParamValue::Float(soft_min + t * (soft_max - soft_min));
-            [at(0.1), at(0.9)]
+            vec![at(0.1), at(0.9)]
         }
         ParamKind::Enum { options, default } => {
-            let mut other = options.iter().filter(|(id, _)| id != default);
-            [(); 2].map(|()| ParamValue::Enum(other.next().unwrap().0.into()))
+            let other = options.iter().filter(|(id, _)| id != default);
+            (other.take(2).map(|o| ParamValue::Enum(o.0.into()))).collect()
         }
+        ParamKind::Bool { default } => vec![ParamValue::Bool(!default)],
         other => panic!("{}: no values for {other:?}", s.id),
     }
 }
@@ -230,6 +241,7 @@ const OTHERS: &[&str] = &[
     "climate.climate",
     "climate.weather_state",
     "landform.lava_flow",
+    "resources.settlements",
 ];
 
 #[test]
@@ -279,4 +291,9 @@ fn the_warnings_of_prepare_come_again_with_its_state() {
     assert!(first[0].1.contains("200 km"), "{first:?}");
     assert_eq!(run("temperature", true), ((0, 1), first.clone()));
     assert_eq!(run("pressure", false), ((0, 1), first));
+}
+
+#[test]
+fn settlements_keep_their_history() {
+    check("resources.settlements");
 }

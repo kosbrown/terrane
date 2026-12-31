@@ -287,6 +287,6 @@ fn fixture_project_loads_checks_and_evaluates() {
             }
         }
     }
-    // 4 fragment nodes x 4 fields, 3 plant covers x 12, habitat 5, split 19
-    assert_eq!(checked, 4 * 4 + 3 * 12 + 5 + 19, "{checked}");
+    // 4 fragment nodes x 4 fields, 3 plant covers x 12, habitat 5, split 20
+    assert_eq!(checked, 4 * 4 + 3 * 12 + 5 + 20, "{checked}");
 }

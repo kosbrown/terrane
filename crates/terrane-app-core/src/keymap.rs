@@ -156,6 +156,7 @@ pub const DEFAULT_BINDINGS: &[(&str, &str)] = &[
     ("P", "tool.path"),
     ("B", "tool.paint"),
     ("G", "tool.region"),
+    ("T", "tool.places"),
     ("Ctrl+E", "graph.bypass"),
     ("Ctrl+P", "graph.pin"),
     ("Alt+1", "view.layer_shape"),

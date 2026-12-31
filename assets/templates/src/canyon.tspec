@@ -5,7 +5,7 @@ world rect 0 0 8192 8192
 world height 0 2048
 world sea 0
 world seed 0
-settings {"graph.frames":[{"id":1,"title":"Shape","rect":[-24.0,-52.0,208.0,276.0],"nodes":[0,1]},{"id":2,"title":"Rock","rect":[280.0,-52.0,512.0,432.0],"nodes":[2,3,4]},{"id":3,"title":"Colour","rect":[584.0,-52.0,816.0,120.0],"nodes":[5]},{"id":4,"title":"Outputs","rect":[888.0,-52.0,1120.0,376.0],"nodes":[6,7]}]}
+settings {"graph.frames":[{"id":1,"title":"Shape","rect":[-24.0,-52.0,208.0,276.0],"nodes":[0,1]},{"id":2,"title":"Rock","rect":[280.0,-52.0,512.0,432.0],"nodes":[2,3,4]},{"id":3,"title":"Colour","rect":[584.0,-52.0,816.0,180.0],"nodes":[5]},{"id":4,"title":"Outputs","rect":[888.0,-52.0,1120.0,416.0],"nodes":[6,7]}]}
 
 plateau: basic.noise
   seed = 4
@@ -57,7 +57,7 @@ colour_out: basic.output
   port = color
   name = colour
   depth = u8
-  at 912 196
+  at 912 216
   note "Writes the colour map when you build."
 
 plateau.height -> gorge.base

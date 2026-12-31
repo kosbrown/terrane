@@ -23,6 +23,10 @@
 {"key": "Down"}
 {"key": "Down"}
 {"key": "Down"}
+{"key": "Down"}
+{"key": "Down"}
+{"key": "Down"}
+{"key": "Down"}
 {"wait": {"frames": 5}}
 {"screenshot": "window_focus.png"}
 {"key": "Enter"}

@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use egui::{Align, CornerRadius, DragValue, Layout, Rect, Response, Sense, Stroke, Ui, vec2};
-use terrane_app_core::action::Tool;
+use terrane_app_core::action::{Tool, is_places_table};
 use terrane_app_core::edits::Edit;
 use terrane_core::data::ResourceId;
 use terrane_core::field::Unit;
@@ -31,7 +31,9 @@ use terrane_ui_kit::widgets::layer_list::{LayerEvent, LayerList};
 use terrane_ui_kit::widgets::popup_menu::PopupMenu;
 use terrane_ui_kit::widgets::range_histogram::{Band, Histogram, RangeHistogram};
 use terrane_ui_kit::widgets::segmented::Segmented;
-use terrane_ui_kit::widgets::slider_field::{SliderField, track_width, value_field_width};
+use terrane_ui_kit::widgets::slider_field::{
+    LogScale, SliderField, track_width, value_field_width,
+};
 use terrane_ui_kit::widgets::stepper_field::StepperField;
 use terrane_ui_kit::widgets::table_editor::{TableEditor, TableEvent};
 
@@ -41,9 +43,9 @@ use crate::convert::{
 };
 use crate::input_histogram::RangeNode;
 use crate::model::{
-    LayerMap, ListOp, WidgetKind, apply_knot_cells, default_cells, effective_params, is_visible,
-    knot_cells, knot_columns, paths_summary, remap_slots, table_cells, table_column, table_rows,
-    widget_for, wired_items,
+    LayerMap, ListOp, MOST_ROWS_SHOWN, WidgetKind, apply_knot_cells, default_cells,
+    effective_params, is_visible, knot_cells, knot_columns, long_table, paths_summary, remap_slots,
+    shown_columns, table_cells, table_column, table_rows, widget_for, wired_items,
 };
 
 /// A change of one parameter, returned by a row.
@@ -120,7 +122,12 @@ pub struct Env<'a> {
     pub histogram: Option<HistogramStrip>,
 }
 
-impl Env<'_> {
+impl<'a> Env<'a> {
+    /// The stored value of a table that is too long for the list. The panel has only its first row.
+    fn long_table(&self, spec: &ParamSpec) -> Option<&'a ParamValue> {
+        long_table(spec, &self.graph.nodes.get(&self.node)?.params)
+    }
+
     fn key(&self, param: &str, what: &str) -> String {
         format!("{}/{param}/{what}", self.node.0)
     }
@@ -254,7 +261,10 @@ pub fn param_row(
                     drag: false,
                 });
             }
-            Some("Copy value") => env.requests.push(Request::Copy(copy_value(value))),
+            Some("Copy value") => {
+                let text = copy_value(env.long_table(spec).unwrap_or(value));
+                env.requests.push(Request::Copy(text));
+            }
             Some("Paste value") => {
                 if let Some(Ok(v)) = env.clipboard.map(|t| paste_value(spec, t)) {
                     out = Some(Change {
@@ -403,7 +413,7 @@ fn widget_ui(
             layer_list_ui(ui, spec, item, inputs, items, env)
         }
         (ParamKind::Table { columns, max_rows }, ParamValue::List(rows)) => {
-            table_ui(ui, spec, columns, *max_rows, rows, value)
+            table_ui(ui, spec, columns, *max_rows, rows, value, env)
         }
         _ => invalid(ui, spec),
     }
@@ -462,6 +472,16 @@ fn float_ui(
         ui.add(
             AngleDial::new(label, &mut v)
                 .range(*min..=*max)
+                .show_label(false),
+        )
+    } else if let Some(scale) = (w == WidgetKind::LogSlider)
+        .then(|| LogScale::new(*soft_min, *soft_max, *min == 0.0))
+        .flatten()
+    {
+        ui.add(
+            SliderField::new(label, &mut v, *min..=*max)
+                .log(scale)
+                .suffix(unit_suffix(*unit))
                 .show_label(false),
         )
     } else {
@@ -813,8 +833,24 @@ fn table_ui(
     max_rows: u32,
     rows: &[Params],
     value: &ParamValue,
+    env: &Env,
 ) -> Out {
-    let cols: Vec<_> = columns.iter().map(table_column).collect();
+    let t = tokens(ui.ctx());
+    if let Some(ParamValue::List(rows)) = env.long_table(spec) {
+        // Words: docs/dev/v127/approve.md
+        let text = format!(
+            "{} rows. The list shows at most {MOST_ROWS_SHOWN}.",
+            rows.len()
+        );
+        let text = TextRole::Caption.rich(&text).color(t.text_secondary);
+        return plain(None, controls::label(ui, text));
+    }
+    if is_places_table(&spec.kind) {
+        // Words: docs/dev/v127/approve.md
+        let text = "A change in this list can also move other places. Edit places keeps them.";
+        controls::label(ui, TextRole::Caption.rich(text).color(t.text_secondary));
+    }
+    let cols: Vec<_> = shown_columns(columns).map(table_column).collect();
     let mut cells = table_cells(columns, rows);
     // a table with many columns (Habitat Layers has 10) is wider than the inspector:
     // it scrolls sideways instead of widening the panel past the window
@@ -828,14 +864,20 @@ fn table_ui(
         .inner;
     // a new row starts from the columns' declared defaults, not the widget's zeros
     // (Habitat Layers: best temperature 10 °C, not 0; range 6 °C, not the 0.1 minimum)
+    let mut old = rows.to_vec();
     for e in &out.events {
-        if let TableEvent::RowAdded(n) = e
-            && let Some(row) = cells.get_mut(*n)
-        {
-            *row = default_cells(columns);
+        match e {
+            TableEvent::RowAdded(n) => {
+                if let Some(row) = cells.get_mut(*n) {
+                    *row = default_cells(columns);
+                }
+            }
+            // the hidden values of the rows after it move with their rows
+            TableEvent::RowRemoved(n) if *n < old.len() => drop(old.remove(*n)),
+            _ => {}
         }
     }
-    let nv = (!out.events.is_empty()).then(|| ParamValue::List(table_rows(columns, &cells, rows)));
+    let nv = (!out.events.is_empty()).then(|| ParamValue::List(table_rows(columns, &cells, &old)));
     plain(nv.filter(|v| v != value), out.response)
 }
 

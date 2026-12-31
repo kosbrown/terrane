@@ -4,6 +4,85 @@ All notable changes to Terrane are in this file. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The version numbers follow the rule in
 [docs/dev/versions.md](docs/dev/versions.md).
 
+## 1.2.7 - 2026-12-31
+
+The name of this update is **First Settlers**. Villages now begin, grow and trade on your land.
+
+### Added
+
+- **Settlements**, a new node: villages and towns begin, grow and trade over the years. Move Years to see
+  the first settlers, or the same land 800 years later. People need water, food, firewood, building
+  material and good land. When one of them is missing, the others do not help.
+- **Put your own villages on the map.** Click Edit places in the Inspector of Settlements, or press T. Click
+  the map to add a hamlet, a village, a town or a city. Drag a place to move it, or delete it. You can also
+  type how many people live there. All other places stay where they are.
+- **Settlements without a history.** Set Places come from to My places only: then you see just the places
+  that you put on the map. Set Draw as to Dots to show one round mark for each place. Keep places writes the
+  places of this year to your list, so that they stay when the ground changes.
+- **Five start levels, from Gatherers to Early machines.** Gatherers live in a few camps without fields. After
+  150 years they learn to farm, if the ground is good for fields. Bronze, iron and machines need metals, coal
+  and time, and each level gets more food from the same fields.
+- **A new look of places on the map.** You can tell a hamlet, a village, a town with its wall and gates, and a
+  city with its keep from each other. They are drawn larger than they are. Gatherers live in tents around a
+  fire.
+- **Towns, boats and roads as layers.** Settlements has the new output Town Layer with only the places. Turn
+  Draw towns off, and put Town Layer on the map with Color Layers. The template First Village has the layers
+  Roads, Boats and Towns: click the eye of a layer to turn it on or off.
+- **The layers of Color Layers have names.** Give each layer its own name in the list.
+- **Resource Map**, a new node, shows where people find what they need. Choose one need, or see how good
+  each place is in total.
+- **Mineral Deposits**, a new node, gives your land rock kinds and rare places with ore, coal and salt.
+  Rock and ore are invented from the shape of the land. They are not a map of real ore.
+- **Natural Ways**, a new node, finds easy ground, passes, harbours and rivers for boats.
+- **Road Network makes trade routes.** Connect Trade Links of Settlements, and Water of Water Bodies to
+  Lakes and Rivers. The main routes join the important places, and they go around lakes. Turn Small
+  tracks on to see the roads to all villages. Without these wires the roads are as before.
+- **Boat routes.** Road Network has the new output Boat Routes: the ways of boats between the places that trade,
+  on the sea, on lakes and on wide rivers. Connect Trade Links of Settlements to get them.
+- **The template First Village** shows all of this on one coast.
+- **The template Volcano Island** shows a volcano in the sea, with lava streams and a lava lake.
+- **Four new lessons:** Find a place for a village, From ore to trade routes, Make a volcano, and Make a
+  color map. The tour of all nodes has the new chapter Resources and settlements.
+- **Salt water and fresh water are apart.** Water Bodies has a new output Salt water: the sea and
+  the salt lakes. Fresh water has the rivers and the other lakes.
+- **Salt lakes from the climate.** Connect Rainfall, Snowfall and Temperature of Climate to Water
+  Bodies. A lake becomes a salt lake when more water evaporates from it in a year than flows into
+  it. No river leaves a salt lake. Without these wires all lakes are fresh, as before.
+- **Palette Map and Photo Gradient color the water.** Connect Salt water and Fresh water: salt
+  water is dark blue, fresh water is light blue. You can change both colors. When you add Palette Map
+  after Water Bodies, Terrane connects the wires for you.
+- **Water shows its depth in the color image.** Shallow water is light and deep water is dark. Palette
+  Map and Photo Gradient have the input Water depth and the setting Full depth. Water Tint has Depth
+  Shading and Full Depth.
+- Water Tint has the setting Salt lakes.
+- **The Inspector names the colors** in the pictures of the four new nodes.
+- **The search for nodes finds outputs, too.** Type "firewood", and you find Resource Map.
+- CSV and PLY files of points have more columns when the points have more numbers, for example the people
+  of a village.
+
+### Changed
+
+- **A clear licence.** Terrane is free to use, for private and for commercial work, and what you make
+  with it is yours. This applies to earlier releases too. The source code stays closed: you may read
+  it, but you may not sell or distribute the app. See `LICENSE`.
+- **The 3D view shows salt water dark blue and fresh water light blue.**
+- **The Water layer of the 3D view is on in a new project.** Click Layers to turn it off. A project with a
+  saved view keeps its choice.
+- **A new Water Tint has light blue rivers and lakes** (Bright Lake; before: Clear and Alpine), so
+  that they look different from the sea, and it shows the depth. The water colors of your projects
+  do not change. To get the new look, reset the settings Rivers, Lakes and Depth Shading.
+- In a color image with Show waves, a salt lake has the color of the sea, but no waves of the open
+  sea and no foam.
+- When you add Plant Cover after Water Bodies, Terrane connects Masks too. The nodes after it then
+  know the water. Your projects do not change.
+- **Terrane plans missing nodes faster** in a large graph.
+
+### Fixed
+
+- The header of a PLY point file said that `yaw` is in radians. The values are in degrees, and the
+  header says so now.
+- Plants and other points stood high above the ground in the 3D view. They stand on it now.
+
 ## 1.1.7 - 2026-12-31
 
 The name of this update is **Swift Current**. It makes Terrane faster and steadier, and it needs less

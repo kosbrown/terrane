@@ -31,6 +31,7 @@
 use std::collections::BTreeMap;
 
 use terrane_app_core::guide::chains::Chains;
+use terrane_app_core::guide::find::{Finder, Scene};
 use terrane_app_core::wiring::AddRules;
 use terrane_core::data::{Connect, PortKind};
 use terrane_core::graph::{
@@ -753,7 +754,9 @@ fn check_extra_wires(reg: &Registry, g: &GraphDoc, first: usize, plan: &Plan) ->
             problems.push(format!("{name} is not an input of the new node"));
             continue;
         };
-        if input.variadic || input.kind == PortKind::Masks {
+        // a Masks input takes a wire by itself only when the table names its sources
+        let named = Chains::builtin().is_only(spec.type_id, input.id);
+        if input.variadic || (input.kind == PortKind::Masks && !named) {
             problems.push(format!("{name} takes many wires or many masks"));
         }
         if !input.required && makes_ground(spec) {
@@ -894,4 +897,22 @@ fn a_planted_open_input_with_a_clear_source_fails_the_check() {
         check_required(&reg, &g, first, &plan, &start),
         Vec::<String>::new()
     );
+}
+
+#[test]
+fn a_row_names_the_output_that_the_text_found() {
+    let reg = shipping_registry();
+    let g = GraphDoc::new();
+    let row = |text: &str, t: &str| {
+        let finder = Finder::of_field(Scene::new(&reg, &g, None), text);
+        let list = quick_add::candidates(&reg, &g, text, &Pending::None);
+        let s = list.iter().find(|s| s.type_id == t).expect(text);
+        quick_add::row_text(&finder, s)
+    };
+    let map = "resources.resource_map";
+    assert_eq!(row("firewood", map), "Resource Map: Firewood and Coal");
+    assert_eq!(row("fuel", map), "Resource Map", "a tag");
+    assert_eq!(row("resource", map), "Resource Map", "its name");
+    let first = quick_add::candidates(&reg, &g, "firewood", &Pending::None);
+    assert_eq!(first[0].type_id, map);
 }

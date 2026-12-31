@@ -1,6 +1,6 @@
 # The tour of all nodes (plan-v1.1.3 part 9): Help > Tutorials has the tour with its chapters and
 # a search; a step shows its node, its page and the output that has the effect; Before and After,
-# a try button with undo, Go closer, Open full page; Skip chapter goes through the 13 chapters;
+# a try button with undo, Go closer, Open full page; Skip chapter goes through the 14 chapters;
 # the place is kept after a close. Shown in the dark and light themes.
 # Run: tests/ui/_harness/run.sh tests/ui/tour_of_all_nodes.jsonl (tiers A and B).
 {"caption": "Help > Tutorials: the tour is under the lessons", "seconds": 2}
@@ -11,7 +11,7 @@
 {"action": "help.tutorials"}
 {"wait": {"until": {"state": "/panels/tutorial/window", "eq": true}}, "timeout": 5}
 {"wait": {"frames": 4}}
-{"assert": {"all": [{"label": "Tour of all nodes"}, {"label": "0 of 107 nodes seen"}, {"label": "Sea, lakes and rivers", "role": "disclosure"}]}}
+{"assert": {"all": [{"label": "Tour of all nodes"}, {"label": "0 of 111 nodes seen"}, {"label": "Sea, lakes and rivers", "role": "disclosure"}]}}
 {"screenshot": "tour_window_dark.png"}
 {"action": "view.theme"}
 {"wait": {"frames": 4}}
@@ -86,7 +86,7 @@
 {"wait": {"idle": true}, "timeout": 900}
 {"assert": {"state": "/panels/tutorial/tour/close", "eq": true}}
 {"screenshot": "tour_rocks_close.png"}
-{"caption": "Skip chapter goes through the 13 chapters", "seconds": 2}
+{"caption": "Skip chapter goes through the 14 chapters", "seconds": 2}
 {"action": "help.tour", "args": {"type_id": "basic.noise"}}
 {"wait": {"until": {"all": [{"state": "/panels/tutorial/step_id", "eq": "basic.noise"}, {"state": "/panels/tutorial/tour/opening", "eq": false}]}}, "timeout": 30}
 {"click": {"label": "Skip chapter", "role": "button"}}
@@ -135,20 +135,25 @@
 {"wait": {"idle": true}, "timeout": 900}
 {"screenshot": "tour_chapter_10.png"}
 {"click": {"label": "Skip chapter", "role": "button"}}
-{"wait": {"until": {"all": [{"state": "/panels/tutorial/step_id", "eq": "datamaps.occlusion"}, {"state": "/panels/tutorial/tour/opening", "eq": false}]}}, "timeout": 30}
+{"wait": {"until": {"all": [{"state": "/panels/tutorial/step_id", "eq": "resources.mineral_deposits"}, {"state": "/panels/tutorial/tour/opening", "eq": false}]}}, "timeout": 30}
 {"wait": {"seconds": 1}}
 {"wait": {"idle": true}, "timeout": 900}
 {"screenshot": "tour_chapter_11.png"}
 {"click": {"label": "Skip chapter", "role": "button"}}
-{"wait": {"until": {"all": [{"state": "/panels/tutorial/step_id", "eq": "color.palette_map"}, {"state": "/panels/tutorial/tour/opening", "eq": false}]}}, "timeout": 30}
+{"wait": {"until": {"all": [{"state": "/panels/tutorial/step_id", "eq": "datamaps.occlusion"}, {"state": "/panels/tutorial/tour/opening", "eq": false}]}}, "timeout": 30}
 {"wait": {"seconds": 1}}
 {"wait": {"idle": true}, "timeout": 900}
 {"screenshot": "tour_chapter_12.png"}
 {"click": {"label": "Skip chapter", "role": "button"}}
-{"wait": {"until": {"all": [{"state": "/panels/tutorial/step_id", "eq": "carto.map_sheet"}, {"state": "/panels/tutorial/tour/opening", "eq": false}]}}, "timeout": 30}
+{"wait": {"until": {"all": [{"state": "/panels/tutorial/step_id", "eq": "color.palette_map"}, {"state": "/panels/tutorial/tour/opening", "eq": false}]}}, "timeout": 30}
 {"wait": {"seconds": 1}}
 {"wait": {"idle": true}, "timeout": 900}
 {"screenshot": "tour_chapter_13.png"}
+{"click": {"label": "Skip chapter", "role": "button"}}
+{"wait": {"until": {"all": [{"state": "/panels/tutorial/step_id", "eq": "carto.map_sheet"}, {"state": "/panels/tutorial/tour/opening", "eq": false}]}}, "timeout": 30}
+{"wait": {"seconds": 1}}
+{"wait": {"idle": true}, "timeout": 900}
+{"screenshot": "tour_chapter_14.png"}
 {"wait": {"frames": 4}}
 {"assert": {"not": {"label": "Skip chapter", "role": "button"}}}
 {"caption": "Close the tour; it goes on at the same node", "seconds": 2}
@@ -157,7 +162,7 @@
 {"action": "help.tutorials"}
 {"wait": {"until": {"state": "/panels/tutorial/window", "eq": true}}, "timeout": 5}
 {"wait": {"frames": 4}}
-{"assert": {"label": "15 of 107 nodes seen"}}
+{"assert": {"label": "16 of 111 nodes seen"}}
 {"key": "Escape"}
 {"wait": {"until": {"state": "/panels/tutorial/window", "eq": false}}, "timeout": 5}
 {"action": "help.tour"}

@@ -154,9 +154,8 @@ pub fn is_enabled(state: &AppState, id: &str) -> bool {
                 != Some("flat2d")
         }
         // Only Navigate works on the globe (the tools edit in flat world metres).
-        "tool.move" | "tool.rotate" | "tool.scale" | "tool.path" | "tool.paint" | "tool.region" => {
-            !crate::menus::globe_shown(state)
-        }
+        "tool.move" | "tool.rotate" | "tool.scale" | "tool.path" | "tool.paint" | "tool.region"
+        | "tool.places" => !crate::menus::globe_shown(state),
         "file.export" | "file.export_color_image" => {
             crate::map_style::export::colour_source(&state.doc.project.graph, None).is_some()
         }
@@ -1422,7 +1421,12 @@ mod tests {
             .with("belt", ParamValue::Float(500.0))
             .with("max_cut", ParamValue::Float(30.0));
         let rills = Params::new().with("depth", ParamValue::Enum("metres".into()));
+        let tint = Params::new()
+            .with("river", ParamValue::Enum("bright_lake".into()))
+            .with("lake", ParamValue::Enum("bright_lake".into()))
+            .with("depth_shading", ParamValue::Float(1.0));
         for (type_id, want) in [
+            ("color.water_tint", tint),
             ("water.river_channel", river),
             ("erosion.rill_lines", rills),
         ] {

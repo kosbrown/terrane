@@ -32,14 +32,23 @@
 //!    or a cell with other than two road neighbours), simplified within 0.75 cells and given
 //!    smooth Bezier handles. Town cells take the exact town position.
 //!
+//! With Trade Links, Lakes and Rivers or points with `people` the network has the trade routes of
+//! [`crate::trade`]. Without them the roads are the same, bit for bit, as in 1.1.7.
+//!
 //! Everything runs on one thread in a fixed order, so the result is the same for every thread
 //! count and every request region (rule 10).
 
+mod boats;
+mod fine_water;
+mod main_routes;
+
 use crate::assist::{self, AssistSettings, MOVES, SIMPLIFY_CELLS};
 use crate::grade::num;
+use crate::trade::{self, BRIDGE_M, Link, PointKind, RIVER_BED_WEIGHT, Traffic, Water};
 use glam::DVec2;
 use std::cmp::Reverse;
 use std::collections::{BTreeSet, BinaryHeap, HashMap, HashSet};
+use std::sync::Arc;
 use terrane_core::ctx::EvalCtx;
 use terrane_core::data::PortKind;
 use terrane_core::error::NodeError;
@@ -50,23 +59,54 @@ use terrane_core::ops::resample::{Filter, resample};
 use terrane_core::params::{ParamKind, ParamSpec, Params};
 use terrane_core::paths::{CurveKind, Knot, PathCurve, PathSet};
 use terrane_core::points::PointSet;
-use terrane_core::region::Region;
+use terrane_core::region::{DRect, Region};
 use terrane_core::spec::{Combine, InputSpec, Locality, NodeCost, NodeSpec, OutputSpec};
 use terrane_core::world::WorldInfo;
 
 /// Most towns the node links; the largest are kept (the search runs once per built link).
 pub const MAX_TOWNS: usize = 1000;
+/// The same with Trade Links: the list of links is given, so there are fewer searches.
+pub const MAX_TOWNS_WITH_LINKS: usize = 2000;
 /// Smallest town size in the importance, so that towns of size 0 still order by distance.
 pub const MIN_TOWN_SIZE: f64 = 1e-6;
 /// Salt of the hash that breaks ties between links of equal importance.
 const TIE_SALT: u32 = 0x4829;
 /// The search checks for cancel every this many expanded cells.
 const CANCEL_EVERY_STEPS: u64 = 4096;
+/// Trade routes: how often a line is made rounder, how far a point can go from its cell, and the
+/// tolerance of the curves, in cells.
+const ROUND_PASSES: usize = 24;
+const ROUND_CELLS: f64 = 1.5;
+const ROUND_TOLERANCE: f64 = 0.2;
+/// Main routes cross water that is at most so many cells wide.
+const FERRY_CELLS: i64 = 3;
+/// The shore is dearer for boats up to at least so many cells.
+const MIN_CELLS_TO_SHORE: f64 = 3.0;
 /// Marks a grid cell without a road node.
 const NO_NODE: u32 = u32::MAX;
 /// The eight moves to the next cells: the even entries of [`MOVES`] (so the turn cost of
 /// Assist route applies unchanged).
 const NEIGHBOUR_MOVES: [usize; 8] = [0, 2, 4, 6, 8, 10, 12, 14];
+/// Number of steps: the eight moves, and with Trade Links the eight long moves of [`MOVES`], each
+/// over one of its two middle cells. A road over a middle cell stays a chain of next cells, so
+/// roads still meet in shared cells.
+const STEPS: usize = 24;
+
+/// Step `k`: its index in [`MOVES`], and the middle cell of a long one.
+fn step(k: usize) -> (usize, Option<(i64, i64)>) {
+    if k < NEIGHBOUR_MOVES.len() {
+        return (NEIGHBOUR_MOVES[k], None);
+    }
+    let long = k - NEIGHBOUR_MOVES.len();
+    let index = long / 2 * 2 + 1;
+    let (dx, dy) = MOVES[index];
+    let straight = long.is_multiple_of(2);
+    let middle = match dx.abs() {
+        2 => (dx / 2, if straight { 0 } else { dy }),
+        _ => (if straight { 0 } else { dx }, dy / 2),
+    };
+    (index, Some(middle))
+}
 
 static PARAMS: &[ParamSpec] = &[
     ParamSpec::new(
@@ -94,8 +134,9 @@ static PARAMS: &[ParamSpec] = &[
     )
     .group("Network")
     .help(
+        // Words: docs/dev/v127/approve.md (the last sentence)
         "Each town tries to link to this many nearest towns. Links that keep all towns \
-         connected are always tried.",
+         connected are always tried. It has no effect when Trade Links has a wire.",
     )
     .mutation(0.0),
     num(
@@ -152,24 +193,46 @@ static PARAMS: &[ParamSpec] = &[
          follow the terrain more closely and are slower.",
     )
     .mutation(0.0),
+    // Words: docs/dev/v127/approve.md (label and help)
+    ParamSpec::new(
+        "small_tracks",
+        "Small tracks",
+        ParamKind::Bool { default: false },
+    )
+    .group("Network")
+    .help(
+        "Also shows the roads to all villages. Off: only the main routes between important \
+         places. It works when Trade Links has a wire.",
+    )
+    .mutation(0.0),
 ];
 
 /// Road Network.
+// Words: docs/dev/v127/approve.md (the last sentence of the help, and the tags)
 pub static SPEC: NodeSpec = NodeSpec {
     help: "Grows a road network that links towns. Big towns are linked first; a new road is not \
            built when the roads already give a short enough way, and new roads join and follow \
            old ones. The roads avoid steep ground and water. Connect the Roads to Route Grade. \
-           More towns can give shorter roads, because other links are then built first.",
+           More towns can give shorter roads, because other links are then built first. With \
+           Settlements it makes trade routes.",
+    tags: &["trade", "trade route"],
     params: PARAMS,
     inputs: &[
         InputSpec::new("towns", "Towns", PortKind::Points).optional(),
         InputSpec::new("height", "Height", PortKind::Height)
             .optional()
             .combine(Combine::Ground),
+        // Words: docs/dev/v127/approve.md (both labels)
+        InputSpec::new("trade_links", "Trade Links", PortKind::Path).optional(),
+        InputSpec::new("lakes_and_rivers", "Lakes and Rivers", PortKind::Mask).optional(),
     ],
-    outputs: &[OutputSpec::new("roads", "Roads", PortKind::Path)],
+    outputs: &[
+        OutputSpec::new("roads", "Roads", PortKind::Path),
+        // PROPOSED word: docs/dev/v127/words.md
+        OutputSpec::new("boat_routes", "Boat Routes", PortKind::Path),
+    ],
     locality: Locality::Vector,
-    context_inputs: &["height"],
+    context_inputs: &["height", "lakes_and_rivers"],
     cost: NodeCost {
         ns_per_px: 1.0, // the work grows with the towns and the search grid, not the pixels
         mem_layers: 1,
@@ -190,6 +253,8 @@ pub struct NetworkSettings {
     pub max_grade: f64,
     /// Cells of the search grid across the world.
     pub grid_res: u32,
+    /// Trade routes: all roads, not only the main routes.
+    pub small_tracks: bool,
 }
 
 impl NetworkSettings {
@@ -200,6 +265,7 @@ impl NetworkSettings {
             reuse: p.float("reuse")?.clamp(0.05, 1.0),
             max_grade: p.float("max_grade")?.max(0.001) / 100.0,
             grid_res: p.int("grid_res")?.clamp(64, 1024) as u32,
+            small_tracks: p.bool("small_tracks")?,
         })
     }
 }
@@ -212,6 +278,7 @@ impl Default for NetworkSettings {
             reuse: 0.5,
             max_grade: 0.08,
             grid_res: 256,
+            small_tracks: false,
         }
     }
 }
@@ -224,26 +291,41 @@ pub struct Town {
 }
 
 /// The towns of the node and the number of towns that were skipped (outside the world, or
-/// beyond [`MAX_TOWNS`]).
+/// beyond the most towns).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TownList {
     pub towns: Vec<Town>,
     pub skipped: usize,
+    /// Points of a class that is no town, for example ore (without the ruins).
+    pub not_towns: usize,
 }
 
-/// Towns from the points (size = scale) and the knots of the drawn curves (size = width).
-pub fn collect_towns(points: Option<&PointSet>, drawn: &PathSet, world: &WorldInfo) -> TownList {
+/// Towns from the points (size = the column `people`, or the scale without it) and the knots of
+/// the drawn curves (size = width); the `most` largest.
+pub fn collect_towns(
+    points: Option<&PointSet>,
+    drawn: &PathSet,
+    world: &WorldInfo,
+    most: usize,
+) -> TownList {
+    let mut list = TownList::default();
+    let kinds = points.into_iter().flat_map(|ps| &ps.class);
+    list.not_towns = kinds
+        .filter(|c| trade::point_kind(**c) == PointKind::Other)
+        .count();
     let from_points = points.into_iter().flat_map(|ps| {
+        let size = ps.extra.column(trade::PEOPLE_COLUMN).unwrap_or(&ps.scale);
         ps.pos
             .iter()
-            .zip(ps.scale.iter())
-            .map(|(p, s)| (DVec2::new(p[0], p[1]), *s as f64))
+            .zip(size)
+            .zip(&ps.class)
+            .filter(|(_, class)| trade::point_kind(**class) == PointKind::Town)
+            .map(|((p, s), _)| (DVec2::new(p[0], p[1]), *s as f64))
     });
     let from_knots = drawn
         .paths
         .iter()
         .flat_map(|c| c.knots.iter().map(|k| (k.pos, k.width as f64)));
-    let mut list = TownList::default();
     for (pos, size) in from_points.chain(from_knots) {
         if pos.is_finite() && world.rect.contains(pos) {
             let size = if size.is_finite() { size.max(0.0) } else { 0.0 };
@@ -252,7 +334,7 @@ pub fn collect_towns(points: Option<&PointSet>, drawn: &PathSet, world: &WorldIn
             list.skipped += 1;
         }
     }
-    if list.towns.len() > MAX_TOWNS {
+    if list.towns.len() > most {
         let mut order: Vec<usize> = (0..list.towns.len()).collect();
         order.sort_by(|&a, &b| {
             list.towns[b]
@@ -260,9 +342,9 @@ pub fn collect_towns(points: Option<&PointSet>, drawn: &PathSet, world: &WorldIn
                 .total_cmp(&list.towns[a].size)
                 .then(a.cmp(&b))
         });
-        order.truncate(MAX_TOWNS);
+        order.truncate(most);
         order.sort_unstable();
-        list.skipped += list.towns.len() - MAX_TOWNS;
+        list.skipped += list.towns.len() - most;
         list.towns = order.iter().map(|&i| list.towns[i]).collect();
     }
     list
@@ -342,9 +424,17 @@ pub fn order_links(towns: &[Town], links: &[(usize, usize)]) -> Vec<(usize, usiz
 }
 
 /// The search grid: terrain heights on `grid_res` cells across the world.
+#[derive(Clone)]
 pub struct SearchGrid {
     pub region: Region,
     heights: Vec<f64>,
+    /// Input Lakes and Rivers.
+    water: Option<Vec<Water>>,
+    /// Only on the grid of the boats.
+    boats: Option<Arc<boats::BoatWater>>,
+    sea: f64,
+    /// A cell of the grid can be higher than the world, so its middle can lie outside.
+    world: DRect,
     w: i64,
     h: i64,
 }
@@ -366,8 +456,103 @@ impl SearchGrid {
         Self {
             region,
             heights,
+            water: None,
+            boats: None,
+            sea,
+            world: world.rect,
             w: region.w as i64,
             h: region.h as i64,
+        }
+    }
+
+    /// Adds lakes and rivers from a water mask. The mean over the cell also finds a river that is
+    /// thinner than the distance of two cells.
+    pub fn with_water(mut self, mask: &Field) -> Self {
+        let px = self.region.px;
+        let share = resample(mask, self.region, Filter::Area);
+        let water = share.data().iter().map(|w| Water::of_share(*w, px));
+        self.water = Some(water.collect());
+        self
+    }
+
+    /// The grid of the main routes: water at most [`FERRY_CELLS`] cells wide is a river, also
+    /// where it fills its cells, so a road can cross it.
+    fn with_ferries(&self) -> Self {
+        let mut out = self.clone();
+        let Some(water) = &mut out.water else {
+            return out;
+        };
+        for (cell, kind) in water.iter_mut().enumerate() {
+            let (x, y) = self.xy(cell);
+            let wet = |k: i64, (dx, dy): (i64, i64)| {
+                self.cell_at(x + k * dx, y + k * dy)
+                    .is_none_or(|c| self.water(c) == Water::Lake)
+            };
+            let narrow = |d| {
+                let side = |s: i64| (1..=FERRY_CELLS).take_while(|k| wet(s * k, d)).count() as i64;
+                side(1) + side(-1) < FERRY_CELLS
+            };
+            if *kind == Water::Lake && [(1, 0), (0, 1), (1, 1), (1, -1)].into_iter().any(narrow) {
+                *kind = Water::River;
+            }
+        }
+        out
+    }
+
+    /// The largest grade from a cell to the four beside it.
+    fn steepness(&self, cell: usize) -> f64 {
+        let (x, y) = self.xy(cell);
+        [(1, 0), (-1, 0), (0, 1), (0, -1)]
+            .into_iter()
+            .filter_map(|(dx, dy)| self.cell_at(x + dx, y + dy))
+            .map(|c| (self.heights[c] - self.heights[cell]).abs() / self.region.px)
+            .fold(0.0, f64::max)
+    }
+
+    fn water(&self, cell: usize) -> Water {
+        self.water.as_ref().map_or(Water::Dry, |w| w[cell])
+    }
+
+    /// The cost of water in the move of length `l` from cell `(cx, cy)` to `ni`. `road`: a road is
+    /// there, so its bridge is too.
+    fn water_cost(&self, (cx, cy): (i64, i64), ni: usize, l: f64, road: bool) -> f64 {
+        if self.water.is_none() {
+            return 0.0;
+        }
+        let from = self.water((cy * self.w + cx) as usize);
+        match (from, self.water(ni)) {
+            (_, Water::Lake) => assist::WATER_WEIGHT * l,
+            _ if road => 0.0,
+            (Water::River, Water::River) => RIVER_BED_WEIGHT * l,
+            (_, Water::River) => BRIDGE_M,
+            (Water::Dry, Water::Dry) => {
+                // a river that passes between the two corners of a diagonal move
+                let (nx, ny) = self.xy(ni);
+                let beside = [self.cell_at(nx, cy), self.cell_at(cx, ny)];
+                let between = beside.map(|c| c.is_some_and(|c| self.water(c) == Water::River));
+                if nx != cx && ny != cy && between == [true; 2] {
+                    BRIDGE_M
+                } else {
+                    0.0
+                }
+            }
+            _ => 0.0,
+        }
+    }
+
+    /// Land is in the way of a boat from the cell `(x, y)` to the next one in the direction `d`.
+    fn is_shut(&self, x: i64, y: i64, d: (i64, i64)) -> bool {
+        self.boats.as_ref().is_some_and(|b| {
+            let cell = self.cell_at(x, y);
+            cell.is_none_or(|c| !b.fine.is_joined(self, c, d))
+        })
+    }
+
+    /// Where a road or a route passes in a cell.
+    fn spot(&self, cell: usize) -> DVec2 {
+        match &self.boats {
+            Some(b) => b.fine.spot(cell),
+            None => self.center(cell),
         }
     }
 
@@ -478,8 +663,34 @@ impl RoadGraph {
     /// The shortest way along the roads from cell `a` to cell `b` in metres, `None` if there is
     /// none within `limit` metres.
     pub fn distance(&self, grid: &SearchGrid, a: usize, b: usize, limit: f64) -> Option<f64> {
+        self.way(grid, a, b, limit).map(|(length, _)| length)
+    }
+
+    /// [`Self::distance`] with the cells of the way, from `b` to `a`.
+    pub fn way(
+        &self,
+        grid: &SearchGrid,
+        a: usize,
+        b: usize,
+        limit: f64,
+    ) -> Option<(f64, Vec<usize>)> {
         let (start, goal) = (self.node(a)?, self.node(b)?);
+        let (cost, from) = self.shortest(grid, start, Some(goal), limit);
+        let c = cost[goal as usize];
+        c.is_finite().then(|| (c, self.trace(&from, goal)))
+    }
+
+    /// Dijkstra from node `start`, up to `goal` and within `limit` metres: the cost of each node
+    /// and the node before it.
+    fn shortest(
+        &self,
+        grid: &SearchGrid,
+        start: u32,
+        goal: Option<u32>,
+        limit: f64,
+    ) -> (Vec<f64>, Vec<u32>) {
         let mut cost = vec![f64::INFINITY; self.cells.len()];
+        let mut from = vec![NO_NODE; self.cells.len()];
         let mut heap = BinaryHeap::new();
         cost[start as usize] = 0.0;
         heap.push(Reverse((0.0f64.to_bits(), start)));
@@ -488,18 +699,112 @@ impl RoadGraph {
             if c > cost[n as usize] {
                 continue;
             }
-            if n == goal {
-                return Some(c);
+            if Some(n) == goal {
+                break;
             }
             for &m in &self.edges[n as usize] {
                 let nc = c + grid.distance(self.cells[n as usize], self.cells[m as usize]);
                 if nc <= limit && nc < cost[m as usize] {
                     cost[m as usize] = nc;
+                    from[m as usize] = n;
                     heap.push(Reverse((nc.to_bits(), m)));
                 }
             }
         }
-        None
+        (cost, from)
+    }
+
+    /// The cells from node `goal` back to the start.
+    fn trace(&self, from: &[u32], goal: u32) -> Vec<usize> {
+        std::iter::successors(Some(goal), |n| {
+            Some(from[*n as usize]).filter(|n| *n != NO_NODE)
+        })
+        .map(|n| self.cells[n as usize])
+        .collect()
+    }
+
+    /// The positions of the road cells as round lines: each point goes to the middle of its
+    /// neighbours, but not far from its cell, and never into water or onto steeper ground.
+    /// `fixed` has the cells that keep their place.
+    fn rounded(
+        &self,
+        grid: &SearchGrid,
+        max_grade: f64,
+        fixed: &HashMap<usize, DVec2>,
+    ) -> HashMap<usize, DVec2> {
+        let steep: Vec<f64> = self.cells.iter().map(|&c| grid.steepness(c)).collect();
+        let mut pos: Vec<DVec2> = self.cells.iter().map(|&c| grid.spot(c)).collect();
+        for (p, c) in pos.iter_mut().zip(&self.cells) {
+            *p = fixed.get(c).copied().unwrap_or(*p);
+        }
+        for _ in 0..ROUND_PASSES {
+            let before = pos.clone();
+            for (n, &cell) in self.cells.iter().enumerate() {
+                let next = &self.edges[n];
+                if fixed.contains_key(&cell) || next.len() < 2 {
+                    continue;
+                }
+                let sum: DVec2 = next.iter().map(|&m| before[m as usize]).sum();
+                let to = 0.5 * (before[n] + sum / next.len() as f64);
+                let there = grid.cell_of(to);
+                let wetter = grid.water(there) > grid.water(cell)
+                    || (grid.heights[there] < grid.sea && grid.heights[cell] >= grid.sea);
+                let steeper = there != cell && grid.steepness(there) > steep[n].max(max_grade);
+                let far = to.distance(grid.center(cell)) > ROUND_CELLS * grid.region.px;
+                // the line to each neighbour stays on the water
+                let over_land = grid.boats.as_ref().is_some_and(|b| {
+                    let clear = |p, m: &u32| b.fine.is_clear(grid, p, pos[*m as usize]);
+                    next.iter().any(|m| !clear(to, m) && clear(pos[n], m))
+                });
+                if !(wetter || steeper || far || over_land) {
+                    pos[n] = to;
+                }
+            }
+        }
+        let inside = |p: DVec2| p.clamp(grid.world.min, grid.world.max);
+        let pos = pos.into_iter().map(inside);
+        self.cells.iter().copied().zip(pos).collect()
+    }
+
+    /// The shortest ways from cell `a` to each of `to`: length and cells.
+    pub fn ways(
+        &self,
+        grid: &SearchGrid,
+        a: usize,
+        to: &[usize],
+    ) -> Vec<Option<(f64, Vec<usize>)>> {
+        let Some(start) = self.node(a) else {
+            return vec![None; to.len()];
+        };
+        let (cost, from) = self.shortest(grid, start, None, f64::INFINITY);
+        to.iter()
+            .map(|&b| {
+                let goal = self.node(b)?;
+                let c = cost[goal as usize];
+                c.is_finite().then(|| (c, self.trace(&from, goal)))
+            })
+            .collect()
+    }
+
+    /// The number of the connected part of each node.
+    fn groups(&self) -> Vec<u32> {
+        let mut group = vec![NO_NODE; self.cells.len()];
+        for start in 0..self.cells.len() {
+            if group[start] != NO_NODE {
+                continue;
+            }
+            group[start] = start as u32;
+            let mut open = vec![start];
+            while let Some(n) = open.pop() {
+                for &m in &self.edges[n] {
+                    if group[m as usize] == NO_NODE {
+                        group[m as usize] = start as u32;
+                        open.push(m as usize);
+                    }
+                }
+            }
+        }
+        group
     }
 
     /// The road graph as chains of cells from junction to junction (`is_junction` marks the
@@ -590,6 +895,10 @@ pub struct Network {
     pub links_reused: usize,
     /// Sum of the straight lengths of the candidate links, in metres.
     pub direct_length: f64,
+    /// Only with Trade Links or `people`.
+    pub traffic: Option<Traffic>,
+    /// The lines are round (Trade Links); the largest grade of a road.
+    pub round: Option<f64>,
 }
 
 /// Grows the network for `towns` on `grid` (module docs, steps 2 to 4). `cancel` is checked
@@ -602,56 +911,263 @@ pub fn build_network(
     cancel: &dyn Fn() -> Result<(), NodeError>,
     progress: &dyn Fn(f32),
 ) -> Result<Network, NodeError> {
+    let links = near_links(towns, s);
+    build_links(
+        towns, &links, None, false, grid, s, sea_level, cancel, progress,
+    )
+}
+
+/// The links of steps 2 and 3 of the module docs.
+fn near_links(towns: &[Town], s: &NetworkSettings) -> Vec<Link> {
     let pos: Vec<DVec2> = towns.iter().map(|t| t.pos).collect();
-    let links = order_links(towns, &candidate_links(&pos, s.neighbours));
+    order_links(towns, &candidate_links(&pos, s.neighbours))
+        .into_iter()
+        .map(|(a, b)| Link { a, b, year: 0.0 })
+        .collect()
+}
+
+/// Builds `links` in their order. With `traffic` it also counts the traffic of each step. `trade`:
+/// the links are those of Trade Links, so the roads have 16 directions, and a long track waits
+/// until all other roads are there: a way round can then be better.
+#[allow(clippy::too_many_arguments)] // the six of `build_network`, and three of the links
+fn build_links(
+    towns: &[Town],
+    links: &[Link],
+    traffic: Option<Traffic>,
+    trade: bool,
+    grid: &SearchGrid,
+    s: &NetworkSettings,
+    sea_level: f64,
+    cancel: &dyn Fn() -> Result<(), NodeError>,
+    progress: &dyn Fn(f32),
+) -> Result<Network, NodeError> {
+    let direct = |l: &Link| towns[l.a].pos.distance(towns[l.b].pos);
     let mut net = Network {
-        town_cells: pos.iter().map(|&p| grid.cell_of(p)).collect(),
-        direct_length: links.iter().map(|&(a, b)| pos[a].distance(pos[b])).sum(),
+        town_cells: towns.iter().map(|t| grid.cell_of(t.pos)).collect(),
+        direct_length: links.iter().map(direct).sum(),
         roads: RoadGraph::new(grid.len()),
+        traffic,
+        round: trade.then_some(s.max_grade),
         ..Network::default()
     };
     let assist_settings = AssistSettings {
         max_grade: s.max_grade,
         sea_level,
     };
-    let costs = MoveCosts::new(assist_settings, s.reuse, grid.region.px);
+    let mut costs = MoveCosts::new(assist_settings, s.reuse, grid.region.px, trade);
+    costs.ground = grid.boats.as_ref().map(|b| b.cost.clone());
     let mut search = Search::new(grid.len());
-    for (done, &(a, b)) in links.iter().enumerate() {
-        cancel()?;
+    let limits = Limits {
+        detour: 1.0 + s.detour,
+        track: if trade {
+            trade::LONG_TRACK
+        } else {
+            f64::INFINITY
+        },
+    };
+    let mut waiting = Vec::new();
+    for (done, link) in links.iter().enumerate() {
         progress(done as f32 / links.len() as f32);
-        let (ca, cb) = (net.town_cells[a], net.town_cells[b]);
-        let limit = (1.0 + s.detour) * grid.distance(ca, cb);
-        if ca == cb || net.roads.distance(grid, ca, cb, limit).is_some() {
-            net.links_reused += 1;
-            continue;
+        if !build_link(
+            &mut net,
+            &mut search,
+            towns,
+            grid,
+            link,
+            limits,
+            &costs,
+            cancel,
+        )? {
+            waiting.push(*link);
         }
-        let path = search.run(grid, &net.roads, ca, cb, &costs, cancel)?;
-        net.roads.add_path(&path);
-        net.links_built += 1;
+    }
+    let last = Limits {
+        track: f64::INFINITY,
+        ..limits
+    };
+    for link in &waiting {
+        build_link(
+            &mut net,
+            &mut search,
+            towns,
+            grid,
+            link,
+            last,
+            &costs,
+            cancel,
+        )?;
+    }
+    if trade {
+        net.trade_between(towns, &trade::largest_towns(towns), grid, cancel)?;
     }
     Ok(net)
 }
 
+impl Network {
+    /// Adds the trade between each two of the towns `large` along the finished roads.
+    fn trade_between(
+        &mut self,
+        towns: &[Town],
+        large: &[usize],
+        grid: &SearchGrid,
+        cancel: &dyn Fn() -> Result<(), NodeError>,
+    ) -> Result<(), NodeError> {
+        let Some(traffic) = &mut self.traffic else {
+            return Ok(());
+        };
+        for (k, &a) in large.iter().enumerate() {
+            cancel()?;
+            let to: Vec<usize> = large[k + 1..].iter().map(|&b| self.town_cells[b]).collect();
+            let ways = self.roads.ways(grid, self.town_cells[a], &to);
+            for (&b, way) in large[k + 1..].iter().zip(ways) {
+                if let Some((length, cells)) = way.filter(|(length, _)| *length > 0.0) {
+                    traffic.add(&cells, trade::amount(&towns[a], &towns[b], length), None);
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Lengths of a way, as parts of the straight way.
+#[derive(Clone, Copy)]
+struct Limits {
+    /// No new road when the roads give a way up to this.
+    detour: f64,
+    /// A new road that is longer waits.
+    track: f64,
+}
+
+impl Limits {
+    /// Main routes: the longest way round, 1.6 with the first value of Detour.
+    fn way_round(s: &NetworkSettings) -> f64 {
+        1.0 + 2.0 * s.detour
+    }
+}
+
+/// Builds the road of one link, or finds that the roads are good enough. False when the link
+/// must wait.
+#[allow(clippy::too_many_arguments)] // one step of the loop in `build_links`
+fn build_link(
+    net: &mut Network,
+    search: &mut Search,
+    towns: &[Town],
+    grid: &SearchGrid,
+    &Link { a, b, year }: &Link,
+    limits: Limits,
+    costs: &MoveCosts,
+    cancel: &dyn Fn() -> Result<(), NodeError>,
+) -> Result<bool, NodeError> {
+    cancel()?;
+    let (ca, cb) = (net.town_cells[a], net.town_cells[b]);
+    let straight = grid.distance(ca, cb);
+    if ca == cb {
+        net.links_reused += 1;
+        return Ok(true);
+    }
+    let length =
+        |path: &[usize]| -> f64 { path.windows(2).map(|s| grid.distance(s[0], s[1])).sum() };
+    let path = if let Some((_, way)) = net.roads.way(grid, ca, cb, limits.detour * straight) {
+        net.links_reused += 1;
+        way
+    } else {
+        let path = search.run(grid, &net.roads, ca, cb, costs, cancel)?;
+        let track = length(&path);
+        if track > limits.track * straight {
+            return Ok(false);
+        }
+        let round = match costs.steps == STEPS && track > trade::LONG_TRACK * straight {
+            true => net.roads.way(grid, ca, cb, trade::ROUND_A_TRACK * track),
+            false => None,
+        };
+        if let Some((_, way)) = round {
+            net.links_reused += 1;
+            way
+        } else {
+            net.roads.add_path(&path);
+            net.links_built += 1;
+            path
+        }
+    };
+    if let Some(traffic) = &mut net.traffic {
+        let amount = trade::amount(&towns[a], &towns[b], length(&path));
+        traffic.add(&path, amount, Some(year));
+    }
+    Ok(true)
+}
+
 /// Cost settings of the search.
 struct MoveCosts {
+    /// 8 or [`STEPS`].
+    steps: usize,
     assist: AssistSettings,
     reuse: f64,
-    /// Turn cost in metres from move `i` to move `j` of [`NEIGHBOUR_MOVES`].
-    turn_m: [[f64; 8]; 8],
+    /// Turn cost in metres from [`step`] `i` to step `j`.
+    turn_m: [[f64; STEPS]; STEPS],
+    /// Main routes and boats: the cost of a new road in each cell is this many times as high.
+    ground: Option<Vec<f32>>,
 }
 
 impl MoveCosts {
-    fn new(assist: AssistSettings, reuse: f64, px: f64) -> Self {
-        let mut turn_m = [[0.0; 8]; 8];
+    fn new(assist: AssistSettings, reuse: f64, px: f64, trade: bool) -> Self {
+        let mut turn_m = [[0.0; STEPS]; STEPS];
         for (i, row) in turn_m.iter_mut().enumerate() {
             for (j, t) in row.iter_mut().enumerate() {
-                *t = assist::turn_cost(NEIGHBOUR_MOVES[i], NEIGHBOUR_MOVES[j]) * px;
+                *t = assist::turn_cost(step(i).0, step(j).0) * px;
             }
         }
         Self {
+            steps: if trade { STEPS } else { NEIGHBOUR_MOVES.len() },
             assist,
             reuse,
             turn_m,
+            ground: None,
+        }
+    }
+
+    /// The cost of a step of `length` m between two cells side by side. `turn`: the cost of the
+    /// turn before it. `road`: a road or a boat route is there.
+    fn step(
+        &self,
+        grid: &SearchGrid,
+        (from, to): (usize, usize),
+        length: f64,
+        turn: f64,
+        road: bool,
+    ) -> f64 {
+        let cost = if grid.boats.is_some() {
+            boats::step_cost(grid, from, to, length, turn)
+        } else {
+            self.road_step(grid, from, to, length, turn, road)
+        };
+        cost * self.factor(to, road)
+    }
+
+    /// The cost of a step of a road on open ground.
+    fn road_step(
+        &self,
+        grid: &SearchGrid,
+        from: usize,
+        to: usize,
+        length: f64,
+        turn: f64,
+        road: bool,
+    ) -> f64 {
+        let (hf, ht) = (grid.heights[from], grid.heights[to]);
+        let mut cost = assist::step_cost(hf, ht, length, &self.assist) + turn;
+        // below the sea level the step already has the cost of water
+        if ht >= self.assist.sea_level {
+            cost += grid.water_cost(grid.xy(from), to, length, road);
+        }
+        cost
+    }
+
+    /// The factor of a step to `cell`.
+    fn factor(&self, cell: usize, road: bool) -> f64 {
+        match &self.ground {
+            _ if road => self.reuse,
+            Some(g) => f64::from(g[cell]),
+            None => 1.0,
         }
     }
 }
@@ -668,6 +1184,15 @@ struct Window {
 
 impl Window {
     fn around(grid: &SearchGrid, a: usize, b: usize) -> Self {
+        if grid.water.is_some() {
+            // the way round a lake can be long
+            return Self {
+                x0: 0,
+                y0: 0,
+                x1: grid.w - 1,
+                y1: grid.h - 1,
+            };
+        }
         let ((ax, ay), (bx, by)) = (grid.xy(a), grid.xy(b));
         let cells = (((bx - ax).pow(2) + (by - ay).pow(2)) as f64).sqrt();
         let margin =
@@ -690,7 +1215,7 @@ impl Window {
 struct Search {
     cost: Vec<f64>,
     from: Vec<u32>,
-    /// Index into [`NEIGHBOUR_MOVES`] of the move that reached the cell.
+    /// The [`step`] that reached the cell.
     dir: Vec<u8>,
     done: Vec<bool>,
     touched: Vec<usize>,
@@ -743,13 +1268,13 @@ impl Search {
             }
             self.done[ci] = true;
             if ci == b {
-                return self.trace_back(a, b);
+                return self.trace_back(grid, a, b);
             }
             steps += 1;
             if steps.is_multiple_of(CANCEL_EVERY_STEPS) {
                 cancel()?;
             }
-            let mut moves = [(0, 0.0, 0); NEIGHBOUR_MOVES.len()];
+            let mut moves = [(0, 0.0, 0); STEPS];
             let count = self.moves_from(grid, roads, ci, costs, &window, &mut moves);
             for &(ni, nc, k) in &moves[..count] {
                 if nc < self.cost[ni] {
@@ -769,7 +1294,7 @@ impl Search {
     }
 
     /// Writes the allowed moves from `ci` inside `window` into `out` (next cell, its cost,
-    /// index into [`NEIGHBOUR_MOVES`]) and returns their number.
+    /// index of the [`step`]) and returns their number.
     fn moves_from(
         &self,
         grid: &SearchGrid,
@@ -777,37 +1302,47 @@ impl Search {
         ci: usize,
         costs: &MoveCosts,
         window: &Window,
-        out: &mut [(usize, f64, usize); NEIGHBOUR_MOVES.len()],
+        out: &mut [(usize, f64, usize); STEPS],
     ) -> usize {
         let (cx, cy) = grid.xy(ci);
-        let hc = grid.heights[ci];
         let mut count = 0;
-        for (k, &move_index) in NEIGHBOUR_MOVES.iter().enumerate() {
-            let (dx, dy) = MOVES[move_index];
+        for k in 0..costs.steps {
+            let (index, middle) = step(k);
+            let (dx, dy) = MOVES[index];
             if !window.contains(cx + dx, cy + dy) {
                 continue;
             }
             let Some(ni) = grid.cell_at(cx + dx, cy + dy) else {
                 continue;
             };
-            if self.done[ni] || crosses_road(grid, roads, cx, cy, dx, dy) {
+            if self.done[ni] || (middle.is_none() && crosses_road(grid, roads, cx, cy, dx, dy)) {
+                continue;
+            }
+            if let Some(middle) = middle {
+                if let Some(c) = long_step(grid, roads, (cx, cy), (dx, dy), middle, costs) {
+                    let turn = match self.dir[ci] {
+                        u8::MAX => 0.0,
+                        from => costs.turn_m[from as usize][k],
+                    };
+                    out[count] = (ni, self.cost[ci] + c + turn, k);
+                    count += 1;
+                }
                 continue;
             }
             let length = (((dx * dx + dy * dy) as f64).sqrt()) * grid.region.px;
-            let mut c = assist::step_cost(hc, grid.heights[ni], length, &costs.assist);
-            if self.dir[ci] != u8::MAX {
-                c += costs.turn_m[self.dir[ci] as usize][k];
-            }
-            if roads.has_edge(ci, ni) {
-                c *= costs.reuse;
-            }
+            let turn = match self.dir[ci] {
+                u8::MAX => 0.0,
+                from => costs.turn_m[from as usize][k],
+            };
+            let road = roads.has_edge(ci, ni);
+            let c = costs.step(grid, (ci, ni), length, turn, road);
             out[count] = (ni, self.cost[ci] + c, k);
             count += 1;
         }
         count
     }
 
-    fn trace_back(&self, a: usize, b: usize) -> Result<Vec<usize>, NodeError> {
+    fn trace_back(&self, grid: &SearchGrid, a: usize, b: usize) -> Result<Vec<usize>, NodeError> {
         let mut path = vec![b];
         let mut c = b;
         while c != a {
@@ -817,6 +1352,10 @@ impl Search {
                     "Road Network: the found road is broken".into(),
                 ));
             }
+            if let Some((dx, dy)) = step(self.dir[c] as usize).1 {
+                let (x, y) = grid.xy(p as usize);
+                path.extend(grid.cell_at(x + dx, y + dy));
+            }
             c = p as usize;
             path.push(c);
         }
@@ -825,9 +1364,38 @@ impl Search {
     }
 }
 
+/// The cost of a long step over its middle cell without the turn; `None` where it would cross a
+/// road.
+fn long_step(
+    grid: &SearchGrid,
+    roads: &RoadGraph,
+    (cx, cy): (i64, i64),
+    (dx, dy): (i64, i64),
+    (mx, my): (i64, i64),
+    costs: &MoveCosts,
+) -> Option<f64> {
+    let half = 0.5 * (((dx * dx + dy * dy) as f64).sqrt()) * grid.region.px;
+    let mut cost = 0.0;
+    for ((x, y), (dx, dy)) in [
+        ((cx, cy), (mx, my)),
+        ((cx + mx, cy + my), (dx - mx, dy - my)),
+    ] {
+        if crosses_road(grid, roads, x, y, dx, dy) {
+            return None;
+        }
+        let (from, to) = (grid.cell_at(x, y)?, grid.cell_at(x + dx, y + dy)?);
+        cost += costs.step(grid, (from, to), half, 0.0, roads.has_edge(from, to));
+    }
+    Some(cost)
+}
+
 /// True if the diagonal move `(dx, dy)` from cell `(cx, cy)` crosses a diagonal road step
-/// between its two side cells (the roads would cross without a shared cell).
+/// between its two side cells (the roads would cross without a shared cell), or if a boat would
+/// cross land, also on a straight move.
 fn crosses_road(grid: &SearchGrid, roads: &RoadGraph, cx: i64, cy: i64, dx: i64, dy: i64) -> bool {
+    if grid.is_shut(cx, cy, (dx, dy)) {
+        return true;
+    }
     if dx == 0 || dy == 0 {
         return false;
     }
@@ -844,17 +1412,32 @@ pub fn network_paths(net: &Network, towns: &[Town], grid: &SearchGrid) -> PathSe
     for (t, &cell) in towns.iter().zip(&net.town_cells) {
         town_at.entry(cell).or_insert(t.pos);
     }
-    let position = |cell: usize| town_at.get(&cell).copied().unwrap_or(grid.center(cell));
-    let tolerance = SIMPLIFY_CELLS * grid.region.px;
-    let paths = net
-        .roads
-        .chains(&|cell| town_at.contains_key(&cell))
-        .into_iter()
+    let round = net
+        .round
+        .map(|max_grade| net.roads.rounded(grid, max_grade, &town_at));
+    let at = round.as_ref().unwrap_or(&town_at);
+    let position = |cell: usize| at.get(&cell).copied().unwrap_or(grid.center(cell));
+    let tolerance = grid.region.px
+        * match net.round {
+            Some(_) => ROUND_TOLERANCE,
+            None => SIMPLIFY_CELLS,
+        };
+    let chains = net.roads.chains(&|cell| town_at.contains_key(&cell));
+    let mut paths: Vec<PathCurve> = chains
+        .iter()
         .map(|chain| {
             let points: Vec<DVec2> = chain.cells.iter().map(|&c| position(c)).collect();
-            chain_curve(&points, chain.closed, tolerance)
+            let curve = chain_curve(&points, chain.closed, tolerance);
+            match &grid.boats {
+                Some(b) => b.fine.off_land(grid, curve, &points),
+                None => curve,
+            }
         })
         .collect();
+    if let Some(traffic) = &net.traffic {
+        let knots = paths.iter_mut().map(|p| &mut p.knots);
+        traffic.mark(knots.zip(chains.iter().map(|c| c.cells.as_slice())));
+    }
     PathSet { paths }
 }
 
@@ -871,6 +1454,52 @@ fn chain_curve(points: &[DVec2], closed: bool, tolerance: f64) -> PathCurve {
     }
 }
 
+/// The output Roads, and what the statistics say.
+struct Roads {
+    paths: PathSet,
+    links_built: usize,
+    links_reused: usize,
+    length_m: f64,
+}
+
+/// Builds the roads between `towns`. `people`: the towns have a number of people.
+fn roads(
+    ctx: &EvalCtx,
+    towns: &[Town],
+    people: bool,
+    grid: &SearchGrid,
+    s: &NetworkSettings,
+    sea: f64,
+) -> Result<Roads, NodeError> {
+    let lines = ctx.paths("trade_links");
+    let links = match lines {
+        Some(lines) => trade::by_age(towns, &trade::trade_links(lines, towns, grid.region.px)),
+        None => near_links(towns, s),
+    };
+    let traffic = (people || lines.is_some()).then(Traffic::default);
+    let trade = lines.is_some();
+    let cancel = || ctx.cancelled();
+    let progress = |f| ctx.progress(f);
+    let full = build_links(
+        towns, &links, traffic, trade, grid, s, sea, &cancel, &progress,
+    )?;
+    let made = |net: &Network, towns: &[Town], grid: &SearchGrid| Roads {
+        paths: network_paths(net, towns, grid),
+        links_built: net.links_built,
+        links_reused: net.links_reused,
+        length_m: net.roads.length(grid),
+    };
+    match lines {
+        Some(lines) if !s.small_tracks => {
+            let boats = trade::boat_links(lines, towns, grid.region.px);
+            let (net, hubs, grid) =
+                main_routes::main_routes(&full, towns, &boats, grid, s, sea, &cancel)?;
+            Ok(made(&net, &hubs, &grid))
+        }
+        _ => Ok(made(&full, towns, grid)),
+    }
+}
+
 /// The Road Network node.
 pub struct RoadNetwork;
 
@@ -884,31 +1513,54 @@ impl Node for RoadNetwork {
         let p = ctx.p().clone();
         let settings = NetworkSettings::from_params(&p)?;
         let world = ctx.world().clone();
-        let list = collect_towns(ctx.points("towns"), p.paths("drawn_towns")?, &world);
+        let trade_links = ctx.paths("trade_links");
+        let most = match trade_links {
+            Some(_) => MAX_TOWNS_WITH_LINKS,
+            None => MAX_TOWNS,
+        };
+        let points = ctx.points("towns");
+        let list = collect_towns(points, p.paths("drawn_towns")?, &world, most);
+        let people = points.is_some_and(|p| p.extra.column(trade::PEOPLE_COLUMN).is_some());
+        let mut grid = SearchGrid::new(&world, ctx.coarse("height"), settings.grid_res);
+        if let Some(water) = ctx.coarse("lakes_and_rivers") {
+            grid = grid.with_water(water);
+        }
         if list.skipped > 0 {
             ctx.warn(format!(
-                "Road Network: {} towns are outside the world or beyond the {MAX_TOWNS} largest \
+                "Road Network: {} towns are outside the world or beyond the {most} largest \
                  and are not linked.",
                 list.skipped
             ));
         }
-        let grid = SearchGrid::new(&world, ctx.coarse("height"), settings.grid_res);
-        let net = {
-            let ctx_ref = &*ctx;
-            build_network(
-                &list.towns,
-                &grid,
-                &settings,
-                world.sea_level as f64,
-                &|| ctx_ref.cancelled(),
-                &|f| ctx_ref.progress(f),
-            )?
-        };
+        if list.not_towns > 0 {
+            // Words: docs/dev/v127/approve.md (N18)
+            ctx.warn(format!(
+                "{} points are not towns, so they get no road.",
+                list.not_towns
+            ));
+        }
         ctx.stat("towns", list.towns.len() as f64);
-        ctx.stat("links_built", net.links_built as f64);
-        ctx.stat("links_reused", net.links_reused as f64);
-        ctx.stat("length_m", net.roads.length(&grid));
-        ctx.set("roads", network_paths(&net, &list.towns, &grid));
+        let sea = world.sea_level as f64;
+        if ctx.wants("roads") {
+            let made = roads(ctx, &list.towns, people, &grid, &settings, sea)?;
+            ctx.stat("links_built", made.links_built as f64);
+            ctx.stat("links_reused", made.links_reused as f64);
+            ctx.stat("length_m", made.length_m);
+            ctx.set("roads", made.paths);
+        }
+        if ctx.wants("boat_routes")
+            && let Some(lines) = ctx.paths("trade_links")
+        {
+            let links = trade::boat_links(lines, &list.towns, grid.region.px);
+            let water = (ctx.coarse("lakes_and_rivers"), ctx.coarse("height"));
+            let cancel = || ctx.cancelled();
+            let made = boats::boat_routes(&list.towns, &links, &grid, water, &settings, &cancel)?;
+            ctx.stat("boat_links", made.links as f64);
+            ctx.stat("boat_links_without_water", made.left_out as f64);
+            ctx.set("boat_routes", made.paths);
+        } else if ctx.wants("boat_routes") {
+            ctx.set("boat_routes", PathSet::default());
+        }
         Ok(())
     }
 }
@@ -920,7 +1572,6 @@ mod tests {
     use terrane_core::field::FieldKind;
     use terrane_core::params::ParamValue;
     use terrane_core::points::Point;
-    use terrane_core::region::DRect;
 
     #[test]
     fn drawn_towns_show_no_second_width_column() {
@@ -1147,7 +1798,7 @@ mod tests {
             knots: vec![k],
             ..PathCurve::default()
         });
-        let list = collect_towns(Some(&pts), &drawn, &w);
+        let list = collect_towns(Some(&pts), &drawn, &w, MAX_TOWNS);
         assert_eq!(list.skipped, 2);
         assert_eq!(
             list.towns,
@@ -1165,7 +1816,7 @@ mod tests {
                 p
             })
             .collect();
-        let list = collect_towns(Some(&pts), &PathSet::default(), &w);
+        let list = collect_towns(Some(&pts), &PathSet::default(), &w, MAX_TOWNS);
         assert_eq!(list.towns.len(), MAX_TOWNS);
         assert_eq!(list.skipped, 5);
         assert_eq!(list.towns[0].size, 5.0);
@@ -1227,13 +1878,15 @@ mod tests {
             .with("detour", ParamValue::Float(50.0))
             .with("reuse", ParamValue::Float(0.0))
             .with("max_grade", ParamValue::Float(10.0))
-            .with("grid_res", ParamValue::Int(9000));
+            .with("grid_res", ParamValue::Int(9000))
+            .with("small_tracks", ParamValue::Bool(true));
         let s = NetworkSettings::from_params(&p).unwrap();
         assert_eq!(s.neighbours, 8);
         assert!((s.detour - 0.5).abs() < 1e-12);
         assert_eq!(s.reuse, 0.05);
         assert!((s.max_grade - 0.1).abs() < 1e-12);
         assert_eq!(s.grid_res, 1024);
+        assert!(s.small_tracks && !NetworkSettings::default().small_tracks);
     }
 
     #[test]

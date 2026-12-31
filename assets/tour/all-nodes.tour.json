@@ -138,6 +138,15 @@
       ]
     },
     {
+      "title": "Resources and settlements",
+      "nodes": [
+        "resources.mineral_deposits",
+        "resources.natural_ways",
+        "resources.resource_map",
+        "resources.settlements"
+      ]
+    },
+    {
       "title": "Measure the terrain",
       "nodes": [
         "datamaps.occlusion",

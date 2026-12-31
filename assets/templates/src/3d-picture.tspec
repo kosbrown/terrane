@@ -5,7 +5,7 @@ world rect 0 0 12288 12288
 world height 0 3072
 world sea 0
 world seed 0
-settings {"graph.frames":[{"id":1,"title":"Ground","rect":[-24.0,-52.0,928.0,260.0],"nodes":[0,1,2,3]},{"id":2,"title":"Snow and water","rect":[1000.0,-52.0,1232.0,556.0],"nodes":[4,5]},{"id":3,"title":"Color","rect":[1304.0,-52.0,1776.0,256.0],"nodes":[6,7,8]},{"id":4,"title":"Camera","rect":[1848.0,-52.0,2080.0,160.0],"nodes":[9]},{"id":5,"title":"Files","rect":[2152.0,-52.0,2384.0,416.0],"nodes":[10,11]}],"guide.graph":{"map":"render3d","nodes":{"hills":0,"range":1,"water":2,"crags":3,"snow":4,"lakes":5,"ground":6,"snow_color":7,"layers":8,"camera":9,"color_out":10,"height_out":11},"wires":[["hills.height","range.base",0],["range.height","water.height",0],["water.height","crags.height",0],["crags.height","snow.height",0],["crags.height","lakes.height",0],["crags.height","ground.value",0],["water.flow","ground.flow",0],["crags.height","snow_color.value",0],["ground.color","layers.base",0],["snow_color.color","layers.layers",0],["snow.snow","layers.layer_masks",0],["lakes.height","camera.height",0],["layers.color","camera.color",0],["lakes.water_depth","camera.water",0],["lakes.height","height_out.height",0],["layers.color","color_out.color",0]]}}
+settings {"graph.frames":[{"id":1,"title":"Ground","rect":[-24.0,-52.0,928.0,260.0],"nodes":[0,1,2,3]},{"id":2,"title":"Snow and water","rect":[1000.0,-52.0,1232.0,576.0],"nodes":[4,5]},{"id":3,"title":"Color","rect":[1304.0,-52.0,1776.0,376.0],"nodes":[6,7,8]},{"id":4,"title":"Camera","rect":[1848.0,-52.0,2080.0,160.0],"nodes":[9]},{"id":5,"title":"Files","rect":[2152.0,-52.0,2384.0,416.0],"nodes":[10,11]}],"guide.graph":{"map":"render3d","nodes":{"hills":0,"range":1,"water":2,"crags":3,"snow":4,"lakes":5,"ground":6,"snow_color":7,"layers":8,"camera":9,"color_out":10,"height_out":11},"wires":[["hills.height","range.base",0],["range.height","water.height",0],["water.height","crags.height",0],["crags.height","snow.height",0],["crags.height","lakes.height",0],["crags.height","ground.value",0],["water.flow","ground.flow",0],["crags.height","snow_color.value",0],["ground.color","layers.base",0],["snow_color.color","layers.layers",0],["snow.snow","layers.layer_masks",0],["lakes.height","camera.height",0],["layers.color","camera.color",0],["lakes.water_depth","camera.water",0],["lakes.height","height_out.height",0],["layers.color","color_out.color",0]]}}
 
 hills: basic.noise
   seed = 4
@@ -76,7 +76,7 @@ ground: color.palette_map
 
 snow_color: color.palette_map
   colors = {"stops":[{"color":[0.82,0.87,0.95,1.0],"pos":0.0},{"color":[0.82,0.87,0.95,1.0],"pos":1.0}]}
-  at 1328 136
+  at 1328 196
   note "One color for the snow."
 
 layers: color.color_layers

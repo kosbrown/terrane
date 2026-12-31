@@ -346,14 +346,16 @@ fn fs_globe_sea(in: GlobeSeaOut) -> @location(0) vec4<f32> {
     let cos_v = clamp(-v.z, 0.02, 1.0);
     let fresnel = 0.02 + 0.98 * pow(1.0 - cos_v, 5.0);
     let path = depth + view_path;
-    var trans = exp(-fx.water_absorb.xyz * path);
+    // The shell is the sea: salt water.
+    let look = water_look(0.0);
+    var trans = exp(-look.absorb * path);
     if (open) {
         trans = vec3<f32>(0.0);
     }
     let night = globe_night_light();
     let sky_light = g.sky_irr.xyz * g.output.z * night;
     let e = g.sun_irr.xyz * max(sun.z, 0.0) + sky_light;
-    let body = fx.water_scatter.xyz * e / PI * (vec3<f32>(1.0) - trans);
+    let body = look.scatter * e / PI * (vec3<f32>(1.0) - trans);
     let r = reflect(v, vec3<f32>(0.0, 0.0, 1.0));
     let glint = pow(max(dot(r, sun), 0.0), 400.0) * fx.water_ripple.z;
     let refl = sky_light / PI + g.sun_irr.xyz * glint;

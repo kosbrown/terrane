@@ -91,7 +91,7 @@ fn the_squares_count_the_nodes_that_run_and_the_finished_ones() {
     assert_eq!(categories.last(), Some(&"output"), "the target is last");
     categories.sort();
     categories.dedup();
-    assert_eq!(categories.len(), 9);
+    assert_eq!(categories.len(), 10);
     // while a build runs its line is there, not the squares
     b.set_build_running(true);
     assert_eq!(b.node_squares(Instant::now(), true), None);

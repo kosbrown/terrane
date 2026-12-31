@@ -155,6 +155,7 @@ pub const MENU_LAYOUT: [(Menu, &[&str]); 8] = [
             "tool.path",
             "tool.paint",
             "tool.region",
+            "tool.places",
             "-",
             "terrain.reference",
             "terrain.variations",

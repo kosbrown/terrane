@@ -7,7 +7,7 @@
 [![Latest release](https://img.shields.io/github/v/release/kosbrown/terrane?label=release&color=2f6fe4)](https://github.com/kosbrown/terrane/releases/latest)
 ![System: Linux x86-64](https://img.shields.io/badge/system-Linux%20x86--64-171b20)
 ![Written in Rust](https://img.shields.io/badge/written%20in-Rust-c9834a)
-![107 nodes](https://img.shields.io/badge/nodes-107-7cc66a)
+![111 nodes](https://img.shields.io/badge/nodes-111-7cc66a)
 
 [**Download**](https://github.com/kosbrown/terrane/releases/latest) · [**Open the live website**](https://kosbrown.github.io/terrane/) · [Quick start](#quick-start) · [Changes](CHANGELOG.md)
 
@@ -33,6 +33,19 @@ Connect nodes, and see the land change in 3D. Then build it to files, from 1K up
 | Natural | Old map | Inverse grey |
 |:-:|:-:|:-:|
 | <img src="https://raw.githubusercontent.com/kosbrown/terrane/gh-pages/readme/natural.webp" width="280" alt="Green land in a dark blue sea"> | <img src="https://raw.githubusercontent.com/kosbrown/terrane/gh-pages/readme/oldmap.webp" width="280" alt="The same land in brown ink on paper"> | <img src="https://raw.githubusercontent.com/kosbrown/terrane/gh-pages/readme/inverse.webp" width="280" alt="The same land in dark grey with light rivers"> |
+
+## New in 1.2.7: First Settlers
+
+**Villages that grow where people can live.** Four new nodes: Mineral Deposits, Natural Ways, Resource
+Map and Settlements. People need water, food, firewood, building material and good land. Trade joins
+the villages, and Road Network makes the roads.
+
+<img src="https://raw.githubusercontent.com/kosbrown/terrane/gh-pages/readme/village-years.webp" width="100%" alt="The same coast four times: two villages at the start, then more villages, fields and roads after 200, 400 and 800 years">
+
+<sub>The template **First Village** at the start, and after 200, 400 and 800 years.</sub>
+
+**Learn it in the app.** Two of the 13 lessons use this template: **Find a place for a village** and **From
+ore to trade routes**. You find them in **Help > Tutorials...**.
 
 ## New in 1.1.6: Ember Tide
 
@@ -62,7 +75,7 @@ The pictures are concept drawings.
 <table>
 <tr><td colspan="2"><img src="https://raw.githubusercontent.com/kosbrown/terrane/gh-pages/readme/r-ember.webp" width="100%" alt="A volcano at the sea, with the rock layers and the magma below"><br><b>1.1.6 Ember Tide</b> · out now<br>Volcanoes, lava, waves, and color images with relief.</td></tr>
 <tr><td width="50%" valign="top"><img src="https://raw.githubusercontent.com/kosbrown/terrane/gh-pages/readme/r-swift.webp" width="100%" alt="The same land, calculated square by square"><br><b>1.1.7 Swift Current</b> · out now<br>Less waiting and less memory. A safe new start when the graphics card has a problem.</td>
-<td width="50%" valign="top"><img src="https://raw.githubusercontent.com/kosbrown/terrane/gh-pages/readme/r-settlers.webp" width="100%" alt="A city with fields in a green valley"><br><b>1.2.7 First Settlers</b> · in work<br>Resources follow the rules of nature. Villages, towns and cities grow in the good places. Trade routes join them.</td></tr>
+<td width="50%" valign="top"><img src="https://raw.githubusercontent.com/kosbrown/terrane/gh-pages/readme/r-settlers.webp" width="100%" alt="A city with fields in a green valley"><br><b>1.2.7 First Settlers</b> · out now<br>Resources follow the rules of nature. Villages, towns and cities grow in the good places. Trade routes join them.</td></tr>
 <tr><td valign="top"><img src="https://raw.githubusercontent.com/kosbrown/terrane/gh-pages/readme/r-restless.webp" width="100%" alt="An ocean plate goes down below the land"><br><b>1.3.x Restless Ground</b> · planned<br>Tectonic plates. Mountains, volcanoes and ore get a reason.</td>
 <td valign="top"><img src="https://raw.githubusercontent.com/kosbrown/terrane/gh-pages/readme/r-storm.webp" width="100%" alt="Rain and dark clouds over snow mountains"><br><b>1.4.x Storm Glass</b> · planned<br>Weather that moves over your own land: clouds, rain, storms and tides.</td></tr>
 <tr><td valign="top"><img src="https://raw.githubusercontent.com/kosbrown/terrane/gh-pages/readme/r-rivers.webp" width="100%" alt="A cave with a river in the rock below a valley"><br><b>1.5.x Hidden Rivers</b> · planned<br>Water goes into the ground and makes caves.</td>
@@ -91,7 +104,8 @@ viewport uses wgpu.
 > After M5, **map styles** add one-click map looks (Natural, Old map, Inverse grey), Export color
 > image and two nodes, Relief Shade and Value Lines (103 nodes in 21 packs); see
 > [`docs/dev/map-styles/README.md`](docs/dev/map-styles/README.md). Version 1.1.3 adds the node
-> Combine Masks, and 1.1.6 adds Volcano, Lava Flow and Lava Tint (107 nodes in 21 packs).
+> Combine Masks, and 1.1.6 adds Volcano, Lava Flow and Lava Tint. Version 1.2.7
+> adds Mineral Deposits, Natural Ways, Resource Map and Settlements (111 nodes in 22 packs).
 > See [Built in M5](#built-in-m5) and [Status](#status).
 
 Contents: [Install](#install) · [Quick start](#quick-start) · [Command-line examples](#command-line-examples)
@@ -141,8 +155,8 @@ Contents: [Install](#install) · [Quick start](#quick-start) · [Command-line ex
 ### From the tar.gz (the guaranteed package)
 
 ```bash
-tar -xzf terrane-1.1.7-linux-x86_64.tar.gz
-cd terrane-1.1.7-linux-x86_64
+tar -xzf terrane-1.2.7-linux-x86_64.tar.gz
+cd terrane-1.2.7-linux-x86_64
 ./bin/terrane-app                 # run in place, or:
 ./install.sh                      # links terrane and terrane-app into ~/.local/bin, adds the menu entry
 ./install.sh --uninstall          # removes the links, the menu entry and the icon again
@@ -150,18 +164,18 @@ cd terrane-1.1.7-linux-x86_64
 
 The package holds `bin/terrane` (command line), `bin/terrane-app` (the app), `assets/templates`,
 `assets/examples` and `assets/tour` (share data the app reads next to `bin/`), the menu entry and icon under
-`share/`, the Blender add-on `share/terrane/blender/terrane_live_link-1.1.7.zip` (install it in
+`share/`, the Blender add-on `share/terrane/blender/terrane_live_link-1.2.7.zip` (install it in
 Blender with Install from Disk; see [`tools/blender-addon`](tools/blender-addon/README.md)),
 `install.sh`, this README, `LICENSE`, `THIRD-PARTY.md` and the licence texts of every bundled
 component under `licenses/`. `install.sh` copies nothing out of the folder: keep the folder
-where it is. Check the download with `sha256sum -c terrane-1.1.7-linux-x86_64.tar.gz.sha256`.
+where it is. Check the download with `sha256sum -c terrane-1.2.7-linux-x86_64.tar.gz.sha256`.
 
 ### AppImage (best effort)
 
 `packaging/appimage.sh <package .tar.gz> [out dir]` makes an AppDir from the tar.gz and, when
-`appimagetool` is installed, `Terrane-1.1.7-x86_64.AppImage`. The AppImage starts the app; give
+`appimagetool` is installed, `Terrane-1.2.7-x86_64.AppImage`. The AppImage starts the app; give
 `terrane` as the first argument to run the command-line tool
-(`./Terrane-1.1.7-x86_64.AppImage terrane info my.terrane`). The tar.gz is the tested package; the
+(`./Terrane-1.2.7-x86_64.AppImage terrane info my.terrane`). The tar.gz is the tested package; the
 AppImage is not part of the definition of done.
 
 ### Updates
@@ -216,6 +230,7 @@ git push origin v1.1.0
 2. Close **About Terrane**. The **Templates** tab at the left shows the templates (**Help > Welcome**
    shows them too). Double-click one, for example **Dune Field**.
    Four map templates have a lesson of their own: **Help > Tutorials...**, group **Maps**.
+   **Volcano Island** has the lesson **Make a volcano**, and **First Village** has two lessons.
 3. The graph is in the middle, the 3D view on the right. Click a node to see its parameters in the
    inspector; drag a slider and the view updates.
 4. Open the **Build** tab in the inspector and choose a profile (Draft 1K, Preview 4K, Final 8K,
@@ -440,8 +455,8 @@ matrix. Each one is built, has tests and is merged.
 | Neutral grey base | With the Color layer off, the terrain is a neutral grey. | Built |
 | No skirt walls | The terrain mesh in the 3D view has no vertical walls at its edges. | Built |
 | Contour casing | The contour overlay draws a light casing on both sides of each dark line, so the line reads on dark colours of the drape. The casing shows only when you zoom in. | Built |
-| Guided tutorial | Help > Tutorials... and the Welcome card "Take the tutorial": three short lessons (First terrain, Import a heightmap, Refine) with coach marks. | Built |
-| Tour of all nodes | Help > Tutorials...: one graph with an example of each node type, in 13 chapters. A card explains each node, and shows the ground before and after it. | Built |
+| Guided tutorial | Help > Tutorials... and the Welcome card "Take the tutorial": 13 short lessons with coach marks, nine about the basics and four about maps. | Built |
+| Tour of all nodes | Help > Tutorials...: one graph with an example of each node type, in 14 chapters. A card explains each node, and shows the ground before and after it. | Built |
 | Import heightmap | File > Import heightmap... (Ctrl+Shift+I), a Welcome button or a file drop. On an empty document Terrane makes a starter graph. | Built |
 | Refine | Chips in the inspector of the Import node add Blur, Surface Style, Hydraulic Erosion, Thermal Erosion or Palette Map, one undo step each. | Built |
 | Generate heightmap | File > Generate heightmap... (also on the Welcome sheet and in an empty Import node) makes a terrain from a seed and a size, with no image. Eleven kinds: Hills, Mountains, Ridged range, Dunes, Island, Uniform, Continent, Archipelago, Atoll, World map, Equirectangular (a planet map that wraps east-west). | Built |

@@ -6,6 +6,9 @@
 //! The card test (workspace layout L5) draws two cards with their previews in the dark and the
 //! light theme and checks the order on the card: header, picture, ports, folded row, footer.
 //! Set `TERRANE_GRAPH_CARD_SHOTS=<folder>` to keep those pictures.
+//!
+//! The quick-add test draws the list for a text that finds an output. Set
+//! `TERRANE_QUICK_ADD_SHOTS=<folder>` to keep those pictures.
 
 mod common;
 
@@ -27,6 +30,8 @@ use terrane_core::project::format::Project;
 use terrane_panel_graph::GraphPanel;
 use terrane_panel_graph::card_preview::{HIT_LABEL, PreviewMode, PreviewModes};
 use terrane_panel_graph::model;
+use terrane_panel_graph::ops::Pending;
+use terrane_panel_graph::quick_add::{self, QuickAdd};
 use terrane_panel_graph::view::View;
 use terrane_ui_kit::hit::HitRegistry;
 use terrane_ui_kit::hit::HitRole;
@@ -195,6 +200,68 @@ fn card_picture(theme: &Theme, name: &str) {
 fn a_card_draws_its_picture_ports_folded_row_and_footer_in_both_themes() {
     card_picture(&Theme::dark(), "dark");
     card_picture(&Theme::light(), "light");
+}
+
+/// Quick-add with `text`; returns its rows (text, type id).
+fn quick_add_picture(theme: &Theme, name: &str, text: &str) -> Vec<(String, String)> {
+    let mut reg = terrane_core::registry::Registry::new();
+    terrane_nodes::register_all(&mut reg);
+    let g = terrane_core::graph::GraphDoc::new();
+    let ctx = Context::default();
+    theme.apply(&ctx);
+    let mut qa = QuickAdd::new([0.0, 0.0], pos2(16.0, 16.0), Pending::None);
+    qa.query = text.into();
+    let mut r = soft_render::SoftRenderer::new();
+    let mut last = None;
+    for _ in 0..4 {
+        let raw = RawInput {
+            screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(330.0, 360.0))),
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(raw, |ui| {
+            let t = terrane_ui_kit::theme::tokens(ui.ctx());
+            ui.painter()
+                .rect_filled(ui.ctx().content_rect(), 0.0, t.canvas);
+            quick_add::show(ui, &mut qa, &reg, &g);
+        });
+        r.handle_delta(&mut out.textures_delta.clone());
+        out.textures_delta.clear();
+        last = Some(out);
+    }
+    let img = r.render(&ctx, &last.expect("a frame")).expect("renders");
+    if let Ok(dir) = std::env::var("TERRANE_QUICK_ADD_SHOTS") {
+        let file = format!("quick_add_{text}_{name}.png");
+        img.save(std::path::Path::new(&dir).join(file))
+            .expect("png written");
+    }
+    let hits = HitRegistry::frame(&ctx);
+    let rows = hits.entries().iter();
+    rows.filter(|e| e.role == HitRole::MenuItem)
+        .map(|e| (e.label.clone(), e.value.clone().unwrap_or_default()))
+        .collect()
+}
+
+#[test]
+fn quick_add_names_the_output_that_it_found() {
+    for (theme, name) in [(Theme::dark(), "dark"), (Theme::light(), "light")] {
+        for (text, label, id) in [
+            (
+                "firewood",
+                "Resource Map: Firewood and Coal",
+                "resources.resource_map",
+            ),
+            ("fuel", "Resource Map", "resources.resource_map"),
+            (
+                "iron",
+                "Mineral Deposits: Iron",
+                "resources.mineral_deposits",
+            ),
+        ] {
+            let rows = quick_add_picture(&theme, name, text);
+            let found = rows.iter().any(|(l, t)| l == label && t == id);
+            assert!(found, "{text}: {rows:?}");
+        }
+    }
 }
 
 fn distance(a: egui::Color32, b: egui::Color32) -> i32 {

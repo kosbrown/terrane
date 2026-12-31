@@ -1,6 +1,6 @@
 {
   "format": "terrane.project",
-  "generator": "terrane-core 1.1.3",
+  "generator": "terrane-core 1.2.7",
   "graph": {
     "edges": [
       {
@@ -473,7 +473,7 @@
         },
         "pos": [
           912.0,
-          136.0
+          196.0
         ],
         "type": "basic.field_math"
       },
@@ -483,10 +483,23 @@
         "label": null,
         "note": "Colours the water by its depth.",
         "override_res": null,
-        "params": {},
+        "params": {
+          "depth_shading": {
+            "t": "Float",
+            "v": 1.0
+          },
+          "lake": {
+            "t": "Enum",
+            "v": "bright_lake"
+          },
+          "river": {
+            "t": "Enum",
+            "v": "bright_lake"
+          }
+        },
         "pos": [
           912.0,
-          292.0
+          352.0
         ],
         "type": "color.water_tint"
       },
@@ -582,7 +595,7 @@
           584.0,
           -52.0,
           816.0,
-          636.0
+          656.0
         ],
         "title": "River"
       },
@@ -597,7 +610,7 @@
           888.0,
           -52.0,
           1120.0,
-          452.0
+          512.0
         ],
         "title": "Colour"
       },

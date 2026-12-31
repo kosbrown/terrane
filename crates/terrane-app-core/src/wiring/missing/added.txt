@@ -89,6 +89,10 @@ path.region_mask | path.path | path.path | path.path
 render.camera_view | landform.landform | wires | -
 render.light_bake | landform.landform | wires | -
 render.relief_shade | landform.landform | wires | -
+resources.mineral_deposits | landform.landform | wires | -
+resources.natural_ways | landform.landform | wires | -
+resources.resource_map | landform.landform | wires | -
+resources.settlements | landform.landform | wires | -
 rock.branching_gullies | landform.landform | wires | -
 rock.gully_carve | landform.landform | wires | -
 rock.rock_masses | landform.landform | wires | -

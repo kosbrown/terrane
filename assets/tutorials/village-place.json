@@ -1,0 +1,157 @@
+{
+  "id": "village-place",
+  "version": 1,
+  "title": "Find a place for a village",
+  "minutes": 10,
+  "summary": [
+    "See what people need, where they settle and how villages grow."
+  ],
+  "steps": [
+    {
+      "id": "open",
+      "title": "Open the map",
+      "body": [
+        "Click Templates in the sidebar.",
+        "Scroll down, and double-click First Village.",
+        "The first picture can take a minute.",
+        "You see mountains, a plain and the sea."
+      ],
+      "target": {"label": "Templates", "role": "tab"},
+      "look_for": "Templates, at the top of the sidebar.",
+      "done_when": {"kind": "document_opened", "template": "First Village"},
+      "checkpoint": true
+    },
+    {
+      "id": "needs",
+      "title": "What do people need?",
+      "body": [
+        "They need water, food, firewood, building material and good land.",
+        "If one is missing, the others do not help."
+      ],
+      "done_when": {"kind": "manual"}
+    },
+    {
+      "id": "water",
+      "title": "Look at the water",
+      "body": [
+        "In the frame Resources, double-click Resource Map.",
+        "Set Show to Water.",
+        "Dark places have fresh water near.",
+        "People cannot drink the salt water of the sea."
+      ],
+      "target": {"node_type": "resources.resource_map"},
+      "look_for": "The Resource Map node, in the frame Resources.",
+      "done_when": {"kind": "param_is", "type": "resources.resource_map", "param": "show", "value": "water"}
+    },
+    {
+      "id": "food",
+      "title": "Look at the food",
+      "body": [
+        "Set Show to Food.",
+        "Fields need flat ground, soil, rain and warmth."
+      ],
+      "target": {"label": "Show", "role": "menu_button", "pane": "inspector"},
+      "look_for": "Show, in the inspector on the right.",
+      "done_when": {"kind": "param_is", "type": "resources.resource_map", "param": "show", "value": "food"}
+    },
+    {
+      "id": "weakest",
+      "title": "Find the weakest need",
+      "body": [
+        "Set Show to Total.",
+        "The smallest of the five needs sets it.",
+        "Metals and easy ways add to it.",
+        "Find a dark place near a river."
+      ],
+      "target": {"label": "Show", "role": "menu_button", "pane": "inspector"},
+      "look_for": "Show, in the inspector on the right.",
+      "done_when": {"kind": "param_is", "type": "resources.resource_map", "param": "show", "value": "total"}
+    },
+    {
+      "id": "settlers",
+      "title": "See the first settlers",
+      "body": [
+        "In the frame Map, double-click Color Layers.",
+        "In the frame People, click Settlements one time.",
+        "Set Years to 0.",
+        "See if they chose a place near yours."
+      ],
+      "target": {"node_type": "resources.settlements"},
+      "look_for": "The Settlements node, in the frame People.",
+      "done_when": {"kind": "param_is", "type": "resources.settlements", "param": "years", "value": 0.0}
+    },
+    {
+      "id": "grow",
+      "title": "Let time pass",
+      "body": [
+        "Set Years to 200, then to 400.",
+        "Villages grow.",
+        "Full villages send people to new places."
+      ],
+      "target": {"label": "Years", "pane": "inspector"},
+      "look_for": "Years, in the inspector on the right.",
+      "done_when": {"kind": "param_is", "type": "resources.settlements", "param": "years", "value": 400.0}
+    },
+    {
+      "id": "trade",
+      "title": "See the largest village",
+      "body": [
+        "Set Years to 800.",
+        "One village is now larger than the others, because others trade with it.",
+        "Roads connect the important villages."
+      ],
+      "target": {"label": "Years", "pane": "inspector"},
+      "look_for": "Years, in the inspector on the right.",
+      "done_when": {"kind": "param_is", "type": "resources.settlements", "param": "years", "value": 800.0}
+    },
+    {
+      "id": "yours",
+      "title": "Put your village on the map",
+      "body": [
+        "Set Years to 0.",
+        "In the inspector, click Edit places.",
+        "Click your place on the map.",
+        "A village with 250 people stands there now."
+      ],
+      "target": {"label": "Edit places", "pane": "inspector"},
+      "look_for": "Edit places, near the top of the inspector.",
+      "done_when": {"kind": "param_changed", "type": "resources.settlements", "param": "my_places"}
+    },
+    {
+      "id": "size",
+      "title": "Choose its size",
+      "body": [
+        "A small card is beside your village.",
+        "In the card, click Hamlet.",
+        "The hamlet always has 40 people.",
+        "For another number, type it in the field People."
+      ],
+      "target": {"label": "Hamlet", "pane": "viewport"},
+      "look_for": "The button Hamlet, in the card on the map.",
+      "done_when": {"kind": "param_changed", "type": "resources.settlements", "param": "my_places"}
+    },
+    {
+      "id": "scarcest",
+      "title": "Make it difficult",
+      "body": [
+        "On the map, click Done to end the tool.",
+        "In the group Map, set Show to Scarcest need.",
+        "Look at the high mountains.",
+        "The color says what is missing there."
+      ],
+      "target": {"label": "Scarcest need", "pane": "inspector"},
+      "look_for": "Scarcest need, in the group Map of the inspector.",
+      "done_when": {"kind": "param_is", "type": "resources.settlements", "param": "show", "value": "need"}
+    },
+    {
+      "id": "learned",
+      "title": "What you learned",
+      "body": [
+        "Look for the weakest need, not for the best one.",
+        "Trade can bring food and wood.",
+        "It cannot bring water."
+      ],
+      "done_when": {"kind": "manual"}
+    }
+  ]
+}

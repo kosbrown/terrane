@@ -1,0 +1,75 @@
+{
+  "version": 1,
+  "pictures": [
+    {"node": "resources.mineral_deposits", "colors": [
+      {"name": "Granite", "rgb": [214, 132, 128]},
+      {"name": "Old folded rock", "rgb": [148, 124, 168]},
+      {"name": "Volcanic rock", "rgb": [92, 92, 104]},
+      {"name": "Limestone", "rgb": [120, 170, 200]},
+      {"name": "Layered rock", "rgb": [206, 178, 116]},
+      {"name": "Loose ground", "rgb": [240, 232, 190]},
+      {"name": "Coal", "rgb": [30, 30, 34]},
+      {"name": "Copper", "rgb": [170, 82, 20]},
+      {"name": "Tin", "rgb": [90, 98, 110]},
+      {"name": "Iron", "rgb": [140, 30, 30]},
+      {"name": "Salt", "rgb": [70, 110, 150]}
+    ]},
+    {"node": "resources.natural_ways", "colors": [
+      {"name": "Easy Walking", "rgb": [185, 211, 190]},
+      {"name": "Natural Ways", "rgb": [0, 70, 75]},
+      {"name": "Harbour", "rgb": [0, 96, 110]},
+      {"name": "Landing", "rgb": [0, 140, 150]},
+      {"name": "Pass", "rgb": [110, 70, 30]}
+    ]},
+    {"node": "resources.resource_map", "setting": "show", "choice": "total", "colors": [
+      {"name": "Little", "rgb": [232, 174, 204]},
+      {"name": "Much", "rgb": [190, 24, 110]}
+    ]},
+    {"node": "resources.resource_map", "setting": "show", "choice": "water", "colors": [
+      {"name": "Little", "rgb": [170, 195, 232]},
+      {"name": "Much", "rgb": [12, 84, 190]},
+      {"name": "Spring", "rgb": [12, 84, 190]}
+    ]},
+    {"node": "resources.resource_map", "setting": "show", "choice": "food", "colors": [
+      {"name": "Little", "rgb": [172, 208, 181]},
+      {"name": "Much", "rgb": [18, 120, 44]}
+    ]},
+    {"node": "resources.resource_map", "setting": "show", "choice": "firewood", "colors": [
+      {"name": "Little", "rgb": [218, 187, 169]},
+      {"name": "Much", "rgb": [150, 62, 10]}
+    ]},
+    {"node": "resources.resource_map", "setting": "show", "choice": "building", "colors": [
+      {"name": "Little", "rgb": [227, 180, 187]},
+      {"name": "Much", "rgb": [176, 40, 60]}
+    ]},
+    {"node": "resources.resource_map", "setting": "show", "choice": "land", "colors": [
+      {"name": "Little", "rgb": [225, 204, 166]},
+      {"name": "Much", "rgb": [170, 110, 0]}
+    ]},
+    {"node": "resources.resource_map", "setting": "show", "choice": "metals", "colors": [
+      {"name": "Little", "rgb": [202, 183, 222]},
+      {"name": "Much", "rgb": [104, 48, 160]},
+      {"name": "Coal", "rgb": [30, 30, 34]},
+      {"name": "Copper", "rgb": [170, 82, 20]},
+      {"name": "Tin", "rgb": [90, 98, 110]},
+      {"name": "Iron", "rgb": [140, 30, 30]},
+      {"name": "Salt", "rgb": [70, 110, 150]}
+    ]},
+    {"node": "resources.resource_map", "setting": "show", "choice": "ways", "colors": [
+      {"name": "Little", "rgb": [166, 206, 208]},
+      {"name": "Much", "rgb": [0, 116, 122]}
+    ]},
+    {"node": "resources.settlements", "setting": "show", "choice": "settlements", "colors": [
+      {"name": "Place", "rgb": [146, 72, 50]},
+      {"name": "Fields", "rgb": [196, 178, 118]},
+      {"name": "Ruin", "rgb": [150, 154, 108]}
+    ]},
+    {"node": "resources.settlements", "setting": "show", "choice": "need", "colors": [
+      {"name": "Water", "rgb": [90, 130, 170]},
+      {"name": "Food", "rgb": [190, 160, 80]},
+      {"name": "Firewood and Coal", "rgb": [110, 95, 70]},
+      {"name": "Building Material", "rgb": [150, 120, 110]},
+      {"name": "Land", "rgb": [130, 130, 130]}
+    ]}
+  ]
+}

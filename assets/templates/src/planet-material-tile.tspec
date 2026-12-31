@@ -5,7 +5,7 @@ world rect 0 0 8192 4096
 world height 0 2048
 world sea 0
 world seed 0
-settings {"graph.frames":[{"id":1,"title":"Planet","rect":[-24.0,-52.0,208.0,256.0],"nodes":[0,1]},{"id":2,"title":"Material tile","rect":[280.0,-52.0,512.0,452.0],"nodes":[2,3,4]},{"id":3,"title":"Outputs","rect":[584.0,-52.0,816.0,572.0],"nodes":[5,6,7]}]}
+settings {"graph.frames":[{"id":1,"title":"Planet","rect":[-24.0,-52.0,208.0,316.0],"nodes":[0,1]},{"id":2,"title":"Material tile","rect":[280.0,-52.0,512.0,452.0],"nodes":[2,3,4]},{"id":3,"title":"Outputs","rect":[584.0,-52.0,816.0,632.0],"nodes":[5,6,7]}]}
 
 planet: form3d.sphere_noise
   period = 1200.0
@@ -50,13 +50,13 @@ colour_out: basic.output
   port = color
   name = planet_colour
   depth = u8
-  at 608 196
+  at 608 216
   note "Writes the planet colour map when you build."
 
 tile_out: basic.output
   port = height
   name = tile_height
-  at 608 392
+  at 608 432
   note "Writes the material tile when you build."
 
 planet.height -> colour.value

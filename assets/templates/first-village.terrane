@@ -1,0 +1,1205 @@
+{
+  "format": "terrane.project",
+  "generator": "terrane-core 1.2.7",
+  "graph": {
+    "edges": [
+      {
+        "from": {
+          "node": 0,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 2,
+          "port": "a"
+        }
+      },
+      {
+        "from": {
+          "node": 1,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 2,
+          "port": "b"
+        }
+      },
+      {
+        "from": {
+          "node": 2,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 3,
+          "port": "base"
+        }
+      },
+      {
+        "from": {
+          "node": 3,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 4,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 4,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 5,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 5,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 6,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 5,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 7,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 5,
+          "port": "sea"
+        },
+        "slot": 0,
+        "to": {
+          "node": 7,
+          "port": "water"
+        }
+      },
+      {
+        "from": {
+          "node": 5,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 8,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 5,
+          "port": "fresh_water"
+        },
+        "slot": 0,
+        "to": {
+          "node": 8,
+          "port": "water"
+        }
+      },
+      {
+        "from": {
+          "node": 5,
+          "port": "masks"
+        },
+        "slot": 0,
+        "to": {
+          "node": 8,
+          "port": "masks"
+        }
+      },
+      {
+        "from": {
+          "node": 5,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 9,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 8,
+          "port": "masks"
+        },
+        "slot": 0,
+        "to": {
+          "node": 9,
+          "port": "masks"
+        }
+      },
+      {
+        "from": {
+          "node": 5,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 10,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 9,
+          "port": "masks"
+        },
+        "slot": 0,
+        "to": {
+          "node": 10,
+          "port": "masks"
+        }
+      },
+      {
+        "from": {
+          "node": 7,
+          "port": "exposure"
+        },
+        "slot": 0,
+        "to": {
+          "node": 10,
+          "port": "exposure"
+        }
+      },
+      {
+        "from": {
+          "node": 5,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 11,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 10,
+          "port": "masks"
+        },
+        "slot": 0,
+        "to": {
+          "node": 11,
+          "port": "masks"
+        }
+      },
+      {
+        "from": {
+          "node": 6,
+          "port": "mask"
+        },
+        "slot": 0,
+        "to": {
+          "node": 11,
+          "port": "soil"
+        }
+      },
+      {
+        "from": {
+          "node": 9,
+          "port": "places"
+        },
+        "slot": 0,
+        "to": {
+          "node": 11,
+          "port": "mineral_places"
+        }
+      },
+      {
+        "from": {
+          "node": 10,
+          "port": "places"
+        },
+        "slot": 0,
+        "to": {
+          "node": 11,
+          "port": "harbours_and_passes"
+        }
+      },
+      {
+        "from": {
+          "node": 10,
+          "port": "ways"
+        },
+        "slot": 0,
+        "to": {
+          "node": 11,
+          "port": "natural_ways"
+        }
+      },
+      {
+        "from": {
+          "node": 5,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 12,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 11,
+          "port": "masks"
+        },
+        "slot": 0,
+        "to": {
+          "node": 12,
+          "port": "masks"
+        }
+      },
+      {
+        "from": {
+          "node": 11,
+          "port": "places"
+        },
+        "slot": 0,
+        "to": {
+          "node": 12,
+          "port": "mineral_places"
+        }
+      },
+      {
+        "from": {
+          "node": 12,
+          "port": "places"
+        },
+        "slot": 0,
+        "to": {
+          "node": 13,
+          "port": "towns"
+        }
+      },
+      {
+        "from": {
+          "node": 5,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 13,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 12,
+          "port": "trade_links"
+        },
+        "slot": 0,
+        "to": {
+          "node": 13,
+          "port": "trade_links"
+        }
+      },
+      {
+        "from": {
+          "node": 5,
+          "port": "water"
+        },
+        "slot": 0,
+        "to": {
+          "node": 13,
+          "port": "lakes_and_rivers"
+        }
+      },
+      {
+        "from": {
+          "node": 13,
+          "port": "roads"
+        },
+        "slot": 0,
+        "to": {
+          "node": 14,
+          "port": "path"
+        }
+      },
+      {
+        "from": {
+          "node": 14,
+          "port": "falloff"
+        },
+        "slot": 0,
+        "to": {
+          "node": 15,
+          "port": "value"
+        }
+      },
+      {
+        "from": {
+          "node": 12,
+          "port": "map"
+        },
+        "slot": 0,
+        "to": {
+          "node": 18,
+          "port": "base"
+        }
+      },
+      {
+        "from": {
+          "node": 15,
+          "port": "color"
+        },
+        "slot": 0,
+        "to": {
+          "node": 18,
+          "port": "layers"
+        }
+      },
+      {
+        "from": {
+          "node": 13,
+          "port": "boat_routes"
+        },
+        "slot": 0,
+        "to": {
+          "node": 16,
+          "port": "path"
+        }
+      },
+      {
+        "from": {
+          "node": 5,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 17,
+          "port": "value"
+        }
+      },
+      {
+        "from": {
+          "node": 17,
+          "port": "color"
+        },
+        "slot": 1,
+        "to": {
+          "node": 18,
+          "port": "layers"
+        }
+      },
+      {
+        "from": {
+          "node": 16,
+          "port": "falloff"
+        },
+        "slot": 1,
+        "to": {
+          "node": 18,
+          "port": "layer_masks"
+        }
+      },
+      {
+        "from": {
+          "node": 12,
+          "port": "town_layer"
+        },
+        "slot": 2,
+        "to": {
+          "node": 18,
+          "port": "layers"
+        }
+      },
+      {
+        "from": {
+          "node": 5,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 19,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": 18,
+          "port": "color"
+        },
+        "slot": 0,
+        "to": {
+          "node": 20,
+          "port": "color"
+        }
+      }
+    ],
+    "next_id": 21,
+    "nodes": [
+      {
+        "bypass": false,
+        "id": 0,
+        "label": null,
+        "note": "The land falls to the south, so the sea is there.",
+        "override_res": null,
+        "params": {
+          "direction": {
+            "t": "Angle",
+            "v": 0.0
+          },
+          "level": {
+            "t": "Float",
+            "v": 75.0
+          },
+          "tilt": {
+            "t": "Float",
+            "v": 1.05
+          }
+        },
+        "pos": [
+          0.0,
+          0.0
+        ],
+        "type": "landform.plane"
+      },
+      {
+        "bypass": false,
+        "id": 1,
+        "label": null,
+        "note": "Low hills, bays and islands. Change Seed for another coast.",
+        "override_res": null,
+        "params": {
+          "amplitude": {
+            "t": "Float",
+            "v": 460.0
+          },
+          "base": {
+            "t": "Float",
+            "v": -215.0
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 7
+          },
+          "period": {
+            "t": "Float",
+            "v": 6500.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 21
+          }
+        },
+        "pos": [
+          0.0,
+          116.0
+        ],
+        "type": "basic.noise"
+      },
+      {
+        "bypass": false,
+        "id": 2,
+        "label": null,
+        "note": "Puts the hills on the slope.",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          0.0,
+          232.0
+        ],
+        "type": "basic.field_math"
+      },
+      {
+        "bypass": false,
+        "id": 3,
+        "label": null,
+        "note": "Mountains in the north. People find little good land there.",
+        "override_res": null,
+        "params": {
+          "detail_scale": {
+            "t": "Float",
+            "v": 1489.5
+          },
+          "height": {
+            "t": "Float",
+            "v": 1300.0
+          },
+          "irregularity": {
+            "t": "Float",
+            "v": 0.6
+          },
+          "irregularity_scale": {
+            "t": "Float",
+            "v": 2048.0
+          },
+          "kind": {
+            "t": "Enum",
+            "v": "range"
+          },
+          "placement": {
+            "t": "Transform2D",
+            "v": {
+              "rotate_deg": 12.0,
+              "scale": [
+                1.0,
+                0.62
+              ],
+              "translate": [
+                1800.0,
+                4600.0
+              ]
+            }
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 4
+          },
+          "size": {
+            "t": "Float",
+            "v": 6800.0
+          },
+          "skirt": {
+            "t": "Float",
+            "v": 1024.0
+          },
+          "warp_amount": {
+            "t": "Float",
+            "v": 819.2
+          },
+          "warp_scale": {
+            "t": "Float",
+            "v": 3276.8
+          }
+        },
+        "pos": [
+          0.0,
+          388.0
+        ],
+        "type": "landform.landform"
+      },
+      {
+        "bypass": false,
+        "id": 4,
+        "label": null,
+        "note": "Rivers cut valleys and leave flat ground for fields.",
+        "override_res": null,
+        "params": {
+          "channel_area": {
+            "t": "Float",
+            "v": 0.5
+          },
+          "iterations": {
+            "t": "Int",
+            "v": 24
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 2
+          },
+          "sim_res": {
+            "t": "Int",
+            "v": 1024
+          }
+        },
+        "pos": [
+          0.0,
+          564.0
+        ],
+        "type": "erosion.hydraulic_erosion"
+      },
+      {
+        "bypass": false,
+        "id": 5,
+        "label": null,
+        "note": "The sea, the lakes and the rivers. People need fresh water.",
+        "override_res": null,
+        "params": {
+          "min_depth": {
+            "t": "Float",
+            "v": 1.0
+          },
+          "sim_res": {
+            "t": "Int",
+            "v": 1024
+          },
+          "stream_area": {
+            "t": "Float",
+            "v": 2.0
+          },
+          "stream_width": {
+            "t": "Float",
+            "v": 10.0
+          }
+        },
+        "pos": [
+          304.0,
+          0.0
+        ],
+        "type": "water.water_bodies"
+      },
+      {
+        "bypass": false,
+        "id": 6,
+        "label": null,
+        "note": "Deep soil is good for fields.",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          304.0,
+          376.0
+        ],
+        "type": "datamaps.soil_cover"
+      },
+      {
+        "bypass": false,
+        "id": 7,
+        "label": null,
+        "note": "Shows where the sea is calm enough for a harbour.",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          304.0,
+          552.0
+        ],
+        "type": "datamaps.coastal_fetch"
+      },
+      {
+        "bypass": false,
+        "id": 8,
+        "label": null,
+        "note": "The forest gives firewood and wood for houses.",
+        "override_res": null,
+        "params": {
+          "biome": {
+            "t": "Enum",
+            "v": "temperate"
+          },
+          "spacing": {
+            "t": "Float",
+            "v": 40.0
+          }
+        },
+        "pos": [
+          304.0,
+          688.0
+        ],
+        "type": "life.plant_cover"
+      },
+      {
+        "bypass": false,
+        "id": 9,
+        "label": null,
+        "note": "This seed has ore. About half of such maps have none.",
+        "override_res": null,
+        "params": {
+          "seed": {
+            "t": "Seed",
+            "v": 34
+          }
+        },
+        "pos": [
+          608.0,
+          0.0
+        ],
+        "type": "resources.mineral_deposits"
+      },
+      {
+        "bypass": false,
+        "id": 10,
+        "label": null,
+        "note": "Easy ground, passes and harbours. These are not roads.",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          608.0,
+          336.0
+        ],
+        "type": "resources.natural_ways"
+      },
+      {
+        "bypass": false,
+        "id": 11,
+        "label": null,
+        "note": "On a map of 200 km or more, connect Climate here.",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          608.0,
+          592.0
+        ],
+        "type": "resources.resource_map"
+      },
+      {
+        "bypass": false,
+        "id": 12,
+        "label": null,
+        "note": "A coast with a plain and mountains. Move Years to see people settle.",
+        "override_res": null,
+        "params": {
+          "draw_towns": {
+            "t": "Bool",
+            "v": false
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 1
+          },
+          "years": {
+            "t": "Float",
+            "v": 800.0
+          }
+        },
+        "pos": [
+          912.0,
+          0.0
+        ],
+        "type": "resources.settlements"
+      },
+      {
+        "bypass": false,
+        "id": 13,
+        "label": null,
+        "note": "Roads between places that trade. They go around lakes and steep ground.",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          912.0,
+          276.0
+        ],
+        "type": "route.road_network"
+      },
+      {
+        "bypass": false,
+        "id": 14,
+        "label": null,
+        "note": "Makes the roads wide enough to see on the map.",
+        "override_res": null,
+        "params": {
+          "max_distance": {
+            "t": "Float",
+            "v": 40.0
+          }
+        },
+        "pos": [
+          1216.0,
+          0.0
+        ],
+        "type": "path.distance_field"
+      },
+      {
+        "bypass": false,
+        "id": 15,
+        "label": null,
+        "note": "Light roads with a thin dark edge.",
+        "override_res": null,
+        "params": {
+          "colors": {
+            "t": "Gradient",
+            "v": {
+              "stops": [
+                {
+                  "color": [
+                    0.09,
+                    0.05,
+                    0.025,
+                    0.0
+                  ],
+                  "pos": 0.15
+                },
+                {
+                  "color": [
+                    0.09,
+                    0.05,
+                    0.025,
+                    1.0
+                  ],
+                  "pos": 0.36
+                },
+                {
+                  "color": [
+                    0.09,
+                    0.05,
+                    0.025,
+                    1.0
+                  ],
+                  "pos": 0.64
+                },
+                {
+                  "color": [
+                    0.88,
+                    0.78,
+                    0.56,
+                    1.0
+                  ],
+                  "pos": 0.8
+                },
+                {
+                  "color": [
+                    0.88,
+                    0.78,
+                    0.56,
+                    1.0
+                  ],
+                  "pos": 1.0
+                }
+              ]
+            }
+          },
+          "high": {
+            "t": "Float",
+            "v": 1.0
+          },
+          "low": {
+            "t": "Float",
+            "v": 0.0
+          },
+          "range": {
+            "t": "Enum",
+            "v": "manual"
+          }
+        },
+        "pos": [
+          1216.0,
+          136.0
+        ],
+        "type": "color.palette_map"
+      },
+      {
+        "bypass": false,
+        "id": 16,
+        "label": null,
+        "note": "Makes the boat routes wide enough to see on the map.",
+        "override_res": null,
+        "params": {
+          "max_distance": {
+            "t": "Float",
+            "v": 45.0
+          }
+        },
+        "pos": [
+          1216.0,
+          332.0
+        ],
+        "type": "path.distance_field"
+      },
+      {
+        "bypass": false,
+        "id": 17,
+        "label": null,
+        "note": "One dark blue for the boat routes.",
+        "override_res": null,
+        "params": {
+          "colors": {
+            "t": "Gradient",
+            "v": {
+              "stops": [
+                {
+                  "color": [
+                    0.05,
+                    0.17,
+                    0.36,
+                    1.0
+                  ],
+                  "pos": 0.0
+                },
+                {
+                  "color": [
+                    0.05,
+                    0.17,
+                    0.36,
+                    1.0
+                  ],
+                  "pos": 1.0
+                }
+              ]
+            }
+          }
+        },
+        "pos": [
+          1216.0,
+          468.0
+        ],
+        "type": "color.palette_map"
+      },
+      {
+        "bypass": false,
+        "id": 18,
+        "label": null,
+        "note": "Puts roads, boat routes and towns on the map. The eye of a layer turns it on or off.",
+        "override_res": null,
+        "params": {
+          "layers": {
+            "t": "List",
+            "v": [
+              {
+                "blend": {
+                  "t": "Enum",
+                  "v": "normal"
+                },
+                "name": {
+                  "t": "Text",
+                  "v": "Roads"
+                },
+                "opacity": {
+                  "t": "Float",
+                  "v": 1.0
+                },
+                "solo": {
+                  "t": "Bool",
+                  "v": false
+                },
+                "visible": {
+                  "t": "Bool",
+                  "v": true
+                }
+              },
+              {
+                "blend": {
+                  "t": "Enum",
+                  "v": "normal"
+                },
+                "name": {
+                  "t": "Text",
+                  "v": "Boats"
+                },
+                "opacity": {
+                  "t": "Float",
+                  "v": 1.0
+                },
+                "solo": {
+                  "t": "Bool",
+                  "v": false
+                },
+                "visible": {
+                  "t": "Bool",
+                  "v": true
+                }
+              },
+              {
+                "blend": {
+                  "t": "Enum",
+                  "v": "normal"
+                },
+                "name": {
+                  "t": "Text",
+                  "v": "Towns"
+                },
+                "opacity": {
+                  "t": "Float",
+                  "v": 1.0
+                },
+                "solo": {
+                  "t": "Bool",
+                  "v": false
+                },
+                "visible": {
+                  "t": "Bool",
+                  "v": true
+                }
+              }
+            ]
+          }
+        },
+        "pos": [
+          1456.0,
+          0.0
+        ],
+        "type": "color.color_layers"
+      },
+      {
+        "bypass": false,
+        "id": 19,
+        "label": null,
+        "note": "Writes the height map when you build.",
+        "override_res": null,
+        "params": {
+          "name": {
+            "t": "Text",
+            "v": "height"
+          },
+          "port": {
+            "t": "Enum",
+            "v": "height"
+          }
+        },
+        "pos": [
+          1760.0,
+          0.0
+        ],
+        "type": "basic.output"
+      },
+      {
+        "bypass": false,
+        "id": 20,
+        "label": null,
+        "note": "Writes the color map when you build.",
+        "override_res": null,
+        "params": {
+          "depth": {
+            "t": "Enum",
+            "v": "u8"
+          },
+          "name": {
+            "t": "Text",
+            "v": "colour"
+          },
+          "port": {
+            "t": "Enum",
+            "v": "color"
+          }
+        },
+        "pos": [
+          1760.0,
+          216.0
+        ],
+        "type": "basic.output"
+      }
+    ]
+  },
+  "name": "First Village",
+  "resources": [],
+  "settings": {
+    "graph.frames": [
+      {
+        "id": 1,
+        "nodes": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "rect": [
+          -24.0,
+          -52.0,
+          208.0,
+          824.0
+        ],
+        "title": "Land"
+      },
+      {
+        "id": 2,
+        "nodes": [
+          5,
+          6,
+          7,
+          8
+        ],
+        "rect": [
+          280.0,
+          -52.0,
+          512.0,
+          1048.0
+        ],
+        "title": "Water and plants"
+      },
+      {
+        "id": 3,
+        "nodes": [
+          9,
+          10,
+          11
+        ],
+        "rect": [
+          584.0,
+          -52.0,
+          816.0,
+          912.0
+        ],
+        "title": "Resources"
+      },
+      {
+        "id": 4,
+        "nodes": [
+          12,
+          13
+        ],
+        "rect": [
+          888.0,
+          -52.0,
+          1120.0,
+          436.0
+        ],
+        "title": "People"
+      },
+      {
+        "id": 5,
+        "nodes": [
+          14,
+          15,
+          16,
+          17,
+          18
+        ],
+        "rect": [
+          1192.0,
+          -52.0,
+          1664.0,
+          648.0
+        ],
+        "title": "Map"
+      },
+      {
+        "id": 6,
+        "nodes": [
+          19,
+          20
+        ],
+        "rect": [
+          1736.0,
+          -52.0,
+          1968.0,
+          416.0
+        ],
+        "title": "Outputs"
+      }
+    ],
+    "viewport.camera": {
+      "azimuth_deg": 0.0,
+      "distance": 24000.0,
+      "elevation_deg": 62.0,
+      "fov_y_deg": 45.0,
+      "ortho_height": 16200.0,
+      "pivot": [
+        8192.0,
+        8192.0,
+        200.0
+      ],
+      "projection": "orthographic"
+    },
+    "viewport.view": {
+      "ao": false,
+      "sun_elevation_deg": 65.0,
+      "water": false
+    }
+  },
+  "version": 1,
+  "world": {
+    "height_range": [
+      -600.0,
+      2600.0
+    ],
+    "rect": {
+      "max": [
+        16384.0,
+        16384.0
+      ],
+      "min": [
+        0.0,
+        0.0
+      ]
+    },
+    "sea_level": 0.0,
+    "seed": 0
+  }
+}
