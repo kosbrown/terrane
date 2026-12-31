@@ -154,7 +154,7 @@ pub fn hand_made(land: Land, f: impl Fn(f64, f64) -> Values) -> Site {
         drink: map(&|v| v.drink),
         peat: zero,
         cold: vec![1.0; land.len()],
-        springs: Vec::new(),
+        ..Resources::default()
     };
     Site::new(land, resources)
 }
@@ -244,11 +244,16 @@ pub fn distance(land: &Land, set: &[bool], most: f64) -> Vec<f32> {
     d.data().to_vec()
 }
 
+/// The ore of Mineral Deposits for a seed.
+pub fn ore_of(land: &Land, seed: u64) -> Vec<OrePlace> {
+    let all = minerals(land, &MineralSettings::default(), None, seed, &|| Ok(()));
+    all.unwrap().places
+}
+
 /// The values of Resource Map, in short, with the ore of Mineral Deposits.
 pub fn estimate(land: Land) -> Site {
-    let ore = minerals(&land, &MineralSettings::default(), None, 0, &|| Ok(())).unwrap();
     Site {
-        ore: ore.places,
+        ore: ore_of(&land, 0),
         ..values(land)
     }
 }
@@ -369,7 +374,6 @@ fn values(land: Land) -> Site {
             people: vec![0.0; n],
             peat: vec![0.0; n],
             cold: map(&need),
-            springs: Vec::new(),
             building_ground: ground,
             water,
             fields,
@@ -377,6 +381,7 @@ fn values(land: Land) -> Site {
             fish,
             wood,
             drink,
+            ..Resources::default()
         },
     )
 }

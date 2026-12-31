@@ -333,9 +333,9 @@ pub const TOOLS_YEARS: f64 = 50.0;
 
 /// People leave a place that has less than this share of its best number for this many years, when
 /// a partner has this many times its people (A).
-pub const LEAVE_BELOW: f64 = 0.5;
-pub const LEAVE_YEARS: f64 = 50.0;
-pub const LEAVE_PARTNER: f64 = 3.0;
+pub const LEAVE_BELOW: f64 = 0.6;
+pub const LEAVE_YEARS: f64 = 30.0;
+pub const LEAVE_PARTNER: f64 = 1.5;
 
 /// Built ground in hectares of `people` in one place.
 pub fn built_ha(people: f64) -> f64 {

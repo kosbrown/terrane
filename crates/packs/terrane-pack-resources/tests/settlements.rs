@@ -8,7 +8,7 @@ mod settle_worlds;
 
 use common::worlds::{self, TestWorld};
 use glam::DVec2;
-use settle_worlds::{GOOD, Site, Values, estimate, hand_made, natural, natural_dry};
+use settle_worlds::{GOOD, Site, Values, estimate, hand_made, natural, natural_dry, ore_of};
 use terrane_core::ctx::MemBackend;
 use terrane_core::eval::global::prepare_region;
 use terrane_core::eval::threads::EvalPool;
@@ -20,7 +20,8 @@ use terrane_pack_resources::land::WorkGrid;
 use terrane_pack_resources::names::{class, column};
 use terrane_pack_resources::settle::ground::WorkGround;
 use terrane_pack_resources::settle::model::{
-    History, LEVEL_FIRST_FARMERS, LEVEL_IRON, NEED_FOOD, NEED_WATER, NEED_WOOD, SettleSettings,
+    History, LEVEL_BRONZE, LEVEL_FIRST_FARMERS, LEVEL_IRON, NEED_FOOD, NEED_WATER, NEED_WOOD,
+    SettleSettings,
 };
 use terrane_pack_resources::settle::numbers::{DIRECTIONS_16, WOOD_REACHES, built_ha};
 use terrane_pack_resources::settle::walk::{Walks, cost_of, metres_of};
@@ -330,6 +331,34 @@ fn people_leave_a_mine_on_very_poor_ground() {
     assert!(h.links.iter().all(|l| l.a != 0 && l.b != 0));
 }
 
+/// Tin is very rare in nature, so most worlds go from First farmers to Iron. With copper and a
+/// small tin place there is Bronze.
+#[test]
+fn copper_and_tin_give_bronze() {
+    let site = hand_made(worlds::good_plain().land(), |_, _| GOOD)
+        .with_ore(8000.0, 8000.0, class::COPPER, true, 1e9)
+        .with_ore(8000.0, 8300.0, class::TIN, false, 3.0);
+    let s = SettleSettings {
+        years: 600.0,
+        bad_years: 0.0,
+        outside: 0.0,
+        ..SettleSettings::default()
+    };
+    let bronze = (300..=600).step_by(50).map(|y| {
+        let h = site.run(
+            &SettleSettings {
+                years: y.into(),
+                ..s.clone()
+            },
+            1,
+        );
+        let at_level = h.places.iter().filter(|p| p.level == LEVEL_BRONZE);
+        (at_level.count(), h.places.len())
+    });
+    let bronze: Vec<_> = bronze.collect();
+    assert!(bronze.iter().any(|b| b.0 > 0), "{bronze:?}");
+}
+
 /// World 6: food in the west, forest in the east, a wall of 80 % with one pass between them. (Over
 /// a wall of 60 % people walk in bends: 22 km, less than a day.)
 #[test]
@@ -422,32 +451,45 @@ fn curve_limit(after: &f64, before: &f64) -> f64 {
     (1.0 - e) / (1.0 / after - e / before)
 }
 
+/// Histories without trade, and with all that trade brings: ore, links, levels and ruins.
+fn quiet_and_busy() -> [fn(f64) -> SettleSettings; 2] {
+    [quiet, |years| SettleSettings {
+        years,
+        start_level: LEVEL_IRON,
+        outside: 1.0,
+        ..SettleSettings::default()
+    }]
+}
+
 #[test]
 fn a_shorter_history_is_the_start_of_a_longer_one() {
-    let site = estimate(natural(3).land());
-    let s = |years| SettleSettings {
-        years,
-        trade: false,
-        ..SettleSettings::default()
-    };
-    let (short, a) = site.watch(&s(300.0), 5);
-    let (long, b) = site.watch(&s(800.0), 5);
-    assert_eq!(a[..], b[..a.len()]);
-    for (p, q) in short.places.iter().zip(&long.places) {
-        assert_eq!((p.pos, p.founded, p.mother), (q.pos, q.founded, q.mother));
+    let mut site = estimate(natural(3).land());
+    site.ore = ore_of(&site.land, 5);
+    for s in quiet_and_busy() {
+        let (short, a) = site.watch(&s(300.0), 5);
+        let (long, b) = site.watch(&s(800.0), 5);
+        assert_eq!(a[..], b[..a.len()]);
+        for (p, q) in short.places.iter().zip(&long.places) {
+            assert_eq!((p.pos, p.founded, p.mother), (q.pos, q.founded, q.mother));
+        }
+        for (l, m) in short.links.iter().zip(&long.links) {
+            assert!(l.first_year <= 300.0 && m.first_year <= 800.0);
+        }
     }
 }
 
 #[test]
 fn the_history_is_equal_with_any_number_of_threads() {
     let w = natural(4);
-    let run = |threads| {
-        let pool = EvalPool::new("settle", threads, 0).unwrap();
-        pool.install(|| estimate(w.land()).run(&quiet(500.0), 2))
-    };
-    let one = run(1);
-    for threads in [2, 4, 7] {
-        assert!(run(threads) == one, "{threads} threads");
+    for s in quiet_and_busy() {
+        let run = |threads| {
+            let pool = EvalPool::new("settle", threads, 0).unwrap();
+            pool.install(|| estimate(w.land()).run(&s(500.0), 2))
+        };
+        let one = run(1);
+        for threads in [2, 4, 7] {
+            assert!(run(threads) == one, "{threads} threads");
+        }
     }
 }
 
@@ -603,8 +645,14 @@ fn the_links_and_the_people_are_sound() {
 /// then gives the same history.
 #[test]
 fn kept_places_repeat_the_history() {
+    for settings in quiet_and_busy() {
+        kept_places_repeat(settings);
+    }
+}
+
+fn kept_places_repeat(settings: fn(f64) -> SettleSettings) {
     let site = estimate(natural(2).land());
-    let first = site.run(&quiet(400.0), 6);
+    let first = site.run(&settings(400.0), 6);
     let knots = first
         .places
         .iter()
@@ -625,10 +673,10 @@ fn kept_places_repeat_the_history() {
         }],
     };
     for years in [0.0, 200.0, 400.0, 800.0] {
-        let free = site.run(&quiet(years), 6);
+        let free = site.run(&settings(years), 6);
         let s = SettleSettings {
             drawn_places: kept.clone(),
-            ..quiet(years)
+            ..settings(years)
         };
         let again = site.run(&s, 6);
         let key = |h: &History| -> Vec<_> {
@@ -948,10 +996,14 @@ fn twenty_seeds() {
     let trade = std::env::var("TERRANE_SETTLE_TRADE").is_ok_and(|v| v == "1");
     let mut curves = String::from("world,level,seed,year,people,places,ruins,largest,w,f,o,b,l\n");
     let mut places = String::from("world,level,seed,year,x,y,people,founded,ended,scarce\n");
+    let mut links = String::from("world,level,year,ax,ay,bx,by,trade\n");
     let mut distances =
         String::from("world,level,seed,land_km2,median_m,spread,near_land,near_people,ratio\n");
+    let mut trades = String::from(
+        "world,level,seed,land_km2,living,ruins,people,largest,towns,town_people,bronze,iron,links,link_m,mines\n",
+    );
     for (name, w) in [("wet", natural(1)), ("dry", natural_dry(1))] {
-        let site = estimate(w.land_at(1024));
+        let mut site = estimate(w.land_at(1024));
         let land_km2 = site.land.land.iter().filter(|l| **l).count() as f64
             * (site.land.px * site.land.px * 1e-6);
         let water: Vec<bool> = (0..site.land.len())
@@ -969,6 +1021,8 @@ fn twenty_seeds() {
                 ..SettleSettings::default()
             };
             for seed in 1..=20 {
+                // each seed has its own ore
+                site.ore = ore_of(&site.land, seed);
                 let (h, curve) = site.watch(&s(2000.0), seed);
                 for v in curve {
                     let [a, b, c, d, e] = v.scarce;
@@ -979,6 +1033,26 @@ fn twenty_seeds() {
                     )
                     .unwrap();
                 }
+                let h8 = site.run(&s(800.0), seed);
+                let living: Vec<_> = h8.places.iter().filter(|p| p.ended.is_none()).collect();
+                let at_level = |l: u8| living.iter().filter(|p| p.level == l).count();
+                let towns: f64 = (living.iter().map(|p| p.people).filter(|p| *p >= 1000.0)).sum();
+                let way: Vec<f64> = h8.links.iter().map(|l| l.cost_m).collect();
+                let way = if way.is_empty() { 0.0 } else { median(way) };
+                writeln!(
+                    trades,
+                    "{name},{level},{seed},{land_km2},{},{},{},{},{},{towns},{},{},{},{way},{}",
+                    living.len(),
+                    h8.stats.ruins,
+                    h8.stats.people_total,
+                    h8.stats.largest,
+                    h8.stats.towns,
+                    at_level(LEVEL_BRONZE),
+                    at_level(LEVEL_IRON),
+                    h8.links.len(),
+                    h8.mines.iter().filter(|m| m.active).count()
+                )
+                .unwrap();
                 let d = nearest(&h);
                 let mean = d.iter().sum::<f64>() / d.len() as f64;
                 let spread = d.iter().map(|v| (v - mean) * (v - mean)).sum::<f64>();
@@ -999,6 +1073,7 @@ fn twenty_seeds() {
                 )
                 .unwrap();
             }
+            site.ore = ore_of(&site.land, 1);
             for years in [0.0, 100.0, 200.0, 400.0, 800.0, 2000.0] {
                 let h = site.run(&s(years), 1);
                 for p in &h.places {
@@ -1013,6 +1088,11 @@ fn twenty_seeds() {
                         p.scarce
                     )
                     .unwrap();
+                }
+                for l in &h.links {
+                    let (a, b) = (h.places[l.a as usize].pos, h.places[l.b as usize].pos);
+                    let (x, y, u, v) = (a.x, a.y, b.x, b.y);
+                    writeln!(links, "{name},{level},{years},{x},{y},{u},{v},{}", l.trade).unwrap();
                 }
                 let bytes = |v: &[f32]| v.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>();
                 let file = |map: &str| out.join(format!("{name}-{level}-{years}-{map}.f32"));
@@ -1043,5 +1123,7 @@ fn twenty_seeds() {
     }
     std::fs::write(out.join("curves.csv"), curves).unwrap();
     std::fs::write(out.join("places.csv"), places).unwrap();
+    std::fs::write(out.join("trade.csv"), trades).unwrap();
+    std::fs::write(out.join("links.csv"), links).unwrap();
     std::fs::write(out.join("distances.csv"), distances).unwrap();
 }
