@@ -393,7 +393,7 @@ fn water_keys_decide_at_the_pixel() {
         ..with
     };
     for v in [&with, &without] {
-        assert_eq!(v.at(128, 128), Water::SaltLake);
+        assert_eq!(v.at(128, 128), Water::SaltLake(1.0));
         assert_eq!(v.at(10, 10), Water::None);
     }
     let w = worlds::good_plain();
@@ -405,6 +405,55 @@ fn water_keys_decide_at_the_pixel() {
         masks: Some(&masks),
     };
     assert_eq!(v.at(128, 100), Water::Stream(1.0));
+}
+
+#[test]
+fn a_coarse_water_wire_has_a_soft_shore() {
+    let w = worlds::salt_basin();
+    let land = w.land_at(64);
+    let water = LandWater::of(&land);
+    let coarse = w.masks(w.info.grid_region(64));
+    let r = w.info.grid_region(1024);
+    let view = WaterView {
+        coarse: &water,
+        region: r,
+        masks: Some(&coarse),
+    };
+    // from the middle of the salt lake to the east the water ends once, in small steps
+    let row: Vec<f32> = (512..1024).map(|x| view.at(x, 512).share()).collect();
+    assert_eq!((row[0], row[511]), (1.0, 0.0));
+    assert!(row.windows(2).all(|v| v[1] <= v[0] && v[0] - v[1] < 0.3));
+}
+
+#[test]
+fn a_pond_of_one_cell_stays_and_a_shore_has_no_steps() {
+    let mut land = worlds::good_plain().land_at(64);
+    let px = land.region.px;
+    for i in 0..land.len() {
+        let (x, y) = (i % 64, i / 64);
+        land.stream[i] = false;
+        // the land south-east of a diagonal is water, and one cell alone
+        land.lake[i] = x > y + 10 || (x, y) == (10, 40);
+    }
+    let water = LandWater::of(&land);
+    let at = |x: f64, y: f64| water.open(land.region.origin + DVec2::new(x, y) * px).0;
+    assert!(at(10.5, 40.5) > 0.5);
+    assert!(at(12.5, 40.5) < 0.1);
+    // the shore is a line: its place across the diagonal is the same all along it
+    let across: Vec<f64> = (0..20)
+        .map(|k| {
+            let c = 30.0 + 0.1 * f64::from(k);
+            let wet = |t: f64| at(c + 10.5 + t, c - t) > 0.5;
+            (-200..200)
+                .map(|t| 0.01 * f64::from(t))
+                .find(|t| wet(*t))
+                .unwrap()
+        })
+        .collect();
+    let (min, max) = across
+        .iter()
+        .fold((f64::MAX, f64::MIN), |(a, b), v| (a.min(*v), b.max(*v)));
+    assert!(max - min < 0.12, "{min} to {max} cells");
 }
 
 type Seen = Arc<Mutex<Vec<Field>>>;
