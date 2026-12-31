@@ -58,8 +58,8 @@ THUMB_SIZE = (384, 240)
 
 
 def stops(*pairs):
-    """A gradient value from (position, (r, g, b)) pairs in linear RGB."""
-    return {"stops": [{"color": [r, g, b, 1.0], "pos": p} for p, (r, g, b) in pairs]}
+    """A gradient value from (position, (r, g, b)) pairs in linear RGB; a fourth number is alpha."""
+    return {"stops": [{"color": [*c, 1.0][:4], "pos": p} for p, c in pairs]}
 
 
 def transform(rotate=0.0, scale=(1.0, 1.0), translate=(0.0, 0.0)):
@@ -876,19 +876,28 @@ FIRST_VILLAGE = {
         ("People", [
             node("people", "resources.settlements",
                  "A coast with a plain and mountains. Move Years to see people settle.",
-                 years=800.0, seed=1),
+                 years=800.0, seed=1, draw_towns=False),
             node("roads", "route.road_network",
                  "Roads between places that trade. They go around lakes and steep ground."),
         ]),
         ("Map", [
             node("road_line", "path.distance_field",
                  "Makes the roads wide enough to see on the map.", max_distance=30.0),
-            node("road_color", "color.palette_map", "One color for the roads.",
-                 colors=stops((0.0, (0.30, 0.17, 0.08)), (1.0, (0.30, 0.17, 0.08)))),
-            node("map", "color.color_layers", "Puts the roads on the map of the settlements.",
-                 layers=[{"visible": {"t": "Bool", "v": True}, "solo": {"t": "Bool", "v": False},
-                          "opacity": {"t": "Float", "v": 0.8},
-                          "blend": {"t": "Enum", "v": "normal"}}]),
+            # the tone of the streets, a thin dark edge, transparent outside
+            node("road_color", "color.palette_map", "Light roads with a thin dark edge.",
+                 range="manual", low=0.0, high=1.0,
+                 colors=stops((0.2, (0.17, 0.10, 0.05, 0.0)), (0.42, (0.17, 0.10, 0.05, 0.9)),
+                              (0.62, (0.17, 0.10, 0.05, 1.0)), (0.78, (0.84, 0.76, 0.56)),
+                              (1.0, (0.84, 0.76, 0.56)))),
+            node("boat_line", "path.distance_field",
+                 "Makes the boat routes wide enough to see on the map.", max_distance=45.0),
+            node("boat_color", "color.palette_map", "One dark blue for the boat routes.",
+                 colors=stops((0.0, (0.05, 0.17, 0.36)), (1.0, (0.05, 0.17, 0.36)))),
+            node("map", "color.color_layers",
+                 "Puts roads, boat routes and towns on the map. The eye of a layer turns it on or off.",
+                 layers=[{"name": {"t": "Text", "v": name}, "visible": {"t": "Bool", "v": True},
+                          "solo": {"t": "Bool", "v": False}, "opacity": {"t": "Float", "v": 1.0},
+                          "blend": {"t": "Enum", "v": "normal"}} for name in ("Roads", "Boats", "Towns")]),
         ]),
         ("Outputs", [
             output("height_out", "height", "height", "Writes the height map when you build."),
@@ -926,10 +935,14 @@ FIRST_VILLAGE = {
         "people.trade_links -> roads.trade_links",
         "water.water -> roads.lakes_and_rivers",
         "roads.roads -> road_line.path",
-        "water.height -> road_color.value",
+        "road_line.falloff -> road_color.value",
         "people.map -> map.base",
         "road_color.color -> map.layers",
-        "road_line.falloff -> map.layer_masks",
+        "roads.boat_routes -> boat_line.path",
+        "water.height -> boat_color.value",
+        "boat_color.color -> map.layers slot 1",
+        "boat_line.falloff -> map.layer_masks slot 1",
+        "people.town_layer -> map.layers slot 2",
         "water.height -> height_out.height",
         "map.color -> colour_out.color",
     ],
