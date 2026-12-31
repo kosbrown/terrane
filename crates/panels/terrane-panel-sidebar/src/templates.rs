@@ -335,14 +335,14 @@ mod tests {
         p.save(&d.path().join("my_extra.terrane")).unwrap();
         std::fs::write(d.path().join("notes.txt"), b"x").unwrap();
         let e = scan(Some(d.path()));
-        assert_eq!(e.len(), 18);
+        assert_eq!(e.len(), 19);
         let canyon = e.iter().find(|t| t.name == "Canyon").unwrap();
         assert!(canyon.available());
         assert_eq!(canyon.thumbnail, Some(d.path().join("canyon.png")));
         let extra = e.last().unwrap();
         assert_eq!(extra.name, "My extra");
         assert!(extra.thumbnail.is_none());
-        assert_eq!(summary(&e), "3 of 18 available");
+        assert_eq!(summary(&e), "3 of 19 available");
         assert_eq!(find_up(d.path()), None.or(find_up(d.path())));
     }
 

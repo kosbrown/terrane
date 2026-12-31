@@ -188,6 +188,8 @@ const KEYBOARD: &str = r#"
 {"wait": {"frames": 3}}
 {"key": "Down"}
 {"wait": {"frames": 3}}
+{"key": "Down"}
+{"wait": {"frames": 3}}
 {"key": "Up", "comment": "from the button of the tour to the last lesson, and back"}
 {"wait": {"frames": 3}}
 {"key": "Down"}
