@@ -489,7 +489,8 @@ the picture.
 ## New after the approval
 
 The owner approved these names: Gatherers, Early machines, Boat Routes, Town Layer, Draw towns, Name, Roads and
-Towns. The texts of this part wait for an answer. The build has the new text.
+Towns. The owner approved all texts of this part (N1 to N27) and the name Boats on
+2026-12-31. The build has the new text.
 
 | No. | Where | Old text | New text |
 |---|---|---|---|

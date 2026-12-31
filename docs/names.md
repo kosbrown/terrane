@@ -819,7 +819,7 @@ with each number and each text is `docs/dev/v127/approve.md`; the owner approved
 | Trade Links, Lakes and Rivers | Inputs of Road Network | approved |
 | First Village | Template, file `assets/templates/first-village.terrane`; its frames Land, Water and plants, Resources, People, Map, Outputs; its notes | approved |
 | Roads, Towns | Layers of Color Layers in First Village | approved |
-| Boats | Layer of Color Layers in First Village | proposed |
+| Boats | Layer of Color Layers in First Village | approved |
 | Name | Setting of a layer of Color Layers | approved |
 | Find a place for a village (`village-place`), "See what people need, where they settle and how villages grow." | Lesson, with its summary and its texts | approved |
 | From ore to trade routes (`ore-to-trade`), "See where ore can be, how trade helps villages and where roads go." | Lesson, with its summary and its texts | approved |
@@ -901,8 +901,8 @@ with each number and each text is `docs/dev/v127/approve.md`; the owner approved
 | "Each place stands for about {n} villages, because the world is large." | Settlements | approved |
 | "The limit of {2000} places is reached." | Settlements | approved |
 | "No metal here, so people stay at First farmers. Raise Outside trade, or raise Ore amount in Mineral Deposits." | Settlements | approved |
-| "No good ground for fields here, so people stay at Gatherers." | Settlements | proposed |
-| "No coal here, so people lose their machines. Raise Ore amount in Mineral Deposits, or start at Iron." | Settlements | proposed |
+| "No good ground for fields here, so people stay at Gatherers." | Settlements | approved |
+| "No coal here, so people lose their machines. Raise Ore amount in Mineral Deposits, or start at Iron." | Settlements | approved |
 | "{n} of My places are in water or outside the world. They are not used." | Settlements | approved |
 | "My places is empty. Put a place on the map, or set Places come from to History." | Settlements | approved |
 | "{n} of My places have more people than their land can feed." | Settlements | approved |
