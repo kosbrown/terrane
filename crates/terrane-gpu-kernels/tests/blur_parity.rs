@@ -423,6 +423,37 @@ fn gpu_memory_in_a_tight_ram_budget_changes_nothing() {
     assert_eq!(idle, 0, "the GPU job gave its memory back");
 }
 
+/// The idle buffers of a pool that is RAM are not a reason to refuse memory to a step: they go
+/// when the step needs their place, also at the limit that the user set.
+#[test]
+fn a_step_that_needs_the_place_of_idle_gpu_buffers_gets_it() {
+    let Some((_g, exec)) = runner::serial_device() else {
+        return;
+    };
+    let e = ParallelExecutor::new(Arc::new(Engine::new(registry(), Budget::new(96 << 20))));
+    let ram = e.engine().budget().clone();
+    exec.pool().empty_idle();
+    exec.set_ram_budget(ram.clone());
+    exec.run(0, &mut |gx| gx.alloc(16 << 20, 1, 1).map(|_| ()))
+        .unwrap();
+    let pool = ram.used();
+    // an empty mask of 64 MiB
+    let mut doc = GraphDoc::new();
+    let mask = doc.add_node(NodeDoc::new("basic.combine_masks"));
+    let out = e.evaluate(
+        &GraphSnapshot::new(doc, 0),
+        &PortRef::new(mask, "mask"),
+        Region::on_grid(4.0, 0, 0, 4096, 4096),
+        &base_opts(),
+        &CancelToken::new(),
+    );
+    exec.pool().set_ram_budget(None);
+    exec.pool().empty_idle();
+    assert!(pool >= 64 << 20, "the pool counts: {pool}");
+    let made = out.result.map(|d| field(d).data().len());
+    assert_eq!(made.ok(), Some(4096 * 4096));
+}
+
 /// A scratch directory for a tile store, removed by the guard.
 struct TempDir(PathBuf);
 
