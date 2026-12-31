@@ -146,6 +146,7 @@ fn the_tool_keeps_what_the_action_keeps() {
             .with("years", ParamValue::Float(years))
             .with("my_places", rows::write(rows))
     };
+    check(&with(0.0, &[]), &[]);
     let mut rows = check(&with(300.0, &[]), &[]);
     assert!(rows.len() > 3, "{}", rows.len());
     // a moved, a deleted and a fixed place, a new one, and one in the sea; then more years
