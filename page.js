@@ -193,14 +193,14 @@ const co=new IntersectionObserver(e=>{if(e[0].isIntersecting){co.disconnect();pl
 
 /* ---------- roadmap: one land in a Terrane window ---------- */
 const hr=v=>`${String(Math.floor(v)).padStart(2,'0')}:${String(Math.round(v%1*4)*15%60).padStart(2,'0')}`,pc=v=>Math.round(v*100)+' %';
-const B0={lava:1,wave:1,swift:0,years:0,drift:0,plates:0,hour:15,cloud:0,look:0,water:.68,bend:0,ma:0};
+const B0={lava:1,wave:1,swift:0,years:0,drift:0,plates:0,hour:15,cloud:0,look:0,water:.6,bend:0,ma:0};
 const D=[
 {v:'1.1.6',n:'Ember Tide',s:'Out now',k:'#ff7a3d',t:'Volcanoes and lava. Waves on the sea, relief on color images, and better lakes. A palette list with previews.',w:'Lava Tint',p:{x:690,y:560,w:1360,h:850},c:[['lava','Crater lake',0,1,.01,pc,1],['wave','Waves',0,1,.01,pc,1]]},
-{v:'1.1.7',n:'Swift Current',s:'In work',k:'#4c8dff',t:'Less waiting and less memory. A safe new start when the graphics card has a problem.',w:'Preview',p:{swift:1,x:960,y:540,w:1880,h:1060},mb:1},
-{v:'1.2.x',n:'First Settlers',s:'First parts tried',k:'#e2b65c',t:'Rock, ore, water, food and wood follow the rules of nature. Then villages, towns and cities grow in the good places, and trade routes join them.',w:'Settlements',p:{years:1,x:1130,y:560,w:640,h:360,hour:16},c:[['years','Years',0,1,.005,v=>Math.round(v*400),1]]},
-{v:'1.3.x',n:'Restless Ground',s:'Planned',k:'#d9593d',t:'Tectonic plates, part one. Choose what happens where two plates meet. Mountains, volcanoes and ore get a reason.',w:'Tectonic Plates',p:{years:1,drift:.75,plates:1,x:900,y:800,w:1800,h:1180},c:[['drift','Plate drift',0,1,.005,v=>Math.round(v*40)+' million years',.75]]},
-{v:'1.4.x',n:'Storm Glass',s:'Planned',k:'#8fa6c4',t:'Weather that moves over your own land. Press Play, or choose a day and an hour. Clouds, rain, storms and tides.',w:'Weather',p:{years:1,cloud:.85,hour:17,x:1330,y:400,w:1160,h:680},c:[['hour','Hour',0,23.75,.25,hr,17],['cloud','Clouds',0,1,.01,pc,.85]]},
-{v:'1.5.x',n:'Hidden Rivers',s:'Planned',k:'#2fb4c9',t:'Water goes into the ground and makes caves. Look through the ground, print a cave map, and later walk inside.',w:'Caves',p:{years:1,look:1,x:1480,y:770,w:840,h:480},c:[['look','Look into the ground',0,1,.01,pc,1],['water','Water in the caves',0,1,.01,pc,.68]]},
+{v:'1.1.7',n:'Swift Current',s:'In test',k:'#4c8dff',t:'Less waiting and less memory. A safe new start when the graphics card has a problem.',w:'Preview',p:{swift:1,x:960,y:540,w:1880,h:1060},mb:1},
+{v:'1.2.7',n:'First Settlers',s:'In work',k:'#e2b65c',t:'Rock, ore, water, food and wood follow the rules of nature. Then villages, towns and cities grow in the good places, and trade routes join them.',w:'Settlements',p:{years:1,x:1120,y:592,w:470,h:315,tall:{x:1128,y:600,w:360,h:320}},c:[['years','Years',0,1,.005,v=>Math.round(v*400),1]]},
+{v:'1.3.x',n:'Restless Ground',s:'Planned',k:'#d9593d',t:'Tectonic plates, part one. Choose what happens where two plates meet. Mountains, volcanoes and ore get a reason.',w:'Tectonic Plates',p:{years:1,drift:.75,plates:1,x:700,y:830,w:2400,h:1640,tall:{x:560,y:830,w:2050,h:1700}},c:[['drift','Plate drift',0,1,.005,v=>Math.round(v*40)+' million years',.75]]},
+{v:'1.4.x',n:'Storm Glass',s:'Planned',k:'#8fa6c4',t:'Weather that moves over your own land. Press Play, or choose a day and an hour. Clouds, rain, storms and tides.',w:'Weather',p:{years:1,cloud:.85,hour:17,x:1320,y:434,w:1160,h:740,tall:{x:1395,y:418,w:900,h:860}},c:[['hour','Hour',0,23.75,.25,hr,17],['cloud','Clouds',0,1,.01,pc,.85]]},
+{v:'1.5.x',n:'Hidden Rivers',s:'Planned',k:'#2fb4c9',t:'Water goes into the ground and makes caves. Look through the ground, print a cave map, and later walk inside.',w:'Caves',p:{years:1,look:1,x:1470,y:712,w:880,h:580,tall:{x:1415,y:716,w:660,h:600}},c:[['look','Look into the ground',0,1,.01,pc,1],['water','Water in the caves',0,1,.01,pc,.6]]},
 {v:'1.6.x',n:'Drifting Worlds',s:'Planned',k:'#7cc66a',t:'Tectonic plates, part two: a whole planet with moving continents and its own weather.',w:'Planet',p:{years:1,bend:1,ma:.45,x:960,y:2852,w:5200,h:5200},c:[['ma','Time',0,1,.005,v=>Math.round(v*200)+' million years',.45]]}];
 $('#ups').innerHTML=D.map(d=>`<li style="--k:${d.k}"><button><b>${d.n}</b><span>${d.v}</span></button></li>`).join('');$('#sq').innerHTML=D.map(d=>`<i style="--k:${d.k}"></i>`).join('');
 /* the node graph: each update adds its own cards */
@@ -218,13 +218,13 @@ function road(i,jump){if(i===stage)return;const first=stage<0,back=i<stage;stage
   $$('#ups button').forEach((b,j)=>b.setAttribute('aria-current',i===j));$$('#sq i').forEach((b,j)=>b.classList.toggle('on',j<=i));$('#cnt').textContent=`${i+1} of 7 updates`;$('#vw').textContent='Viewing: '+d.w;
   const g=$('#big');g.innerHTML=`<div class="${first||calm?'':'swap'}"><small>${d.v}</small><strong>${d.n}</strong></div>`;side(i);gmark();
   const ol=$('#ups'),b=$$('#ups li')[i];if(ol.scrollWidth>ol.clientWidth+4)ol.scrollTo({left:b.offsetLeft-60,behavior:calm?'auto':'smooth'});
-  if(world){world.set({...B0,...d.p},jump||calm);if(!jump&&!calm&&!back){if(i===2)world.set({years:0},1),world.set({years:1});if(i===5)world.set({look:0},1),world.set({look:1});if(i===6)world.set({ma:0},1),world.set({ma:d.p.ma})}}}
+  if(world){world.set({...B0,tall:null,...d.p},jump||calm);if(!jump&&!calm&&!back){if(i===2)world.set({years:0},1),world.set({years:1});if(i===5)world.set({look:0},1),world.set({look:1});if(i===6)world.set({ma:0},1),world.set({ma:d.p.ma})}}}
 const run=$('#run');
 function roadScroll(){const b=run.getBoundingClientRect(),q=clamp((49-b.top)/(b.height-innerHeight+49));road(Math.min(6,Math.floor(q*6.999)),stage<0)}
 $$('#ups button').forEach((b,i)=>b.onclick=()=>{const t=run.getBoundingClientRect().top+scrollY-49,h=run.offsetHeight-innerHeight+49;scrollTo({top:t+h*(i+.5)/7,behavior:'instant'})});
 let lt=0;const onF=(P,q)=>{const n=performance.now();if(n-lt<140)return;lt=n;$('#cam').textContent=P.bend>.5?'Side view: the whole planet':`Side view: ${(160/q.s*.012).toFixed(1)} km`;$('#sb').style.width=P.bend>.5?'0':'160px'};
 const pz=$('#home');let off=false;pz.onclick=()=>{off=!off;pz.setAttribute('aria-pressed',off);pz.textContent=off?'Play':'Pause';world.pause(off)};if(calm)pz.hidden=true;
-makeScene.options={planet:{api:Planet,...LAND.planet}};world=makeScene($('#land'),onF,LAND.parts);window.terrane=world;const po=$('#po');if(world){world.set({...B0,...D[0].p},1);world.ready.then(ok=>{if(ok!==false)po.classList.add('off')})}else{$('#land').hidden=true;pz.hidden=true}
+world=makeScene($('#land'),onF,LAND);window.terrane=world;const po=$('#po');if(world){world.set({...B0,...D[0].p},1);world.ready.then(ok=>{if(ok!==false)po.classList.add('off')})}else{$('#land').hidden=true;pz.hidden=true}
 const gro=new ResizeObserver(graph);gro.observe($('.gr'));
 
 /* ---------- scroll and size ---------- */
