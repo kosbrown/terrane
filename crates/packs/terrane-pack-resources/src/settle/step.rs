@@ -895,9 +895,9 @@ impl<'a> Sim<'a> {
         while year < self.year {
             (self.cancel)()?;
             self.grow_wood(n::STEP_YEARS / 2.0);
-            for i in 0..self.towns.len() {
+            for (i, people) in people.iter().enumerate() {
                 if self.towns[i].lives() && self.towns[i].founded <= year {
-                    self.cut_wood(i, people[i], &Work::default());
+                    self.cut_wood(i, *people, &Work::default());
                 }
             }
             self.grow_wood(n::STEP_YEARS / 2.0);
