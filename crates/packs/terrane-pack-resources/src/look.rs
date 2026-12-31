@@ -238,19 +238,49 @@ pub fn relief_with(
         }
         out
     });
-    rows.into_iter().flatten().collect()
+    rows.concat()
+}
+
+/// Steps of the table in [`linear`].
+const STEPS: usize = 1024;
+
+/// sRGB 0..1 to linear light, from a table with straight lines between its steps: the power
+/// function took more time than the whole picture. The error is below 1e-6.
+fn linear(table: &[f32], v: f32) -> f32 {
+    let q = v.clamp(0.0, 1.0) * STEPS as f32;
+    let i = (q as usize).min(STEPS - 1);
+    table[i] + (table[i + 1] - table[i]) * (q - i as f32)
 }
 
 /// The picture as a color field (linear, opaque).
 pub fn to_color(region: Region, picture: &[Rgb]) -> Result<Field, NodeError> {
+    let table: Vec<f32> = (0..=STEPS)
+        .map(|i| srgb_decode(i as f32 / STEPS as f32))
+        .collect();
     let bands = par::map_chunks(picture.len(), 16_384, |r| {
         let mut out = Vec::with_capacity(r.len() * 4);
         for c in &picture[r] {
-            out.extend(c.map(|v| srgb_decode(v.clamp(0.0, 1.0))));
+            out.extend(c.map(|v| linear(&table, v)));
             out.push(1.0);
         }
         out
     });
-    let flat: Vec<f32> = bands.into_iter().flatten().collect();
+    let flat = bands.concat();
     Field::from_vec(FieldKind::Color, region, 4, &flat)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_table_of_linear_light_is_exact_enough() {
+        let table: Vec<f32> = (0..=STEPS)
+            .map(|i| srgb_decode(i as f32 / STEPS as f32))
+            .collect();
+        for i in 0..=100_000 {
+            let v = i as f32 / 100_000.0;
+            assert!((linear(&table, v) - srgb_decode(v)).abs() < 1e-6, "{v}");
+        }
+    }
 }

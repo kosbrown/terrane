@@ -27,7 +27,7 @@ const VALUE_PICK: u32 = 0x524F_0102;
 const VALUE_ONE: u32 = 0x524F_0103;
 
 /// A position as the noise functions take it.
-pub(super) fn wpos(p: DVec2) -> WPos {
+pub(crate) fn wpos(p: DVec2) -> WPos {
     const Q: f64 = 4_294_967_296.0;
     WPos::new((p.x * Q).round() as i64, (p.y * Q).round() as i64)
 }
