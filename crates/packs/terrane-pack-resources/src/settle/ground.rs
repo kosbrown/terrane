@@ -247,6 +247,13 @@ impl WorkGround {
         Ok(out)
     }
 
+    /// The middle of a block (m).
+    pub fn center(&self, block: usize) -> DVec2 {
+        let w = self.grid.w as usize;
+        let (x, y) = ((block % w) as i64, (block / w) as i64);
+        self.grid.region.pixel_center(x, y)
+    }
+
     pub fn len(&self) -> usize {
         self.land.len()
     }
