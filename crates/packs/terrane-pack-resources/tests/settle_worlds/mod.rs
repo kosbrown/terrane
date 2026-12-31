@@ -221,8 +221,10 @@ pub fn valued(land: Land) -> Site {
     let go = || Ok(());
     let m = minerals(&land, &MineralSettings::default(), None, 0, &go).unwrap();
     let ore = m.places.clone();
-    let ways: WayView = ways(&land, &WaySettings::default(), &go).unwrap().into();
+    let mut ways: WayView = ways(&land, &WaySettings::default(), &go).unwrap().into();
     let r = resources(&land, &ResourceSettings::default(), &m.into(), &ways, &go).unwrap();
+    // as the keys of Resource Map give it
+    ways.value.clone_from(&r.ways);
     Site {
         ore,
         ways,
@@ -262,6 +264,9 @@ pub fn keys_of(site: &Site) -> Vec<(&'static str, Vec<f32>)> {
         (key::RESOURCE_METALS_AND_SALT, &r.metals),
         (key::RESOURCE_NATURAL_WAYS, &r.ways),
         (key::RESOURCE_TOTAL, &r.total),
+        (key::WAY_HARBOURS, &site.ways.harbour),
+        (key::WAY_PASSES, &site.ways.pass),
+        (key::WAY_BOAT_RIVERS, &site.ways.boat),
     ]
     .map(|(k, v)| (k, v.clone()));
     coded.into_iter().chain(plain).collect()
