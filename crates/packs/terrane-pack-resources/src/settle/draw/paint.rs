@@ -60,6 +60,18 @@ impl Canvas {
         color: Rgb,
         strength: impl Fn(usize) -> f32,
     ) {
+        self.line_where(line, width, color, strength, |_, _| 1.0);
+    }
+
+    /// [`Canvas::line`] with a factor `on(x, y)` for each pixel.
+    pub fn line_where(
+        &mut self,
+        line: &[DVec2],
+        width: f64,
+        color: Rgb,
+        strength: impl Fn(usize) -> f32,
+        on: impl Fn(u32, u32) -> f32,
+    ) {
         let r = self.region;
         let reach = DVec2::splat(0.5 * width + r.px);
         let Some(first) = line.first() else { return };
@@ -91,7 +103,7 @@ impl Canvas {
                 let t = share[(y - ys.start) as usize * w + (x - xs.start) as usize];
                 if t > 0.0 {
                     let c = &mut self.pixels[y as usize * r.w as usize + x as usize];
-                    *c = mix(*c, color, t);
+                    *c = mix(*c, color, t * on(x, y));
                 }
             }
         }

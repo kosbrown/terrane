@@ -5,10 +5,10 @@
 
 use super::super::model::{History, LEVEL_FIRST_FARMERS, LEVEL_IRON};
 use super::paint::{Canvas, pixels_in};
-use super::{FAR_PLACE, PATH};
+use super::{BRIDGE, FAR_PLACE, PATH};
 use crate::geology::rocks::wpos;
 use crate::land::{Land, reach_m, up};
-use crate::look::{Rgb, mix, rgb};
+use crate::look::{LandWater, Rgb, Water, WaterView, mix, rgb};
 use glam::DVec2;
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
@@ -25,6 +25,7 @@ const SALT_GROUND: u32 = 0x544F_0003;
 const EARTH: [u8; 3] = [158, 140, 116];
 const SQUARE: [u8; 3] = [184, 168, 142];
 const WALL: [u8; 3] = [128, 122, 114];
+const RUIN: [u8; 3] = [150, 154, 108];
 const STRAW: [u8; 3] = [142, 124, 92];
 const WOOD: [u8; 3] = [112, 98, 80];
 const TILE: [u8; 3] = [150, 92, 70];
@@ -40,6 +41,8 @@ const TOWN_PX: f64 = 1.5;
 /// Houses are drawn up to this pixel size (m), paths up to the second one.
 const HOUSE_PX: f64 = 4.0;
 const PATH_PX: f64 = 14.0;
+/// Free ground (m) between a stream and a house or a lane.
+const BANK_M: f64 = 3.0;
 /// Built hectares = this times people^(2/3).
 const HECTARES: f64 = 0.134;
 /// A ruin of this age (years) has only its outline.
@@ -113,11 +116,18 @@ fn turned(d: DVec2, angle: f64) -> DVec2 {
 }
 
 /// The ground of S between the middles of its cells.
-struct Ground<'a>(&'a Land);
+pub struct Ground<'a> {
+    land: &'a Land,
+    water: &'a LandWater,
+}
 
-impl Ground<'_> {
+impl<'a> Ground<'a> {
+    pub fn new(land: &'a Land, water: &'a LandWater) -> Self {
+        Self { land, water }
+    }
+
     fn height(&self, p: DVec2) -> f64 {
-        let r = &self.0.region;
+        let r = &self.land.region;
         let q = (p - r.origin) / r.px - 0.5;
         let q = q.clamp(
             DVec2::ZERO,
@@ -127,20 +137,22 @@ impl Ground<'_> {
         let (x0, y0) = (q.x as usize, q.y as usize);
         let (x1, y1) = ((x0 + 1).min(w - 1), (y0 + 1).min(r.h as usize - 1));
         let (tx, ty) = (q.x - x0 as f64, q.y - y0 as f64);
-        let z = |x: usize, y: usize| f64::from(self.0.h[y * w + x]);
+        let z = |x: usize, y: usize| f64::from(self.land.h[y * w + x]);
         let row = |y: usize| z(x0, y) + (z(x1, y) - z(x0, y)) * tx;
         row(y0) + (row(y1) - row(y0)) * ty
     }
 
-    /// Sea or lake, or outside the world.
+    /// Sea, lake or a narrow shore, or outside the world.
     fn water(&self, p: DVec2) -> bool {
-        self.0
-            .cell_of(p)
-            .is_none_or(|i| self.0.sea[i] || self.0.lake[i])
+        self.land.cell_of(p).is_none() || self.water.open(p).0 > 0.4
     }
 
-    fn stream(&self, p: DVec2) -> bool {
-        self.0.cell_of(p).is_some_and(|i| self.0.stream[i])
+    /// A stream or its bank of `bank` m. A water wire has its own shape, finer than the grid, so
+    /// then the full cell counts.
+    fn stream(&self, p: DVec2, bank: f64) -> bool {
+        let wire = self.land.given.water;
+        (wire && self.land.cell_of(p).is_some_and(|i| self.land.stream[i]))
+            || self.water.stream_within(p, bank)
     }
 }
 
@@ -166,7 +178,7 @@ fn path(g: &Ground, from: DVec2, to: DVec2, length: f64, step: f64, bend: f64) -
             let cost = 5.0 * slope
                 + 0.35 * a * a
                 + 0.4 * (1.0 - d.dot(last))
-                + if g.stream(q) { 0.3 } else { 0.0 };
+                + if g.stream(q, 1.0) { 1.2 } else { 0.0 };
             if best.is_none_or(|b| cost < b.0) {
                 best = Some((cost, d, zq));
             }
@@ -204,7 +216,7 @@ impl Outline {
                     return None;
                 }
                 let rough = f64::from(simplex2_h(noise, &lattice2(wpos(p), wave)).v);
-                let bank = if g.stream(p) { 2.5 } else { 1.0 };
+                let bank = if g.stream(p, 0.3 * cell) { 2.5 } else { 1.0 };
                 Some((1.0 + 0.4 * rough) * bank)
             })
             .collect();
@@ -282,18 +294,37 @@ impl Outline {
                 })
                 .collect(),
         };
+        // the outline goes on into the water, which hides it; else it would run around each pond
+        for _ in 0..2 {
+            let before = out.v.clone();
+            for i in (0..n * n).filter(|i| before[*i] >= shut as f32) {
+                let (x, y) = (i % n, i / n);
+                let xs = x.saturating_sub(1)..=(x + 1).min(n - 1);
+                for y in y.saturating_sub(1)..=(y + 1).min(n - 1) {
+                    for x in xs.clone() {
+                        out.v[i] = out.v[i].min(before[y * n + x]);
+                    }
+                }
+            }
+        }
+        let wet = cost.iter().any(Option::is_none);
         // the cost at which the hectares are full, on 4 x 4 points for each cell
         let fine = 4 * (n - 1);
         let step = cell / 4.0;
         let mut all: Vec<f32> = (0..fine * fine)
             .map(|k| {
                 let q = DVec2::new((k % fine) as f64 + 0.5, (k / fine) as f64 + 0.5);
-                out.at(corner + q * step).0
+                let p = corner + q * step;
+                if wet && g.water(p) {
+                    f32::MAX
+                } else {
+                    out.at(p).0
+                }
             })
             .collect();
         let want = ((area / (step * step)) as usize).min(all.len() - 1);
         let (_, edge, _) = all.select_nth_unstable_by(want, f32::total_cmp);
-        let edge = *edge;
+        let edge = edge.min(shut as f32);
         for v in &mut out.v {
             *v -= edge;
         }
@@ -409,9 +440,8 @@ impl Free {
 }
 
 impl Town {
-    pub fn new(h: &History, i: usize, links: &[DVec2], land: &Land, seed: u64) -> Self {
+    pub fn new(h: &History, i: usize, links: &[DVec2], g: Ground, seed: u64) -> Self {
         let p = &h.places[i];
-        let g = Ground(land);
         // the founding order names a place: it stays the same in later years
         let u = |k: u32| f64::from(hash_unit(seed, SALT_TOWN, i as i64, 0, k));
         let ruin = p.ended.is_some();
@@ -445,7 +475,7 @@ impl Town {
                 to.push(d);
             }
         }
-        let reach = reach_m(0.0, land.side, h.grid.region.px);
+        let reach = reach_m(0.0, g.land.side, h.grid.region.px);
         let length = (0.6 * reach).max(1.3 * radius).min(3000.0);
         let step = (radius / 6.0).clamp(8.0, 40.0);
         let paths: Vec<(Vec<DVec2>, f32)> = to
@@ -520,7 +550,8 @@ impl Town {
                     q += d * 9.0;
                     let ahead = q + d * 9.0;
                     let taken = k > 0 && free.cell(ahead).is_none_or(|c| free.used[c]);
-                    if self.outline.distance(q) > -5.0 || g.water(q) || g.stream(q) || taken {
+                    if self.outline.distance(q) > -5.0 || g.water(q) || g.stream(q, BANK_M) || taken
+                    {
                         break;
                     }
                     lane.push(q);
@@ -627,13 +658,15 @@ impl Town {
                 (1.0, -1.0),
                 (-1.0, 1.0),
                 (-1.0, -1.0),
+                (0.5, 0.0),
+                (-0.5, 0.0),
                 (0.0, 0.0),
             ]
             .iter()
             .all(|(a, b)| {
                 let across = DVec2::new(-along.y, along.x);
                 let q = at + along * (0.5 * long * a) + across * (0.5 * wide * b);
-                !g.water(q) && !g.stream(q)
+                !g.water(q) && !g.stream(q, BANK_M)
             });
             if dry && free.is_free(&house, gap) {
                 free.take(&house, gap);
@@ -694,6 +727,26 @@ impl Town {
             c.line(line, f64::from(*width), rgb(PATH), |k| {
                 (1.8 * (1.0 - k as f32 / n)).min(0.85)
             });
+        }
+    }
+
+    /// Where a path meets a stream it lies on top of the water.
+    pub fn paint_bridges(&self, c: &mut Canvas, water: &WaterView) {
+        if c.region.px > HOUSE_PX {
+            return;
+        }
+        for (line, width) in &self.paths {
+            let n = line.len() as f32;
+            c.line_where(
+                line,
+                f64::from(*width) + 1.0,
+                rgb(BRIDGE),
+                |k| (1.8 * (1.0 - k as f32 / n)).min(1.0),
+                |x, y| match water.at(x, y) {
+                    Water::Stream(v) => v,
+                    _ => 0.0,
+                },
+            );
         }
     }
 
@@ -773,8 +826,11 @@ impl Town {
         }
         let (min, max) = self.reach(px);
         c.each(min, max, |p, o| {
-            let d = self.outline.distance(p).abs();
-            let t = super::paint::line_share(d, 5.0, px);
+            // richer grass than around, so that a person finds the place on bright ground
+            let d = self.outline.distance(p);
+            let grass = (0.5 - d / px.max(12.0)).clamp(0.0, 1.0) as f32;
+            *o = mix(*o, rgb(RUIN), grass * if self.old { 0.3 } else { 0.42 });
+            let t = super::paint::line_share(d.abs(), 5.0, px);
             *o = o.map(|v| (v * (1.0 + 0.06 * t)).min(1.0));
         });
         if self.old || px > HOUSE_PX {
