@@ -1,13 +1,30 @@
-//! The pictures of the settlements. Filled by package P1 (docs/dev/v127/P1.md); until then the
-//! map is the plain relief. Everything is a pure function of the world position, so tiles agree.
+//! The pictures of the settlements: an old land from the air (docs/dev/v127/P1.md, part 2).
+//!
+//! | Part | What |
+//! |---|---|
+//! | [`plan`] | once in `prepare`: the outline, the streets and the houses of each place, and the direction of the fields |
+//! | [`map`], [`buildings`], [`fields`] | for each tile, from the plan |
+//!
+//! Every value is a function of the world position, the plan, the history and the ground at the
+//! pixel, so tiles agree. The colors go below the light of [`look::relief_with`], and the water
+//! lies on top of them; so no house and no field is ever on water.
 
-use super::model::History;
-use crate::land::{Cancel, Land};
-use crate::look::{self, WaterView};
+mod fields;
+mod paint;
+mod town;
+
+use super::model::{History, NEED_NONE, NO_OWNER};
+use crate::land::{Cancel, Land, WorkGrid, up};
+use crate::look::{self, GROUND, Rgb, Water, WaterView, mix, rgb};
+use fields::{Last, Soil};
+use glam::DVec2;
+use paint::Canvas;
 use terrane_core::error::NodeError;
 use terrane_core::field::{Field, FieldKind};
+use terrane_core::ops::par;
 use terrane_core::region::Region;
 use terrane_core::world::WorldInfo;
+use town::Town;
 
 /// What the Map output shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -21,25 +38,55 @@ pub enum Show {
 /// Outlines, fields, paths and houses of all places. Made once in `prepare`, because a tile sees
 /// only a small part of the ground.
 #[derive(Clone, Debug, Default)]
-pub struct Plan {}
+pub struct Plan {
+    towns: Vec<Town>,
+    mines: Vec<DVec2>,
+    soil: Soil,
+    seed: u64,
+}
 
 impl Plan {
     pub fn bytes(&self) -> u64 {
-        0
+        let towns: u64 = self.towns.iter().map(Town::bytes).sum();
+        towns + self.soil.bytes() + (self.mines.len() * size_of::<DVec2>()) as u64
+    }
+
+    /// Number of houses in the picture, for the tests.
+    pub fn houses(&self) -> usize {
+        self.towns.iter().map(|t| t.houses.len()).sum()
     }
 }
 
 /// The plan of the places of `h` on `land`. Ground steeper than `farm_slope_percent` has no
 /// fields.
 pub fn plan(
-    _h: &History,
-    _land: &Land,
-    _farm_slope_percent: f32,
-    _seed: u64,
+    h: &History,
+    land: &Land,
+    farm_slope_percent: f32,
+    seed: u64,
     cancel: Cancel,
 ) -> Result<Plan, NodeError> {
+    /// Places between two questions if the run is cancelled.
+    const STEP: usize = 32;
     cancel()?;
-    Ok(Plan::default())
+    let links = town::directions(h);
+    let mut towns = Vec::with_capacity(h.places.len());
+    for from in (0..h.places.len()).step_by(STEP) {
+        cancel()?;
+        let n = STEP.min(h.places.len() - from);
+        let part = par::map_chunks(n, 1, |r| {
+            let i = from + r.start;
+            Town::new(h, i, &links[i], land, seed)
+        });
+        towns.extend(part);
+    }
+    cancel()?;
+    Ok(Plan {
+        towns,
+        mines: h.mines.iter().filter(|m| m.active).map(|m| m.pos).collect(),
+        soil: Soil::new(h, land, farm_slope_percent, seed)?,
+        seed,
+    })
 }
 
 /// All that the pictures need.
@@ -55,17 +102,269 @@ pub struct Scene<'a> {
     pub cancel: Cancel<'a>,
 }
 
-/// The Map output on `r`.
-pub fn map(s: &Scene, r: Region) -> Result<Field, NodeError> {
-    look::to_color(r, &look::relief(s.height, s.water, r, s.world))
+/// Values of the work grid at a position, smooth between the middles of the blocks: the four
+/// blocks and their weights.
+fn around(g: &WorkGrid, p: DVec2) -> [(usize, f32); 4] {
+    let q = (p - g.region.origin) / g.region.px - 0.5;
+    let q = q.clamp(
+        DVec2::ZERO,
+        DVec2::new(f64::from(g.w - 1), f64::from(g.h - 1)),
+    );
+    let (x0, y0) = (q.x as usize, q.y as usize);
+    let w = g.w as usize;
+    let (x1, y1) = ((x0 + 1).min(w - 1), (y0 + 1).min(g.h as usize - 1));
+    let (tx, ty) = ((q.x - x0 as f64) as f32, (q.y - y0 as f64) as f32);
+    [
+        (y0 * w + x0, (1.0 - tx) * (1.0 - ty)),
+        (y0 * w + x1, tx * (1.0 - ty)),
+        (y1 * w + x0, (1.0 - tx) * ty),
+        (y1 * w + x1, tx * ty),
+    ]
 }
 
-/// Ground with houses on `r`, 0 to 1.
-pub fn buildings(_s: &Scene, r: Region) -> Result<Field, NodeError> {
-    Ok(Field::new(FieldKind::Mask, r))
+/// `v` of the work grid at `p`, smooth.
+fn sample(g: &WorkGrid, v: &[f32], p: DVec2) -> f32 {
+    around(g, p).iter().map(|(i, w)| v[*i] * w).sum()
+}
+
+/// Colors of the needs: water, food, wood, building material, land.
+const NEEDS: [[u8; 3]; 5] = [
+    [90, 130, 170],
+    [190, 160, 80],
+    [110, 95, 70],
+    [150, 120, 110],
+    [130, 130, 130],
+];
+
+/// Cut forest: grass and light brown.
+const CUT_FOREST: [u8; 3] = [150, 146, 104];
+/// A place on very large pixels.
+const FAR_PLACE: [u8; 3] = [92, 80, 70];
+/// Fields on large pixels: the mean of their colors.
+const FAR_FIELD: [u8; 3] = [152, 146, 106];
+const PATH: [u8; 3] = [186, 170, 140];
+const MINE: [u8; 3] = [134, 124, 112];
+const HEAP: [u8; 3] = [112, 104, 96];
+
+/// Rows of a tile between two questions if the run is cancelled.
+const BAND: usize = 64;
+
+/// `f(x, y)` for each pixel of `r`, row by row, in parallel.
+fn pixels<T: Send>(
+    r: Region,
+    cancel: Cancel,
+    f: impl Fn(u32, u32) -> T + Sync,
+) -> Result<Vec<T>, NodeError> {
+    pixels_with(r, cancel, |x, y, _| f(x, y))
+}
+
+/// As [`pixels`], with a memory for the fields that lives for some rows.
+fn pixels_with<T: Send>(
+    r: Region,
+    cancel: Cancel,
+    f: impl Fn(u32, u32, &mut Last) -> T + Sync,
+) -> Result<Vec<T>, NodeError> {
+    let w = r.w as usize;
+    let h = r.h as usize;
+    let mut out = Vec::with_capacity(w * h);
+    for from in (0..h).step_by(BAND) {
+        cancel()?;
+        let rows = par::map_chunks(BAND.min(h - from), 8, |ys| {
+            let mut out = Vec::with_capacity(ys.len() * w);
+            let mut last = Last::default();
+            for y in ys {
+                out.extend((0..r.w).map(|x| f(x, (from + y) as u32, &mut last)));
+            }
+            out
+        });
+        for mut row in rows {
+            out.append(&mut row);
+        }
+    }
+    Ok(out)
+}
+
+/// The Map output on `r`.
+pub fn map(s: &Scene, r: Region) -> Result<Field, NodeError> {
+    let ground = match s.show {
+        Show::Settlements => settled_ground(s, r)?,
+        Show::Need => pixels(r, s.cancel, |x, y| {
+            need_color(s.history, r.pixel_center(i64::from(x), i64::from(y)))
+        })?,
+    };
+    (s.cancel)()?;
+    let w = r.w as usize;
+    let at = |x: u32, y: u32| ground[y as usize * w + x as usize];
+    let picture = look::relief_with(s.height, s.water, r, s.world, &at);
+    (s.cancel)()?;
+    look::to_color(r, &picture)
+}
+
+fn need_color(h: &History, p: DVec2) -> Rgb {
+    let grey = rgb(GROUND);
+    let mut c = [0.0f32; 3];
+    for (i, w) in around(&h.grid, p) {
+        let tone = match h.need[i] {
+            NEED_NONE => grey,
+            need => {
+                let full = rgb(NEEDS[usize::from(need).min(4)]);
+                let share = if h.owner[i] == NO_OWNER { 0.5 } else { 1.0 };
+                mix(grey, full, share)
+            }
+        };
+        for k in 0..3 {
+            c[k] += tone[k] * w;
+        }
+    }
+    c
+}
+
+/// Forest edge, fields, paths, built ground, houses, mines and ruins, without light and water.
+fn settled_ground(s: &Scene, r: Region) -> Result<Vec<Rgb>, NodeError> {
+    let (h, plan) = (s.history, s.plan);
+    let grey = rgb(GROUND);
+    let cut = rgb(CUT_FOREST);
+    let far = rgb(FAR_FIELD);
+    let pieces = 1.0 - up(r.px, 12.0, 30.0) as f32;
+    let empty = h.places.is_empty() && h.forest_left.iter().all(|v| *v >= 1.0);
+    if empty && plan.mines.is_empty() {
+        return Ok(vec![grey; r.pixel_count() as usize]);
+    }
+    let ground = pixels_with(r, s.cancel, |x, y, last| {
+        // open water hides the ground
+        if matches!(s.water.at(x, y), Water::Sea | Water::Lake | Water::SaltLake) {
+            return grey;
+        }
+        let p = r.pixel_center(i64::from(x), i64::from(y));
+        let blocks = around(&h.grid, p);
+        let mean = |v: &[f32]| blocks.iter().map(|(i, w)| v[*i] * w).sum::<f32>();
+        let left = mean(&h.forest_left);
+        let mut c = grey;
+        if left < 0.999 {
+            let edge = 0.35 * plan.soil.grain(p, h.grid.region.px);
+            let gone = (1.0 - left).clamp(0.0, 1.0);
+            // the noise moves the edge and leaves full forest and bare ground alone
+            let gone = gone + edge * 4.0 * gone * (1.0 - gone);
+            c = mix(c, cut, 0.85 * gone.clamp(0.0, 1.0));
+        }
+        let share = mean(&h.field_share);
+        if share > fields::LEAST && !plan.soil.too_steep(s.height, r, x, y) {
+            if pieces < 1.0 {
+                c = mix(c, far, 0.9 * share.min(1.0) * (1.0 - pieces));
+            }
+            if pieces > 0.0
+                && let Some(piece) = plan.soil.piece(h, p, r.px, last)
+            {
+                c = mix(c, piece, pieces);
+            }
+        }
+        c
+    })?;
+    let mut canvas = Canvas::new(r, ground);
+    for m in &plan.mines {
+        paint_mine(&mut canvas, *m, plan.seed);
+    }
+    (s.cancel)()?;
+    for t in plan.towns.iter().filter(|t| !t.ruin) {
+        t.paint_paths(&mut canvas);
+    }
+    for (i, t) in plan.towns.iter().enumerate() {
+        if i % 64 == 0 {
+            (s.cancel)()?;
+        }
+        t.paint(&mut canvas);
+    }
+    Ok(canvas.pixels)
+}
+
+/// Bare ground with one to three small heaps.
+fn paint_mine(c: &mut Canvas, at: DVec2, seed: u64) {
+    use terrane_core::ops::hash::hash_unit;
+    let u = |k: u32| {
+        let cell = at.floor();
+        f64::from(hash_unit(
+            seed,
+            0x4D49_4E45,
+            cell.x as i64,
+            cell.y as i64,
+            k,
+        ))
+    };
+    let radius = 28.0 + 14.0 * u(0);
+    let bumpy = move |d: DVec2| {
+        let a = terrane_core::ops::fmath::atan2_64(d.y, d.x);
+        1.0 + 0.16 * terrane_core::ops::fmath::sin64(3.0 * a + 6.0 * u(1))
+            + 0.1 * terrane_core::ops::fmath::sin64(5.0 * a + 6.0 * u(2))
+    };
+    let px = c.region.px;
+    c.fill(at, 1.4 * radius, rgb(MINE), |p| {
+        let d = p - at;
+        ((radius * bumpy(d) - d.length()) / px.max(9.0) + 0.5) as f32 * 0.9
+    });
+    if px > 8.0 {
+        return;
+    }
+    for k in 0..1 + (u(3) * 3.0) as u32 {
+        let turn = 2.1 * f64::from(k) + 6.0 * u(4);
+        let (sin, cos) = terrane_core::ops::fmath::sin_cos64(turn);
+        let middle = at + DVec2::new(cos, sin) * 0.55 * radius;
+        let size = 5.0 + 5.0 * u(5 + k);
+        c.fill(middle, 2.0 * size, rgb(HEAP), |p| {
+            ((size - p.distance(middle)) / px.max(3.0) + 0.5) as f32
+        });
+    }
+}
+
+/// Ground with houses on `r`, 0 to 1. A ruin has none.
+pub fn buildings(s: &Scene, r: Region) -> Result<Field, NodeError> {
+    let v = built(s, r)?;
+    let w = r.w as usize;
+    let v = pixels(r, s.cancel, |x, y| match s.water.at(x, y) {
+        Water::None => v[y as usize * w + x as usize],
+        _ => 0.0,
+    })?;
+    Field::from_vec(FieldKind::Mask, r, 1, &v)
+}
+
+/// The built ground without a look at the water.
+fn built(s: &Scene, r: Region) -> Result<Vec<f32>, NodeError> {
+    let mut v = vec![0.0f32; r.pixel_count() as usize];
+    for (i, t) in s.plan.towns.iter().enumerate() {
+        if i % 64 == 0 {
+            (s.cancel)()?;
+        }
+        if !t.ruin {
+            t.cover(r, &mut v);
+        }
+    }
+    Ok(v)
 }
 
 /// Ground in use as fields on `r`, 0 to 1.
-pub fn fields(_s: &Scene, r: Region) -> Result<Field, NodeError> {
-    Ok(Field::new(FieldKind::Mask, r))
+pub fn fields(s: &Scene, r: Region) -> Result<Field, NodeError> {
+    let (h, soil) = (s.history, &s.plan.soil);
+    if h.places.is_empty() {
+        return Ok(Field::new(FieldKind::Mask, r));
+    }
+    let houses = built(s, r)?;
+    let w = r.w as usize;
+    let pieces = 1.0 - up(r.px, 12.0, 30.0) as f32;
+    let v = pixels_with(r, s.cancel, |x, y, last| {
+        let p = r.pixel_center(i64::from(x), i64::from(y));
+        let share = sample(&h.grid, &h.field_share, p);
+        if share <= fields::LEAST
+            || houses[y as usize * w + x as usize] > 0.0
+            || s.water.at(x, y) != Water::None
+            || soil.too_steep(s.height, r, x, y)
+        {
+            return 0.0;
+        }
+        let piece = if pieces > 0.0 && soil.piece(h, p, r.px, last).is_some() {
+            pieces
+        } else {
+            0.0
+        };
+        piece + (1.0 - pieces) * share.min(1.0)
+    })?;
+    Field::from_vec(FieldKind::Mask, r, 1, &v)
 }
