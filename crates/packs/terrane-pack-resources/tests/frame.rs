@@ -143,6 +143,15 @@ fn time_of_the_reader_at_1024() {
             println!("{} with {threads} threads: {:?}", w.name, start.elapsed());
         }
     }
+    let w = worlds::good_plain();
+    let land = w.land_at(1024);
+    let start = std::time::Instant::now();
+    let water = LandWater::of(&land);
+    let ms = start.elapsed().as_secs_f64() * 1e3;
+    println!(
+        "water of the pictures at 1024: {ms:.0} ms, {} bytes",
+        water.bytes()
+    );
 }
 
 #[test]
@@ -423,6 +432,66 @@ fn a_coarse_water_wire_has_a_soft_shore() {
     let row: Vec<f32> = (512..1024).map(|x| view.at(x, 512).share()).collect();
     assert_eq!((row[0], row[511]), (1.0, 0.0));
     assert!(row.windows(2).all(|v| v[1] <= v[0] && v[0] - v[1] < 0.3));
+}
+
+#[test]
+fn a_river_has_one_color_and_only_wide_water_is_a_lake() {
+    let w = worlds::good_plain();
+    let r = w.info.grid_region(64);
+    // rivers of 1, 2, 3 and 6 cells from west to east, with hollows in their beds; the last one
+    // runs through a lake, and a pond stands alone
+    let rivers = [(4, 1), (10, 2), (17, 3), (40, 6)];
+    let in_lake = |x: i32, y: i32| (x - 32).pow(2) + (y - 43).pow(2) < 14 * 14;
+    let in_edge_lake = |x: i32, y: i32| (6..17).contains(&x) && y > 52;
+    let in_pond = |x: i32, y: i32| (58..60).contains(&x) && (24..26).contains(&y);
+    let mut land = w.land_at(64);
+    assert!(land.given.water);
+    for i in 0..land.len() {
+        let (x, y) = (i as i32 % 64, i as i32 / 64);
+        let river = rivers.iter().any(|(a, n)| (*a..a + n).contains(&y));
+        let hollow = x % 9 < 5 && !(y == 41 && x % 2 == 0);
+        land.sea[i] = false;
+        land.salt_lake[i] = false;
+        land.lake[i] = in_lake(x, y) || in_pond(x, y) || (river && hollow);
+        land.stream[i] = river && !land.lake[i];
+        // the lake has a wide shallow shore in the south, which the reader calls a stream
+        let shallow = in_lake(x, y) && y < 34;
+        land.lake[i] &= !shallow;
+        land.stream[i] |= shallow || in_edge_lake(x, y);
+        land.land[i] = !land.lake[i];
+        // the water flows to the east, most of it in the middle of the rivers
+        land.recv[i] = if x == 63 { NONE } else { i as u32 + 1 };
+        let middle = [4, 10, 18, 42].contains(&y);
+        land.discharge[i] = if middle { 2.0 } else { 1.0 };
+    }
+    let coarse = LandWater::of(&land);
+    // the pixels are the cells, and all of them have water
+    let fresh = Field::from_vec(FieldKind::Mask, r, 1, &vec![1.0; 64 * 64]).unwrap();
+    let mut masks = MaskSet::default();
+    masks.insert("fresh_water", Arc::new(fresh)).unwrap();
+    let view = WaterView {
+        coarse: &coarse,
+        region: r,
+        masks: Some(&masks),
+    };
+    let is_lake = |x: i32, y: i32| matches!(view.at(x as u32, y as u32), Water::Lake(_));
+    for x in 0..64 {
+        for y in [4, 10, 11, 17, 18, 19] {
+            assert!(!is_lake(x, y), "the river at {x} {y}");
+        }
+        for y in 40..46 {
+            // the mouth may be a part of the lake
+            match (x - 32).abs() {
+                0..14 => assert!(is_lake(x, y), "the lake at {x} {y}"),
+                22.. => assert!(!is_lake(x, y), "the river at {x} {y}"),
+                _ => {}
+            }
+        }
+    }
+    // the shallow shore and the lake at the edge without a hollow too
+    assert!((8..15).all(|x| is_lake(x, 60)));
+    assert!((30..56).all(|y| is_lake(32, y)));
+    assert!(is_lake(58, 24) && is_lake(59, 25));
 }
 
 #[test]
