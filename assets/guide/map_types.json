@@ -441,7 +441,7 @@
           "key": "towns",
           "type": "life.fragment_scatter",
           "role": "needed",
-          "why": "A stand-in, because Terrane has no town node yet. Each of its points is a town.",
+          "why": "A simple way to place towns: each of its points is a town. Settlements places them where people can live.",
           "choices": [
             {"use": "setting", "key": "roads", "param": "drawn_towns", "text": "Drawn towns puts towns at places that you choose. They get roads, but no fields and no houses.", "checked": "run"}
           ],

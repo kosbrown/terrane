@@ -119,6 +119,7 @@
     {"from": {"type": "water.water_bodies", "port": "masks"}, "to": {"type": "resources.natural_ways", "port": "masks"}, "why": "Water and trees decide where people can live."},
     {"from": {"type": "water.water_bodies", "port": "masks"}, "to": {"type": "resources.resource_map", "port": "masks"}, "why": "Water and trees decide where people can live."},
     {"from": {"type": "water.water_bodies", "port": "masks"}, "to": {"type": "resources.settlements", "port": "masks"}, "why": "Water and trees decide where people can live."},
+    {"from": {"type": "water.water_bodies", "port": "masks"}, "to": {"type": "life.plant_cover", "port": "masks"}, "why": "Plant Cover gives the water masks to the next nodes."},
     {"from": {"type": "life.plant_cover", "port": "masks"}, "to": {"type": "resources.mineral_deposits", "port": "masks"}, "why": "Water and trees decide where people can live."},
     {"from": {"type": "life.plant_cover", "port": "masks"}, "to": {"type": "resources.natural_ways", "port": "masks"}, "why": "Water and trees decide where people can live."},
     {"from": {"type": "life.plant_cover", "port": "masks"}, "to": {"type": "resources.resource_map", "port": "masks"}, "why": "Water and trees decide where people can live."},
@@ -182,6 +183,7 @@
     {"type": "landform.lava_flow", "port": "vents"},
     {"type": "water.water_bodies", "port": "lava"},
     {"type": "color.lava_tint", "port": "heat"},
+    {"type": "life.plant_cover", "port": "masks"},
     {"type": "resources.mineral_deposits", "port": "masks"},
     {"type": "resources.natural_ways", "port": "masks"},
     {"type": "resources.resource_map", "port": "masks"},
@@ -219,7 +221,8 @@
     {"type": "resources.mineral_deposits", "port": "stone"},
     {"type": "resources.mineral_deposits", "port": "clay"},
     {"type": "resources.settlements", "port": "fields"},
-    {"type": "resources.natural_ways", "port": "exposure"}
+    {"type": "resources.natural_ways", "port": "exposure"},
+    {"type": "life.plant_cover", "port": "masks"}
   ],
   "follow": [
     {"type": "basic.mask_blend", "port": "mask", "of": "b"},

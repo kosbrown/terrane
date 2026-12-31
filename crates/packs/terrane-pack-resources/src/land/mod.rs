@@ -204,7 +204,7 @@ pub fn reach_m(setting: f64, side: f64, px: f64) -> f64 {
 }
 
 /// The most evaporation at mean temperature `t` with enough warmth (mm in a year): PET.
-fn potential_evaporation(t: f64) -> f64 {
+pub fn potential_evaporation(t: f64) -> f64 {
     58.93 * t.clamp(0.0, 30.0)
 }
 
