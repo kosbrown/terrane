@@ -19,6 +19,9 @@ also works with a wire to Height only: it then estimates what is missing.
 **One size for each result.** The nodes calculate on a grid that covers the whole world. So a
 preview and a large build have the same places. The nodes run on the CPU only.
 
+**Memory.** All four nodes in a row at 4096 pixels need about 4.7 GB of memory (measured with a
+memory budget of 2,560 MB). The engine counts about 3 GB of it.
+
 **Mask names.** The nodes write their results into the mask set too, with names that start with
 `user.resource`, `user.rock`, `user.deposit` and `user.way`. The names that start with `user.land`
 are internal: their values are codes, not amounts. Do not use them in your own graphs.
