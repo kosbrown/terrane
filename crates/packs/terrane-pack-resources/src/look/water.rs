@@ -2,6 +2,7 @@
 //! the flow. The grid S can be much coarser than a picture; its cells must not be seen.
 
 use crate::land::Land;
+use crate::land::water::steps_to;
 use crate::names::key;
 use glam::DVec2;
 use terrane_core::maskset::MaskSet;
@@ -40,17 +41,6 @@ const PIECES: u32 = 4;
 const SHORE: u8 = 1;
 const CURVE: u8 = 2;
 const LAKE: u8 = 4;
-
-/// Hollows in the bed of a river are part of the river, also where it is this much wider than usual
-/// (in halves).
-const RIVER_HALVES: u32 = 3;
-/// Water without a hollow is a lake only when its middle is more than this many cells from the dry
-/// ground.
-const LAKE_CELLS: u32 = 2;
-/// Water with more cells than this times the square of its half width is long like a river.
-const LAKE_LONG: u64 = 24;
-/// The width of a river is measured along this many cells up and down the flow.
-const COURSE_CELLS: usize = 64;
 
 /// One bend of a stream: a curve from `a` to `c` that is drawn to `b`, in cells of S.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -124,207 +114,6 @@ fn shores(kind: &[u8], w: usize, h: usize) -> (Vec<u8>, Vec<u8>) {
     (wet, bands.concat())
 }
 
-/// Steps from each cell to the nearest cell of `goal`, also across corners. `u32::MAX` without one.
-fn steps_to(w: usize, h: usize, goal: impl Fn(usize) -> bool) -> Vec<u32> {
-    let mut d: Vec<u32> = (0..w * h)
-        .map(|i| if goal(i) { 0 } else { u32::MAX })
-        .collect();
-    let mut relax = |i: usize, back: bool| {
-        let (x, y) = (i % w, i / w);
-        let mut best = d[i];
-        // the four neighbours that this pass has already seen
-        let side = if back { x + 1 < w } else { x > 0 };
-        if side {
-            best = best.min(d[if back { i + 1 } else { i - 1 }].saturating_add(1));
-        }
-        let row = if back { y + 1 < h } else { y > 0 };
-        if row {
-            let j = if back { i + w } else { i - w };
-            let row = &d[j - usize::from(x > 0)..=j + usize::from(x + 1 < w)];
-            best = row.iter().fold(best, |a, v| a.min(v.saturating_add(1)));
-        }
-        d[i] = best;
-    };
-    (0..w * h).for_each(|i| relax(i, false));
-    (0..w * h).rev().for_each(|i| relax(i, true));
-    d
-}
-
-/// Steps from each cell of `inside` to the nearest cell of `from` on a way through `inside`.
-fn steps_in(
-    w: usize,
-    h: usize,
-    inside: impl Fn(usize) -> bool,
-    from: impl Fn(usize) -> bool,
-) -> Vec<u32> {
-    let mut d = vec![u32::MAX; w * h];
-    let mut line: Vec<u32> = Vec::new();
-    for i in (0..w * h).filter(|i| inside(*i) && from(*i)) {
-        d[i] = 0;
-        line.push(i as u32);
-    }
-    let mut next = 0;
-    while let Some(&i) = line.get(next) {
-        next += 1;
-        let i = i as usize;
-        let (x, y) = (i % w, i / w);
-        for v in y.saturating_sub(1)..=(y + 1).min(h - 1) {
-            for u in x.saturating_sub(1)..=(x + 1).min(w - 1) {
-                let j = v * w + u;
-                if d[j] == u32::MAX && inside(j) {
-                    d[j] = d[i] + 1;
-                    line.push(j as u32);
-                }
-            }
-        }
-    }
-    d
-}
-
-/// The groups of cells of `inside` that touch, also at corners, and the cells of `beside` that
-/// touch each group.
-fn groups(
-    w: usize,
-    h: usize,
-    inside: impl Fn(usize) -> bool,
-    beside: impl Fn(usize) -> bool,
-    mut f: impl FnMut(&[usize], &[usize]),
-) {
-    let mut seen = vec![false; w * h];
-    let (mut cells, mut touch) = (Vec::new(), Vec::new());
-    for start in 0..w * h {
-        if seen[start] || !inside(start) {
-            continue;
-        }
-        cells.clear();
-        touch.clear();
-        cells.push(start);
-        seen[start] = true;
-        let mut next = 0;
-        while let Some(&i) = cells.get(next) {
-            next += 1;
-            let (x, y) = (i % w, i / w);
-            for v in y.saturating_sub(1)..=(y + 1).min(h - 1) {
-                for u in x.saturating_sub(1)..=(x + 1).min(w - 1) {
-                    let j = v * w + u;
-                    if !inside(j) {
-                        if beside(j) {
-                            touch.push(j);
-                        }
-                    } else if !seen[j] {
-                        seen[j] = true;
-                        cells.push(j);
-                    }
-                }
-            }
-        }
-        f(&cells, &touch);
-    }
-}
-
-/// The lakes among the cells of the kind lake. With water keys, a hollow in the bed of a river is
-/// such a cell too, but it is a part of the river.
-fn wide_lakes(land: &Land, kind: &[u8]) -> Vec<bool> {
-    let (w, h) = (land.region.w as usize, land.region.h as usize);
-    let mut lake: Vec<bool> = kind.iter().map(|k| *k == kind::LAKE).collect();
-    let stream = |i: usize| kind[i] == kind::STREAM;
-    let wet = |i: usize| matches!(kind[i], kind::LAKE | kind::STREAM);
-    let dry = steps_to(w, h, |i| kind[i] == kind::LAND);
-    let flow = |i: usize| land.discharge[i];
-    // the largest water that comes into each cell
-    let mut main = vec![NONE; kind.len()];
-    for i in (0..kind.len()).filter(|i| wet(*i)) {
-        let to = land.recv[i];
-        if to == NONE {
-            continue;
-        }
-        let m = &mut main[to as usize];
-        if *m == NONE || flow(i) > flow(*m as usize) {
-            *m = i as u32;
-        }
-    }
-    // from the middle of a river to dry ground, near each group of lake cells
-    let mut reach = vec![0u32; kind.len()];
-    let mut course: Vec<u32> = Vec::new();
-    groups(
-        w,
-        h,
-        |i| lake[i],
-        stream,
-        |cells, _| {
-            let Some(&from) = cells.iter().max_by(|a, b| flow(**a).total_cmp(&flow(**b))) else {
-                return;
-            };
-            course.clear();
-            for next in [&land.recv, &main] {
-                let mut i = from;
-                for _ in 0..COURSE_CELLS {
-                    match next[i] {
-                        NONE => break,
-                        to => i = to as usize,
-                    }
-                    match kind[i] {
-                        kind::STREAM => course.push(dry[i]),
-                        kind::LAKE => {}
-                        _ => break,
-                    }
-                }
-            }
-            if course.is_empty() {
-                return;
-            }
-            // the width of its wider parts; a shallow shore on the way does not count much
-            course.sort_unstable();
-            let river = course[9 * course.len() / 10];
-            let most = river.saturating_mul(RIVER_HALVES) / 2;
-            cells.iter().for_each(|i| reach[*i] = most);
-        },
-    );
-    // the wide part of a lake, and all that lies near to it
-    let from_wide = steps_in(w, h, |i| lake[i], |i| dry[i] > reach[i]);
-    let narrow: Vec<bool> = (0..kind.len())
-        .map(|i| lake[i] && from_wide[i] > reach[i].saturating_mul(2))
-        .collect();
-    groups(
-        w,
-        h,
-        |i| narrow[i],
-        stream,
-        |cells, touch| {
-            if !touch.is_empty() {
-                cells.iter().for_each(|i| lake[*i] = false);
-            }
-        },
-    );
-
-    // Water without a hollow: a lake at the edge of the map, or a wide shallow shore. It is a lake
-    // when it is not long like a river.
-    let mut core = vec![0u32; kind.len()];
-    let wide = |i: usize| wet(i) && dry[i] > LAKE_CELLS && dry[i] != u32::MAX;
-    groups(
-        w,
-        h,
-        wide,
-        |_| false,
-        |cells, _| {
-            let deep = cells.iter().map(|i| dry[*i]).max().unwrap_or(LAKE_CELLS);
-            let half = u64::from(deep - LAKE_CELLS);
-            if cells.len() as u64 <= LAKE_LONG * half * half {
-                cells.iter().for_each(|i| core[*i] = deep);
-            }
-        },
-    );
-    if core.iter().any(|d| *d > 0) {
-        // a river that runs into the lake is a river again at some distance
-        let near = steps_in(w, h, wide, |i| core[i] > 0 && 2 * dry[i] > core[i]);
-        let shore = steps_in(w, h, wet, |i| core[i] > 0 && near[i] <= core[i]);
-        for i in (0..kind.len()).filter(|i| stream(*i)) {
-            lake[i] = shore[i] <= LAKE_CELLS;
-        }
-    }
-    lake
-}
-
 impl LandWater {
     pub fn of(land: &Land) -> Self {
         let kind: Vec<u8> = (0..land.h.len())
@@ -338,12 +127,7 @@ impl LandWater {
             .collect();
         let (w, h) = (land.region.w as usize, land.region.h as usize);
         let (wet, mut near) = shores(&kind, w, h);
-        let beside = if land.given.water {
-            let lakes = wide_lakes(land, &kind);
-            steps_to(w, h, |i| lakes[i])
-        } else {
-            steps_to(w, h, |i| kind[i] == kind::LAKE)
-        };
+        let beside = steps_to(w, h, |i| kind[i] == kind::LAKE);
         for (n, d) in near.iter_mut().zip(beside) {
             *n |= if d <= 1 { LAKE } else { 0 };
         }
@@ -423,7 +207,7 @@ impl LandWater {
         self.kind[self.index(x, y)]
     }
 
-    /// True when the cell of `p` or one of its 8 neighbours is a lake and not a river.
+    /// True when the cell of `p` or one of its 8 neighbours is a lake.
     fn beside_lake(&self, p: DVec2) -> bool {
         let (x, y) = self.cell(p);
         self.near[self.index(x, y)] & LAKE != 0
