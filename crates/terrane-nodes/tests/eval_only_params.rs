@@ -80,10 +80,16 @@ fn graph(type_id: &str, set: &[(&str, ParamValue)]) -> (GraphSnapshot, NodeId) {
     let mut g = GraphDoc::new();
     let mut noise = NodeDoc::new("basic.noise");
     let period = world_of(type_id).rect.size().x / 3.0;
+    // villages need flat ground
+    let high = if type_id == "resources.settlements" {
+        150.0
+    } else {
+        1500.0
+    };
     for (k, v) in [
         ("kind", ParamValue::Enum("ridged".into())),
         ("period", ParamValue::Float(period)),
-        ("amplitude", ParamValue::Float(1500.0)),
+        ("amplitude", ParamValue::Float(high)),
         ("base", ParamValue::Float(200.0)),
     ] {
         noise.params.set(k, v);
