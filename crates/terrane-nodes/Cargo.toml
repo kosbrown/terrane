@@ -19,6 +19,7 @@ terrane-pack-basic.workspace = true
 terrane-pack-landform.workspace = true
 terrane-pack-path.workspace = true
 terrane-pack-route.workspace = true
+terrane-pack-resources.workspace = true
 terrane-pack-paint.workspace = true
 terrane-pack-surface.workspace = true
 terrane-pack-rock.workspace = true

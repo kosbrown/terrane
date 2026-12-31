@@ -970,7 +970,7 @@ impl<'a> Planner<'a> {
         let spec = node.spec();
         let s = sim_res(spec, params, raw, self.opts).unwrap_or(self.opts.context_res.max(1));
         let p = prepare_region(self.world(), s);
-        let ss = supersample(self.world(), s, &r);
+        let ss = !spec.plain_prepare && supersample(self.world(), s, &r);
         let ctx = f.context();
         let mut prep = self.base_step(id, spec.type_id, spec.impl_version, StepKind::Prepare, p);
         prep.params = prepare_params(node, params);

@@ -233,6 +233,10 @@ pub struct ConformanceCfg {
     /// Rule 4 for simulations: a structural test instead of `coherence_rms`. Added at the freeze
     /// (E1b, request of E7).
     pub structural: Option<StructuralTest>,
+    /// Rule 9: the node has no primary pair on purpose, because its first output is something
+    /// else than its input (a picture of the ground, for example). Muted, it gives zeros
+    /// (contract change log, row 23).
+    pub no_primary: bool,
 }
 
 /// Tile bound of far-field nodes (plan 2.3, rule 3): 4/255 of the range.
@@ -286,6 +290,7 @@ impl ConformanceCfg {
             volume: false,
             far_field: false,
             structural: None,
+            no_primary: false,
         };
         match l {
             Locality::Pointwise => ConformanceCfg {

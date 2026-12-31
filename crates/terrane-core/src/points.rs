@@ -3,6 +3,7 @@
 //! Owner: E0b.
 
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 
 /// One point, the row view of a [`PointSet`].
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -29,6 +30,81 @@ impl Point {
     }
 }
 
+/// The value of an extra column where it is not known.
+pub const NOT_KNOWN: f32 = -1.0;
+
+/// Named extra number columns of a [`PointSet`], for example the people of a town. Most sets have
+/// none. They are written to CSV and PLY files; the row view [`Point`] does not have them.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct PointExtra {
+    names: Vec<Cow<'static, str>>,
+    /// One vector for each name.
+    values: Vec<Vec<f32>>,
+}
+
+impl PointExtra {
+    /// True without extra columns.
+    pub fn is_empty(&self) -> bool {
+        self.names.is_empty()
+    }
+
+    /// Number of extra columns.
+    pub fn len(&self) -> usize {
+        self.names.len()
+    }
+
+    /// The column `name`.
+    pub fn column(&self, name: &str) -> Option<&[f32]> {
+        let i = self.names.iter().position(|n| n == name)?;
+        self.values.get(i).map(Vec::as_slice)
+    }
+
+    /// Add the column `name`, or replace it. The set stays consistent only when `values` has one
+    /// value for each point.
+    pub fn set(&mut self, name: impl Into<Cow<'static, str>>, values: Vec<f32>) {
+        let name = name.into();
+        match self.names.iter().position(|n| *n == name) {
+            Some(i) => self.values[i] = values,
+            None => {
+                self.names.push(name);
+                self.values.push(values);
+            }
+        }
+    }
+
+    /// The names in column order.
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        self.names.iter().map(AsRef::as_ref)
+    }
+
+    /// The values of point `i`, in column order.
+    pub fn row(&self, i: usize) -> impl Iterator<Item = f32> {
+        self.values
+            .iter()
+            .map(move |c| c.get(i).copied().unwrap_or(NOT_KNOWN))
+    }
+
+    /// Keep only the points of `rows`, in that order.
+    pub fn select(&self, rows: &[usize]) -> Self {
+        Self {
+            names: self.names.clone(),
+            values: self
+                .values
+                .iter()
+                .map(|c| {
+                    rows.iter()
+                        .map(|&i| c.get(i).copied().unwrap_or(NOT_KNOWN))
+                        .collect()
+                })
+                .collect(),
+        }
+    }
+
+    fn fits(&self, points: usize) -> bool {
+        self.names.len() == self.values.len() && self.values.iter().all(|c| c.len() == points)
+    }
+}
+
 /// Points as columns of equal length.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct PointSet {
@@ -38,6 +114,9 @@ pub struct PointSet {
     pub yaw: Vec<f32>,
     pub class: Vec<u16>,
     pub color: Vec<[u8; 4]>,
+    /// Extra number columns; none in most sets.
+    #[serde(default, skip_serializing_if = "PointExtra::is_empty")]
+    pub extra: PointExtra,
 }
 
 impl PointSet {
@@ -58,9 +137,10 @@ impl PointSet {
             && self.yaw.len() == n
             && self.class.len() == n
             && self.color.len() == n
+            && self.extra.fits(n)
     }
 
-    /// Append a point.
+    /// Append a point. Its extra columns get [`NOT_KNOWN`].
     pub fn push(&mut self, p: Point) {
         self.pos.push(p.pos);
         self.z.push(p.z);
@@ -68,6 +148,9 @@ impl PointSet {
         self.yaw.push(p.yaw);
         self.class.push(p.class);
         self.color.push(p.color);
+        for column in &mut self.extra.values {
+            column.push(NOT_KNOWN);
+        }
     }
 
     /// Point `i`, `None` outside or if the columns are inconsistent there.
@@ -109,5 +192,32 @@ mod tests {
         assert!(!s.is_consistent());
         assert!(s.get(2).is_none());
         assert!(PointSet::default().is_empty());
+    }
+
+    #[test]
+    fn extra_columns_stay_in_step() {
+        let mut s: PointSet = (0..3).map(|i| Point::at([i as f64, 0.0])).collect();
+        let plain = serde_json::to_string(&s).unwrap();
+        assert!(!plain.contains("extra"), "old files stay the same");
+        s.extra.set("people", vec![10.0, 20.0, 30.0]);
+        assert!(s.is_consistent());
+        s.push(Point::at([3.0, 0.0]));
+        assert!(s.is_consistent());
+        assert_eq!(
+            s.extra.column("people"),
+            Some(&[10.0, 20.0, 30.0, -1.0][..])
+        );
+        assert_eq!(s.extra.column("founded"), None);
+        assert_eq!(s.extra.names().collect::<Vec<_>>(), ["people"]);
+        assert_eq!(s.extra.row(1).collect::<Vec<_>>(), [20.0]);
+        assert_eq!(
+            s.extra.select(&[2, 0]).column("people"),
+            Some(&[30.0, 10.0][..])
+        );
+        let back: PointSet = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(back, s);
+        assert_eq!(serde_json::from_str::<PointSet>(&plain).unwrap().len(), 3);
+        s.extra.set("people", vec![1.0]);
+        assert!(!s.is_consistent());
     }
 }

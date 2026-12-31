@@ -243,6 +243,11 @@ pub struct NodeSpec {
     /// The node offers the Output-adjust group on its first height output (HL18,
     /// `eval::adjust`). On by default; volume-rule nodes turn it off.
     pub output_adjust: bool,
+    /// Global nodes: `prepare` always reads its inputs directly on the grid of S. Off (the
+    /// default), a request finer than S gives it box-filtered inputs of a 2x supersample, so a
+    /// preview and a build prepare from slightly different numbers. A node that places things
+    /// turns it on: its places then stay where they are (contract change log, row 22).
+    pub plain_prepare: bool,
 }
 
 impl NodeSpec {
@@ -266,6 +271,7 @@ impl NodeSpec {
             cost: NodeCost::DEFAULT,
             detail: false,
             output_adjust: true,
+            plain_prepare: false,
         }
     }
 

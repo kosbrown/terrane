@@ -1,0 +1,41 @@
+[package]
+name = "terrane-pack-resources"
+description = "Terrane node pack resources: what people need and where they live"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+terrane-core.workspace = true
+terrane-color.workspace = true
+terrane-light.workspace = true
+libm.workspace = true
+glam.workspace = true
+
+[dev-dependencies]
+terrane-testkit.workspace = true
+# test-only: a noise terrain for whole-graph tests
+terrane-pack-basic.workspace = true
+criterion.workspace = true
+proptest.workspace = true
+
+[[bench]]
+name = "minerals"
+harness = false
+
+[[bench]]
+name = "resource_map"
+harness = false
+
+[[bench]]
+name = "settlements"
+harness = false
+
+[[bench]]
+name = "ways"
+harness = false

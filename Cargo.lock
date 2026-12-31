@@ -4039,6 +4039,7 @@ dependencies = [
  "terrane-pack-paint",
  "terrane-pack-path",
  "terrane-pack-render",
+ "terrane-pack-resources",
  "terrane-pack-rock",
  "terrane-pack-route",
  "terrane-pack-surface",
@@ -4281,6 +4282,21 @@ dependencies = [
  "terrane-color",
  "terrane-core",
  "terrane-light",
+ "terrane-testkit",
+]
+
+[[package]]
+name = "terrane-pack-resources"
+version = "1.2.7"
+dependencies = [
+ "criterion",
+ "glam",
+ "libm",
+ "proptest",
+ "terrane-color",
+ "terrane-core",
+ "terrane-light",
+ "terrane-pack-basic",
  "terrane-testkit",
 ]
 

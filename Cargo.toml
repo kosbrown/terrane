@@ -28,6 +28,7 @@ members = [
     "crates/packs/terrane-pack-weather",
     "crates/packs/terrane-pack-carto",
     "crates/packs/terrane-pack-render",
+    "crates/packs/terrane-pack-resources",
     "crates/packs/terrane-pack-trial",
     "crates/terrane-nodes",
     "crates/terrane-view",
@@ -78,6 +79,7 @@ terrane-pack-basic = { path = "crates/packs/terrane-pack-basic" }
 terrane-pack-landform = { path = "crates/packs/terrane-pack-landform" }
 terrane-pack-path = { path = "crates/packs/terrane-pack-path" }
 terrane-pack-route = { path = "crates/packs/terrane-pack-route" }
+terrane-pack-resources = { path = "crates/packs/terrane-pack-resources" }
 terrane-pack-paint = { path = "crates/packs/terrane-pack-paint" }
 terrane-pack-surface = { path = "crates/packs/terrane-pack-surface" }
 terrane-pack-rock = { path = "crates/packs/terrane-pack-rock" }
@@ -206,6 +208,9 @@ opt-level = 3
 opt-level = 3
 
 [profile.dev.package.terrane-pack-route]
+opt-level = 3
+
+[profile.dev.package.terrane-pack-resources]
 opt-level = 3
 
 [profile.dev.package.terrane-pack-paint]
