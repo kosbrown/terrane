@@ -34,7 +34,7 @@
 {"wait": {"until": {"state": "/panels/sidebar/nodes/current", "eq": "color.palette_map"}}, "timeout": 5}
 {"key": "Enter"}
 {"wait": {"until": {"state": "/doc/nodes", "eq": 5}}, "timeout": 5}
-{"assert": {"all": [{"state": "/doc/edges", "eq": 5}, {"state": "/history/undo_label", "eq": "Add Palette Map"}, {"state": "/history/len", "eq": 5}, {"state": "/toasts", "contains": "Connected: Value, Flow."}]}}
+{"assert": {"all": [{"state": "/doc/edges", "eq": 8}, {"state": "/history/undo_label", "eq": "Add Palette Map"}, {"state": "/history/len", "eq": 5}, {"state": "/toasts", "contains": "Connected: Value, Flow, Salt water, Fresh water, Water depth."}]}}
 {"key": "Escape"}
 {"action": "view.maximize_graph"}
 {"wait": {"frames": 5}}
@@ -43,13 +43,13 @@
 {"wait": {"until": {"target": {"label": "Add next: Water Tint", "role": "button"}}}, "timeout": 5}
 {"click": {"label": "Add next: Water Tint", "role": "button"}}
 {"wait": {"until": {"state": "/doc/nodes", "eq": 6}}, "timeout": 5}
-{"assert": {"all": [{"state": "/doc/edges", "eq": 8}, {"state": "/history/undo_label", "eq": "Add Water Tint"}, {"state": "/history/len", "eq": 6}, {"state": "/panels/graph/message", "eq": "Connected: Color, Water Depth, Water Type."}]}}
+{"assert": {"all": [{"state": "/doc/edges", "eq": 11}, {"state": "/history/undo_label", "eq": "Add Water Tint"}, {"state": "/history/len", "eq": 6}, {"state": "/panels/graph/message", "eq": "Connected: Color, Water Depth, Water Type."}]}}
 {"caption": "The long wires go around the cards", "seconds": 2}
 {"key": "Ctrl+L"}
 {"wait": {"frames": 3}}
 {"click": {"label": "Frame All", "role": "button"}}
 {"wait": {"frames": 5}}
-{"assert": {"all": [{"state": "/panels/graph/drawn/wires", "eq": 8}, {"state": "/panels/graph/drawn/wires_under_cards", "eq": 0}]}}
+{"assert": {"all": [{"state": "/panels/graph/drawn/wires", "eq": 11}, {"state": "/panels/graph/drawn/wires_under_cards", "eq": 0}]}}
 {"screenshot": "autowire_tint_dark.png"}
 {"caption": "Tab on the selected Landform: Mask Blend says what is open", "seconds": 2}
 {"click": {"node": 0, "uv": [0.5, 0.06]}}
@@ -60,15 +60,15 @@
 {"wait": {"frames": 2}}
 {"key": "Enter"}
 {"wait": {"until": {"state": "/doc/nodes", "eq": 7}}, "timeout": 5}
-{"assert": {"all": [{"state": "/doc/edges", "eq": 9}, {"state": "/history/undo_label", "eq": "Add Mask Blend"}, {"state": "/panels/graph/message", "eq": null}]}}
+{"assert": {"all": [{"state": "/doc/edges", "eq": 12}, {"state": "/history/undo_label", "eq": "Add Mask Blend"}, {"state": "/panels/graph/message", "eq": null}]}}
 {"wait": {"frames": 5}}
 {"assert": {"state": "/panels/graph/hints/missing", "eq": "Missing: B, Mask."}}
 {"screenshot": "autowire_blend_dark.png"}
 {"caption": "One undo removes the node and its wires", "seconds": 2}
 {"key": "Ctrl+Z"}
-{"assert": {"all": [{"state": "/doc/nodes", "eq": 6}, {"state": "/doc/edges", "eq": 8}, {"state": "/history/undo_label", "eq": "Tidy layout"}]}}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 6}, {"state": "/doc/edges", "eq": 11}, {"state": "/history/undo_label", "eq": "Tidy layout"}]}}
 {"key": "Ctrl+Shift+Z"}
-{"assert": {"all": [{"state": "/doc/nodes", "eq": 7}, {"state": "/doc/edges", "eq": 9}]}}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 7}, {"state": "/doc/edges", "eq": 12}]}}
 {"key": "Ctrl+Z"}
 {"caption": "A click on an empty place first: a loose node", "seconds": 2}
 {"click": {"pane": "editor", "uv": [0.5, 0.94]}}
@@ -79,7 +79,7 @@
 {"wait": {"frames": 2}}
 {"key": "Enter"}
 {"wait": {"until": {"state": "/doc/nodes", "eq": 7}}, "timeout": 5}
-{"assert": {"all": [{"state": "/doc/edges", "eq": 8}, {"state": "/history/undo_label", "eq": "Add Blur"}]}}
+{"assert": {"all": [{"state": "/doc/edges", "eq": 11}, {"state": "/history/undo_label", "eq": "Add Blur"}]}}
 {"key": "Ctrl+Z"}
 {"caption": "Light Bake after Palette Map reads the ground of Water Bodies, the later of two", "seconds": 2}
 {"click": {"node": 4, "uv": [0.5, 0.06]}}
@@ -90,7 +90,7 @@
 {"wait": {"frames": 2}}
 {"key": "Enter"}
 {"wait": {"until": {"state": "/doc/nodes", "eq": 7}}, "timeout": 5}
-{"assert": {"all": [{"state": "/doc/edges", "eq": 10}, {"state": "/history/undo_label", "eq": "Add Light Bake"}, {"state": "/panels/graph/message", "eq": "Connected: Height, Color."}]}}
+{"assert": {"all": [{"state": "/doc/edges", "eq": 13}, {"state": "/history/undo_label", "eq": "Add Light Bake"}, {"state": "/panels/graph/message", "eq": "Connected: Height, Color."}]}}
 {"wait": {"frames": 5}}
 {"screenshot": "autowire_bake_dark.png"}
 {"key": "Ctrl+Z"}
@@ -103,22 +103,22 @@
 {"wait": {"frames": 2}}
 {"key": "Enter"}
 {"wait": {"until": {"state": "/doc/nodes", "eq": 7}}, "timeout": 5}
-{"assert": {"state": "/doc/edges", "eq": 9}}
+{"assert": {"state": "/doc/edges", "eq": 12}}
 {"key": "Tab"}
 {"wait": {"until": {"state": "/panels/graph/quick_add", "eq": ""}}, "timeout": 5}
 {"type": "Hydraulic Erosion"}
 {"wait": {"frames": 2}}
 {"key": "Enter"}
 {"wait": {"until": {"state": "/doc/nodes", "eq": 8}}, "timeout": 5}
-{"assert": {"all": [{"state": "/doc/edges", "eq": 10}, {"state": "/history/undo_label", "eq": "Add Hydraulic Erosion"}]}, "comment": "only Height, from Landform"}
+{"assert": {"all": [{"state": "/doc/edges", "eq": 13}, {"state": "/history/undo_label", "eq": "Add Hydraulic Erosion"}]}, "comment": "only Height, from Landform"}
 {"key": "Ctrl+Z"}
 {"key": "Ctrl+Z"}
-{"assert": {"all": [{"state": "/doc/nodes", "eq": 6}, {"state": "/doc/edges", "eq": 8}]}}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 6}, {"state": "/doc/edges", "eq": 11}]}}
 {"caption": "Undo each add: its wires go with it", "seconds": 2}
 {"key": "Ctrl+Z"}
 {"assert": {"state": "/history/undo_label", "eq": "Add Water Tint"}}
 {"key": "Ctrl+Z"}
-{"assert": {"all": [{"state": "/doc/nodes", "eq": 5}, {"state": "/doc/edges", "eq": 5}]}}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 5}, {"state": "/doc/edges", "eq": 8}]}}
 {"key": "Ctrl+Z"}
 {"assert": {"all": [{"state": "/doc/nodes", "eq": 4}, {"state": "/doc/edges", "eq": 3}]}}
 {"caption": "The same in the light theme", "seconds": 2}
@@ -126,7 +126,7 @@
 {"key": "Ctrl+Shift+Z"}
 {"key": "Ctrl+Shift+Z"}
 {"key": "Ctrl+Shift+Z"}
-{"assert": {"all": [{"state": "/doc/nodes", "eq": 6}, {"state": "/doc/edges", "eq": 8}]}}
+{"assert": {"all": [{"state": "/doc/nodes", "eq": 6}, {"state": "/doc/edges", "eq": 11}]}}
 {"wait": {"frames": 5}}
 {"screenshot": "autowire_tint_light.png"}
 {"action": "view.theme"}
