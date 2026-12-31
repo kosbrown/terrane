@@ -170,7 +170,8 @@ pub struct History {
     pub walk_m: Vec<f32>,
     /// Share of the cell in use as fields.
     pub field_share: Vec<f32>,
-    /// Share of the forest that is still there.
+    /// Share of the forest that is still there; 1 where no wood was cut, also where no forest can
+    /// grow.
     pub forest_left: Vec<f32>,
     pub stats: Stats,
 }
@@ -189,7 +190,7 @@ impl History {
             owner: vec![NO_OWNER; n],
             walk_m: vec![0.0; n],
             field_share: vec![0.0; n],
-            forest_left: vec![0.0; n],
+            forest_left: vec![1.0; n],
             stats: Stats::default(),
         }
     }
