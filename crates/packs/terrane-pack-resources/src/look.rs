@@ -189,6 +189,19 @@ pub fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
 /// lakes and streams. `height` needs [`HALO_PX`] more pixels on each side; where it has less, its
 /// edge is repeated.
 pub fn relief(height: &Field, water: &WaterView, region: Region, world: &WorldInfo) -> Vec<Rgb> {
+    let ground = rgb(GROUND);
+    relief_with(height, water, region, world, &|_, _| ground)
+}
+
+/// [`relief`] with an own color of the ground for each pixel `(x, y)` of `region`. The light falls
+/// on that color, and the water lies on top of it.
+pub fn relief_with(
+    height: &Field,
+    water: &WaterView,
+    region: Region,
+    world: &WorldInfo,
+    ground: &(dyn Fn(u32, u32) -> Rgb + Sync),
+) -> Vec<Rgb> {
     let factor = if world.rect.size().min_element() < SMALL_WORLD_M {
         RELIEF_SMALL
     } else {
@@ -198,7 +211,7 @@ pub fn relief(height: &Field, water: &WaterView, region: Region, world: &WorldIn
     let [rx, ry] = region.world_px();
     let (ox, oy) = (rx - hx, ry - hy);
     let k = factor / (2.0 * region.px);
-    let (ground, sea, lake, stream) = (rgb(GROUND), rgb(SEA), rgb(LAKE), rgb(STREAM));
+    let (sea, lake, stream) = (rgb(SEA), rgb(LAKE), rgb(STREAM));
     let w = region.w as usize;
     let rows = par::map_chunks(region.h as usize, 16, |ys| {
         let mut out = Vec::with_capacity(ys.len() * w);
@@ -214,7 +227,7 @@ pub fn relief(height: &Field, water: &WaterView, region: Region, world: &WorldIn
                     (-gx * LIGHT[0] - gy * LIGHT[1] + LIGHT[2]) / (gx * gx + gy * gy + 1.0).sqrt();
                 let light = 1.0 + CONTRAST * (lit / LIGHT[2] - 1.0);
                 let light = light.clamp(DARKEST, BRIGHTEST) as f32;
-                let shaded = ground.map(|v| (v * light).min(1.0));
+                let shaded = ground(x as u32, y as u32).map(|v| (v * light).min(1.0));
                 out.push(match water.at(x as u32, y as u32) {
                     Water::None => shaded,
                     Water::Sea => sea,
