@@ -608,8 +608,10 @@ Read [`docs/dev/m0-report.md`](docs/dev/m0-report.md) section 8 for all test and
 
 ## Licence
 
-Terrane is proprietary software: all rights reserved ([`LICENSE`](LICENSE)). It is not published to
-crates.io. It includes open-source components under their own licences, listed in
+**Terrane is free to use, for private and for commercial work.** What you make with it is yours: you may
+use, share and sell it. You may read the source code and build it for your own use, but Terrane is not
+open source: you may not sell or distribute the app, or use its code in another product. The full text
+is in [`LICENSE`](LICENSE). It is not published to crates.io. It includes open-source components under their own licences, listed in
 [`THIRD-PARTY.md`](THIRD-PARTY.md); the package carries their licence texts in `licenses/`.
 
 The Blender add-on in [`tools/blender-addon`](tools/blender-addon) is the one exception: it is
