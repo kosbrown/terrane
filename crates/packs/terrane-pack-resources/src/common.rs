@@ -4,14 +4,14 @@ use crate::land::LandInput;
 use crate::look::{HALO_PX, LandWater, WaterView};
 use crate::names::port;
 use std::sync::Arc;
-use terrane_core::ctx::{EvalCtx, PrepareCtx};
+use terrane_core::ctx::{ActionCtx, EvalCtx, PrepareCtx};
 use terrane_core::data::{Data, PortKind};
 use terrane_core::error::NodeError;
 use terrane_core::field::{Field, FieldKind, Unit};
 use terrane_core::maskset::MaskSet;
 use terrane_core::node::{ConformanceCfg, InputPlan, InputRequest};
 use terrane_core::ops::hash::combine_seeds;
-use terrane_core::params::{ParamKind, ParamSpec};
+use terrane_core::params::{ParamKind, ParamSpec, Params};
 use terrane_core::paths::PathSet;
 use terrane_core::points::PointSet;
 use terrane_core::region::Region;
@@ -120,15 +120,61 @@ pub fn tile_inputs(out: Region, height: bool) -> InputPlan {
     InputPlan::Explicit(plan)
 }
 
+/// What `prepare` and an action read in the same way.
+pub trait Wires {
+    fn field(&self, id: &str) -> Option<&Field>;
+    fn masks(&self, id: &str) -> Option<&MaskSet>;
+    fn points(&self, id: &str) -> Option<&PointSet>;
+    fn world(&self) -> &WorldInfo;
+    fn params(&self) -> &Params;
+    fn seed(&self) -> u64;
+    fn cancelled(&self) -> Result<(), NodeError>;
+    fn progress(&self, share: f32);
+}
+
+macro_rules! wires {
+    ($ctx:ident) => {
+        impl Wires for $ctx<'_> {
+            fn field(&self, id: &str) -> Option<&Field> {
+                self.field(id)
+            }
+            fn masks(&self, id: &str) -> Option<&MaskSet> {
+                self.masks(id)
+            }
+            fn points(&self, id: &str) -> Option<&PointSet> {
+                self.points(id)
+            }
+            fn world(&self) -> &WorldInfo {
+                self.world()
+            }
+            fn params(&self) -> &Params {
+                self.p()
+            }
+            fn seed(&self) -> u64 {
+                self.seed()
+            }
+            fn cancelled(&self) -> Result<(), NodeError> {
+                self.cancelled()
+            }
+            fn progress(&self, share: f32) {
+                self.progress(share);
+            }
+        }
+    };
+}
+
+wires!(PrepareCtx);
+wires!(ActionCtx);
+
 /// The seed of a node with the setting Seed `own` (0 for a node without one).
-pub fn node_seed(ctx: &PrepareCtx, own: u64) -> u64 {
+pub fn node_seed(ctx: &impl Wires, own: u64) -> u64 {
     combine_seeds(ctx.seed(), own)
 }
 
 /// The wires of a node as input of the shared reader. A node without an input of that name gets
 /// `None`.
 pub fn land_input<'a>(
-    ctx: &'a PrepareCtx,
+    ctx: &'a impl Wires,
     rain_mm: f64,
     temp_c: f64,
 ) -> Result<LandInput<'a>, NodeError> {

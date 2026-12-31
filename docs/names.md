@@ -279,6 +279,7 @@ The **label** is what you see in the app. The **type id** is the fixed internal 
 | Weather Map | approved |
 | Life and Civilization | approved |
 | First Village | proposed |
+| Volcano Island | proposed |
 
 ## Tools, views and panels
 
@@ -913,3 +914,12 @@ wait for approval too. The colors are in `docs/dev/v127/PLAN.md`.
 | "Calm shore makes a good harbour." | Coastal Fetch to Natural Ways | proposed |
 | "Roads connect the places." | Settlements to Road Network | proposed |
 | "Roads go around lakes." | Water Bodies to Road Network | proposed |
+
+### Template and lessons
+
+| Name | Where | Status |
+|---|---|---|
+| Volcano Island | Template; its Output file name is `color` | proposed |
+| Make a volcano | Lesson (`volcano`); its texts are in `docs/dev/v127/words.md`, part 5 | proposed |
+| Make a color map | Lesson (`color-map`); its texts are in `docs/dev/v127/words.md`, part 5 | proposed |
+| "Nine lessons, about n min." | Caption on the Welcome sheet (before: "Five lessons, about n min.") | proposed |

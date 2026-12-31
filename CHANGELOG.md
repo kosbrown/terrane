@@ -30,6 +30,10 @@ The name of this update is **First Settlers**.
   Bodies to Lakes and Rivers. Without these wires the roads are as before.
 - **The template First Village** and the lessons **Find a place for a village** and **From ore to
   trade routes** show these nodes.
+- **A new template, Volcano Island**, and the lesson **Make a volcano**: the crater, the lava streams,
+  the lava lake, the sea around the island, and the glow of the lava.
+- **A new lesson, Make a color map**: color the land by its height and the water by its depth, and save
+  the map with Export color image.
 
 ### Changed
 

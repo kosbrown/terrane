@@ -337,7 +337,7 @@ mod tests {
             }
         });
         out.textures_delta.clear();
-        assert_eq!(checked, 36);
+        assert_eq!(checked, 38);
     }
 
     #[test]

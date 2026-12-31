@@ -60,6 +60,7 @@
       {"name": "Much", "rgb": [0, 116, 122]}
     ]},
     {"node": "resources.settlements", "setting": "show", "choice": "settlements", "colors": [
+      {"name": "Place", "rgb": [146, 72, 50]},
       {"name": "Fields", "rgb": [196, 178, 118]},
       {"name": "Ruin", "rgb": [150, 154, 108]}
     ]},

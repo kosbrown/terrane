@@ -89,7 +89,7 @@ fn the_squares_have_their_colors_in_both_themes() {
         for (node, show, least) in [
             ("resources.mineral_deposits", None, 11),
             ("resources.resource_map", Some("metals"), 7),
-            ("resources.settlements", None, 2),
+            ("resources.settlements", None, 3),
         ] {
             let d = tempfile::tempdir().expect("tmp");
             let ctx = Context::default();

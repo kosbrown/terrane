@@ -19,6 +19,9 @@ also works with a wire to Height only: it then estimates what is missing.
 **One size for each result.** The nodes calculate on a grid that covers the whole world. So a
 preview and a large build have the same places. The nodes run on the CPU only.
 
+**Memory.** All four nodes in a row at 4096 pixels need about 4.7 GB of memory (measured with a
+memory budget of 2,560 MB). The engine counts about 3 GB of it.
+
 **Mask names.** The nodes write their results into the mask set too, with names that start with
 `user.resource`, `user.rock`, `user.deposit` and `user.way`. The names that start with `user.land`
 are internal: their values are codes, not amounts. Do not use them in your own graphs.
@@ -339,7 +342,7 @@ try values: place
 <!-- example: resources.settlements -->
 ![Settlements example](examples/resources.settlements.png)
 
-*Example (`assets/examples/resources.settlements.terrane`): Villages, fields and forest on an island after 400 years.*
+*Example (`assets/examples/resources.settlements.terrane`): Villages, fields and forest on an island after 800 years.*
 <!-- /example -->
 
 Lets villages and towns begin, grow and trade over the years. Water, food, firewood, building
@@ -395,6 +398,18 @@ where no village uses the ground.
 
 The button **Keep places** writes all places of this year to Drawn places, also ruins. After this,
 a change of the ground moves none of them.
+You can then move, delete or add single places. After the kept year, new places come by themselves
+again.
+
+On the same ground, a preview and a build give the same places. But an erosion node can give other
+ground in the build than in a small preview. Then places move, and their number can change much.
+Keep places prevents this for the places that you kept. You can also set Simulation resolution of
+the erosion node to a fixed value.
+
+An ore place does not last forever. When half of the ore is gone, a mine gives less each year.
+People melt old metal and use it again, so a town becomes smaller over 200 to 300 years.
+
+Not in this version: war, illness, tired soil and a climate that changes.
 
 <!-- guide-tips -->
 Tips:
@@ -434,6 +449,6 @@ similar resources.resource_map: Shows where people can live, but places no villa
 similar route.road_network: Makes the roads between the places.
 look: The villages are on good ground near fresh water. Large places are far from each other, with small ones between them.
 try years: 0
-try years: 1000
+try years: 400
 try show: need
 <!-- /guide-page -->

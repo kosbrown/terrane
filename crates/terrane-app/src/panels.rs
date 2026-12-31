@@ -144,6 +144,8 @@ mod tests {
                 "how-nodes-work",
                 "village-place",
                 "ore-to-trade",
+                "color-map",
+                "volcano",
                 "topographic-map",
                 "3d-picture",
                 "weather-map",

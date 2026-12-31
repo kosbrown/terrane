@@ -12,7 +12,8 @@
       "title": "Open the map",
       "body": [
         "Click Templates in the sidebar.",
-        "Scroll down, and double-click First Village."
+        "Scroll down, and double-click First Village.",
+        "The first picture can take a minute."
       ],
       "target": {"label": "Templates", "role": "tab"},
       "look_for": "Templates, at the top of the sidebar.",
