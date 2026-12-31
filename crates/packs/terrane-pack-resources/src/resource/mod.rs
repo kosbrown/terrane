@@ -319,8 +319,9 @@ fn size(land: &Land) -> Size {
 }
 
 /// Springs come at the foot of steep ground. The world is cut into squares of 1500 m x k; the
-/// best cell of each square is a spring when no better one is nearer than that.
-fn springs(land: &Land, k: f64, cancel: Cancel) -> Result<Vec<usize>, NodeError> {
+/// best cell of each square is a spring when no better one is nearer than that. Near a river or a
+/// lake (`river`, 0..1) a spring is of little use and counts less.
+fn springs(land: &Land, river: &[f32], k: f64, cancel: Cancel) -> Result<Vec<usize>, NodeError> {
     let steep = on_land(land, cancel, |i| {
         f64::from(u8::from(land.slope_deg[i] > 10.0))
     })?;
@@ -345,7 +346,11 @@ fn springs(land: &Land, k: f64, cancel: Cancel) -> Result<Vec<usize>, NodeError>
         if !ok {
             continue;
         }
-        let score = (f64::from(*share) * 256.0).round() as u32;
+        let score = f64::from(*share) * (1.0 - 0.8 * f64::from(river[i]));
+        if score <= 0.2 {
+            continue;
+        }
+        let score = (score * 256.0).round() as u32;
         let (x, y) = (wx + (i % w) as i64, wy + (i / w) as i64);
         let me = (score, hash(0, SPRING_SALT, x, y, 0), i);
         let p = land.center(i) / side;
@@ -397,14 +402,14 @@ fn water(land: &Land, m: &MineralView, k: f64, cancel: Cancel) -> Result<WaterMa
     // any stream at all: it wets the ground of a dry valley
     let any_stream = near(0.0, None)?;
     let field_stream = near(FIELD_STREAM_PEOPLE, None)?;
-    let springs = springs(land, k, cancel)?;
+    let c = 1500.0 * k;
+    let river = on_land(land, cancel, |i| down(source.distance(i), 0.15 * c, c))?;
+    let springs = springs(land, &river, k, cancel)?;
     let mut is_spring = vec![false; land.len()];
     for &i in &springs {
         is_spring[i] = true;
     }
     let near_spring = Nearest::new(|i| is_spring[i], size, land.px, cancel)?;
-    let c = 1500.0 * k;
-    let river = on_land(land, cancel, |i| down(source.distance(i), 0.15 * c, c))?;
     let well = on_land(land, cancel, |i| {
         let dry = f64::from(land.aridity[i]);
         let above = f64::from(land.above_water[i]);

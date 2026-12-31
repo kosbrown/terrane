@@ -17,6 +17,7 @@ use terrane_core::eval::threads::EvalPool;
 use terrane_core::field::{Field, FieldKind};
 use terrane_core::graph::{Edge, GraphDoc, GraphSnapshot, NodeDoc, NodeId, PortRef};
 use terrane_core::node::Node;
+use terrane_core::ops::fmath;
 use terrane_core::params::{ParamValue, Params};
 use terrane_core::points::{Point, PointSet};
 use terrane_core::region::Region;
@@ -170,13 +171,19 @@ fn the_total_is_the_smallest_need_and_metals_and_ways_only_help() {
         // few cells of the mountains are good at all
         assert!(better > 200, "{} {better}", w.name);
         for i in 0..l.len() {
-            assert!(metals.total[i] >= none.total[i] && both.total[i] >= metals.total[i]);
+            assert!(metals.total[i] >= none.total[i]);
+            assert!(both.total[i] >= metals.total[i]);
             assert_eq!(least(&both, i), least(&none, i), "metals are no need");
         }
-        let near = l
-            .cell_of(l.world.rect.min + DVec2::splat(c + 30.0))
+        // the land cell that is nearest to the ore
+        let near = (0..l.len())
+            .filter(|&i| l.land[i])
+            .min_by(|&a, &b| {
+                let d = |i| l.center(i).distance(m.places[0].pos);
+                d(a).total_cmp(&d(b))
+            })
             .unwrap();
-        assert!(both.metals[near] > 0.99);
+        assert!(both.metals[near] > 0.99, "{}", w.name);
         let full = both.total[near] - least(&both, near);
         assert!(full.abs() < 0.01, "{full}");
     }
@@ -193,10 +200,8 @@ fn no_land_value_on_slopes_above_building_slope() {
         };
         let r = run(&l, &s, &rock(&l), &ways(&l, 0.0));
         let place = &r.place.as_ref().unwrap().land_value;
-        for i in 0..l.len() {
-            if f64::from(l.slope_deg[i]) > slope {
-                assert_eq!((r.land_value[i], place[i]), (0.0, 0.0));
-            }
+        for (deg, v) in l.slope_deg.iter().zip(r.land_value.iter().zip(place)) {
+            assert!(f64::from(*deg) <= slope || v == (&0.0, &0.0));
         }
         assert!(r.land_value.iter().any(|v| *v > 0.05), "{slope}");
     }
@@ -212,7 +217,7 @@ fn steep_fields_follow_farm_slope() {
         };
         let r = run(&l, &s, &rock(&l), &ways(&l, 0.0));
         for i in 0..l.len() {
-            let percent = 100.0 * f64::from(l.slope_deg[i]).to_radians().tan();
+            let percent = 100.0 * fmath::tan64(f64::from(l.slope_deg[i]).to_radians());
             assert!(percent < farm * 1.0001 || r.fields[i] == 0.0);
         }
     }
@@ -301,19 +306,40 @@ fn a_wide_river_has_the_flow_of_its_middle() {
 }
 
 #[test]
-fn springs_come_at_the_foot_of_steep_ground_and_not_in_a_plain() {
+fn springs_come_at_the_foot_of_steep_ground_and_not_beside_a_river() {
     assert!(plain_run(&worlds::good_plain().land()).springs.is_empty());
-    let l = worlds::mountains().land_at(512);
+    // a plain, and from y = 8 km a slope 1.5 km wide with a gully for each km
+    let foot = |river: bool| TestWorld {
+        name: "foot",
+        height: Arc::new(|x, y| {
+            let up = (y - 8000.0).clamp(0.0, 1500.0);
+            let gully = fmath::cos64(x / 1000.0 * std::f64::consts::TAU);
+            100.0 + 0.01 * y + 0.4 * up - 0.12 * up.min(1500.0 - up) * gully
+        }),
+        water: Some(Arc::new(move |_, y, px| {
+            if river && (y - 7900.0).abs() < px {
+                worlds::Kind::Fresh
+            } else {
+                worlds::Kind::Dry
+            }
+        })),
+        trees: None,
+        ..worlds::good_plain()
+    };
+    let l = foot(false).land_at(512);
     let r = plain_run(&l);
     assert!(r.springs.len() > 3, "{}", r.springs.len());
     let side = 1500.0 * reach_m(0.0, l.side, l.px) / 2000.0;
     for (n, a) in r.springs.iter().enumerate() {
         let i = l.cell_of(*a).unwrap();
         assert!(l.slope_deg[i] < 7.0 && r.water[i] >= 0.8 - 1e-6);
+        assert!((7700.0..9700.0).contains(&a.y), "{a}");
         for b in &r.springs[..n] {
             assert!(a.distance(*b) >= side);
         }
     }
+    let beside = plain_run(&foot(true).land_at(512)).springs;
+    assert!(!beside.iter().any(|a| (a.y - 7900.0).abs() < 200.0));
 }
 
 #[test]

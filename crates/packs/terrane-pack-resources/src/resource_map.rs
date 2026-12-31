@@ -198,7 +198,7 @@ pub static SPEC: NodeSpec = NodeSpec {
     locality: LOCALITY,
     plain_prepare: true,
     cost: NodeCost {
-        ns_per_px: 300.0, // first value, not measured
+        ns_per_px: 520.0, // mountains at 1024 with one thread, release build
         mem_layers: 4,
     },
     ..NodeSpec::new(names::RESOURCE_MAP, "Resource Map", names::CATEGORY)
