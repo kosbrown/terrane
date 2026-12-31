@@ -88,6 +88,7 @@ resources: resources.resource_map
 people: resources.settlements
   years = 800.0
   seed = 1
+  draw_towns = false
   at 912 0
   note "A coast with a plain and mountains. Move Years to see people settle."
 
@@ -106,9 +107,9 @@ road_color: color.palette_map
   note "One color for the roads."
 
 map: color.color_layers
-  layers = [{"visible":{"t":"Bool","v":true},"solo":{"t":"Bool","v":false},"opacity":{"t":"Float","v":0.8},"blend":{"t":"Enum","v":"normal"}}]
+  layers = [{"name":{"t":"Text","v":"Roads"},"visible":{"t":"Bool","v":true},"solo":{"t":"Bool","v":false},"opacity":{"t":"Float","v":0.8},"blend":{"t":"Enum","v":"normal"}},{"name":{"t":"Text","v":"Towns"},"visible":{"t":"Bool","v":true},"solo":{"t":"Bool","v":false},"opacity":{"t":"Float","v":1.0},"blend":{"t":"Enum","v":"normal"}}]
   at 1216 332
-  note "Puts the roads on the map of the settlements."
+  note "Puts the roads and the towns on the map. The eye of a layer turns it on or off."
 
 height_out: basic.output
   port = height
@@ -156,6 +157,7 @@ roads.roads -> road_line.path
 water.height -> road_color.value
 people.map -> map.base
 road_color.color -> map.layers
+people.town_layer -> map.layers slot 1
 road_line.falloff -> map.layer_masks
 water.height -> height_out.height
 map.color -> colour_out.color

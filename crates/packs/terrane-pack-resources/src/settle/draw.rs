@@ -118,6 +118,8 @@ pub struct Scene<'a> {
     pub water: &'a WaterView<'a>,
     pub world: &'a WorldInfo,
     pub show: Show,
+    /// Map has the places.
+    pub towns: bool,
     pub cancel: Cancel<'a>,
 }
 
@@ -206,6 +208,16 @@ fn pixels_with<T: Send>(
 
 /// The Map output on `r`.
 pub fn map(s: &Scene, r: Region) -> Result<Field, NodeError> {
+    Ok(pictures(s, r, false)?.0)
+}
+
+/// The Map output on `r` and, when `with_layer`, Town Layer: the places alone, clear everywhere
+/// else. Town Layer over the map without places is the map with places.
+pub fn pictures(
+    s: &Scene,
+    r: Region,
+    with_layer: bool,
+) -> Result<(Field, Option<Field>), NodeError> {
     let ground = match s.show {
         Show::Settlements => settled_ground(s, r)?,
         Show::Dots => vec![rgb(GROUND); r.pixel_count() as usize],
@@ -216,19 +228,129 @@ pub fn map(s: &Scene, r: Region) -> Result<Field, NodeError> {
     (s.cancel)()?;
     let w = r.w as usize;
     let at = |x: u32, y: u32| ground[y as usize * w + x as usize];
-    let mut picture = look::relief_with(s.height, s.water, r, s.world, &at);
+    let plain = look::relief_with(s.height, s.water, r, s.world, &at);
     (s.cancel)()?;
-    if s.show == Show::Settlements {
-        let mut canvas = Canvas::new(r, picture);
-        for t in s.plan.towns.iter().filter(|t| !t.ruin) {
-            t.look.paint_bridges(&mut canvas, s.water);
+    // the needs have no places on them
+    let on_map = s.towns && s.show != Show::Need;
+    let sheets = if on_map || with_layer {
+        town_sheets(s, r)?
+    } else {
+        None
+    };
+    let Some((below, above)) = sheets else {
+        let layer = with_layer.then(|| Field::new(FieldKind::Color, r));
+        return Ok((look::to_color(r, &plain)?, layer));
+    };
+    let light = look::Light::new(s.height, s.water, r, s.world);
+    let table = look::linear_table();
+    let bright = |c: Rgb| c.map(|v| look::linear(&table, v));
+    // each pixel: Map, then Town Layer
+    let both = pixels(r, s.cancel, |x, y| {
+        let i = y as usize * w + x as usize;
+        let off = bright(plain[i]);
+        let low = below.as_ref().map_or([0.0; 4], |c| c.pixels[i]);
+        let high = above.as_ref().map_or([0.0; 4], |c| c.pixels[i]);
+        if low[3] <= 0.0 && high[3] <= 0.0 {
+            return (off, [0.0; 4]);
         }
-        picture = canvas.pixels;
+        let lit = light.pixel(x, y, paint::over(ground[i], &low));
+        let on = bright(paint::over(lit, &high));
+        let hidden = high[3] <= 0.0 && s.water.at(x, y).hides_ground();
+        let share = if hidden {
+            0.0
+        } else {
+            1.0 - (1.0 - low[3]) * (1.0 - high[3])
+        };
+        (if on_map { on } else { off }, layer_pixel(off, on, share))
+    })?;
+    let mut map = Field::new(FieldKind::Color, r);
+    par::for_rows_mut(&mut map, |rows, band| {
+        let from = &both[rows.start as usize * w..rows.end as usize * w];
+        for (to, (c, _)) in band.chunks_exact_mut(4).zip(from) {
+            to.copy_from_slice(&[c[0], c[1], c[2], 1.0]);
+        }
+    });
+    let layer = with_layer.then(|| {
+        let mut layer = Field::new(FieldKind::Color, r);
+        par::for_rows_mut(&mut layer, |rows, band| {
+            let from = &both[rows.start as usize * w..rows.end as usize * w];
+            for (to, (_, c)) in band.chunks_exact_mut(4).zip(from) {
+                to.copy_from_slice(c);
+            }
+        });
+        layer
+    });
+    Ok((map, layer))
+}
+
+/// The color and the alpha of a layer that changes `off` to `on`. The picture mixes colors as the
+/// eye sees them and a layer mixes light, so the alpha is a bit more than `share` at soft edges.
+fn layer_pixel(off: Rgb, on: Rgb, share: f32) -> [f32; 4] {
+    let mut alpha = share;
+    if share > 0.0 {
+        for k in 0..3 {
+            let least = if on[k] < off[k] {
+                1.0 - on[k] / off[k]
+            } else if off[k] < 1.0 {
+                (on[k] - off[k]) / (1.0 - off[k])
+            } else {
+                0.0
+            };
+            alpha = alpha.max(least.min(1.0));
+        }
     }
+    if alpha <= 0.0 {
+        return [0.0; 4];
+    }
+    let [a, b, c] = [0, 1, 2].map(|k| ((on[k] - off[k] * (1.0 - alpha)) / alpha).clamp(0.0, 1.0));
+    [a, b, c, alpha]
+}
+
+/// The places below the light and the water, and what lies on top of both.
+type Sheets = (Option<Canvas>, Option<Canvas>);
+
+/// `None` where no place is near.
+fn town_sheets(s: &Scene, r: Region) -> Result<Option<Sheets>, NodeError> {
     if s.show == Show::Dots {
-        look::draw_discs(&mut picture, r, &dots(s.history, s.world));
+        let dots = dots(s.history, s.world);
+        if dots.is_empty() {
+            return Ok(None);
+        }
+        const EDGE: Rgb = [0.98, 0.98, 0.96];
+        let mut c = Canvas::new(r);
+        for d in &dots {
+            for (radius, color) in [(1.3 * d.radius, EDGE), (d.radius, d.color)] {
+                c.fill(d.pos, radius, color, |p| {
+                    ((radius - p.distance(d.pos)) / r.px + 0.5) as f32
+                });
+            }
+        }
+        return Ok(Some((None, Some(c))));
     }
-    look::to_color(r, &picture)
+    let near: Vec<&Town> = (s.plan.towns.iter())
+        .filter(|t| !t.look.is_away(r))
+        .collect();
+    if near.is_empty() {
+        return Ok(None);
+    }
+    let mut c = Canvas::new(r);
+    for t in &near {
+        t.look.paint_paths(&mut c);
+    }
+    for (i, t) in near.iter().enumerate() {
+        if i % 64 == 0 {
+            (s.cancel)()?;
+        }
+        t.look.paint(&mut c);
+    }
+    let bridges = (r.px <= town::BRIDGE_PX).then(|| {
+        let mut c = Canvas::new(r);
+        for t in &near {
+            t.look.paint_bridges(&mut c, s.water);
+        }
+        c
+    });
+    Ok(Some((Some(c), bridges)))
 }
 
 /// The mark of each place, the largest places on top. The size on the ground is a part of the world.
@@ -274,7 +396,7 @@ fn need_color(h: &History, p: DVec2) -> Rgb {
     c
 }
 
-/// Forest edge, fields, paths, built ground, houses, mines and ruins, without light and water.
+/// Forest edge, fields and mines, without places, light and water.
 fn settled_ground(s: &Scene, r: Region) -> Result<Vec<Rgb>, NodeError> {
     let (h, plan) = (s.history, s.plan);
     let grey = rgb(GROUND);
@@ -315,21 +437,16 @@ fn settled_ground(s: &Scene, r: Region) -> Result<Vec<Rgb>, NodeError> {
         }
         c
     })?;
-    let mut canvas = Canvas::new(r, ground);
+    if plan.mines.is_empty() {
+        return Ok(ground);
+    }
+    let mut canvas = Canvas::new(r);
     for m in &plan.mines {
         paint_mine(&mut canvas, *m, plan.seed);
     }
     (s.cancel)()?;
-    for t in plan.towns.iter().filter(|t| !t.ruin) {
-        t.look.paint_paths(&mut canvas);
-    }
-    for (i, t) in plan.towns.iter().enumerate() {
-        if i % 64 == 0 {
-            (s.cancel)()?;
-        }
-        t.look.paint(&mut canvas);
-    }
-    Ok(canvas.pixels)
+    let on = ground.iter().zip(&canvas.pixels);
+    Ok(on.map(|(g, c)| paint::over(*g, c)).collect())
 }
 
 /// Bare ground with one to three small heaps.

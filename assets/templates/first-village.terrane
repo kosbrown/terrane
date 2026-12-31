@@ -368,6 +368,17 @@
       },
       {
         "from": {
+          "node": 12,
+          "port": "town_layer"
+        },
+        "slot": 1,
+        "to": {
+          "node": 16,
+          "port": "layers"
+        }
+      },
+      {
+        "from": {
           "node": 14,
           "port": "falloff"
         },
@@ -702,6 +713,10 @@
         "note": "A coast with a plain and mountains. Move Years to see people settle.",
         "override_res": null,
         "params": {
+          "draw_towns": {
+            "t": "Bool",
+            "v": false
+          },
           "seed": {
             "t": "Seed",
             "v": 1
@@ -791,7 +806,7 @@
         "bypass": false,
         "id": 16,
         "label": null,
-        "note": "Puts the roads on the map of the settlements.",
+        "note": "Puts the roads and the towns on the map. The eye of a layer turns it on or off.",
         "override_res": null,
         "params": {
           "layers": {
@@ -802,9 +817,35 @@
                   "t": "Enum",
                   "v": "normal"
                 },
+                "name": {
+                  "t": "Text",
+                  "v": "Roads"
+                },
                 "opacity": {
                   "t": "Float",
                   "v": 0.8
+                },
+                "solo": {
+                  "t": "Bool",
+                  "v": false
+                },
+                "visible": {
+                  "t": "Bool",
+                  "v": true
+                }
+              },
+              {
+                "blend": {
+                  "t": "Enum",
+                  "v": "normal"
+                },
+                "name": {
+                  "t": "Text",
+                  "v": "Towns"
+                },
+                "opacity": {
+                  "t": "Float",
+                  "v": 1.0
                 },
                 "solo": {
                   "t": "Bool",

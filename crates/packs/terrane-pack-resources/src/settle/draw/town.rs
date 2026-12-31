@@ -26,6 +26,8 @@ const TOWN_PEOPLE: f64 = 1000.0;
 /// A place is drawn with its real outline, at least with this radius in pixels.
 const VILLAGE_PX: f64 = 0.8;
 const TOWN_PX: f64 = 1.5;
+/// Bridges are drawn up to this pixel size (m).
+pub const BRIDGE_PX: f64 = 12.0;
 /// Built hectares = this times people^(2/3).
 const HECTARES: f64 = 0.134;
 /// A ruin of this age (years) has only its outline.

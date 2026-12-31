@@ -143,7 +143,7 @@ country_color: color.palette_map
   note "One color for the country."
 
 layers: color.color_layers
-  layers = [{"blend":{"t":"Enum","v":"normal"},"opacity":{"t":"Float","v":1.0},"solo":{"t":"Bool","v":false},"visible":{"t":"Bool","v":true}},{"blend":{"t":"Enum","v":"normal"},"opacity":{"t":"Float","v":1.0},"solo":{"t":"Bool","v":false},"visible":{"t":"Bool","v":true}},{"blend":{"t":"Enum","v":"normal"},"opacity":{"t":"Float","v":0.1},"solo":{"t":"Bool","v":false},"visible":{"t":"Bool","v":true}},{"blend":{"t":"Enum","v":"normal"},"opacity":{"t":"Float","v":0.8},"solo":{"t":"Bool","v":false},"visible":{"t":"Bool","v":true}},{"blend":{"t":"Enum","v":"normal"},"opacity":{"t":"Float","v":1.0},"solo":{"t":"Bool","v":false},"visible":{"t":"Bool","v":true}}]
+  layers = [{"blend":{"t":"Enum","v":"normal"},"opacity":{"t":"Float","v":1.0},"solo":{"t":"Bool","v":false},"visible":{"t":"Bool","v":true}},{"blend":{"t":"Enum","v":"normal"},"opacity":{"t":"Float","v":1.0},"solo":{"t":"Bool","v":false},"visible":{"t":"Bool","v":true}},{"blend":{"t":"Enum","v":"normal"},"opacity":{"t":"Float","v":0.1},"solo":{"t":"Bool","v":false},"visible":{"t":"Bool","v":true}},{"blend":{"t":"Enum","v":"normal"},"opacity":{"t":"Float","v":0.8},"solo":{"t":"Bool","v":false},"visible":{"t":"Bool","v":true}},{"name":{"t":"Text","v":"Roads"},"blend":{"t":"Enum","v":"normal"},"opacity":{"t":"Float","v":1.0},"solo":{"t":"Bool","v":false},"visible":{"t":"Bool","v":true}}]
   at 3440 0
   note "Puts the parts of the map on the ground: plants, land use, country, border, roads."
 

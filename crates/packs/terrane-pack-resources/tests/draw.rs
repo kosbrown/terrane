@@ -176,6 +176,7 @@ impl Ready {
             water: &view,
             world: &self.world.info,
             show,
+            towns: true,
             cancel: &go,
         };
         [
@@ -185,12 +186,53 @@ impl Ready {
         ]
     }
 
+    /// Map with and without places, and Town Layer.
+    fn draw_layers(&self, r: Region, show: Show) -> [Field; 3] {
+        let masks = self.world.masks(r);
+        let height = self
+            .world
+            .field(FieldKind::Height, r.expand_px(2), &self.world.height);
+        let view = WaterView {
+            coarse: &self.water,
+            region: r,
+            masks: Some(&masks),
+        };
+        let mut s = Scene {
+            history: &self.history,
+            plan: &self.plan,
+            height: &height,
+            water: &view,
+            world: &self.world.info,
+            show,
+            towns: true,
+            cancel: &go,
+        };
+        let (on, layer) = draw::pictures(&s, r, true).unwrap();
+        same(&on, &draw::map(&s, r).unwrap(), "with a layer or without");
+        s.towns = false;
+        let (off, again) = draw::pictures(&s, r, true).unwrap();
+        let layer = layer.unwrap();
+        same(&layer, &again.unwrap(), "the layer with Draw towns off");
+        [on, off, layer]
+    }
+
     /// A square of `size` pixels of `px` m around `p`, on the grid of the world.
     fn around(&self, p: DVec2, size: u32, px: f64) -> Region {
         let q = (p / px).floor();
         let half = i64::from(size / 2);
         Region::on_grid(px, q.x as i64 - half, q.y as i64 - half, size, size)
     }
+}
+
+/// A layer over a base, as the node Color Layers does it.
+fn layer_over(base: &Field, layer: &Field) -> Field {
+    let mut out = base.clone();
+    for (o, l) in (out.data_mut().chunks_exact_mut(4)).zip(layer.data().chunks_exact(4)) {
+        for k in 0..3 {
+            o[k] = o[k] * (1.0 - l[3]) + l[k] * l[3];
+        }
+    }
+    out
 }
 
 /// Three villages, a town, a city, two ruins and a mine on 16 km.
@@ -258,6 +300,34 @@ fn a_tile_is_a_part_of_the_whole() {
                         &format!("{k} at {px} m"),
                     );
                 }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_town_layer_over_the_plain_map_is_the_map() {
+    let c = plain_country();
+    let p = c.history.places[3].pos;
+    for (px, size) in [(1.0, 700), (4.0, 400), (16.0, 300), (60.0, 200)] {
+        for show in [Show::Settlements, Show::Dots] {
+            let r = c.around(p, size, px);
+            let [on, off, layer] = c.draw_layers(r, show);
+            assert_ne!(on, off, "places are seen at {px} m");
+            let sum = layer_over(&off, &layer);
+            let worst = (sum.data().iter().zip(on.data()))
+                .map(|(a, b)| (a - b).abs())
+                .fold(0.0, f32::max);
+            assert!(worst < 1e-5, "{worst} at {px} m");
+            assert!(layer.data().iter().all(|v| (0.0..=1.0).contains(v)));
+            let clear = layer.data().chunks_exact(4).filter(|c| c[3] == 0.0);
+            assert!(clear.count() > 1000, "clear ground at {px} m");
+            // a tile is a part of the whole
+            let t = size / 2;
+            let [x, y] = r.world_px();
+            let tile = Region::on_grid(r.px, x + i64::from(t), y, t, t);
+            for (whole, part) in [on, off, layer].iter().zip(c.draw_layers(tile, show)) {
+                same(&whole.crop(&tile).unwrap(), &part, "tile");
             }
         }
     }
@@ -485,6 +555,7 @@ fn pictures() {
                     water: &view,
                     world: &c.world.info,
                     show: Show::Settlements,
+                    towns: true,
                     cancel: &go,
                 };
                 let t = std::time::Instant::now();

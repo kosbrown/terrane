@@ -16,9 +16,9 @@
 //! The outputs Buildings and Fields use the true outline ([`super::town`]) and not this picture.
 
 use super::super::model::LEVEL_GATHERERS;
-use super::paint::Canvas;
+use super::paint::{Canvas, Paint, lay};
 use super::shape::{self, Poly, left};
-use super::town::{Ground, path, turned};
+use super::town::{BRIDGE_PX, Ground, path, turned};
 use super::{BRIDGE, FAR_PLACE, PATH};
 use crate::land::up;
 use crate::look::{Rgb, Water, WaterView, mix, rgb};
@@ -26,6 +26,7 @@ use glam::DVec2;
 use std::f64::consts::{PI, TAU};
 use terrane_core::ops::fmath;
 use terrane_core::ops::hash::hash_unit;
+use terrane_core::region::Region;
 
 const SALT: u32 = 0x504C_0001;
 
@@ -117,6 +118,8 @@ impl Seed {
 pub struct Look {
     pos: DVec2,
     radius: f64,
+    /// No part of the picture is farther from the middle (m), without the edge of the sign.
+    far: f64,
     ruin: bool,
     old: bool,
     /// The size of the drawing: 1 = as the rule.
@@ -192,7 +195,15 @@ impl Look {
                 b.village();
             }
         }
-        b.look
+        let mut look = b.look;
+        let (min, max) = look.reach();
+        let ways = look.streets.iter().flat_map(|s| s.0.iter());
+        look.far = ways
+            .map(|p| p.length())
+            .fold(min.distance(s.pos).max(max.distance(s.pos)), f64::max)
+            .max(radius)
+            + 60.0;
+        look
     }
 
     pub fn bytes(&self) -> u64 {
@@ -587,8 +598,8 @@ impl Builder<'_> {
             })
             .collect();
         let seen = |q: DVec2| {
-            let n = (q.length() / 25.0).ceil() as usize;
-            (1..=n).all(|k| !self.g.water(s.pos + q * (k as f64 / n as f64)))
+            let l = q.length();
+            !self.g.water(s.pos + q) && self.coast(q / l.max(1e-6), l).is_none()
         };
         let mut order: Vec<(f64, usize)> = (0..pool)
             .filter(|i| seen(points[*i]) && !self.steep(points[*i]))
@@ -774,6 +785,29 @@ impl Builder<'_> {
             .fold(f64::MAX, f64::min)
     }
 
+    /// The way in the direction `d` to open water that is nearer than `length` (m). A river is no
+    /// open water: a town stands on both its banks.
+    fn coast(&self, d: DVec2, length: f64) -> Option<f64> {
+        const STEP: f64 = 10.0;
+        const RIVER_M: f64 = 130.0;
+        let mut from: Option<f64> = None;
+        for k in 1..=((length + RIVER_M) / STEP) as usize {
+            let at = STEP * k as f64;
+            if self.g.water(self.s.pos + d * at) {
+                let start = *from.get_or_insert(at);
+                if start > length {
+                    return None;
+                }
+                if at - start >= RIVER_M {
+                    return Some(start);
+                }
+            } else {
+                from = None;
+            }
+        }
+        from.filter(|f| *f <= length)
+    }
+
     /// A line around the blocks that stops before open water.
     fn wall(&mut self, cells: &[(usize, Poly)]) {
         const N: usize = 72;
@@ -807,12 +841,8 @@ impl Builder<'_> {
         let mut coast = [f64::MAX; N];
         for (k, far) in coast.iter_mut().enumerate() {
             let d = ray(k);
-            let n = ((out[k] + 60.0) / 8.0) as usize;
-            for i in 1..=n {
-                if self.g.water(self.s.pos + d * (8.0 * i as f64)) {
-                    *far = 8.0 * i as f64 - 26.0 * u;
-                    break;
-                }
+            if let Some(at) = self.coast(d, out[k] + 60.0) {
+                *far = at - 26.0 * u;
             }
         }
         let near: Vec<f64> = (0..N)
@@ -975,7 +1005,7 @@ impl Builder<'_> {
 }
 
 /// `v` for each pixel around a convex polygon: how much of the pixel it covers.
-fn each_in(c: &mut Canvas, pos: DVec2, p: &[[f32; 2]], mut f: impl FnMut(DVec2, f32, &mut Rgb)) {
+fn each_in(c: &mut Canvas, pos: DVec2, p: &[[f32; 2]], mut f: impl FnMut(DVec2, f32, &mut Paint)) {
     let px = c.region.px;
     let mut sides = [(DVec2::ZERO, 0.0f64); 16];
     let n = p.len().min(16);
@@ -1006,8 +1036,10 @@ fn each_in(c: &mut Canvas, pos: DVec2, p: &[[f32; 2]], mut f: impl FnMut(DVec2, 
 
 impl Look {
     /// True when no part of the picture is on this tile.
-    fn is_away(&self, c: &Canvas, reach: f64) -> bool {
-        let r = c.region;
+    pub fn is_away(&self, r: Region) -> bool {
+        let reach = self.far;
+        // the sign of a small place has a size in pixels
+        let reach = reach + 4.0 * r.px;
         let side = DVec2::new(f64::from(r.w), f64::from(r.h)) * r.px;
         let m = r.origin + side * 0.5 - self.pos;
         m.x.abs() > 0.5 * side.x + reach || m.y.abs() > 0.5 * side.y + reach
@@ -1032,7 +1064,7 @@ impl Look {
     /// The paths to the fields and the roads before the gates, below all places.
     pub fn paint_paths(&self, c: &mut Canvas) {
         let px = c.region.px;
-        if self.ruin || px > DETAIL_PX {
+        if self.ruin || px > DETAIL_PX || self.is_away(c.region) {
             return;
         }
         let near = 1.0 - up(px, 0.6 * DETAIL_PX, DETAIL_PX) as f32;
@@ -1057,7 +1089,7 @@ impl Look {
 
     /// Where a street meets a stream it lies on top of the water.
     pub fn paint_bridges(&self, c: &mut Canvas, water: &WaterView) {
-        if self.ruin || c.region.px > 12.0 {
+        if self.ruin || c.region.px > BRIDGE_PX || self.is_away(c.region) {
             return;
         }
         for (line, width, inside) in &self.streets {
@@ -1078,7 +1110,7 @@ impl Look {
     }
 
     pub fn paint(&self, c: &mut Canvas) {
-        if self.is_away(c, 2.2 * self.radius + 400.0) {
+        if self.is_away(c.region) {
             return;
         }
         let px = c.region.px;
@@ -1185,7 +1217,7 @@ impl Look {
                 for (away, dark) in [(long, 0.14), (0.55 * long, 0.2)] {
                     let at = self.pos + DVec2::new(away, -away);
                     each_in(c, at, corners(x), |_, t, o| {
-                        *o = o.map(|v| v * (1.0 - dark * t * soft * full));
+                        lay(o, [0.0; 3], dark * t * soft * full);
                     });
                 }
             }
@@ -1211,7 +1243,7 @@ impl Look {
                     (d.dot(across) / px.max(0.8)).clamp(-1.0, 1.0) * sun
                 };
                 let light = 1.0 + (deep * light * near) as f32;
-                *o = mix(*o, x.color.map(|v| (v * light).min(1.0)), t * full);
+                lay(o, x.color.map(|v| (v * light).min(1.0)), t * full);
             });
         }
         for (line, wide) in [(&self.wall, 9.0), (&self.keep, 6.5)] {
@@ -1224,7 +1256,7 @@ impl Look {
         }
         for x in on(&[Kind::Tower, Kind::Gate]) {
             each_in(c, self.pos, corners(x), |_, t, o| {
-                *o = mix(*o, x.color, t * full);
+                lay(o, x.color, t * full);
             });
         }
     }
@@ -1290,7 +1322,7 @@ impl Look {
                 .collect();
             line.push(line[0]);
             each_in(c, self.pos, p, |_, t, o| {
-                *o = mix(*o, rgb(EARTH), 0.4 * t * full);
+                lay(o, rgb(EARTH), 0.4 * t * full);
             });
             let low: Vec<DVec2> = line
                 .iter()

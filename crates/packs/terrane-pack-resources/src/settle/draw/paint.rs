@@ -1,7 +1,7 @@
 //! Shapes on a tile. A shape is a function of the world position that gives its share of the
 //! pixel; the order of the shapes is fixed, so tiles agree.
 
-use crate::look::{Rgb, mix};
+use crate::look::Rgb;
 use glam::DVec2;
 use std::ops::Range;
 use terrane_core::region::Region;
@@ -18,18 +18,39 @@ pub fn pixels_in(r: Region, min: DVec2, max: DVec2) -> (Range<u32>, Range<u32>) 
     (span(a.x, b.x, r.w), span(a.y, b.y, r.h))
 }
 
-/// The colors of a tile.
+/// A color times its share, and the share of the pixel that is painted.
+pub type Paint = [f32; 4];
+
+/// Lays `color` with the share `t` on a pixel.
+#[inline]
+pub fn lay(o: &mut Paint, color: Rgb, t: f32) {
+    for k in 0..3 {
+        o[k] += (color[k] - o[k]) * t;
+    }
+    o[3] += (1.0 - o[3]) * t;
+}
+
+/// `ground` below a painted pixel.
+#[inline]
+pub fn over(ground: Rgb, o: &Paint) -> Rgb {
+    [0, 1, 2].map(|k| ground[k] * (1.0 - o[3]) + o[k])
+}
+
+/// A clear sheet on a tile, on which the places are painted.
 pub struct Canvas {
     pub region: Region,
-    pub pixels: Vec<Rgb>,
+    pub pixels: Vec<Paint>,
 }
 
 impl Canvas {
-    pub fn new(region: Region, pixels: Vec<Rgb>) -> Self {
-        Self { region, pixels }
+    pub fn new(region: Region) -> Self {
+        Self {
+            region,
+            pixels: vec![[0.0; 4]; region.pixel_count() as usize],
+        }
     }
 
-    /// Black pixels on the part of `region` in the box `min..max`.
+    /// A clear sheet on the part of `region` in the box `min..max`.
     pub fn blank(region: Region, min: DVec2, max: DVec2) -> Self {
         let (xs, ys) = pixels_in(region, min, max);
         let (w, h) = (xs.len() as u32, ys.len() as u32);
@@ -41,24 +62,24 @@ impl Canvas {
                 h,
                 ..region
             },
-            pixels: vec![[0.0; 3]; w as usize * h as usize],
+            pixels: vec![[0.0; 4]; w as usize * h as usize],
         }
     }
 
-    /// Lays `color` on the pixels where `on` is white.
+    /// Lays `color` on the pixels where `on` is painted.
     pub fn over(&mut self, on: &Canvas, color: Rgb, full: f32) {
         let (r, small) = (self.region, on.region);
         let from = ((small.origin - r.origin) / r.px).round();
-        for (i, v) in on.pixels.iter().enumerate().filter(|v| v.1[0] > 0.0) {
+        for (i, v) in on.pixels.iter().enumerate().filter(|v| v.1[3] > 0.0) {
             let x = from.x as usize + i % small.w as usize;
             let y = from.y as usize + i / small.w as usize;
             let c = &mut self.pixels[y * r.w as usize + x];
-            *c = mix(*c, color, v[0] * full);
+            lay(c, color, v[3] * full);
         }
     }
 
     /// Changes each pixel in the box `min..max`.
-    pub fn each(&mut self, min: DVec2, max: DVec2, mut f: impl FnMut(DVec2, &mut Rgb)) {
+    pub fn each(&mut self, min: DVec2, max: DVec2, mut f: impl FnMut(DVec2, &mut Paint)) {
         let r = self.region;
         let (xs, ys) = pixels_in(r, min, max);
         for y in ys {
@@ -75,7 +96,7 @@ impl Canvas {
         self.each(at - reach, at + reach, |p, c| {
             let t = share(p).clamp(0.0, 1.0);
             if t > 0.0 {
-                *c = mix(*c, color, t);
+                lay(c, color, t);
             }
         });
     }
@@ -116,7 +137,7 @@ impl Canvas {
                 let t = share[(x - xs.start) as usize];
                 if t > 0.0 {
                     let c = &mut self.pixels[y as usize * r.w as usize + x as usize];
-                    *c = mix(*c, color, t.min(1.0) * full);
+                    lay(c, color, t.min(1.0) * full);
                 }
             }
         }
@@ -173,7 +194,7 @@ impl Canvas {
                 let t = share[(y - ys.start) as usize * w + (x - xs.start) as usize];
                 if t > 0.0 {
                     let c = &mut self.pixels[y as usize * r.w as usize + x as usize];
-                    *c = mix(*c, color, t * on(x, y));
+                    lay(c, color, t * on(x, y));
                 }
             }
         }
