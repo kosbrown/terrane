@@ -414,6 +414,7 @@ starts it too. The tool shows all places of this year.
   type a number of people. The place always has this number, and its mark has a ring.
 - *By itself* lets the place grow and shrink. The card also shows how many people the land and the
   trade can feed.
+- The arrow keys select the next place in their direction.
 - Press Delete to delete the place. A red cross shows that no place begins there. Click the cross,
   and then *Allow places here*, to end this.
 

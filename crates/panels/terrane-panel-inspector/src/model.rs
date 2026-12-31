@@ -212,6 +212,43 @@ pub fn effective_params(specs: &[ParamSpec], raw: &Params) -> Params {
     p
 }
 
+/// A table with more rows is not shown as a list: every row is drawn in every frame.
+pub const MOST_ROWS_SHOWN: usize = 100;
+
+/// The rows of a stored table that is too long for the list.
+pub fn long_table<'a>(spec: &ParamSpec, raw: &'a Params) -> Option<&'a ParamValue> {
+    let v = raw.get(spec.id)?;
+    let long = matches!(v, ParamValue::List(rows) if rows.len() > MOST_ROWS_SHOWN);
+    (long && matches!(spec.kind, ParamKind::Table { .. })).then_some(v)
+}
+
+/// The node for one frame of the panel. Of a long table it has only the first row: the panel reads
+/// the values many times in each frame, and 2,000 rows took 0.2 s. Never store these values.
+pub fn for_display(spec: &NodeSpec, nd: &NodeDoc) -> NodeDoc {
+    let mut params = Params::new();
+    for (id, v) in nd.params.iter() {
+        let long = spec
+            .params
+            .iter()
+            .find(|s| s.id == id)
+            .and_then(|s| long_table(s, &nd.params));
+        let v = match long {
+            Some(ParamValue::List(rows)) => ParamValue::List(rows[..1].to_vec()),
+            _ => v.clone(),
+        };
+        params.set(id, v);
+    }
+    NodeDoc {
+        type_id: nd.type_id.clone(),
+        label: nd.label.clone(),
+        params,
+        pos: nd.pos,
+        bypass: nd.bypass,
+        override_res: nd.override_res,
+        note: nd.note.clone(),
+    }
+}
+
 /// Whether the parameter differs from the one of a new node (Reset is offered, a dot marks the label).
 pub fn is_changed(spec: &ParamSpec, raw: &Params) -> bool {
     effective_value(spec, raw) != spec.new_value()

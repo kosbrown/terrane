@@ -67,6 +67,13 @@
 {"wait": {"idle": true}, "timeout": 900}
 {"assert": {"state": "/panels/viewport/tool/detail/kept", "eq": 0}}
 {"assert": {"state": "/panels/viewport/tool/detail/places", "eq": 21}}
+{"caption": "The arrow keys go from place to place", "seconds": 1}
+{"assert": {"state": "/panels/viewport/tool/detail/selected", "eq": null}}
+{"key": "ArrowRight"}
+{"wait": {"until": {"not": {"state": "/panels/viewport/tool/detail/selected", "eq": null}}}, "timeout": 10}
+{"screenshot": "4_arrow.png"}
+{"key": "Escape"}
+{"wait": {"until": {"state": "/panels/viewport/tool/detail/selected", "eq": null}}, "timeout": 10}
 {"key": "Escape"}
 {"wait": {"until": {"state": "/ui/tool", "eq": "navigate"}}, "timeout": 10}
 {"key": "T"}

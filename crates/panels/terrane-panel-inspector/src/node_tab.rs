@@ -39,8 +39,8 @@ use terrane_ui_kit::widgets::thumbnail::Thumbnail;
 use crate::color_names::color_names_ui;
 use crate::convert::{copy_value, time_text};
 use crate::model::{
-    backend_tooltip, common_type, effective_params, effective_value, folded_value, groups,
-    is_changed, is_visible, lead_sentences, mask_inputs, mask_strength, mixed_params,
+    backend_tooltip, common_type, effective_params, effective_value, folded_value, for_display,
+    groups, is_changed, is_visible, lead_sentences, mask_inputs, mask_strength, mixed_params,
     paint_mask_plan, preview_sim_res, res_choices, res_label, rows, set_on_all,
     set_preview_sim_res, sim_choices, sim_label, state_tag, wires_into,
 };
@@ -200,16 +200,16 @@ impl InspectorPanel {
         self.paint_lookup(cx, &rids);
         let paint_cache = self.paint_cache.clone();
         let paint = move |r: ResourceId| paint_cache.get(&r).and_then(|(_, i)| i.clone());
-        let graph = cx.app.doc.project.graph.clone();
         let world = cx.app.doc.project.world.rect;
         let clipboard = self.clipboard.clone();
         let now = ui.input(|i| (i.time * 1000.0) as u64);
         let histogram = self.histogram_strip(ui.ctx(), cx, spec, ids, &eff);
+        let graph = &cx.app.doc.project.graph;
         let mut changes: Vec<(String, Change)> = Vec::new();
         let mut env = Env {
             node: ids[0],
             world,
-            graph: &graph,
+            graph,
             palettes: &palettes,
             paint: &paint,
             clipboard: clipboard.as_deref(),
@@ -250,7 +250,7 @@ impl InspectorPanel {
                     visible.len().to_string()
                 } else {
                     folded_value(spec, &visible, &eff, |port| {
-                        !wires_into(&graph, ids[0], port).is_empty()
+                        !wires_into(graph, ids[0], port).is_empty()
                     })
                 };
                 let open = d.is_open(ui);
@@ -268,11 +268,12 @@ impl InspectorPanel {
     }
 
     fn single_ui(&mut self, ui: &mut Ui, cx: &mut AppCtx<'_>, id: NodeId) -> Value {
-        let Some(nd) = cx.app.doc.project.graph.nodes.get(&id).cloned() else {
+        let reg: Arc<Registry> = cx.app.registry().clone();
+        let Some(stored) = cx.app.doc.project.graph.nodes.get(&id) else {
             return json!({"mode": "missing"});
         };
-        let reg: Arc<Registry> = cx.app.registry().clone();
-        let spec = reg.spec(&nd.type_id);
+        let spec = reg.spec(&stored.type_id);
+        let nd = spec.map_or_else(|| stored.clone(), |s| for_display(s, stored));
         let status = cx.app.bridge.node_status(id).cloned();
         let issues: Vec<Issue> = cx
             .app
@@ -626,7 +627,8 @@ impl InspectorPanel {
                 ordered.extend(ids.iter().copied().filter(|n| *n != primary));
                 let ordered_nodes: Vec<NodeDoc> = ordered
                     .iter()
-                    .filter_map(|n| cx.app.doc.project.graph.nodes.get(n).cloned())
+                    .filter_map(|n| cx.app.doc.project.graph.nodes.get(n))
+                    .map(|n| for_display(spec, n))
                     .collect();
                 self.param_groups(ui, cx, spec, &ordered, &ordered_nodes, &mixed);
                 probe["type"] = json!(spec.type_id);
