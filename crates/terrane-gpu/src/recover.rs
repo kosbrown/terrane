@@ -9,11 +9,13 @@
 //! a re-creation that fails, turns the executor off, and every later job ends at once with
 //! `DeviceLost`. The engine's `GpuSession` counts the same losses and shows the banner
 //! (`MAX_DEVICE_LOSSES = 2`). A callback set with `WgpuExecutor::set_lost_callback` hears every
-//! loss ([`LostEvent`]).
+//! loss ([`LostEvent`]). The dead device goes to the thread `gpu-drop` ([`drop_dead_device`]).
 
 use crate::adapter::{self, AdapterChoice, AdapterEntry, AdapterSelector};
 use crate::device::{GpuDevice, OpenError};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use terrane_core::eval::backend::MAX_DEVICE_LOSSES;
 
 /// What the runtime does after a loss.
@@ -133,8 +135,40 @@ pub fn reopen_choice(
 pub fn reopen(original: &AdapterChoice, lost: &AdapterEntry) -> Result<GpuDevice, OpenError> {
     let now = adapter::list_adapters();
     let choice = reopen_choice(original, lost, &now);
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| GpuDevice::open(&choice)))
+    catch_unwind(AssertUnwindSafe(|| GpuDevice::open(&choice)))
         .unwrap_or_else(|_| Err(OpenError::RequestDevice("panic while re-opening".into())))
+}
+
+/// Longest time the thread `gpu-drop` waits until nobody else holds the dead device.
+const DROP_WAIT: Duration = Duration::from_secs(60);
+
+/// Drop a dead device on a thread of its own, which nobody waits for: wgpu waits in the drop
+/// for the queue without a limit, and it can panic there.
+pub fn drop_dead_device(dead: Arc<GpuDevice>) {
+    let kept = Arc::clone(&dead);
+    let spawned = std::thread::Builder::new()
+        .name("gpu-drop".into())
+        .spawn(move || {
+            let end = Instant::now() + DROP_WAIT;
+            let mut dead = dead;
+            // A status call can hold the device for a moment: the last holder must be this thread.
+            while let Err(held) = Arc::try_unwrap(dead).map(drop_caught) {
+                if Instant::now() >= end {
+                    return;
+                }
+                dead = held;
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        });
+    if spawned.is_err() {
+        // No thread: leave the device to the end of the process, not to this lane.
+        std::mem::forget(kept);
+    }
+}
+
+fn drop_caught(dead: GpuDevice) {
+    // The device is gone either way; the panic hook has logged a panic.
+    let _ = catch_unwind(AssertUnwindSafe(|| drop(dead)));
 }
 
 #[cfg(test)]

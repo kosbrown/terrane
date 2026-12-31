@@ -4,6 +4,7 @@
 //! host creates itself (software adapters first, no X server needed). The viewport image is the
 //! same [`ViewportDriver`] scene the window shows. Used by tests and by `terrane-app --offscreen`.
 
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::path::Path;
 
 use egui_kittest::Harness;
@@ -14,7 +15,8 @@ use terrane_app_core::core::AppCore;
 use terrane_app_core::ctx::{ComputeHandles, GpuHandles, HostInfo, HostKind};
 use terrane_panel_viewport::backend;
 
-use crate::cli::Args;
+use crate::cli::{Args, LossPlace};
+use crate::eframe_host::simulate_loss;
 use crate::gpu::{
     ComputeRequest, FrameStats, MEASURE_SIZE, ViewportDriver, checksum, measure_frame_time,
 };
@@ -27,7 +29,8 @@ pub struct HostState {
     pub rs: egui_wgpu::RenderState,
     want: Option<[u32; 2]>,
     frames: u32,
-    simulate_loss_at: Option<u32>,
+    /// The command line, for `--simulate-device-loss`.
+    args: Args,
     /// A2: the script runner (paints its caption inside the pass).
     pub script: Option<ScriptRunner>,
 }
@@ -35,12 +38,9 @@ pub struct HostState {
 impl HostState {
     fn frame(&mut self, ui: &mut egui::Ui) {
         self.frames += 1;
-        if self.simulate_loss_at.is_some_and(|n| self.frames > n) {
-            self.driver
-                .lost()
-                .signal("Simulated loss of the viewport device (--simulate-device-loss)");
-        }
+        simulate_loss(&self.args, self.frames, LossPlace::Start, &self.rs.device);
         self.driver.prepare(&self.rs, self.want, &mut self.gpu);
+        simulate_loss(&self.args, self.frames, LossPlace::Panels, &self.rs.device);
         // kittest puts the closure inside an 8 px margin; the app takes the whole window, as
         // in eframe, so both hosts lay out the same.
         let rect = ui.ctx().content_rect();
@@ -53,6 +53,7 @@ impl HostState {
         if req.viewport_size.is_some() {
             self.want = req.viewport_size;
         }
+        simulate_loss(&self.args, self.frames, LossPlace::Paint, &self.rs.device);
     }
 }
 
@@ -84,7 +85,7 @@ impl KittestHost {
         size: [u32; 2],
         compute: Option<ComputeHandles>,
         accesskit: bool,
-        simulate_loss_at: Option<u32>,
+        args: &Args,
     ) -> Result<Self, String> {
         let rs = render_state()?;
         let driver = ViewportDriver::new(&rs);
@@ -100,7 +101,7 @@ impl KittestHost {
             rs: rs.clone(),
             want: None,
             frames: 0,
-            simulate_loss_at,
+            args: args.clone(),
             script: None,
         };
         let harness = Harness::builder()
@@ -149,7 +150,7 @@ impl KittestHost {
             args.window(),
             compute,
             args.dump_ui.is_some() || args.script.is_some(),
-            args.simulate_device_loss,
+            args,
         )
     }
 
@@ -229,6 +230,21 @@ fn open_compute(args: &Args, core: &AppCore) -> Option<ComputeHandles> {
     open.handles
 }
 
+/// Run the first frames. After a loss of the device this run ends as the window's does.
+fn step_or_leave(h: &mut KittestHost, args: &Args) {
+    for _ in 0..args.settle_frames() {
+        let stepped = catch_unwind(AssertUnwindSafe(|| h.step(1)));
+        if let Some(message) = h.state().driver.lost().get() {
+            let empty = AppCore::new(Vec::new(), HostInfo::default());
+            let core = std::mem::replace(&mut h.state_mut().core, empty);
+            crate::recover::leave(core, args, &message);
+        }
+        if let Err(panic) = stepped {
+            resume_unwind(panic);
+        }
+    }
+}
+
 /// `--offscreen`: run the shell in the kittest host, do the one-shot outputs, return the exit
 /// code.
 pub fn run(args: &Args, host: HostInfo) -> i32 {
@@ -246,7 +262,7 @@ pub fn run(args: &Args, host: HostInfo) -> i32 {
             return 1;
         }
     };
-    h.step(args.settle_frames() as usize);
+    step_or_leave(&mut h, args);
     let mut code = 0;
     if args.measure_frame_time {
         match h.measure(60) {
@@ -276,12 +292,14 @@ pub fn run(args: &Args, host: HostInfo) -> i32 {
             code = c;
         }
     }
+    h.state_mut().core.end_work(true);
     code
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use clap::Parser;
     use terrane_app_core::ctx::DEVICE_LOST_MESSAGE;
     use terrane_app_core::panel::Slot;
     use terrane_ui_kit::hit::{HitRegistry, HitRole};
@@ -291,7 +309,9 @@ mod tests {
             kind: HostKind::Kittest,
             ..HostInfo::default()
         });
-        match KittestHost::new(core, [1600, 1000], None, true, loss) {
+        let losses = loss.map(|n| format!("--simulate-device-loss={n}"));
+        let args = Args::parse_from(std::iter::once("terrane-app".to_string()).chain(losses));
+        match KittestHost::new(core, [1600, 1000], None, true, &args) {
             Ok(h) => Some(h),
             Err(e) => {
                 eprintln!("{e}: skipped");
@@ -389,7 +409,5 @@ mod tests {
                 .iter()
                 .any(|b| b.label.starts_with(DEVICE_LOST_MESSAGE))
         );
-        // Still renders without a crash.
-        let _ = h.render().expect("render after loss");
     }
 }
