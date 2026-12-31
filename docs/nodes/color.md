@@ -187,6 +187,7 @@ order, masks to Layer Masks.
 - Each layer has **Blend** (Normal, Multiply, Screen, Overlay, Soft Light, Add, Subtract,
   Darken, Lighten, Difference), **Opacity**, **Visible** and **Solo** (when any layer is Solo,
   only Solo layers show).
+- **Name** gives a layer its own name in the list. Without a name it is Layer 1, Layer 2 and so on.
 - A layer shows where its mask is white and its own alpha is 1. A missing mask means the whole
   layer.
 - Layer 3 always uses the third entry of the list and the third slot of Layer Masks. When a slot
@@ -206,7 +207,7 @@ Tips:
 
 <!-- guide-page -->
 how: The node starts with the color from Base. Then it puts the layers on it, one after the other. A layer shows only where its mask is white. Only the first 16 layers are used.
-effect layers: The list has one entry for each wire. Blend: Normal covers the color below. Multiply and Darken make it darker. Screen, Add and Lighten make it lighter. Overlay and Soft Light change the ground color less than Normal. Subtract with a light layer gives black. Difference gives colors that are not natural. Opacity: a lower value lets the color below show through. Visible off hides the layer. Solo hides all layers without Solo, but the Base stays.
+effect layers: The list has one entry for each wire. Name changes only the name in the list. Blend: Normal covers the color below. Multiply and Darken make it darker. Screen, Add and Lighten make it lighter. Overlay and Soft Light change the ground color less than Normal. Subtract with a light layer gives black. Difference gives colors that are not natural. Opacity: a lower value lets the color below show through. Visible off hides the layer. Solo hides all layers without Solo, but the Base stays.
 port base: The color below all layers. Without a wire, the ground without a layer is transparent and can look black.
 port layers: The extra colors. The first wire is the bottom layer. This input takes many wires.
 port layer_masks: One mask for each layer, in the same order. White shows the layer. A layer without a mask covers all of the ground. This input takes many wires.

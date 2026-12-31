@@ -67,43 +67,64 @@ pub fn relief_with(
     world: &WorldInfo,
     ground: &(dyn Fn(u32, u32) -> Rgb + Sync),
 ) -> Vec<Rgb> {
-    let factor = if world.rect.size().min_element() < SMALL_WORLD_M {
-        RELIEF_SMALL
-    } else {
-        RELIEF
-    };
-    let [hx, hy] = height.region.world_px();
-    let [rx, ry] = region.world_px();
-    let (ox, oy) = (rx - hx, ry - hy);
-    let k = factor / (2.0 * region.px);
-    let (sea, lake, stream) = (rgb(SEA), rgb(LAKE), rgb(STREAM));
-    let w = region.w as usize;
+    let light = Light::new(height, water, region, world);
     let rows = par::map_chunks(region.h as usize, 16, |ys| {
-        let mut out = Vec::with_capacity(ys.len() * w);
-        for y in ys {
-            for x in 0..w {
-                let z = |dx: i64, dy: i64| {
-                    let v = height.get_clamped(x as i64 + ox + dx, y as i64 + oy + dy, 0);
-                    if v.is_finite() { f64::from(v) } else { 0.0 }
-                };
-                let gx = (z(1, 0) - z(-1, 0)) * k;
-                let gy = (z(0, 1) - z(0, -1)) * k;
-                let lit =
-                    (-gx * LIGHT[0] - gy * LIGHT[1] + LIGHT[2]) / (gx * gx + gy * gy + 1.0).sqrt();
-                let light = 1.0 + CONTRAST * (lit / LIGHT[2] - 1.0);
-                let light = light.clamp(DARKEST, BRIGHTEST) as f32;
-                let shaded = ground(x as u32, y as u32).map(|v| (v * light).min(1.0));
-                out.push(match water.at(x as u32, y as u32) {
-                    Water::None => shaded,
-                    Water::Sea(c) => mix(shaded, sea, c),
-                    Water::Lake(c) | Water::SaltLake(c) => mix(shaded, lake, c),
-                    Water::Stream(c) => mix(shaded, stream, c),
-                });
-            }
+        let mut out = Vec::with_capacity(ys.len() * region.w as usize);
+        for y in ys.start as u32..ys.end as u32 {
+            out.extend((0..region.w).map(|x| light.pixel(x, y, ground(x, y))));
         }
         out
     });
     rows.concat()
+}
+
+/// The light on the ground and the water on it, for the pixels of one region.
+pub struct Light<'a> {
+    height: &'a Field,
+    water: &'a WaterView<'a>,
+    /// Steps from a pixel of the region to the same pixel of `height`.
+    to_height: (i64, i64),
+    k: f64,
+}
+
+impl<'a> Light<'a> {
+    pub fn new(height: &'a Field, water: &'a WaterView, region: Region, world: &WorldInfo) -> Self {
+        let factor = if world.rect.size().min_element() < SMALL_WORLD_M {
+            RELIEF_SMALL
+        } else {
+            RELIEF
+        };
+        let [hx, hy] = height.region.world_px();
+        let [rx, ry] = region.world_px();
+        Self {
+            height,
+            water,
+            to_height: (rx - hx, ry - hy),
+            k: factor / (2.0 * region.px),
+        }
+    }
+
+    /// The picture of a pixel with this color of the ground.
+    pub fn pixel(&self, x: u32, y: u32, ground: Rgb) -> Rgb {
+        let (ox, oy) = self.to_height;
+        let z = |dx: i64, dy: i64| {
+            let (x, y) = (i64::from(x) + ox + dx, i64::from(y) + oy + dy);
+            let v = self.height.get_clamped(x, y, 0);
+            if v.is_finite() { f64::from(v) } else { 0.0 }
+        };
+        let gx = (z(1, 0) - z(-1, 0)) * self.k;
+        let gy = (z(0, 1) - z(0, -1)) * self.k;
+        let lit = (-gx * LIGHT[0] - gy * LIGHT[1] + LIGHT[2]) / (gx * gx + gy * gy + 1.0).sqrt();
+        let light = 1.0 + CONTRAST * (lit / LIGHT[2] - 1.0);
+        let light = light.clamp(DARKEST, BRIGHTEST) as f32;
+        let shaded = ground.map(|v| (v * light).min(1.0));
+        match self.water.at(x, y) {
+            Water::None => shaded,
+            Water::Sea(c) => mix(shaded, rgb(SEA), c),
+            Water::Lake(c) | Water::SaltLake(c) => mix(shaded, rgb(LAKE), c),
+            Water::Stream(c) => mix(shaded, rgb(STREAM), c),
+        }
+    }
 }
 
 /// A small disc on the picture.
@@ -142,17 +163,22 @@ const STEPS: usize = 1024;
 
 /// sRGB 0..1 to linear light, from a table with straight lines between its steps: the power
 /// function took more time than the whole picture. The error is below 1e-6.
-fn linear(table: &[f32], v: f32) -> f32 {
+pub(crate) fn linear(table: &[f32], v: f32) -> f32 {
     let q = v.clamp(0.0, 1.0) * STEPS as f32;
     let i = (q as usize).min(STEPS - 1);
     table[i] + (table[i + 1] - table[i]) * (q - i as f32)
 }
 
+/// The table for [`linear`].
+pub(crate) fn linear_table() -> Vec<f32> {
+    (0..=STEPS)
+        .map(|i| srgb_decode(i as f32 / STEPS as f32))
+        .collect()
+}
+
 /// The picture as a color field (linear, opaque).
 pub fn to_color(region: Region, picture: &[Rgb]) -> Result<Field, NodeError> {
-    let table: Vec<f32> = (0..=STEPS)
-        .map(|i| srgb_decode(i as f32 / STEPS as f32))
-        .collect();
+    let table = linear_table();
     if picture.len() as u64 != region.pixel_count() {
         return Err(NodeError::Contract(
             "the picture does not cover its region".into(),

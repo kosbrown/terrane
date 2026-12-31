@@ -378,6 +378,8 @@ Settings:
   *Deleted* no place begins there.
 - **Show** (Map): what the Map output shows.
 - **Draw as** (Map): *Houses and fields*, or *Dots* with one round mark for each place.
+- **Draw towns** (Map): turn it off to get a map with land, forest, fields and mines, but without
+  places. Then put Town Layer on it with Color Layers.
 
 | Level | What people need for it | What it gives |
 |---|---|---|
@@ -398,16 +400,25 @@ depends on the size of the pixels:
 
 | Pixels | What you see |
 |---|---|
-| up to 4 m | every house, the lanes, a square and a wall around towns of 1,000 people or more, fields in strips, small bridges, ruins |
-| up to 14 m | red-brown places with a light edge, their main streets, paths and fields |
-| larger | places as red-brown or dark brown spots, and the ground with fields; no ruins |
+| up to 6 m | houses, gardens, streets, a square, a church, walls with towers and gates, fields in strips, ruins |
+| up to 30 m | the same, but houses are small red-brown points; no small bridges from 12 m |
+| larger | each place is a small red-brown sign with a light edge, on ground with fields; no ruins |
 
 Roofs are straw, wood or tile. Fields are yellow, green or brown strips that follow the slope of the
 ground. Pale brown and green ground is cut forest. A ruin is darker green ground with the low walls
 of its houses; after 100 years only the outline of the place is left. A mine is bare ground with small
 heaps. Rivers are darker blue than lakes.
 
-The houses are only a picture. There is about one house for 5 people and at most 6,000 for one place.
+A hamlet has some houses at a path. A village has rows of houses, gardens and a church. A town has
+blocks, a square and a wall. A city also has a keep. Only places of 1,000 people or more have a wall,
+and only from the level Bronze. Gatherers live in tents around a fire.
+
+The places are drawn larger than they are, so that you can see them. The number of houses is only a
+picture too. The output Buildings has the true size of each place.
+
+**Town Layer** has only the places. The rest of the picture is transparent. Turn Draw towns off, then
+connect Map to Base and Town Layer to Layers of Color Layers. Put roads or boats below the towns. Now
+you can turn each layer on and off, and the history does not start again.
 
 With *Scarcest need* the ground has the color of the need that is weakest there. The color is paler
 where no village uses the ground.
@@ -486,13 +497,15 @@ effect come_from: With History places begin, grow and end by themselves. With My
 effect my_places: Each row is a place. A place with a number of people always keeps it. A deleted place stays empty.
 effect show: Settlements shows villages, fields and forest. Scarcest need shows for each place which need is the weakest.
 effect draw_as: Houses and fields draws each village as from the air. Dots draws one round mark for each place.
+effect draw_towns: Off shows the land and the fields without places. Town Layer always has the places.
 port height: The ground. Use the same ground as for Resource Map.
 port masks: Connect Masks of Resource Map. With other masks the node estimates the resources.
 port mineral_places: Ore places for mines. Connect Resource Places of Resource Map.
 port area: Where people can live. White is yes and black is no.
 port map: A picture of the villages, the fields and the forest.
 port places: Villages, towns and ruins as points, with the number of people. Connect them to Towns of Road Network.
-port buildings: Ground with houses.
+port town_layer: Only the villages and towns. The rest is transparent. Connect it to Layers of Color Layers.
+port buildings: Ground with houses, in true size.
 port fields: Ground with fields.
 port forest_left: Share of the forest that is still there.
 port trade_links: Lines between places that trade. They are not roads. Connect them to Trade Links of Road Network.
