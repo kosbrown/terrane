@@ -158,7 +158,7 @@ pub struct Sim<'a> {
     /// The place of each kept row, by its own number.
     town_of_kept: BTreeMap<usize, u32>,
     /// Up to this year only places of the user begin.
-    kept_until: Option<f64>,
+    pub(super) kept_until: Option<f64>,
     /// My places that are not on land.
     pub drawn_in_water: usize,
     pub limit_reached: bool,
