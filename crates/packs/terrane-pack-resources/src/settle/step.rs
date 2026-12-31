@@ -803,11 +803,12 @@ impl<'a> Sim<'a> {
 
     /// A site at the edge of good land is worth less than one in the middle of it.
     fn count_food_of_sites(&mut self) {
-        let free = FreeGround::of(self, n::field_people_km2(LEVEL_FIRST_FARMERS));
+        let free = FreeGround::of(self);
         let plenty = n::FREE_FOOD_PLENTY * self.group;
+        let farmers = n::field_people_km2(LEVEL_FIRST_FARMERS);
         for b in 0..self.ground.len() {
             if self.sites.value.iter().any(|v| v[b] > 0.0) {
-                let share = (free.around(b, self.reach)[0] / plenty).min(1.0);
+                let share = (free.around(b, self.reach, farmers)[0] / plenty).min(1.0);
                 for v in &mut self.sites.value {
                     v[b] *= share;
                 }
@@ -828,16 +829,16 @@ impl<'a> Sim<'a> {
         let level = self.s.start_level.min(self.s.highest_level);
         // the free ground only gets less, so a site that failed once stays out
         let sites = self.best_sites(0..self.ground.len() as u32, level);
-        let mut free = FreeGround::of(self, n::field_people_km2(level));
+        let mut free = FreeGround::of(self);
         for (_, b) in sites {
             if self.towns.len() >= wanted || self.is_full() {
                 break;
             }
-            if self.too_near[b] || self.feeds(b, &free)?.is_none() {
+            if self.too_near[b] || self.feeds(b, &free, n::field_people_km2(level))?.is_none() {
                 continue;
             }
             self.found(self.town(self.ground.spot[b], b, self.group))?;
-            free = FreeGround::of(self, n::field_people_km2(level));
+            free = FreeGround::of(self);
         }
         Ok(())
     }
@@ -873,7 +874,7 @@ impl<'a> Sim<'a> {
             .map(|(i, t)| (rounded(t.people / t.limit), i))
             .collect();
         mothers.sort_unstable_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
-        let mut free: Option<(f64, FreeGround)> = None;
+        let mut free: Option<FreeGround> = None;
         for (_, mother) in mothers {
             if self.is_full() {
                 break;
@@ -889,11 +890,8 @@ impl<'a> Sim<'a> {
             if sites.is_empty() {
                 continue;
             }
-            let food = match &free {
-                Some((of, f)) if *of == feeds => f,
-                _ => &free.insert((feeds, FreeGround::of(self, feeds))).1,
-            };
-            let Some(block) = self.choose(&sites, food)? else {
+            let food = free.get_or_insert_with(|| FreeGround::of(self));
+            let Some(block) = self.choose(&sites, food, feeds)? else {
                 continue;
             };
             let pos = self.spot_or_ruin(block);
@@ -919,9 +917,14 @@ impl<'a> Sim<'a> {
 
     /// The groups that the free food at a site feeds. `None` when one of the needs is too small
     /// for a group: it would end soon, and the next group would come to the same site.
-    fn feeds(&mut self, block: usize, free: &FreeGround) -> Result<Option<f64>, NodeError> {
+    fn feeds(
+        &mut self,
+        block: usize,
+        free: &FreeGround,
+        field_people: f64,
+    ) -> Result<Option<f64>, NodeError> {
         let g = &self.ground;
-        let [food, wood_m3] = free.around(block, self.reach);
+        let [food, wood_m3] = free.around(block, self.reach, field_people);
         let enough = n::FREE_FOOD_MIN * self.group;
         let material = n::BUILDING_PEOPLE * f64::from(g.building_value[block]) / n::BUILDING_ENOUGH;
         let lives = food >= enough
@@ -973,6 +976,7 @@ impl<'a> Sim<'a> {
         &mut self,
         sites: &[(f64, usize)],
         free: &FreeGround,
+        field_people: f64,
     ) -> Result<Option<usize>, NodeError> {
         let mut best: Option<(f64, usize)> = None;
         for &(value, b) in sites.iter().take(n::SITES_COMPARED) {
@@ -980,7 +984,7 @@ impl<'a> Sim<'a> {
             if best.is_some_and(|(v, _)| value <= v) {
                 break;
             }
-            let Some(groups) = self.feeds(b, free)? else {
+            let Some(groups) = self.feeds(b, free, field_people)? else {
                 continue;
             };
             let value = value * (groups / n::FREE_FOOD_PLENTY).min(1.0);
@@ -1082,25 +1086,27 @@ struct FreeGround {
     w: i64,
     h: i64,
     px: f64,
-    /// Row by row, `w + 1` values: the food and the wood in a year (m3) of all blocks before.
-    sums: Vec<[f64; 2]>,
+    /// Row by row, `w + 1` values: the fields (km2), the people that all other
+    /// food feeds, and the wood in a year (m3) of all blocks before.
+    sums: Vec<[f64; 3]>,
 }
 
 impl FreeGround {
-    fn of(sim: &Sim, field_people: f64) -> Self {
+    fn of(sim: &Sim) -> Self {
         let grid = &sim.ground.grid;
         let w = grid.w as usize;
         let reach = cost_of(sim.reach);
         let cut = Sim::most_cut() / n::STEP_YEARS;
         let mut sums = Vec::with_capacity((w + 1) * grid.h as usize);
         for y in 0..grid.h as usize {
-            let mut sum = [0.0; 2];
+            let mut sum = [0.0; 3];
             sums.push(sum);
             for b in y * w..(y + 1) * w {
                 let used = sim.owners.on_foot(b).is_some_and(|o| o.cost <= reach);
                 if sim.ground.land[b] && !used {
-                    sum[0] += sim.food(b, field_people, 1.0);
-                    sum[1] += sim.wood_m3(b) * cut;
+                    sum[0] += sim.ground.block_km2 * f64::from(sim.ground.fields[b]);
+                    sum[1] += sim.food(b, 0.0, 1.0);
+                    sum[2] += sim.wood_m3(b) * cut;
                 }
                 sums.push(sum);
             }
@@ -1114,21 +1120,21 @@ impl FreeGround {
     }
 
     /// The free food (people) and wood (m3 in a year) in the circle of `radius` metres.
-    fn around(&self, block: usize, radius: f64) -> [f64; 2] {
+    fn around(&self, block: usize, radius: f64, field_people: f64) -> [f64; 2] {
         let (x, y) = (block as i64 % self.w, block as i64 / self.w);
         let r = radius / self.px;
         let rows = r.floor() as i64;
-        let mut found = [0.0; 2];
+        let mut found = [0.0; 3];
         for row in (y - rows).max(0)..=(y + rows).min(self.h - 1) {
             let dy = (row - y) as f64;
             let half = (r * r - dy * dy).max(0.0).sqrt().floor() as i64;
             let at = |x: i64| self.sums[(row * (self.w + 1) + x) as usize];
             let (last, first) = (at((x + half + 1).min(self.w)), at((x - half).max(0)));
-            for k in 0..2 {
+            for k in 0..3 {
                 found[k] += last[k] - first[k];
             }
         }
-        found
+        [field_people * found[0] + found[1], found[2]]
     }
 }
 
