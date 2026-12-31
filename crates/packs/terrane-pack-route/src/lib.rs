@@ -6,17 +6,18 @@
 //! | type_id | Node | Locality |
 //! |---|---|---|
 //! | `route.route_grade` | Route Grade: road profile, cut and fill, masks; action Assist route | Pointwise (context input `height`) |
-//! | `route.road_network` | Road Network: roads that link towns (HL29) | Vector (context input `height`) |
+//! | `route.road_network` | Road Network: roads that link towns (HL29) | Vector (context inputs `height`, `lakes_and_rivers`) |
 //!
 //! Modules: [`geom`] (route centre lines, stations, segment grid), [`profile`] (Whittaker
 //! smoother and grade limiter), [`grade`] (the node), [`assist`] (the least-cost path action),
-//! [`network`] (Road Network).
+//! [`network`] (Road Network), [`trade`] (its trade links, water and traffic).
 
 pub mod assist;
 pub mod geom;
 pub mod grade;
 pub mod network;
 pub mod profile;
+pub mod trade;
 
 use terrane_core::registry::Registry;
 
