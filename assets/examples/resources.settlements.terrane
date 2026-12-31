@@ -338,12 +338,12 @@
         "bypass": false,
         "id": 7,
         "label": null,
-        "note": "Villages, fields and forest on an island after 400 years.",
+        "note": "Villages, fields and forest on an island after 800 years.",
         "override_res": null,
         "params": {
           "years": {
             "t": "Float",
-            "v": 400.0
+            "v": 800.0
           }
         },
         "pos": [

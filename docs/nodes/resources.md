@@ -339,7 +339,7 @@ try values: place
 <!-- example: resources.settlements -->
 ![Settlements example](examples/resources.settlements.png)
 
-*Example (`assets/examples/resources.settlements.terrane`): Villages, fields and forest on an island after 400 years.*
+*Example (`assets/examples/resources.settlements.terrane`): Villages, fields and forest on an island after 800 years.*
 <!-- /example -->
 
 Lets villages and towns begin, grow and trade over the years. Water, food, firewood, building
@@ -398,8 +398,10 @@ a change of the ground moves none of them.
 You can then move, delete or add single places. After the kept year, new places come by themselves
 again.
 
-A preview and a build give the same places. If an erosion or water node before gives another ground
-in the build, a place can move. Keep places prevents this.
+On the same ground, a preview and a build give the same places. But an erosion node can give other
+ground in the build than in a small preview. Then places move, and their number can change much.
+Keep places prevents this for the places that you kept. You can also set Simulation resolution of
+the erosion node to a fixed value.
 
 An ore place does not last forever. When half of the ore is gone, a mine gives less each year.
 People melt old metal and use it again, so a town becomes smaller over 200 to 300 years.
@@ -444,6 +446,6 @@ similar resources.resource_map: Shows where people can live, but places no villa
 similar route.road_network: Makes the roads between the places.
 look: The villages are on good ground near fresh water. Large places are far from each other, with small ones between them.
 try years: 0
-try years: 1000
+try years: 400
 try show: need
 <!-- /guide-page -->
