@@ -9,11 +9,14 @@
 
 use crate::eval::sched::Reserve;
 use std::fmt;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 
 /// Fallback limit when the RAM size cannot be read (4 GiB).
 pub const FALLBACK_LIMIT: u64 = 4 << 30;
+
+/// Gives memory back that is charged but that nobody uses now.
+pub type GiveBack = Arc<dyn Fn() + Send + Sync>;
 
 struct Inner {
     limit: AtomicU64,
@@ -21,6 +24,7 @@ struct Inner {
     cap: AtomicU64,
     used: AtomicU64,
     peak: AtomicU64,
+    give_back: Mutex<Option<GiveBack>>,
 }
 
 /// A byte budget shared by the cache, the evaluator and the scheduler.
@@ -54,6 +58,7 @@ impl Budget {
                 cap: AtomicU64::new(u64::MAX),
                 used: AtomicU64::new(0),
                 peak: AtomicU64::new(0),
+                give_back: Mutex::new(None),
             }),
         }
     }
@@ -83,6 +88,25 @@ impl Budget {
     /// the budget can be over its new limit until charges are released.
     pub fn set_limit(&self, limit: u64) {
         self.inner.limit.store(limit, Ordering::Release);
+    }
+
+    /// Who gives spare memory back when the budget is full: a pool of GPU buffers in RAM. The
+    /// function is called with the lock of the cache held, so it must not use the cache.
+    pub fn set_give_back(&self, f: Option<GiveBack>) {
+        *self.give_back_slot() = f;
+    }
+
+    /// Ask for the spare memory ([`Budget::set_give_back`]).
+    pub fn give_back_spare(&self) {
+        let f = self.give_back_slot().clone();
+        if let Some(f) = f {
+            f();
+        }
+    }
+
+    fn give_back_slot(&self) -> std::sync::MutexGuard<'_, Option<GiveBack>> {
+        let slot = self.inner.give_back.lock();
+        slot.unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Bytes charged now.

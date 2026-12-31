@@ -1,0 +1,81 @@
+terrane-spec 1
+name "Resources test"
+world rect 0 0 16384 16384
+world height -600 2600
+world sea 0
+world seed 0
+
+base: landform.plane
+  level = 75.0
+  tilt = 1.050
+  direction = 0.0
+
+hills: basic.noise
+  seed = 21
+  period = 6500.0
+  octaves = 7
+  amplitude = 460.0
+  base = -215.0
+
+sum: basic.field_math
+
+mountains: landform.landform
+  kind = range
+  size = 6800.0
+  height = 1300.0
+  irregularity = 0.6
+  irregularity_scale = 2048.0
+  warp_amount = 819.2
+  warp_scale = 3276.8
+  detail_scale = 1489.5
+  skirt = 1024.0
+  seed = 4
+  placement = {"rotate_deg":12.0,"scale":[1.0,0.62],"translate":[1800.0,4600.0]}
+
+erode: erosion.hydraulic_erosion
+  iterations = 24
+  seed = 2
+  channel_area = 0.500
+  sim_res = 512
+
+water: water.water_bodies
+  min_depth = 1.0
+  stream_area = 2.0
+  stream_width = 10.0
+  sim_res = 512
+
+soil: datamaps.soil_cover
+
+climate: climate.climate
+  latitude = 48.0
+
+plants: life.plant_cover
+  biome = temperate
+  rainfall = 0.55
+
+split: life.mask_split
+
+wet: datamaps.drainage_metrics
+  sim_res = 512
+
+fetch: datamaps.coastal_fetch
+
+stain: weather.mineral_staining
+  sim_res = 512
+
+base.height -> sum.a
+hills.height -> sum.b
+sum.height -> mountains.base
+mountains.height -> erode.height
+erode.height -> water.height
+water.height -> soil.height
+plants.masks -> split.masks
+water.height -> climate.height
+water.water -> climate.water
+water.height -> plants.height
+water.fresh_water -> plants.water
+water.masks -> plants.masks
+water.height -> wet.height
+water.height -> fetch.height
+water.sea -> fetch.water
+water.height -> stain.height

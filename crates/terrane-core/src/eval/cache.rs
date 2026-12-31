@@ -14,6 +14,7 @@
 
 use crate::data::Data;
 use crate::eval::budget::Budget;
+use crate::field::Field;
 use crate::node::GlobalState;
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
@@ -108,10 +109,29 @@ pub struct Messages {
 }
 
 impl CacheValue {
-    /// Bytes charged for the value.
+    /// Bytes charged for the value. A field that several outputs or masks of the node share is
+    /// one allocation, so it counts once.
     pub fn bytes(&self) -> u64 {
         match self {
-            CacheValue::Outputs(o) => o.values().map(Data::bytes).sum(),
+            CacheValue::Outputs(o) => {
+                let mut seen: Vec<*const Field> = Vec::new();
+                let mut field = |f: &Arc<Field>| {
+                    let new = !seen.contains(&Arc::as_ptr(f));
+                    if new {
+                        seen.push(Arc::as_ptr(f));
+                        f.bytes()
+                    } else {
+                        0
+                    }
+                };
+                o.values()
+                    .map(|d| match d {
+                        Data::Field(f) => field(f),
+                        Data::Masks(m) => m.maps.values().map(&mut field).sum(),
+                        other => other.bytes(),
+                    })
+                    .sum()
+            }
             CacheValue::State(s, _) => s.bytes(),
         }
     }
@@ -198,7 +218,8 @@ impl Inner {
     }
 
     /// Charge `bytes`: under the present limit if evictions make room, else above the cap. False
-    /// (nothing charged) if they do not fit the set limit with every unpinned entry gone.
+    /// (nothing charged) if they do not fit the set limit with every unpinned entry and all spare
+    /// memory gone.
     fn charge_needed(&mut self, budget: &Budget, bytes: u64) -> bool {
         loop {
             if budget.try_charge(bytes) {
@@ -207,6 +228,10 @@ impl Inner {
             if self.evict_one(budget).is_none() {
                 break;
             }
+        }
+        budget.give_back_spare();
+        if budget.try_charge(bytes) {
+            return true;
         }
         let charged = budget.try_charge_needed(bytes);
         self.over_cap += u64::from(charged);
@@ -321,8 +346,11 @@ impl Cache {
     }
 
     /// Evict unpinned entries until the budget is not over its limit (the limit became lower).
-    /// Returns the bytes freed.
+    /// Spare memory goes first: it costs less to make again. Returns the bytes of the entries.
     pub fn evict_to_limit(&self) -> u64 {
+        if self.budget.used() > self.budget.limit() {
+            self.budget.give_back_spare();
+        }
         let mut g = self.lock();
         let mut freed = 0;
         while self.budget.used() > self.budget.limit() {
@@ -462,6 +490,31 @@ mod tests {
     }
 
     #[test]
+    fn spare_memory_goes_before_a_step_is_refused() {
+        let b = Budget::new(100);
+        let c = Cache::new(b.clone());
+        // 60 bytes that nobody uses, as the idle buffers of a pool
+        let spare = Arc::new(Mutex::new(Some(b.force_guard(60))));
+        let idle = spare.clone();
+        b.set_give_back(Some(Arc::new(move || drop(idle.lock().unwrap().take()))));
+        assert!(c.charge_needed(40));
+        assert!(spare.lock().unwrap().is_some(), "there is room");
+        assert!(c.charge_needed(50), "the spare memory went");
+        assert_eq!((b.used(), c.stats().over_cap), (90, 0));
+        assert!(!c.charge_needed(11), "the set limit still holds");
+        // the free memory of the computer falls: the spare memory goes before a result
+        b.release(90);
+        assert!(c.insert(key(1), outputs(2)));
+        *spare.lock().unwrap() = Some(b.force_guard(60));
+        b.set_cap(20);
+        assert_eq!(c.evict_to_limit(), 0);
+        assert_eq!((b.used(), c.contains(&key(1))), (16, true));
+        // without a pool nothing changes
+        b.set_give_back(None);
+        assert!(!c.charge_needed(200));
+    }
+
+    #[test]
     fn hit_miss_and_lru_eviction() {
         let b = Budget::new(3 * 64);
         let c = Cache::new(b.clone());
@@ -554,5 +607,14 @@ mod tests {
         let o = outputs(2);
         assert_eq!(o.bytes(), 16);
         assert!(o.as_outputs().is_some() && o.as_state().is_none());
+        // one field as an output and twice in a mask set is one allocation
+        let r = crate::region::Region::on_grid(1.0, 0, 0, 4, 4);
+        let f = Arc::new(Field::new(crate::field::FieldKind::Mask, r));
+        let mut m = crate::maskset::MaskSet::default();
+        m.insert("user.a", f.clone()).unwrap();
+        m.insert("user.b", f.clone()).unwrap();
+        m.insert("user.c", Arc::new(Field::clone(&f))).unwrap();
+        let o = Outputs::from([("a".into(), Data::from(f.clone())), ("m".into(), m.into())]);
+        assert_eq!(CacheValue::Outputs(Arc::new(o)).bytes(), 2 * f.bytes());
     }
 }

@@ -1,8 +1,19 @@
-//! Rock kinds and ore places of Mineral Deposits. Filled by package P1 (docs/dev/v127/P1.md);
-//! until then the ground has no rock and no ore.
+//! Rock kinds and ore places of Mineral Deposits (docs/dev/v127/P1.md).
+//!
+//! | Module | What |
+//! |---|---|
+//! | [`numbers`] | every number, with its source and how far to trust it |
+//! | [`rocks`] | rock kinds from relief and patches; ore provinces, coal fields, salt basins |
+//! | [`ore`] | the draw of the places |
+//! | `ground` | clay, stone, peat and the salt of the sea |
 //!
 //! Resource Map and Settlements call [`minerals`] with the first settings and seed 0 when Mineral
 //! Deposits is not connected.
+
+mod ground;
+pub mod numbers;
+pub mod ore;
+pub mod rocks;
 
 use crate::land::{Cancel, Land};
 use glam::DVec2;
@@ -93,19 +104,17 @@ pub const SOIL_MAX: f32 = 1.2;
 /// The rocks and the ore of `land`. `area` (0 to 1 on S) says where ore may be.
 pub fn minerals(
     land: &Land,
-    _s: &MineralSettings,
-    _area: Option<&[f32]>,
-    _seed: u64,
+    s: &MineralSettings,
+    area: Option<&[f32]>,
+    seed: u64,
     cancel: Cancel,
 ) -> Result<Minerals, NodeError> {
-    cancel()?;
-    let zero = vec![0.0; land.len()];
-    Ok(Minerals {
-        rock: vec![0; land.len()],
-        clay: zero.clone(),
-        stone: zero.clone(),
-        peat: zero.clone(),
-        sea_salt: zero,
+    let rocks = rocks::Rocks::new(land, s, area, seed, cancel)?;
+    let mut m = Minerals {
+        rock: rocks.grid(cancel)?,
         ..Minerals::default()
-    })
+    };
+    ground::fill(&mut m, land, s, seed, cancel)?;
+    (m.places, m.missing) = ore::draw(&rocks, land, area, s.ore_amount, seed, cancel)?;
+    Ok(m)
 }
