@@ -15,7 +15,7 @@ use super::site::{Sites, fade};
 use super::trade::{Lode, Network};
 use super::walk::{Neighbours, Owners, Walks, cost_of, metres_of};
 use crate::geology::rocks::wpos;
-use crate::land::{Cancel, reach_m};
+use crate::land::{Cancel, reach_m, up};
 use glam::DVec2;
 use std::collections::{BTreeMap, BTreeSet};
 use terrane_core::error::NodeError;
@@ -144,6 +144,8 @@ pub struct Sim<'a> {
     pub sites: Sites,
     /// Blocks that are too near to a living place.
     too_near: Vec<bool>,
+    /// The share of the food in the circle around a site that people can walk to.
+    on_foot: BTreeMap<usize, f64>,
     drawn: Vec<Drawn>,
     /// The place of each kept knot, by its own number.
     town_of_kept: BTreeMap<usize, u32>,
@@ -213,6 +215,7 @@ impl<'a> Sim<'a> {
             field_share: vec![0.0; blocks],
             open_to_wood: vec![1.0; blocks],
             too_near: vec![false; blocks],
+            on_foot: BTreeMap::new(),
             drawn: Vec::new(),
             town_of_kept: BTreeMap::new(),
             kept_until: 0.0,
@@ -830,7 +833,7 @@ impl<'a> Sim<'a> {
             if self.towns.len() >= wanted || self.is_full() {
                 break;
             }
-            if self.too_near[b] || self.feeds(b, &free).is_none() {
+            if self.too_near[b] || self.feeds(b, &free)?.is_none() {
                 continue;
             }
             self.found(self.town(self.ground.spot[b], b, self.group))?;
@@ -890,7 +893,7 @@ impl<'a> Sim<'a> {
                 Some((of, f)) if *of == feeds => f,
                 _ => &free.insert((feeds, FreeGround::of(self, feeds))).1,
             };
-            let Some(block) = self.choose(&sites, food) else {
+            let Some(block) = self.choose(&sites, food)? else {
                 continue;
             };
             let pos = self.spot_or_ruin(block);
@@ -916,7 +919,7 @@ impl<'a> Sim<'a> {
 
     /// The groups that the free food at a site feeds. `None` when one of the needs is too small
     /// for a group: it would end soon, and the next group would come to the same site.
-    fn feeds(&self, block: usize, free: &FreeGround) -> Option<f64> {
+    fn feeds(&mut self, block: usize, free: &FreeGround) -> Result<Option<f64>, NodeError> {
         let g = &self.ground;
         let [food, wood_m3] = free.around(block, self.reach);
         let enough = n::FREE_FOOD_MIN * self.group;
@@ -925,14 +928,59 @@ impl<'a> Sim<'a> {
             && wood_m3 >= enough * self.wood_need(block)
             && f64::from(g.drink[block]) * self.villages >= enough
             && material * self.villages >= enough;
-        lives.then_some(food / self.group)
+        if !lives {
+            return Ok(None);
+        }
+        let (few, usual) = n::FOOD_ON_FOOT;
+        let food = food * up(rounded(self.share_on_foot(block)?), few, usual);
+        Ok((food >= enough).then_some(food / self.group))
+    }
+
+    /// In steep mountains people cannot walk to all the food in the circle around a site.
+    fn share_on_foot(&mut self, block: usize) -> Result<f64, NodeError> {
+        if let Some(share) = self.on_foot.get(&block) {
+            return Ok(*share);
+        }
+        let food = |b: usize| self.food(b, n::field_people_km2(LEVEL_FIRST_FARMERS), 1.0);
+        let grid = &self.ground.grid;
+        let (w, h) = (i64::from(grid.w), i64::from(grid.h));
+        let (x, y) = (block as i64 % w, block as i64 / w);
+        let r = self.reach / grid.region.px;
+        let cells = r.floor() as i64;
+        let mut all = 0.0;
+        for row in (y - cells).max(0)..=(y + cells).min(h - 1) {
+            for col in (x - cells).max(0)..=(x + cells).min(w - 1) {
+                let b = (row * w + col) as usize;
+                let far = ((row - y).pow(2) + (col - x).pow(2)) as f64;
+                if far <= r * r && self.ground.land[b] {
+                    all += food(b);
+                }
+            }
+        }
+        let near = self.walks.within(block, cost_of(self.reach), self.cancel)?;
+        let walked: f64 = near.iter().map(|b| food(*b as usize)).sum();
+        let share = if all > 0.0 {
+            (walked / all).min(1.0)
+        } else {
+            1.0
+        };
+        self.on_foot.insert(block, share);
+        Ok(share)
     }
 
     /// The best of the first sites, when free food counts too.
-    fn choose(&self, sites: &[(f64, usize)], free: &FreeGround) -> Option<usize> {
+    fn choose(
+        &mut self,
+        sites: &[(f64, usize)],
+        free: &FreeGround,
+    ) -> Result<Option<usize>, NodeError> {
         let mut best: Option<(f64, usize)> = None;
         for &(value, b) in sites.iter().take(n::SITES_COMPARED) {
-            let Some(groups) = self.feeds(b, free) else {
+            // the best site is the first one, and free food only makes a site worse
+            if best.is_some_and(|(v, _)| value <= v) {
+                break;
+            }
+            let Some(groups) = self.feeds(b, free)? else {
                 continue;
             };
             let value = value * (groups / n::FREE_FOOD_PLENTY).min(1.0);
@@ -940,7 +988,7 @@ impl<'a> Sim<'a> {
                 best = Some((value, b));
             }
         }
-        best.map(|(_, b)| b)
+        Ok(best.map(|(_, b)| b))
     }
 
     /// The position of a new place in `block`: on a ruin when one is very near.

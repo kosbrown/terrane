@@ -640,6 +640,39 @@ fn no_group_goes_where_one_need_is_missing() {
 }
 
 /// The same state with and without trade: nobody gets a lower limit.
+/// A small ledge in steep mountains: a straight circle around it has food for some groups, but
+/// people cannot walk that far. No group goes there, to leave again after some decades.
+#[test]
+fn nobody_settles_on_a_ledge_in_steep_mountains() {
+    let ledge = DVec2::new(8100.0, 8000.0);
+    // valleys of 400 m with sides of `up` metres
+    let places = |up: f64| {
+        let mut w = worlds::good_plain();
+        w.height = std::sync::Arc::new(move |x, y| {
+            let side = ((x / 400.0).rem_euclid(1.0) - 0.5).abs();
+            30.0 + 0.005 * x + 0.01 * y + 2.0 * up * side
+        });
+        let grass = Values {
+            fields: 0.0,
+            wild: 0.8,
+            ..GOOD
+        };
+        let mut site = hand_made(w.land(), |_, _| grass);
+        let near = |i| site.land.center(i).distance(ledge) < 60.0;
+        let area = (0..site.land.len()).map(|i| f32::from(u8::from(near(i))));
+        site.area = Some(area.collect());
+        site.run(&quiet(800.0), 1).places
+    };
+    // the same ledge in low hills has people
+    let hills = places(5.0);
+    assert_eq!(hills.len(), 1);
+    assert_eq!(hills[0].ended, None);
+    let mountains: Vec<_> = (places(140.0).iter())
+        .map(|p| (p.founded, p.ended, p.people))
+        .collect();
+    assert!(mountains.is_empty(), "{mountains:?}");
+}
+
 #[test]
 fn trade_never_makes_a_place_smaller() {
     let mut start = drawn(&[]);
