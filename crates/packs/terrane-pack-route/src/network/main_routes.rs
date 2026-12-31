@@ -321,7 +321,8 @@ fn ground(
                 1.0
             };
             // not less than a road that is there: the search needs that
-            (near * track).max(reuse as f32)
+            let ground = grid.ground.as_ref().map_or(1.0, |g| g[c]);
+            (near * track * ground).max(reuse as f32)
         })
         .collect())
 }
