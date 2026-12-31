@@ -4,6 +4,25 @@ All notable changes to Terrane are in this file. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The version numbers follow the rule in
 [docs/dev/versions.md](docs/dev/versions.md).
 
+## 1.2.8 - 2027-01-01
+
+A small update: Terrane uses less memory, and strong graphics cards can do more work.
+
+### Changed
+
+- **Less memory after a preview.** Terrane gives the memory that it does not use back to the computer when a
+  preview is complete. When little memory is free, this unused memory goes first, and more finished results
+  stay ready for your next change.
+- **Nodes share a map instead of a copy.** This is so for Output, Water Bodies and the river nodes.
+- **More speed from strong graphics cards.** Terrane now gives the card pieces of work that fit its speed. A
+  strong card waits less, and a small card still leaves time for the desktop. Results also come back from the
+  card on a shorter way.
+
+### Fixed
+
+- The GPU report does not show the name of your home folder any more.
+- The debug report hid the names of some nodes. Now it shows them.
+
 ## 1.2.7 - 2026-12-31
 
 The name of this update is **First Settlers**. Villages now begin, grow and trade on your land.
