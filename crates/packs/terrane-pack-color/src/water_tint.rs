@@ -7,11 +7,16 @@
 //! `T = exp(-2 d (a + 3 turbidity) / clarity)`, `out = base T + W (1 - T)`,
 //!
 //! where `a` is the preset's absorption per metre and `W` its deep-water colour, shaded by the
-//! depth (Depth Shading, [`crate::common::depth_shade`]) and mixed towards silt by Turbidity. In the Shore Band (depth below Shore Band metres) the water turns lighter
+//! depth (Depth Shading, [`crate::common::shade_at`]) and mixed towards silt by Turbidity. With
+//! Depth Shading a little silt stays near the shore: deep water keeps its clear colour, and the
+//! sea never gets darker than [`DARKEST_SEA`] of it, so that it stays blue. In the Shore Band
+//! (depth below Shore Band metres) the water turns lighter
 //! towards foam: `out = lerp(out, foam, Foam (1 - d / band)^2)`. Dry pixels and pixels of type
 //! 0 keep their colour bit for bit; alpha is kept.
 
-use crate::common::{FULL_DEPTH, depth_shade, full_depth, input_on, number, opt_input_on, ratio};
+use crate::common::{
+    FULL_DEPTH, depth_share, full_depth, input_on, number, opt_input_on, ratio, shade_at,
+};
 use terrane_core::ctx::EvalCtx;
 use terrane_core::data::PortKind;
 use terrane_core::error::NodeError;
@@ -121,6 +126,12 @@ pub const PRESETS: &[(&str, &str, Preset)] = &[
 pub const SILT: [f32; 3] = [0.20, 0.15, 0.09];
 /// Colour of foam in the shore band (linear RGB).
 pub const FOAM: [f32; 3] = [0.80, 0.85, 0.85];
+/// The part of the deep-water colour that is left in the deepest sea and in other deep water, with
+/// Depth Shading 1.
+pub const DARKEST_SEA: f32 = 0.6;
+const DARKEST_OTHER: f32 = 0.3;
+/// The number of the sea in `water_type`.
+const SEA: u8 = 3;
 /// Extra absorption per metre at Turbidity 1.
 pub const TURBID_ABSORB: f32 = 3.0;
 
@@ -243,7 +254,7 @@ pub struct TintSettings {
     pub turbidity: f32,
     pub shore: f32,
     pub foam: f32,
-    /// 0 to 1: how much the depth changes the deep-water colour ([`depth_shade`]).
+    /// 0 to 1: how much the depth changes the deep-water colour ([`shade_at`]).
     pub depth_shading: f32,
     pub full_depth: f32,
 }
@@ -301,16 +312,24 @@ impl TintSettings {
         } else {
             self.depth_shading
         };
-        let shaded = if shading > 0.0 {
-            depth_shade(p.deep, d, self.full_depth)
+        let (shaded, silt) = if shading > 0.0 {
+            let t = depth_share(d, self.full_depth);
+            let darkest = if ty == SEA {
+                DARKEST_SEA
+            } else {
+                DARKEST_OTHER
+            };
+            // much silt (Turbidity near 1) also reaches the deep water
+            let clear = shading * t * (1.0 - self.turbidity);
+            (shade_at(p.deep, t, darkest), self.turbidity * (1.0 - clear))
         } else {
-            p.deep
+            (p.deep, self.turbidity)
         };
         for c in 0..3 {
             let deep = p.deep[c] + (shaded[c] - p.deep[c]) * shading;
             let a = p.absorb[c] + TURBID_ABSORB * self.turbidity;
             let t = fmath::exp(-k * a);
-            let w = deep + (SILT[c] - deep) * self.turbidity;
+            let w = deep + (SILT[c] - deep) * silt;
             let v = px[c] * t + w * (1.0 - t);
             px[c] = v + (FOAM[c] - v) * band;
         }
@@ -457,6 +476,18 @@ mod tests {
                 (blue(500.0, kind) - blue(5000.0, kind)).abs() < 1e-6,
                 "{kind}"
             );
+        }
+    }
+
+    /// The deepest sea of a new node is a clear dark blue: not black, not grey.
+    #[test]
+    fn the_deepest_sea_stays_blue() {
+        for depth in [500.0, 4000.0] {
+            let mut px = [0.5, 0.4, 0.3, 1.0];
+            new_node().tint(&mut px, depth, SEA);
+            let [r, g, b] = [0, 1, 2].map(|c| 255.0 * terrane_color::oklab::srgb_encode(px[c]));
+            assert!((50.0..90.0).contains(&b), "{r} {g} {b}");
+            assert!(b > 1.5 * g && g > 1.5 * r, "{r} {g} {b}");
         }
     }
 
