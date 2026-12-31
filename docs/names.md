@@ -877,6 +877,8 @@ with each number and each text is `docs/dev/v127/approve.md`; its texts wait for
 | By itself, Hamlet, Village, Town, City, Deleted | Choices of Kind in My places | proposed |
 | Growth, Level, Trade, Places, Map | Groups of the settings | proposed |
 | Keep places | Button | proposed |
+| Edit places | Button of the Inspector that starts the tool Places | proposed |
+| Places (`tool.places`, key T), "Add, move and delete villages, towns and cities." | Tool of the 3D view, its bar and its card; all words are in `docs/dev/v127/approve.md`, part 2 | proposed |
 | Hamlet, Village, Town, City, Ruin | Sizes of the places | proposed |
 
 ### Notices

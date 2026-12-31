@@ -6,7 +6,7 @@
 |---|---|
 | Version number | 1.2.7 in `Cargo.toml`, `Cargo.lock`, the Blender add-on and the file names in `README.md` (`packaging/set-version.sh 1.2.7` changes nothing more) |
 | Metainfo | The repository has no metainfo file. `packaging/terrane.desktop` has no version number |
-| Changelog | `CHANGELOG.md`, section 1.2.7. The tool Places is not in it yet |
+| Changelog | `CHANGELOG.md`, section 1.2.7, with places by hand |
 | Words | `approve.md`: waits for the owner |
 | Node pages | `docs/nodes/resources.md` (new), `route.md`, `water.md`, `color.md`, `life.md`, `basic.md` |
 | Tour | 111 nodes in 14 chapters. New chapter: Resources and settlements, with all four nodes |

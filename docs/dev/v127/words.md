@@ -289,7 +289,8 @@ The user approved the design of the tool. The words are PROPOSED.
 | W10 | Undo menu | Add place, Move place, Change place, Set people, Delete place, Allow places here |
 | W11 | Messages | The places are not ready. Try again in a moment. / My places can have 20,000 rows. Delete one first. |
 | W12 | Inspector, long table | 1,240 rows. The list shows at most 200. |
-| W13 | Lesson, step 9 | Double-click Settlements, and set Years to 0. In the inspector, click Edit places. Click your place on the map. In the card beside it, set the number of people. |
+| W13 | Lesson, step 9 | Double-click Settlements, and set Years to 0. In the inspector, click Edit places. Click your place on the map. A village with 250 people stands there now. |
+| W14 | Lesson, step 10 | A small card is beside your village. In the card, click Hamlet. The hamlet always has 40 people. For another number, type it in the field People. |
 
 ## 6. Colors
 

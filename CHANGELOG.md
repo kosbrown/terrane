@@ -13,6 +13,12 @@ The name of this update is **First Settlers**. Villages now begin, grow and trad
 - **Settlements**, a new node: villages and towns begin, grow and trade over the years. Move Years to see
   the first settlers, or the same land 800 years later. People need water, food, firewood, building
   material and good land. When one of them is missing, the others do not help.
+- **Put your own villages on the map.** Click Edit places in the Inspector of Settlements, or press T. Click
+  the map to add a hamlet, a village, a town or a city. Drag a place to move it, or delete it. You can also
+  type how many people live there. All other places stay where they are.
+- **Settlements without a history.** Set Places come from to My places only: then you see just the places
+  that you put on the map. Set Draw as to Dots to show one round mark for each place. Keep places writes the
+  places of this year to your list, so that they stay when the ground changes.
 - **Resource Map**, a new node, shows where people find what they need. Choose one need, or see how good
   each place is in total.
 - **Mineral Deposits**, a new node, gives your land rock kinds and rare places with ore, coal and salt.
