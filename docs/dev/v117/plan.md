@@ -195,7 +195,8 @@ line in `engine_bridge.rs:1361`.
 - **Change:** set the bridge's budget in `open_compute` before the self-test starts (`gpu.rs:199`), and the same in the CLI.
   **NEW:** no new method on `GpuExecutor`: at the end of each job, if that budget is over its limit, the executor empties its idle
   buffers itself. So `SoftwareGate` needs no change. Do it outside the cache lock.
-- **Limit of this repair:** idle buffers stay when the memory falls while no GPU job runs. 1.1.7 does not solve this.
+- **After the review:** idle buffers also go when the free memory falls while no GPU job runs, and before a step is refused at
+  the set limit (`Budget::set_give_back`).
 - **Before / after:** `ram.used()` after a job on the software GPU: 0 -> pool bytes; idle bytes after a job at a low cap: 0.
 - **Tests:** one shared budget (`Budget::same`); **cap 1 GiB, a full pool and a large CPU node -> no failure**; tight-budget bit
   tests with these charges on.

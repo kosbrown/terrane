@@ -198,7 +198,8 @@ impl Inner {
     }
 
     /// Charge `bytes`: under the present limit if evictions make room, else above the cap. False
-    /// (nothing charged) if they do not fit the set limit with every unpinned entry gone.
+    /// (nothing charged) if they do not fit the set limit with every unpinned entry and all spare
+    /// memory gone.
     fn charge_needed(&mut self, budget: &Budget, bytes: u64) -> bool {
         loop {
             if budget.try_charge(bytes) {
@@ -207,6 +208,10 @@ impl Inner {
             if self.evict_one(budget).is_none() {
                 break;
             }
+        }
+        budget.give_back_spare();
+        if budget.try_charge(bytes) {
+            return true;
         }
         let charged = budget.try_charge_needed(bytes);
         self.over_cap += u64::from(charged);
@@ -321,8 +326,11 @@ impl Cache {
     }
 
     /// Evict unpinned entries until the budget is not over its limit (the limit became lower).
-    /// Returns the bytes freed.
+    /// Spare memory goes first: it costs less to make again. Returns the bytes of the entries.
     pub fn evict_to_limit(&self) -> u64 {
+        if self.budget.used() > self.budget.limit() {
+            self.budget.give_back_spare();
+        }
         let mut g = self.lock();
         let mut freed = 0;
         while self.budget.used() > self.budget.limit() {
@@ -459,6 +467,31 @@ mod tests {
         );
         assert_eq!(a.short().len(), 16);
         assert!(format!("{a:?}").starts_with("CacheKey("));
+    }
+
+    #[test]
+    fn spare_memory_goes_before_a_step_is_refused() {
+        let b = Budget::new(100);
+        let c = Cache::new(b.clone());
+        // 60 bytes that nobody uses, as the idle buffers of a pool
+        let spare = Arc::new(Mutex::new(Some(b.force_guard(60))));
+        let idle = spare.clone();
+        b.set_give_back(Some(Arc::new(move || drop(idle.lock().unwrap().take()))));
+        assert!(c.charge_needed(40));
+        assert!(spare.lock().unwrap().is_some(), "there is room");
+        assert!(c.charge_needed(50), "the spare memory went");
+        assert_eq!((b.used(), c.stats().over_cap), (90, 0));
+        assert!(!c.charge_needed(11), "the set limit still holds");
+        // the free memory of the computer falls: the spare memory goes before a result
+        b.release(90);
+        assert!(c.insert(key(1), outputs(2)));
+        *spare.lock().unwrap() = Some(b.force_guard(60));
+        b.set_cap(20);
+        assert_eq!(c.evict_to_limit(), 0);
+        assert_eq!((b.used(), c.contains(&key(1))), (16, true));
+        // without a pool nothing changes
+        b.set_give_back(None);
+        assert!(!c.charge_needed(200));
     }
 
     #[test]
