@@ -37,6 +37,7 @@ The name of this update is **First Settlers**.
 
 - The header of a PLY point file said that `yaw` is in radians. The values are in degrees, and the
   header says so now.
+- Plants and other points stood high above the ground in the 3D view. They stand on it now.
 
 ## 1.1.7 - 2026-12-31
 

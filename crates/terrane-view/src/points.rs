@@ -52,6 +52,9 @@ pub struct PointLayer {
     /// Disc radius in pixels (clamped to 0.5 ... 32).
     pub radius_px: f32,
     pub z: PointZ,
+    /// The mean distance between neighbours in metres; the discs get smaller where it is short on
+    /// the screen. 0 keeps `radius_px`.
+    pub spacing_m: f32,
     /// Seed of the ranking (layers with the same seed keep the same points at the same places).
     pub seed: u64,
 }
@@ -69,6 +72,7 @@ impl PointLayer {
             color: Some(color),
             radius_px: DEFAULT_POINT_RADIUS_PX,
             z: PointZ::Draped,
+            spacing_m: 0.0,
             seed: 0,
         }
     }
@@ -104,6 +108,33 @@ fn place_half_px(points: &PointSet, i: usize, class: u16) -> u32 {
     (radius * 2.0).round() as u32
 }
 
+/// The mean distance from a point to the nearest other one; 0 for fewer than two points.
+fn mean_distance<'a>(points: impl Iterator<Item = &'a [f64; 2]>) -> f32 {
+    let mut p: Vec<DVec2> = points
+        .map(|p| DVec2::from_array(*p))
+        .filter(|p| p.is_finite())
+        .collect();
+    if p.len() < 2 {
+        return 0.0;
+    }
+    p.sort_by(|a, b| a.x.total_cmp(&b.x));
+    // to both sides only as far as a nearer point can be
+    let nearest = |i: usize| {
+        let mut best = f64::INFINITY;
+        let mut look = |q: &DVec2| {
+            let near = (q.x - p[i].x).abs() < best;
+            if near {
+                best = best.min(q.distance(p[i]));
+            }
+            near
+        };
+        p[i + 1..].iter().all(&mut look);
+        p[..i].iter().rev().all(&mut look);
+        best
+    };
+    ((0..p.len()).map(nearest).sum::<f64>() / p.len() as f64) as f32
+}
+
 /// The layers of the points of a node on the terrain. `z` of these points is the height of the
 /// ground. Plants and stones get one `color`; places get their own colours and one layer for
 /// each size, the smallest first, so a large town covers the hamlets.
@@ -126,10 +157,12 @@ pub fn ground_layers(points: Arc<PointSet>, color: [u8; 4]) -> Vec<PointLayer> {
             plain.push(p);
         }
     }
+    let spacing_m = mean_distance(places.values().flat_map(|p| &p.pos));
     let plain = Some(plain).filter(|p| !p.is_empty());
     let places = places.into_iter().map(|(size, set)| PointLayer {
         color: None,
         radius_px: size as f32 / 2.0,
+        spacing_m,
         ..on_ground(Arc::new(set))
     });
     plain
@@ -165,6 +198,7 @@ pub struct PreparedLayer {
     pub color: Vec<u32>,
     pub radius_px: f32,
     pub absolute: bool,
+    pub spacing_m: f32,
 }
 
 impl PreparedLayer {
@@ -210,6 +244,7 @@ impl PreparedPoints {
                         DEFAULT_POINT_RADIUS_PX
                     },
                     absolute: l.z == PointZ::Absolute,
+                    spacing_m: l.spacing_m,
                     ..PreparedLayer::default()
                 };
                 for (_, i) in order {
@@ -360,7 +395,7 @@ impl PointPass {
                         l.z[i],
                         l.radius_px,
                     ],
-                    mode: [l.color[i], u32::from(l.absolute), 0, 0],
+                    mode: [l.color[i], u32::from(l.absolute), l.spacing_m.to_bits(), 0],
                 });
             }
         }
@@ -504,6 +539,22 @@ mod tests {
     }
 
     #[test]
+    fn places_know_the_distance_to_their_neighbours() {
+        let mut s = grid(9, 700.0);
+        s.pos = (0..9)
+            .map(|i| [f64::from(i % 3) * 700.0, f64::from(i / 3) * 700.0])
+            .collect();
+        s.class = vec![302; 9];
+        let of = |s: &PointSet| ground_layers(Arc::new(s.clone()), [0; 4]);
+        assert!(of(&s).iter().all(|l| l.spacing_m == 700.0));
+        // plants keep their size, and one place alone has no neighbour
+        s.class = vec![0; 9];
+        assert_eq!(of(&s)[0].spacing_m, 0.0);
+        s.class[4] = 302;
+        assert!(of(&s).iter().all(|l| l.spacing_m == 0.0));
+    }
+
+    #[test]
     fn build_cleans_and_colours() {
         let mut s = grid(10, 1.0);
         s.pos[3] = [f64::NAN, 0.0];
@@ -514,6 +565,7 @@ mod tests {
             color: None,
             radius_px: f32::NAN,
             z: PointZ::Absolute,
+            spacing_m: 0.0,
             seed: 9,
         };
         let p = PreparedPoints::build(&[layer]);
