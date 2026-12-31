@@ -605,6 +605,20 @@ impl WorkGrid {
         (i / w / k) * self.w as usize + (i % w) / k
     }
 
+    /// The cell of S in block `b` that is nearest to the middle of the block, of those that
+    /// `counts` takes. Of equal ones the lowest cell.
+    pub fn middle_cell(&self, b: usize, counts: impl Fn(usize) -> bool) -> Option<usize> {
+        let k = self.k as usize;
+        let (w, h) = (self.fine.0 as usize, self.fine.1 as usize);
+        let (bx, by) = (b % self.w as usize * k, b / self.w as usize * k);
+        let off = |v: usize, first: usize| (2 * (v - first) + 1).abs_diff(k).pow(2);
+        (by..(by + k).min(h))
+            .flat_map(|y| (bx..(bx + k).min(w)).map(move |x| (x, y)))
+            .filter(|(x, y)| counts(y * w + x))
+            .min_by_key(|(x, y)| (off(*x, bx) + off(*y, by), y * w + x))
+            .map(|(x, y)| y * w + x)
+    }
+
     /// `f(sum so far, cell)` over the cells of each block, row by row.
     fn fold<T: Copy + Send + Sync>(
         &self,

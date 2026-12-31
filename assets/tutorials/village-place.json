@@ -13,6 +13,7 @@
       "body": [
         "Click Templates in the sidebar.",
         "Scroll down, and double-click First Village.",
+        "The first picture can take a minute.",
         "You see mountains, a plain and the sea."
       ],
       "target": {"label": "Templates", "role": "tab"},

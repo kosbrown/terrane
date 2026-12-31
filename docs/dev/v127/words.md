@@ -36,6 +36,7 @@ Already approved, not asked again: Resource Map, Mineral Deposits, Settlements, 
 | 24 | Road Network | **Lakes and Rivers** | Input: roads go around lakes |
 | 25 | Setting groups | **Rules, Climate, Simulation; Rock, Ground; Growth, Level, Trade, Places, Map** | Titles of folded groups |
 | 26 | Inspector | **Colors** | Heading of the list that names the colors of a picture |
+| 172 | Inspector, Colors of Settlements | **Place** | The color of hamlets, villages, towns and cities where the pixels are too large for houses |
 | 27 | Tour | **Resources and settlements** | New chapter |
 | 28 | Theme | **Resources** | Name of the category color, a berry pink |
 | 29 | Templates | **First Village** | New template |
@@ -265,7 +266,7 @@ already.
 | V28 | `color-map`, step 5 | Show how deep the water is | Click the Water Tint node, and set Depth Shading to 0. The sea does not get lighter near the coast now. Set Depth Shading to 1 again. Shallow water is light, and deep water is dark. |
 | V29 | `color-map`, step 6 | Save the image | Click File, and then Export color image. Keep Show relief on for light and shade on the mountains. Keep Show waves on for waves and foam on the water. Click Export, choose a folder, and click Export again. |
 | V30 | `color-map`, step 7 | Look at your map | A message shows the name of the image file. Open the file to see your map from above. For a game engine, turn Show relief and Show waves off. Click Finish to end the lesson. |
-| V31 | Welcome sheet | Caption | Eight lessons, about n min. (before: Five lessons) |
+| V31 | Welcome sheet | Caption | Nine lessons, about n min. (before: Five lessons) |
 
 ## 6. Colors
 

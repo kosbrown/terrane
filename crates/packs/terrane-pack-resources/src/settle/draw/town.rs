@@ -25,7 +25,7 @@ const SALT_GROUND: u32 = 0x544F_0003;
 const EARTH: [u8; 3] = [158, 140, 116];
 /// The roofs of a place on pixels that are too large for houses, and a light rim around them, so
 /// that a person finds the place between brown fields.
-const ROOFS: [u8; 3] = [146, 72, 50];
+pub const ROOFS: [u8; 3] = [146, 72, 50];
 const RIM: [u8; 3] = [226, 214, 188];
 const SQUARE: [u8; 3] = [184, 168, 142];
 const WALL: [u8; 3] = [128, 122, 114];
