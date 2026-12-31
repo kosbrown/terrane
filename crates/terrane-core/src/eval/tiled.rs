@@ -1358,6 +1358,7 @@ impl Request<'_> {
         let mut halo_like: BTreeSet<NodeId> = BTreeSet::new();
         let mut consumers_of: BTreeMap<NodeId, BTreeSet<NodeId>> = BTreeMap::new();
         let mut world: BTreeMap<NodeId, BTreeSet<String>> = BTreeMap::new();
+        let mut read: BTreeMap<NodeId, BTreeSet<String>> = BTreeMap::new();
         let mut edges: BTreeSet<(NodeId, NodeId)> = BTreeSet::new();
         let mut nodes: BTreeSet<NodeId> = BTreeSet::new();
         for u in units {
@@ -1373,6 +1374,7 @@ impl Request<'_> {
                     }
                     if sc.subst(i, px) {
                         for c in &sc.consumers[i] {
+                            ports_read(p, *c, i, read.entry(st.node).or_default());
                             let cs = &p.steps[*c];
                             if cs.node == st.node {
                                 continue;
@@ -1408,6 +1410,11 @@ impl Request<'_> {
                     }
                 }
             }
+        }
+        // A world field stands in for the whole node, so it needs the ports of all readers, not
+        // only the one with the wide footprint.
+        for (n, ports) in &mut world {
+            ports.extend(read.remove(n).unwrap_or_default());
         }
         let world: BTreeMap<NodeId, BTreeSet<String>> = world
             .into_iter()
@@ -2050,6 +2057,63 @@ mod tests {
         }
     }
 
+    static TWO: NodeSpec = NodeSpec {
+        outputs: &[
+            OutputSpec::new("height", "Height", PortKind::Height),
+            OutputSpec::new("other", "Other", PortKind::Height),
+        ],
+        locality: Locality::Halo,
+        ..NodeSpec::new("t.two", "Two outputs", "t")
+    };
+    /// Source with two outputs. Not pointwise, so it is stored and not fused with its readers.
+    struct Two;
+    impl Node for Two {
+        fn spec(&self) -> &'static NodeSpec {
+            &TWO
+        }
+        fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError> {
+            let [ox, oy] = ctx.world_px();
+            let of = |k: i64| {
+                Field::from_fn(FieldKind::Height, ctx.region(), |x, y, _| {
+                    ((ox + i64::from(x)) * k + (oy + i64::from(y)) * 3).rem_euclid(97) as f32
+                })
+            };
+            let (height, other) = (of(5), of(11));
+            ctx.set("height", height);
+            ctx.set("other", other);
+            Ok(())
+        }
+    }
+
+    static SUM: NodeSpec = NodeSpec {
+        inputs: &[
+            InputSpec::new("a", "A", PortKind::Height),
+            InputSpec::new("b", "B", PortKind::Height),
+        ],
+        outputs: &[OutputSpec::new("height", "Height", PortKind::Height)],
+        ..NodeSpec::new("t.sum", "Sum", "t")
+    };
+    /// Pointwise: a + b.
+    struct Sum;
+    impl Node for Sum {
+        fn spec(&self) -> &'static NodeSpec {
+            &SUM
+        }
+        fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError> {
+            let get = |id: &str| {
+                ctx.field(id)
+                    .ok_or(NodeError::MissingInput(id.into()))?
+                    .crop(&ctx.region())
+            };
+            let (mut a, b) = (get("a")?, get("b")?);
+            for (v, w) in a.data_mut().iter_mut().zip(b.data()) {
+                *v += w;
+            }
+            ctx.set("height", a);
+            Ok(())
+        }
+    }
+
     static P_DROP: &[ParamSpec] = &[ParamSpec::new(
         "dy",
         "Rows north",
@@ -2267,6 +2331,8 @@ mod tests {
         reg.add(Blur);
         reg.add(Sim);
         reg.add(Drop_);
+        reg.add(Two);
+        reg.add(Sum);
         reg.add(CSrc);
         reg.add(CScale);
         reg.add(CMix);
@@ -2847,6 +2913,30 @@ mod tests {
         let (got, out) = tiled(&ex, &g2, &t2, r, &o, &forced(256));
         assert!(out.stats.world_fields.is_empty());
         assert!(got.bits_eq(&direct(&exec(2 * GB), &g2, &t2, r, &o)));
+    }
+
+    /// The node of a world field has a second output that another node reads (before, only the
+    /// port of the wide footprint was there, and the other reader got no input).
+    #[test]
+    fn a_world_field_has_the_ports_of_all_readers() {
+        let o = opts(4);
+        // 8 rows of tiles, as in a build of 16384 px
+        let r = Region::on_grid(4.0, 0, 0, 2048, 2048);
+        for (wide, near) in [("height", "other"), ("other", "height")] {
+            for [first, second] in [["a", "b"], ["b", "a"]] {
+                let mut g = GraphDoc::new();
+                let two = g.add_node(node("t.two", &[]));
+                let dy = [("dy", ParamValue::Int(1500))];
+                let d = unary(&mut g, "t.drop", two, wide, &dy);
+                let sum = g.add_node(node("t.sum", &[]));
+                wire(&mut g, d, "height", sum, first);
+                wire(&mut g, two, near, sum, second);
+                let t = PortRef::new(sum, "height");
+                let (got, out) = tiled(&exec(2 * GB), &g, &t, r, &o, &forced(256));
+                assert_eq!(out.stats.world_fields, vec![two]);
+                assert!(got.bits_eq(&direct(&exec(2 * GB), &g, &t, r, &o)));
+            }
+        }
     }
 
     /// A wide Pull footprint at the north edge of the world reaches past the world: the world
