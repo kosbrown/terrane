@@ -41,9 +41,11 @@ const SHORE: u8 = 1;
 const CURVE: u8 = 2;
 const LAKE: u8 = 4;
 
-/// Hollows in the bed of a river are part of the river. A lake is wider than the river beside it
-/// by this factor, and its middle is more than this many cells from the dry ground.
-const LAKE_WIDER: u32 = 2;
+/// Hollows in the bed of a river are part of the river, also where it is this much wider than usual
+/// (in halves).
+const RIVER_HALVES: u32 = 3;
+/// Water without a hollow is a lake only when its middle is more than this many cells from the dry
+/// ground.
 const LAKE_CELLS: u32 = 2;
 /// Water with more cells than this times the square of its half width is long like a river.
 const LAKE_LONG: u64 = 24;
@@ -271,10 +273,10 @@ fn wide_lakes(land: &Land, kind: &[u8]) -> Vec<bool> {
             if course.is_empty() {
                 return;
             }
-            // the shallow shore of a lake looks like a wide stream, so the narrow part decides
+            // the width of its wider parts; a shallow shore on the way does not count much
             course.sort_unstable();
-            let river = course[course.len() / 4];
-            let most = river.saturating_mul(LAKE_WIDER).max(LAKE_CELLS);
+            let river = course[9 * course.len() / 10];
+            let most = river.saturating_mul(RIVER_HALVES) / 2;
             cells.iter().for_each(|i| reach[*i] = most);
         },
     );
