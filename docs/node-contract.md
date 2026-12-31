@@ -41,7 +41,8 @@ contract), 2.4 (evaluator), 2.5 (Global nodes), 2.9 (threads), 2.10 (GPU).
 | `ResourceId(u64)` / `Resource` | `Field`, `Bytes{name, bytes}`, `Text`, `Json` (draft; the store is E6's `project::resources`) |
 
 Standard output names: `height mask flow flow_dir wear deposit sediment soil_flow debris
-snow_depth water_depth water_type (0 none, 1 river, 2 lake, 3 sea) points masks`.
+snow_depth water_depth water_type (0 none, 1 river, 2 lake, 3 sea,
+4 salt lake) points masks`.
 
 ## 3. Parameters (`params.rs`)
 
@@ -344,6 +345,7 @@ Rows 1-7 applied by E1b at the freeze (the requests came from the M0 handoff not
 | 18 | Empty slots of a variadic input keep their number: new `CtxBackend::slots(&self, id) -> &[u32]` (the slot of each field of `fields(id)`, in the same order), `EvalCtx::slots(id)` and `EvalCtx::slot_fields(id)` (the fields by slot; the same on `PrepareCtx` and `ActionCtx`), `MemBackend::input_at(id, slot, data)` (`input` appends as before), `GraphSnapshot::input_slots(id, port)` and `InputBinding::slots`. A node whose list or second input belongs to a slot (Color Layers, Layer Stack, Switch, the Splat layers of Output) must use the slot, not the position in `fields`. Wires with the same slot number, from old files, take one slot after the other. The slots enter the cache key only when one is empty, so the keys of all other graphs stay | `ctx.rs`, `graph.rs`, `eval/engine.rs`, `eval/backend.rs`, `build/plan.rs`, `build/export_splat.rs` | v1.1.3 |
 | 19 | What a second wire on an input means: new field `InputSpec::combine: Combine` with the const builder `.combine(..)`, the enum `spec::Combine` (`Auto`, `Ground`, `Add`, `Max`, `Union`, `Overlap`, `Mix`, `Same`, `Collect`, `Own`, `Choose`, `One`) and `InputSpec::combine_rule(primary)`, which gives the usual meaning of the kind for `Auto` and `None` where the node must say it. `InputSpec::new` sets `Auto`, so old specs compile. Evaluation and cache keys do not read it. The test `terrane-nodes/tests/combine_rules.rs` fails for an input without a rule. New tag `combine`: a node that the app can add for a second wire, or that takes one more wire itself | `spec.rs` | v1.1.3 |
 | 20 | Parameters that only the tile phase uses: new method `Node::eval_only_params(&self) -> &'static [&'static str]` (default: none). The planner gives `prepare` the default values of these parameters, so a change of one keeps the state, and `prepare` cannot read the real value. List a parameter only with a test that `prepare` is a cache hit and the bits equal a run with an empty cache. `CacheValue::State` also keeps the warnings and statistics of `prepare`, and a request that takes the state from the cache reports them again. Additive | `node.rs`, `eval/engine.rs`, `eval/exec.rs`, `eval/cache.rs`, `eval/request.rs` | 1.1.7 |
+| 21 | Salt water: the fixed mask key `salt_water` (`FIXED_KEYS` has 18 keys now; the mask set nodes read the list) and the value 4 (salt lake) of the output `water_type`. A file without them reads as before. Additive | `maskset.rs` | 1.2.7 |
 
 Deferred (not contract, or additive later; owners named in the E1b handoff): preview and
 sliding-window changes of the executor (E1c, E1d), one-call reservations in the scheduler and

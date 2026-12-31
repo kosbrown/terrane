@@ -415,7 +415,7 @@ look: The one wire has the snow and the water. Mask Split after it gives both ma
 <!-- /example -->
 
 Takes the masks out of a mask set: one output per standard key (snow, snow_depth, water,
-water_depth, fresh_water, sea, sand, sand_depth, ice, ice_depth, debris, debris_depth, trees,
+water_depth, fresh_water, salt_water, sea, sand, sand_depth, ice, ice_depth, debris, debris_depth, trees,
 vegetation, wear, deposit, flow), **depth** (the sum of all depths in the set), and
 **selected** (the key named in **Key**, for example `user.species.oak`). A key that is not in
 the set gives 0.
