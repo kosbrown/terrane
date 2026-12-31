@@ -254,7 +254,7 @@ EXAMPLES = {
         "Villages, fields and forest on an island after 400 years.",
         people_island() + [
          n("water", "water.water_bodies"), n("plants", "life.plant_cover", spacing=40.0),
-         n("minerals", "resources.mineral_deposits", seed=1),
+         n("minerals", "resources.mineral_deposits", seed=7),
          n("resources", "resources.resource_map"),
          n("people", "resources.settlements", years=400.0)],
         PEOPLE_ISLAND + ["ground.height -> water.height", "water.height -> plants.height",

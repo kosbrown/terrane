@@ -447,8 +447,7 @@ fn a_saved_copy_keeps_the_strokes() {
 
 /// Nodes of 1.2.7 without results yet: their steps run, but a try value changes nothing. Take a
 /// node off this list as soon as it has results. The list must be empty before the release.
-const UNFINISHED: [&str; 4] = [
-    "resources.mineral_deposits:",
+const UNFINISHED: [&str; 3] = [
     "resources.natural_ways:",
     "resources.resource_map:",
     "resources.settlements:",
