@@ -376,6 +376,34 @@ fn houses_come_with_people_and_towns_get_more() {
 }
 
 #[test]
+fn no_stream_runs_through_a_house() {
+    let world = natural(16.0);
+    let c = small_country(world, 512);
+    let mut streams = 0;
+    for p in c.history.places.iter().filter(|p| p.ended.is_none()) {
+        let r = c.around(p.pos, 900, 1.0);
+        let view = WaterView {
+            coarse: &c.water,
+            region: r,
+            masks: None,
+        };
+        streams += (0..r.h)
+            .flat_map(|y| (0..r.w).map(move |x| (x, y)))
+            .filter(|(x, y)| matches!(view.at(*x, *y), Water::Stream(_)))
+            .count();
+        for h in c.plan.house_middles() {
+            let q = ((h - r.origin) / r.px).floor();
+            if q.x < 0.0 || q.y < 0.0 || q.x >= 900.0 || q.y >= 900.0 {
+                continue;
+            }
+            assert_eq!(view.at(q.x as u32, q.y as u32), Water::None, "{h}");
+            assert!(!c.water.stream_within(h, 3.0));
+        }
+    }
+    assert!(streams > 1000, "{streams}");
+}
+
+#[test]
 fn a_cancelled_run_stops() {
     let c = plain_country();
     let stop = || Err(NodeError::Cancelled);

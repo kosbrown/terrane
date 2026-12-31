@@ -15,7 +15,7 @@ mod town;
 
 use super::model::{History, NEED_NONE, NO_OWNER};
 use crate::land::{Cancel, Land, WorkGrid, up};
-use crate::look::{self, GROUND, Rgb, Water, WaterView, mix, rgb};
+use crate::look::{self, GROUND, LandWater, Rgb, Water, WaterView, mix, rgb};
 use fields::{Last, Soil};
 use glam::DVec2;
 use paint::Canvas;
@@ -55,6 +55,13 @@ impl Plan {
     pub fn houses(&self) -> usize {
         self.towns.iter().map(|t| t.houses.len()).sum()
     }
+
+    /// The middles of all houses, for the tests.
+    pub fn house_middles(&self) -> impl Iterator<Item = DVec2> {
+        self.towns
+            .iter()
+            .flat_map(|t| t.houses.iter().map(|h| h.at))
+    }
 }
 
 /// The plan of the places of `h` on `land`. Ground steeper than `farm_slope_percent` has no
@@ -70,13 +77,14 @@ pub fn plan(
     const STEP: usize = 32;
     cancel()?;
     let links = town::directions(h);
+    let water = LandWater::of(land);
     let mut towns = Vec::with_capacity(h.places.len());
     for from in (0..h.places.len()).step_by(STEP) {
         cancel()?;
         let n = STEP.min(h.places.len() - from);
         let part = par::map_chunks(n, 1, |r| {
             let i = from + r.start;
-            Town::new(h, i, &links[i], land, seed)
+            Town::new(h, i, &links[i], town::Ground::new(land, &water), seed)
         });
         towns.extend(part);
     }
@@ -143,6 +151,7 @@ const FAR_PLACE: [u8; 3] = [92, 80, 70];
 /// Fields on large pixels: the mean of their colors.
 const FAR_FIELD: [u8; 3] = [152, 146, 106];
 const PATH: [u8; 3] = [186, 170, 140];
+const BRIDGE: [u8; 3] = [166, 148, 118];
 const MINE: [u8; 3] = [134, 124, 112];
 const HEAP: [u8; 3] = [112, 104, 96];
 
@@ -195,8 +204,15 @@ pub fn map(s: &Scene, r: Region) -> Result<Field, NodeError> {
     (s.cancel)()?;
     let w = r.w as usize;
     let at = |x: u32, y: u32| ground[y as usize * w + x as usize];
-    let picture = look::relief_with(s.height, s.water, r, s.world, &at);
+    let mut picture = look::relief_with(s.height, s.water, r, s.world, &at);
     (s.cancel)()?;
+    if s.show == Show::Settlements {
+        let mut canvas = Canvas::new(r, picture);
+        for t in s.plan.towns.iter().filter(|t| !t.ruin) {
+            t.paint_bridges(&mut canvas, s.water);
+        }
+        picture = canvas.pixels;
+    }
     look::to_color(r, &picture)
 }
 
@@ -232,7 +248,7 @@ fn settled_ground(s: &Scene, r: Region) -> Result<Vec<Rgb>, NodeError> {
     }
     let ground = pixels_with(r, s.cancel, |x, y, last| {
         // open water hides the ground
-        if matches!(s.water.at(x, y), Water::Sea | Water::Lake | Water::SaltLake) {
+        if s.water.at(x, y).hides_ground() {
             return grey;
         }
         let p = r.pixel_center(i64::from(x), i64::from(y));
@@ -319,8 +335,8 @@ fn paint_mine(c: &mut Canvas, at: DVec2, seed: u64) {
 pub fn buildings(s: &Scene, r: Region) -> Result<Field, NodeError> {
     let v = built(s, r)?;
     let w = r.w as usize;
-    let v = pixels(r, s.cancel, |x, y| match s.water.at(x, y) {
-        Water::None => v[y as usize * w + x as usize],
+    let v = pixels(r, s.cancel, |x, y| match v[y as usize * w + x as usize] {
+        v if v > 0.0 && s.water.at(x, y) == Water::None => v,
         _ => 0.0,
     })?;
     Field::from_vec(FieldKind::Mask, r, 1, &v)
