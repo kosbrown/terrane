@@ -15,7 +15,6 @@ use terrane_core::eval::threads::EvalPool;
 use terrane_core::field::{Field, FieldKind};
 use terrane_core::ops::fmath;
 use terrane_core::params::{ParamValue, Params};
-use terrane_core::paths::{Knot, PathCurve, PathSet};
 use terrane_pack_resources::land::WorkGrid;
 use terrane_pack_resources::names::{class, column};
 use terrane_pack_resources::settle::ground::WorkGround;
@@ -24,6 +23,7 @@ use terrane_pack_resources::settle::model::{
     SettleSettings,
 };
 use terrane_pack_resources::settle::numbers::{DIRECTIONS_16, WOOD_REACHES, built_ha};
+use terrane_pack_resources::settle::own::OwnPlace;
 use terrane_pack_resources::settle::walk::{Walks, cost_of, metres_of};
 use terrane_pack_resources::settlements::{SPEC, SettleState, Settlements, kept_places};
 
@@ -46,17 +46,9 @@ fn alone(years: f64) -> SettleSettings {
     }
 }
 
-fn drawn(points: &[(f64, f64)]) -> PathSet {
-    let knots = points
-        .iter()
-        .map(|&(x, y)| Knot::at(DVec2::new(x, y)))
-        .collect();
-    PathSet {
-        paths: vec![PathCurve {
-            knots,
-            ..PathCurve::default()
-        }],
-    }
+fn drawn(points: &[(f64, f64)]) -> Vec<OwnPlace> {
+    let place = |&(x, y): &(f64, f64)| OwnPlace::at(DVec2::new(x, y));
+    points.iter().map(place).collect()
 }
 
 fn good_plain() -> Site {
@@ -94,7 +86,7 @@ fn median(mut v: Vec<f64>) -> f64 {
 fn one_village_on_the_good_plain_has_the_people_of_its_circle() {
     // away from the river, so that all of the circle is on one side
     let s = SettleSettings {
-        drawn_places: drawn(&[(4000.0, 8000.0)]),
+        my_places: drawn(&[(4000.0, 8000.0)]),
         ..alone(1500.0)
     };
     let h = good_plain().run(&s, 1);
@@ -175,7 +167,7 @@ fn a_place_shrinks_when_its_old_forest_is_used() {
     .with_iron_everywhere();
     let s = SettleSettings {
         start_level: LEVEL_IRON,
-        drawn_places: drawn(&[place]),
+        my_places: drawn(&[place]),
         ..alone(1000.0)
     };
     let (h, curve) = site.watch(&s, 1);
@@ -287,7 +279,7 @@ fn mine_world(fields: f32, wild: f32) -> (Site, SettleSettings) {
     let mut places = vec![(mine.x, mine.y)];
     places.extend(towns);
     let s = SettleSettings {
-        drawn_places: drawn(&places),
+        my_places: drawn(&places),
         first_places: 5,
         distance: 1e6,
         outside: 1.0,
@@ -466,7 +458,7 @@ fn fields_take_the_best_ground_and_leave_the_rest() {
         ..GOOD
     });
     let s = SettleSettings {
-        drawn_places: drawn(&[(8000.0, 8000.0)]),
+        my_places: drawn(&[(8000.0, 8000.0)]),
         ..alone(400.0)
     };
     let h = site.run(&s, 1);
@@ -591,14 +583,14 @@ fn another_seed_makes_other_choices() {
 fn drawn_places_come_first_and_count() {
     let s = SettleSettings {
         first_places: 3,
-        drawn_places: drawn(&[(3000.0, 3000.0), (12_000.0, 12_500.0), (-50.0, 3.0)]),
+        my_places: drawn(&[(3000.0, 3000.0), (12_000.0, 12_500.0), (-50.0, 3.0)]),
         ..quiet(0.0)
     };
     let h = good_plain().run(&s, 1);
     assert_eq!(h.places.len(), 3);
     assert_eq!(h.places[0].pos, DVec2::splat(3000.0));
     assert_eq!(h.places[1].pos, DVec2::new(12_000.0, 12_500.0));
-    assert!(h.places[0].drawn && !h.places[2].drawn);
+    assert!(h.places[0].row == Some(0) && h.places[2].row.is_none());
     assert_eq!(h.places[0].people, 40.0);
     assert_eq!(h.drawn_in_water(), 1);
 }
@@ -612,7 +604,7 @@ fn a_place_without_food_becomes_a_ruin() {
         ..GOOD
     });
     let s = SettleSettings {
-        drawn_places: drawn(&[(2000.0, 8000.0)]),
+        my_places: drawn(&[(2000.0, 8000.0)]),
         first_places: 2,
         ..quiet(300.0)
     };
@@ -675,12 +667,12 @@ fn nobody_settles_on_a_ledge_in_steep_mountains() {
 
 #[test]
 fn trade_never_makes_a_place_smaller() {
-    let mut start = drawn(&[]);
+    let mut start = Vec::new();
     for (k, x) in [5000.0, 7500.0, 10_000.0].into_iter().enumerate() {
         for (j, y) in [3000.0, 6000.0, 9000.0, 12_000.0].into_iter().enumerate() {
-            start.paths[0].knots.push(Knot {
-                width: 60.0 + 90.0 * ((3 * k + 5 * j) % 7) as f32,
-                ..Knot::at(DVec2::new(x, y))
+            start.push(OwnPlace {
+                people: 60 + 90 * ((3 * k + 5 * j) as u32 % 7),
+                ..OwnPlace::at(DVec2::new(x, y))
             });
         }
     }
@@ -692,7 +684,7 @@ fn trade_never_makes_a_place_smaller() {
                 years: 10.0,
                 first_places: 12,
                 distance: 1e6,
-                drawn_places: start.clone(),
+                my_places: start.clone(),
                 ..SettleSettings::default()
             };
             site.run(&s, 1)
@@ -701,8 +693,8 @@ fn trade_never_makes_a_place_smaller() {
         assert!(!on.links.is_empty() && on.places.len() > 8);
         let mut more = 0;
         for (a, b) in on.places.iter().zip(&off.places) {
-            assert!(a.people >= b.people - 1e-9, "{} {}", a.people, b.people);
-            more += usize::from(a.people > b.people + 1e-6);
+            assert!(a.can_feed >= b.can_feed - 1e-9, "{a:?} {b:?}");
+            more += usize::from(a.can_feed > b.can_feed + 1e-6);
         }
         assert!(more > 0);
     }
@@ -746,11 +738,11 @@ fn kept_places_repeat_the_history() {
 fn kept_places_repeat(settings: fn(f64) -> SettleSettings) {
     let site = valued(natural(2).land());
     let first = site.run(&settings(400.0), 6);
-    let kept = kept_places(&first);
+    let kept = kept_places(&first, &[]);
     for years in [0.0, 200.0, 400.0, 800.0] {
         let free = site.run(&settings(years), 6);
         let s = SettleSettings {
-            drawn_places: kept.clone(),
+            my_places: kept.clone(),
             ..settings(years)
         };
         let again = site.run(&s, 6);
@@ -764,28 +756,26 @@ fn kept_places_repeat(settings: fn(f64) -> SettleSettings) {
     }
 }
 
-/// The path tool gives a new knot the numbers of the last one, and a person can delete a kept place.
+/// A copy of a kept row is a new place, and a person can delete a kept place.
 #[test]
-fn kept_places_can_be_deleted_and_new_ones_drawn() {
+fn kept_places_can_be_deleted_and_new_ones_added() {
     let site = valued(natural(2).land());
     let first = site.run(&quiet(400.0), 6);
-    let mut kept = kept_places(&first);
+    let mut kept = kept_places(&first, &[]);
     let mother = |h: &History, i: usize| h.places[i].mother.map(|m| h.places[m as usize].pos);
     // a place that is nobody's mother
     let gone = (2..first.places.len())
         .find(|i| !first.places.iter().any(|p| p.mother == Some(*i as u32)))
         .unwrap();
     assert!(gone + 1 < first.places.len());
-    let removed = kept.paths.remove(gone).knots[0];
-    // a click on free ground, with the last kept place selected
-    let last = kept.paths.last_mut().unwrap();
-    let new = Knot {
+    let removed = kept.remove(gone);
+    let new = OwnPlace {
         pos: removed.pos + DVec2::new(200.0, 0.0),
-        ..last.knots[0]
+        ..*kept.last().unwrap()
     };
-    last.knots.push(new);
+    kept.push(new);
     let s = SettleSettings {
-        drawn_places: kept,
+        my_places: kept,
         ..quiet(400.0)
     };
     let again = site.run(&s, 6);
@@ -1012,7 +1002,7 @@ fn grass_feeds_only_hamlets() {
         ..GOOD
     };
     let s = SettleSettings {
-        drawn_places: drawn(&[(4000.0, 8000.0)]),
+        my_places: drawn(&[(4000.0, 8000.0)]),
         ..alone(1500.0)
     };
     let h = hand_made(worlds::good_plain().land(), |_, _| grass).run(&s, 1);
