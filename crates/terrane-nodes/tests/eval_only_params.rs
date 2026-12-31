@@ -63,7 +63,8 @@ fn executor(plain: bool) -> ParallelExecutor {
     ParallelExecutor::new(Arc::new(engine))
 }
 
-/// Ridged mountains of 1500 m in a world 240 km or 16 km wide, and the node on them.
+/// Ridged mountains of 1500 m (hills of 300 m for Settlements) in a world 240 km or 16 km wide,
+/// and the node on them.
 fn world_of(type_id: &str) -> WorldInfo {
     let side = if type_id.starts_with("climate.") {
         245_760.0
@@ -80,11 +81,17 @@ fn graph(type_id: &str, set: &[(&str, ParamValue)]) -> (GraphSnapshot, NodeId) {
     let mut g = GraphDoc::new();
     let mut noise = NodeDoc::new("basic.noise");
     let period = world_of(type_id).rect.size().x / 3.0;
+    // people need land that is not too steep
+    let (amplitude, base) = if type_id == "resources.settlements" {
+        (300.0, 20.0)
+    } else {
+        (1500.0, 200.0)
+    };
     for (k, v) in [
         ("kind", ParamValue::Enum("ridged".into())),
         ("period", ParamValue::Float(period)),
-        ("amplitude", ParamValue::Float(1500.0)),
-        ("base", ParamValue::Float(200.0)),
+        ("amplitude", ParamValue::Float(amplitude)),
+        ("base", ParamValue::Float(base)),
     ] {
         noise.params.set(k, v);
     }

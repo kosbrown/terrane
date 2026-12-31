@@ -517,3 +517,4 @@ Towns. The texts of this part wait for an answer. The build has the new text.
 | N22 | The same lesson, step 9, first line | In the frame People, double-click Road Network. | In the frame People, click Road Network one time. |
 | N23 | The same lesson, new step 10, See the boat routes | (none) | In the viewport toolbar, click Layers, and turn Water off. The blue lines on the sea are boat routes. Boats carry goods from place to place. |
 | N24 | The same lesson, new step 11, Hide and show the layers | (none) | In the frame Map, click Color Layers. In the inspector, find the layers Towns, Boats and Roads. Click the eye of each layer two times. Each eye hides or shows one layer of the map. |
+| N25 | Lessons Make a 3D picture, Make a topographic map and Make a volcano, line about the water | Click Layers above the 3D view, and turn Water on. | Make sure that Water is on in Layers, above the 3D view. |

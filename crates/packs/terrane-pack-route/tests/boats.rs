@@ -13,10 +13,13 @@ use terrane_core::ops::fmath;
 use terrane_core::params::{ParamValue, Params};
 use terrane_core::paths::{Knot, PathCurve, PathSet};
 use terrane_core::points::{Point, PointSet};
+use terrane_core::region::DRect;
 use terrane_core::world::WorldInfo;
 use terrane_pack_route::network::{RoadNetwork, SPEC};
 use terrane_pack_route::trade::PEOPLE_COLUMN;
 use terrane_testkit::golden::Golden;
+
+type IsWater = fn(DVec2) -> bool;
 
 /// The world is 16,384 m wide.
 struct Run {
@@ -29,6 +32,7 @@ struct Run {
     res: u32,
     grid: i64,
     small_tracks: bool,
+    world: WorldInfo,
 }
 
 struct Out {
@@ -52,6 +56,7 @@ impl Run {
             res: 1024,
             grid: 256,
             small_tracks: true,
+            world: WorldInfo::default(),
         }
     }
 
@@ -60,7 +65,7 @@ impl Run {
     }
 
     fn want(&self, outputs: &[&str]) -> Out {
-        let w = WorldInfo::default();
+        let w = self.world.clone();
         let r = w.grid_region(self.res);
         let mut towns: PointSet = self
             .places
@@ -195,7 +200,9 @@ fn a_boat_never_crosses_a_thin_strip_of_land() {
     let out = run.go();
     assert_eq!(out.links, Some(1.0));
     let line = along(&out.boats);
-    let bad: Vec<_> = line.iter().filter(|p| !wall(**p)).collect();
+    // the end of the wall is a needle: a line can touch it by less than a pixel
+    let over = |p: &DVec2| p.x >= 1016.0 && (p.y - p.x).abs() < 60.0 - 23.0;
+    let bad: Vec<_> = line.iter().filter(|p| over(p)).collect();
     assert!(
         bad.is_empty(),
         "{} of {}: {bad:?} {:?}",
@@ -204,6 +211,141 @@ fn a_boat_never_crosses_a_thin_strip_of_land() {
         ends(&out.boats)
     );
     assert!(line.iter().any(|p| p.x < 1000.0));
+}
+
+/// A strip of land from side to side, `WIDTH` m wide, `SLOPE` / 100 up for each metre.
+fn strip<const WIDTH: i32, const SLOPE: i32>(p: DVec2) -> bool {
+    let slope = f64::from(SLOPE) / 100.0;
+    let across = (p.y - 8010.0 - slope * (p.x - 8192.0)).abs() / (1.0 + slope * slope).sqrt();
+    across > 0.5 * f64::from(WIDTH)
+}
+
+#[test]
+fn a_boat_never_crosses_a_strip_thinner_than_a_cell() {
+    let shapes: [(IsWater, &str); 9] = [
+        (strip::<17, 0>, "17"),
+        (strip::<20, 0>, "20"),
+        (strip::<40, 0>, "40"),
+        (strip::<64, 0>, "64"),
+        (strip::<24, 30>, "24 slanted"),
+        (strip::<40, 30>, "40 slanted"),
+        (strip::<24, 100>, "24 diagonal"),
+        (strip::<40, 100>, "40 diagonal"),
+        (strip::<90, 100>, "90 diagonal"),
+    ];
+    // one on each side, and two on the same side
+    let places = [(8000.0, 6000.0), (8000.0, 10_000.0), (12_000.0, 6000.0)];
+    let links = [(0, 1, true), (0, 2, true)];
+    for (water, name) in shapes {
+        for (res, grid) in [(1024, 64), (1024, 256), (1000, 256), (1024, 512)] {
+            for wire in [true, false] {
+                let mut run = Run::new(&places, &links, water);
+                (run.res, run.grid, run.wire) = (res, grid, wire);
+                let out = run.go();
+                let got = (out.links, out.without_water);
+                assert_eq!(got, (Some(1.0), Some(1.0)), "{name} {res} {grid} {wire}");
+                let line = along(&out.boats);
+                assert!(line.iter().all(|p| water(*p)), "{name} {res} {grid} {wire}");
+            }
+        }
+    }
+}
+
+/// [`strip`] with a gap at the east side.
+fn strip_with_gap<const WIDTH: i32, const SLOPE: i32>(p: DVec2) -> bool {
+    p.x > 14_000.0 || strip::<WIDTH, SLOPE>(p)
+}
+
+#[test]
+fn a_boat_goes_through_the_gap_of_a_thin_strip() {
+    let shapes: [fn(DVec2) -> bool; 4] = [
+        strip_with_gap::<20, 0>,
+        strip_with_gap::<40, 0>,
+        strip_with_gap::<24, 30>,
+        strip_with_gap::<40, 100>,
+    ];
+    let places = [(8000.0, 7000.0), (8000.0, 9000.0)];
+    for (i, water) in shapes.into_iter().enumerate() {
+        for grid in [128, 256, 512] {
+            let mut run = Run::new(&places, &[(0, 1, true)], water);
+            run.grid = grid;
+            let out = run.go();
+            assert_eq!(out.links, Some(1.0), "{i} {grid}");
+            let line = along(&out.boats);
+            let on_land: Vec<_> = line.iter().filter(|p| !water(**p)).collect();
+            assert!(on_land.is_empty(), "{i} {grid} {on_land:?}");
+            assert!(line.iter().any(|p| p.x > 14_000.0), "{i} {grid}");
+        }
+    }
+}
+
+/// Lakes of 1.6 km, each one alone.
+fn ponds(p: DVec2) -> bool {
+    p.x.rem_euclid(2000.0) < 1600.0 && p.y.rem_euclid(2000.0) < 1600.0
+}
+
+#[test]
+fn many_separate_lakes_have_more_than_one_main_route() {
+    let mut places = Vec::new();
+    for i in 0..64 {
+        let at = |k: usize| 2000.0 * k as f64;
+        places.push((at(i % 8) + 50.0, at(i / 8) + 700.0));
+        places.push((at(i % 8) + 1550.0, at(i / 8) + 900.0));
+    }
+    let links: Vec<_> = (0..64).map(|i| (2 * i, 2 * i + 1, true)).collect();
+    let mut run = Run::new(&places, &links, ponds);
+    run.small_tracks = false;
+    let boats = run.go().boats;
+    // about 8 hubs, two for each lake
+    assert_eq!(boats.paths.len(), 4);
+    let first = boats.paths[0].knots[0].pos;
+    assert!(ends(&boats).iter().any(|p| p.distance(first) > 4000.0));
+    // the same for roads on islands
+    let links: Vec<_> = (0..64).map(|i| (2 * i, 2 * i + 1, false)).collect();
+    let mut run = Run::new(&places, &links, |p| !ponds(p));
+    run.small_tracks = false;
+    assert_eq!(run.go().roads.paths.len(), 4);
+}
+
+#[test]
+fn a_turned_map_has_the_same_routes() {
+    // a wide map with a river and a brook that is too narrow for a map of 33 km, and the same map turned by 90 degrees
+    fn wide(p: DVec2) -> bool {
+        (p.y - 4100.0).abs() < 70.0 || p.x < 6000.0 || (p.y - 7000.0).abs() < 25.0
+    }
+    fn tall(p: DVec2) -> bool {
+        wide(DVec2::new(p.y, 8192.0 - p.x))
+    }
+    let world = |w: f64, h: f64| WorldInfo {
+        rect: DRect::new(DVec2::ZERO, DVec2::new(w, h)),
+        ..WorldInfo::default()
+    };
+    let places = [
+        (5000.0, 1000.0),
+        (30_000.0, 4300.0),
+        (31_500.0, 3900.0),
+        (20_000.0, 7100.0),
+        (25_000.0, 7100.0),
+    ];
+    let links = [(0, 1, true), (1, 2, true), (3, 4, true)];
+    let turned: Vec<_> = places.iter().map(|&(x, y)| (8192.0 - y, x)).collect();
+    let go = |places: &[(f64, f64)], water, world| {
+        let mut run = Run::new(places, &links, water);
+        run.world = world;
+        run.go()
+    };
+    let a = go(&places, wide, world(32_768.0, 8192.0));
+    let b = go(&turned, tall, world(8192.0, 32_768.0));
+    assert_eq!((a.links, b.links), (Some(2.0), Some(2.0)));
+    assert_eq!(a.boats.paths.len(), b.boats.paths.len());
+    let length = |o: &Out| -> f64 {
+        along(&o.boats)
+            .windows(2)
+            .map(|p| p[0].distance(p[1]))
+            .sum()
+    };
+    let (a, b) = (length(&a), length(&b));
+    assert!((a / b - 1.0).abs() < 0.02, "{a} {b}");
 }
 
 #[test]

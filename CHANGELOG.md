@@ -37,8 +37,6 @@ The name of this update is **First Settlers**. Villages now begin, grow and trad
 - **Road Network makes trade routes.** Connect Trade Links of Settlements, and Water of Water Bodies to
   Lakes and Rivers. The main routes join the important places, and they go around lakes. Turn Small
   tracks on to see the roads to all villages. Without these wires the roads are as before.
-- **Boat routes.** Road Network has the new output Boat Routes: the ways of boats between places that
-  trade, on the sea, on lakes and on wide rivers.
 - **Boat routes.** Road Network has the new output Boat Routes: the ways of boats between the places that trade,
   on the sea, on lakes and on wide rivers. Connect Trade Links of Settlements to get them.
 - **The template First Village** shows all of this on one coast.
@@ -68,6 +66,8 @@ The name of this update is **First Settlers**. Villages now begin, grow and trad
   with it is yours. This applies to earlier releases too. The source code stays closed: you may read
   it, but you may not sell or distribute the app. See `LICENSE`.
 - **The 3D view shows salt water dark blue and fresh water light blue.**
+- **The Water layer of the 3D view is on in a new project.** Click Layers to turn it off. A project with a
+  saved view keeps its choice.
 - **A new Water Tint has light blue rivers and lakes** (Bright Lake; before: Clear and Alpine), so
   that they look different from the sea, and it shows the depth. The water colors of your projects
   do not change. To get the new look, reset the settings Rivers, Lakes and Depth Shading.

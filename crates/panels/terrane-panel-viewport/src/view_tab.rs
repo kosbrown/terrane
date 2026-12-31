@@ -207,7 +207,7 @@ impl Default for ViewOptions {
             shadows: true,
             fog: 0.0,
             exaggeration: 1.0,
-            water: false,
+            water: ViewLayer::Water.on_by_default(),
             grid: false,
             reference: false,
             tiling: false,
@@ -737,7 +737,7 @@ mod tests {
         assert_eq!(v.exaggeration, 4.0);
         assert_eq!(v.mode, DisplayMode::Flat2d);
         let d = ViewOptions::default();
-        assert!(!d.water && !d.grid && !d.reference && !d.tiling && !d.map_look);
+        assert!(d.water && !d.grid && !d.reference && !d.tiling && !d.map_look);
         assert!(!d.light_maps_differ(&ViewOptions { fog: 0.5, ..d }));
         assert!(d.light_maps_differ(&ViewOptions {
             sun_elevation_deg: 10.0,
@@ -832,7 +832,7 @@ mod tests {
     }
 
     #[test]
-    fn water_grid_and_reference_can_be_switched_on() {
+    fn water_grid_and_reference_can_be_switched() {
         for (label, get) in [
             (
                 "Water",
@@ -842,8 +842,9 @@ mod tests {
             ("Reference overlay", |v: &ViewOptions| v.reference),
         ] {
             let mut v = ViewOptions::default();
+            let before = get(&v);
             assert!(click_in_view_tab(&mut v, label), "{label}");
-            assert!(get(&v), "{label}");
+            assert_eq!(get(&v), !before, "{label}");
         }
     }
 
@@ -939,8 +940,12 @@ mod tests {
         assert_eq!(v.mode, DisplayMode::Lit);
         assert!(v.layers.contours && !v.layers.mask);
         // a file of HA1 keeps its water, and gets the default layers
-        let v = load(serde_json::json!({"mode": "slope", "water": true}));
-        assert_eq!((v.mode, v.water), (DisplayMode::Slope, true));
+        for water in [true, false] {
+            let v = load(serde_json::json!({"mode": "slope", "water": water}));
+            assert_eq!((v.mode, v.water), (DisplayMode::Slope, water));
+        }
+        let v = load(serde_json::json!({"mode": "slope"}));
+        assert!(v.water, "a file from before the Water layer");
         assert_eq!(v.layers, ViewLayers::default());
         assert_eq!(v.color_from, None);
     }
@@ -959,16 +964,17 @@ mod tests {
                 ViewLayer::Shape,
                 ViewLayer::Color,
                 ViewLayer::Light,
+                ViewLayer::Water,
                 ViewLayer::Points
             ]
         );
         assert_eq!(
             v.layers_text(true),
-            "Shape, Color, Light, Points and curves"
+            "Shape, Color, Light, Water, Points and curves"
         );
         assert_eq!(
             v.layers_text(false),
-            "Shape, Light, Points and curves. No color for this height"
+            "Shape, Light, Water, Points and curves. No color for this height"
         );
         assert_eq!(v.shown_exaggeration(), 1.0);
         // clamped keeps the layers

@@ -76,7 +76,7 @@
       "title": "Follow the water",
       "body": [
         "Double-click the Water Bodies node.",
-        "Click Layers above the 3D view, and turn Water on.",
+        "Make sure that Water is on in Layers, above the 3D view.",
         "You see the lakes on plain ground.",
         "This node also finds the thin streams of the map."
       ],

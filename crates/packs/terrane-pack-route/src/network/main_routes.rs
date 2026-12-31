@@ -11,7 +11,9 @@
 //!    route crosses a wide river ([`SearchGrid::with_ferries`]).
 //! 5. The hubs trade with each other for all people around them. That is the traffic.
 
-use super::{Limits, MoveCosts, Network, NetworkSettings, RoadGraph, Search, SearchGrid, Town};
+use super::{
+    Limits, MoveCosts, Network, NetworkSettings, RoadGraph, Search, SearchGrid, Town, boats,
+};
 use crate::assist::AssistSettings;
 use crate::trade::{self, Link, Traffic, Water};
 use terrane_core::error::NodeError;
@@ -28,6 +30,8 @@ const MOST_HUBS: f64 = 30.0;
 const APART: f64 = 0.6;
 /// A hub counts in full from so many times that distance.
 const FREE: f64 = 3.0;
+/// Fewer hubs than one of so many that the map can have are too few.
+const FEW: usize = 2;
 /// At most one link more than the tree for so many hubs.
 const HUBS_PER_EXTRA_LINK: usize = 3;
 /// A new road nearer than this part of the width of the map to a main route costs so many times
@@ -175,7 +179,7 @@ fn hub_count(grid: &SearchGrid) -> usize {
 
 /// The towns that are hubs, the most important first. People and trade count the same. Each hub
 /// has a way to another one: a place alone on an island is none. When there are only a few places
-/// with a road, all of them are hubs.
+/// with a road, all of them are hubs. With many separate nets the best nets get two hubs each.
 fn hubs(
     full: &Network,
     towns: &[Town],
@@ -205,10 +209,10 @@ fn hubs(
     if order.len() <= count {
         return order;
     }
-    loop {
-        let picked = spread(&order, count, apart, &score, &|a, b| {
-            towns[a].pos.distance(towns[b].pos)
-        });
+    let distance = |a: usize, b: usize| towns[a].pos.distance(towns[b].pos);
+    let first = spread(&order, count, apart, &score, &distance);
+    let mut picked = first.clone();
+    while !picked.is_empty() {
         let alone = |t: &usize| {
             let others = picked.iter().filter(|p| group_of(**p) == group_of(*t));
             others.count() < 2
@@ -219,18 +223,30 @@ fn hubs(
             .map(|&t| group_of(t))
             .collect();
         if left_out.is_empty() {
-            return picked;
-        }
-        if left_out.len() == picked.len() {
-            // all roads are short: the two best places of the best road
-            let first = order[0];
-            let second = order[1..].iter().find(|t| {
-                group_of(**t) == group_of(first) && full.town_cells[**t] != full.town_cells[first]
-            });
-            return second.map_or(Vec::new(), |&t| vec![first, t]);
+            break;
         }
         order.retain(|&t| !left_out.contains(&group_of(t)));
+        picked = spread(&order, count, apart, &score, &distance);
     }
+    if FEW * picked.len() < count {
+        // many separate nets, for example lakes: each one gets the way between its two best
+        // places, until there are enough hubs
+        for t in first {
+            if picked.len() >= count {
+                break;
+            }
+            if picked.iter().any(|p| group_of(*p) == group_of(t)) {
+                continue;
+            }
+            let value = |b: usize| score(b) * (distance(t, b) / (FREE * apart)).min(1.0);
+            let others = (0..towns.len()).filter(|&b| {
+                group_of(b) == group_of(t) && full.town_cells[b] != full.town_cells[t]
+            });
+            let second = others.max_by(|&a, &b| value(a).total_cmp(&value(b)).then(b.cmp(&a)));
+            picked.extend(second.into_iter().flat_map(|b| [t, b]));
+        }
+    }
+    picked
 }
 
 /// Takes up to `count` towns of `order`, the best ones first. A town counts less near the towns
@@ -303,7 +319,7 @@ fn ground(
     reuse: f64,
 ) -> Result<Vec<f32>, NodeError> {
     let r = grid.region;
-    let band = (NEAR_SHARE * r.px * f64::from(r.w)).max(r.px);
+    let band = (NEAR_SHARE * boats::side(grid)).max(r.px);
     let mut roads = Field::new(FieldKind::Mask, r);
     for &c in &main.cells {
         roads.data_mut()[c] = 1.0;
@@ -321,7 +337,7 @@ fn ground(
                 1.0
             };
             // not less than a road that is there: the search needs that
-            let ground = grid.ground.as_ref().map_or(1.0, |g| g[c]);
+            let ground = grid.boats.as_ref().map_or(1.0, |b| b.cost[c]);
             (near * track * ground).max(reuse as f32)
         })
         .collect())
