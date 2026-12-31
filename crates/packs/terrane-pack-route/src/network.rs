@@ -39,6 +39,7 @@
 //! count and every request region (rule 10).
 
 mod boats;
+mod fine_water;
 mod main_routes;
 
 use crate::assist::{self, AssistSettings, MOVES, SIMPLIFY_CELLS};
@@ -47,6 +48,7 @@ use crate::trade::{self, BRIDGE_M, Link, PointKind, RIVER_BED_WEIGHT, Traffic, W
 use glam::DVec2;
 use std::cmp::Reverse;
 use std::collections::{BTreeSet, BinaryHeap, HashMap, HashSet};
+use std::sync::Arc;
 use terrane_core::ctx::EvalCtx;
 use terrane_core::data::PortKind;
 use terrane_core::error::NodeError;
@@ -428,8 +430,8 @@ pub struct SearchGrid {
     heights: Vec<f64>,
     /// Input Lakes and Rivers.
     water: Option<Vec<Water>>,
-    /// Boats: the cost of each cell, 1 on open water, without end on land.
-    ground: Option<Vec<f32>>,
+    /// Only on the grid of the boats.
+    boats: Option<Arc<boats::BoatWater>>,
     sea: f64,
     /// A cell of the grid can be higher than the world, so its middle can lie outside.
     world: DRect,
@@ -455,7 +457,7 @@ impl SearchGrid {
             region,
             heights,
             water: None,
-            ground: None,
+            boats: None,
             sea,
             world: world.rect,
             w: region.w as i64,
@@ -538,9 +540,20 @@ impl SearchGrid {
         }
     }
 
-    /// Land, for a boat.
-    fn is_shut(&self, cell: usize) -> bool {
-        self.ground.as_ref().is_some_and(|g| g[cell].is_infinite())
+    /// Land is in the way of a boat from the cell `(x, y)` to the next one in the direction `d`.
+    fn is_shut(&self, x: i64, y: i64, d: (i64, i64)) -> bool {
+        self.boats.as_ref().is_some_and(|b| {
+            let cell = self.cell_at(x, y);
+            cell.is_none_or(|c| !b.fine.is_joined(self, c, d))
+        })
+    }
+
+    /// Where a road or a route passes in a cell.
+    fn spot(&self, cell: usize) -> DVec2 {
+        match &self.boats {
+            Some(b) => b.fine.spot(cell),
+            None => self.center(cell),
+        }
     }
 
     /// Number of cells.
@@ -720,7 +733,7 @@ impl RoadGraph {
         fixed: &HashMap<usize, DVec2>,
     ) -> HashMap<usize, DVec2> {
         let steep: Vec<f64> = self.cells.iter().map(|&c| grid.steepness(c)).collect();
-        let mut pos: Vec<DVec2> = self.cells.iter().map(|&c| grid.center(c)).collect();
+        let mut pos: Vec<DVec2> = self.cells.iter().map(|&c| grid.spot(c)).collect();
         for (p, c) in pos.iter_mut().zip(&self.cells) {
             *p = fixed.get(c).copied().unwrap_or(*p);
         }
@@ -738,7 +751,12 @@ impl RoadGraph {
                     || (grid.heights[there] < grid.sea && grid.heights[cell] >= grid.sea);
                 let steeper = there != cell && grid.steepness(there) > steep[n].max(max_grade);
                 let far = to.distance(grid.center(cell)) > ROUND_CELLS * grid.region.px;
-                if !(wetter || steeper || far) {
+                // the line to each neighbour stays on the water
+                let over_land = grid.boats.as_ref().is_some_and(|b| {
+                    let clear = |p, m: &u32| b.fine.is_clear(grid, p, pos[*m as usize]);
+                    next.iter().any(|m| !clear(to, m) && clear(pos[n], m))
+                });
+                if !(wetter || steeper || far || over_land) {
                     pos[n] = to;
                 }
             }
@@ -937,7 +955,7 @@ fn build_links(
         sea_level,
     };
     let mut costs = MoveCosts::new(assist_settings, s.reuse, grid.region.px, trade);
-    costs.ground.clone_from(&grid.ground);
+    costs.ground = grid.boats.as_ref().map(|b| b.cost.clone());
     let mut search = Search::new(grid.len());
     let limits = Limits {
         detour: 1.0 + s.detour,
@@ -1107,6 +1125,43 @@ impl MoveCosts {
         }
     }
 
+    /// The cost of a step of `length` m between two cells side by side. `turn`: the cost of the
+    /// turn before it. `road`: a road or a boat route is there.
+    fn step(
+        &self,
+        grid: &SearchGrid,
+        (from, to): (usize, usize),
+        length: f64,
+        turn: f64,
+        road: bool,
+    ) -> f64 {
+        let cost = if grid.boats.is_some() {
+            boats::step_cost(grid, from, to, length, turn)
+        } else {
+            self.road_step(grid, from, to, length, turn, road)
+        };
+        cost * self.factor(to, road)
+    }
+
+    /// The cost of a step of a road on open ground.
+    fn road_step(
+        &self,
+        grid: &SearchGrid,
+        from: usize,
+        to: usize,
+        length: f64,
+        turn: f64,
+        road: bool,
+    ) -> f64 {
+        let (hf, ht) = (grid.heights[from], grid.heights[to]);
+        let mut cost = assist::step_cost(hf, ht, length, &self.assist) + turn;
+        // below the sea level the step already has the cost of water
+        if ht >= self.assist.sea_level {
+            cost += grid.water_cost(grid.xy(from), to, length, road);
+        }
+        cost
+    }
+
     /// The factor of a step to `cell`.
     fn factor(&self, cell: usize, road: bool) -> f64 {
         match &self.ground {
@@ -1250,7 +1305,6 @@ impl Search {
         out: &mut [(usize, f64, usize); STEPS],
     ) -> usize {
         let (cx, cy) = grid.xy(ci);
-        let hc = grid.heights[ci];
         let mut count = 0;
         for k in 0..costs.steps {
             let (index, middle) = step(k);
@@ -1276,16 +1330,12 @@ impl Search {
                 continue;
             }
             let length = (((dx * dx + dy * dy) as f64).sqrt()) * grid.region.px;
-            let mut c = assist::step_cost(hc, grid.heights[ni], length, &costs.assist);
-            if self.dir[ci] != u8::MAX {
-                c += costs.turn_m[self.dir[ci] as usize][k];
-            }
+            let turn = match self.dir[ci] {
+                u8::MAX => 0.0,
+                from => costs.turn_m[from as usize][k],
+            };
             let road = roads.has_edge(ci, ni);
-            // below the sea level the step already has the cost of water
-            if grid.heights[ni] >= costs.assist.sea_level {
-                c += grid.water_cost((cx, cy), ni, length, road);
-            }
-            c *= costs.factor(ni, road);
+            let c = costs.step(grid, (ci, ni), length, turn, road);
             out[count] = (ni, self.cost[ci] + c, k);
             count += 1;
         }
@@ -1334,25 +1384,23 @@ fn long_step(
             return None;
         }
         let (from, to) = (grid.cell_at(x, y)?, grid.cell_at(x + dx, y + dy)?);
-        let mut c = assist::step_cost(grid.heights[from], grid.heights[to], half, &costs.assist);
-        let road = roads.has_edge(from, to);
-        if grid.heights[to] >= costs.assist.sea_level {
-            c += grid.water_cost((x, y), to, half, road);
-        }
-        cost += c * costs.factor(to, road);
+        cost += costs.step(grid, (from, to), half, 0.0, roads.has_edge(from, to));
     }
     Some(cost)
 }
 
 /// True if the diagonal move `(dx, dy)` from cell `(cx, cy)` crosses a diagonal road step
 /// between its two side cells (the roads would cross without a shared cell), or if a boat would
-/// cross the land between them.
+/// cross land, also on a straight move.
 fn crosses_road(grid: &SearchGrid, roads: &RoadGraph, cx: i64, cy: i64, dx: i64, dy: i64) -> bool {
+    if grid.is_shut(cx, cy, (dx, dy)) {
+        return true;
+    }
     if dx == 0 || dy == 0 {
         return false;
     }
     match (grid.cell_at(cx + dx, cy), grid.cell_at(cx, cy + dy)) {
-        (Some(s1), Some(s2)) => roads.has_edge(s1, s2) || (grid.is_shut(s1) && grid.is_shut(s2)),
+        (Some(s1), Some(s2)) => roads.has_edge(s1, s2),
         _ => false,
     }
 }
@@ -1379,7 +1427,11 @@ pub fn network_paths(net: &Network, towns: &[Town], grid: &SearchGrid) -> PathSe
         .iter()
         .map(|chain| {
             let points: Vec<DVec2> = chain.cells.iter().map(|&c| position(c)).collect();
-            chain_curve(&points, chain.closed, tolerance)
+            let curve = chain_curve(&points, chain.closed, tolerance);
+            match &grid.boats {
+                Some(b) => b.fine.off_land(grid, curve, &points),
+                None => curve,
+            }
         })
         .collect();
     if let Some(traffic) = &net.traffic {
@@ -1500,7 +1552,7 @@ impl Node for RoadNetwork {
             && let Some(lines) = ctx.paths("trade_links")
         {
             let links = trade::boat_links(lines, &list.towns, grid.region.px);
-            let water = ctx.coarse("lakes_and_rivers");
+            let water = (ctx.coarse("lakes_and_rivers"), ctx.coarse("height"));
             let cancel = || ctx.cancelled();
             let made = boats::boat_routes(&list.towns, &links, &grid, water, &settings, &cancel)?;
             ctx.stat("boat_links", made.links as f64);
