@@ -116,6 +116,13 @@ Settings:
 - **Passes**: more or fewer passes. 0 gives none.
 - **Boat river**: smaller rivers carry no boats, in cubic meters of water per second.
 
+Limits:
+
+- The land outside the map is not known. The node takes it as the mirror picture of the land inside,
+  so easy ground does not end at the map edge.
+- No place is directly at the map edge.
+- Nobody walks over ground steeper than 30 degrees, so very steep mountains have no pass.
+
 <!-- guide-tips -->
 Tips:
 
