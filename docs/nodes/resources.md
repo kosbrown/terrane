@@ -405,6 +405,21 @@ where no village uses the ground.
 | Building Material | red-brown |
 | Land | gray |
 
+The button **Edit places** starts a tool in the view, also in the view from the top. The key T
+starts it too. The tool shows all places of this year.
+
+- Click free ground to add a place. The bar at the bottom says what a click adds.
+- Click a place to see its card. Drag a place to move it.
+- In the card, choose *Hamlet* (40 people), *Village* (250), *Town* (2,000) or *City* (10,000), or
+  type a number of people. The place always has this number, and its mark has a ring.
+- *By itself* lets the place grow and shrink. The card also shows how many people the land and the
+  trade can feed.
+- Press Delete to delete the place. A red cross shows that no place begins there. Click the cross,
+  and then *Allow places here*, to end this.
+
+All other places stay where they are. The tool writes them to My places when you change something.
+Each change is one step for Undo.
+
 The button **Keep places** writes all places of this year to My places, also ruins. After this,
 a change of the ground moves none of them.
 You can then change single places. After the kept year, new places come by themselves again.

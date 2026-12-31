@@ -119,13 +119,15 @@ pub fn tool_state(app: &AppState, tool: Tool) -> Result<(), String> {
         Tool::Path => |k| matches!(k, ParamKind::Paths { .. }),
         Tool::Paint => |k| matches!(k, ParamKind::Paint { .. }),
         Tool::Region => |k| matches!(k, ParamKind::Region),
+        // not in the bar: the Inspector, the Terrain menu and the key T start it
+        Tool::Places => return Ok(()),
     };
     let what = match tool {
         Tool::Move => "a transform",
         Tool::Path => "a path",
         Tool::Paint => "a paint",
         Tool::Region => "a region",
-        Tool::Navigate => "",
+        Tool::Navigate | Tool::Places => "",
     };
     let Some(sel) = app.selection.primary() else {
         return Err(format!(

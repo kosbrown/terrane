@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use egui::{Align, Layout, Ui, vec2};
 use serde_json::{Value, json};
-use terrane_app_core::action::{Action, Tool};
+use terrane_app_core::action::{Action, Tool, is_places_table};
 use terrane_app_core::edits::{Edit, Transaction};
 use terrane_app_core::engine_bridge::{Issue, NodeStatusInfo};
 use terrane_app_core::file_browser::{FileBrowser, home_dir};
@@ -296,6 +296,7 @@ impl InspectorPanel {
             card_preview_ui(ui, cx, spec, id, &mut probe);
         });
         ui.add_space(6.0);
+        edit_places_ui(ui, cx, spec, id);
         if NODES_WITH_IMAGE_SIZE.contains(&spec.type_id) {
             probe["image_size"] = self.image_size_ui(ui, cx, true);
         }
@@ -1072,6 +1073,23 @@ pub fn card_preview_edit(settings: Option<&Value>, id: NodeId, mode: Option<&str
         key: new_node_previews::SETTING.to_string(),
         value: (!map.is_empty()).then_some(Value::Object(map)),
     }
+}
+
+/// The button that starts the tool Places, near the top of a node with a table of places. While
+/// the tool is on, the button is selected and a click ends the tool.
+fn edit_places_ui(ui: &mut Ui, cx: &mut AppCtx<'_>, spec: &NodeSpec, id: NodeId) {
+    if !spec.params.iter().any(|p| is_places_table(&p.kind)) {
+        return;
+    }
+    let on = cx.app.ui.tool == Tool::Places;
+    // PROPOSED word: docs/dev/v127/words.md
+    let button = Button::new("Edit places").icon(Icon::Pencil).selected(on);
+    if ui.add(button).clicked() {
+        cx.app.queue(Action::Select(vec![id]));
+        let tool = if on { Tool::Navigate } else { Tool::Places };
+        cx.app.queue(Action::Tool(tool));
+    }
+    ui.add_space(6.0);
 }
 
 /// The "Card preview" toggle beside Presets: the picture of the node's output on its graph card

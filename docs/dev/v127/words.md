@@ -271,6 +271,26 @@ already.
 | V30 | `color-map`, step 7 | Look at your map | A message shows the name of the image file. Open the file to see your map from above. For a game engine, turn Show relief and Show waves off. Click Finish to end the lesson. |
 | V31 | Welcome sheet | Caption | Nine lessons, about n min. (before: Five lessons) |
 
+### Tool Places (P6)
+
+The user approved the design of the tool. The words are PROPOSED.
+
+| No. | Where | Text |
+|---|---|---|
+| W1 | Button in the inspector of Settlements | Edit places |
+| W2 | Menu Terrain, bar of the tool, key T | Places. Help: Add, move and delete villages, towns and cities. |
+| W3 | Bar of the tool | Click the map to add a village. Drag a place to move it. (also: hamlet, town, city, place) |
+| W4 | Card, choices | By itself, Hamlet, Village, Town, City |
+| W5 | Card, beside the kind | Always this many people / Grows and shrinks by itself / In water: nobody lives here |
+| W6 | Card | People |
+| W7 | Card, below People | People that land and trade can feed: 247 (or: not known yet) |
+| W8 | Card | Delete |
+| W9 | Card of a deleted place | Deleted place. No place starts here by itself. Button: Allow places here |
+| W10 | Undo menu | Add place, Move place, Change place, Set people, Delete place, Allow places here |
+| W11 | Messages | The places are not ready. Try again in a moment. / My places can have 20,000 rows. Delete one first. |
+| W12 | Inspector, long table | 1,240 rows. The list shows at most 200. |
+| W13 | Lesson, step 9 | Double-click Settlements, and set Years to 0. In the inspector, click Edit places. Click your place on the map. In the card beside it, set the number of people. |
+
 ## 6. Colors
 
 The colors of places and ore are in the table "Colors" of PLAN.md. You see them in pictures; you do not need to read numbers. Resource Map uses the eight colors that you saw in the trial pictures.

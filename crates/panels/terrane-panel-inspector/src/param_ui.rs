@@ -44,8 +44,8 @@ use crate::convert::{
 use crate::input_histogram::RangeNode;
 use crate::model::{
     LayerMap, ListOp, WidgetKind, apply_knot_cells, default_cells, effective_params, is_visible,
-    knot_cells, knot_columns, paths_summary, remap_slots, table_cells, table_column, table_rows,
-    widget_for, wired_items,
+    knot_cells, knot_columns, paths_summary, remap_slots, shown_columns, table_cells, table_column,
+    table_rows, widget_for, wired_items,
 };
 
 /// A change of one parameter, returned by a row.
@@ -817,6 +817,9 @@ fn palette_ref_ui(ui: &mut Ui, label: &str, cur: &Option<String>, env: &Env) -> 
     plain(r.1.map(ParamValue::PaletteRef), r.0)
 }
 
+/// A table with more rows is not shown as a list: every row is drawn in every frame.
+const MOST_ROWS_SHOWN: usize = 200;
+
 /// A Table: the table editor in a sideways scroll area.
 fn table_ui(
     ui: &mut Ui,
@@ -826,7 +829,17 @@ fn table_ui(
     rows: &[Params],
     value: &ParamValue,
 ) -> Out {
-    let cols: Vec<_> = columns.iter().map(table_column).collect();
+    if rows.len() > MOST_ROWS_SHOWN {
+        let t = tokens(ui.ctx());
+        // PROPOSED word: docs/dev/v127/words.md
+        let text = format!(
+            "{} rows. The list shows at most {MOST_ROWS_SHOWN}.",
+            rows.len()
+        );
+        let text = TextRole::Caption.rich(&text).color(t.text_secondary);
+        return plain(None, controls::label(ui, text));
+    }
+    let cols: Vec<_> = shown_columns(columns).map(table_column).collect();
     let mut cells = table_cells(columns, rows);
     // a table with many columns (Habitat Layers has 10) is wider than the inspector:
     // it scrolls sideways instead of widening the panel past the window
@@ -840,14 +853,20 @@ fn table_ui(
         .inner;
     // a new row starts from the columns' declared defaults, not the widget's zeros
     // (Habitat Layers: best temperature 10 °C, not 0; range 6 °C, not the 0.1 minimum)
+    let mut old = rows.to_vec();
     for e in &out.events {
-        if let TableEvent::RowAdded(n) = e
-            && let Some(row) = cells.get_mut(*n)
-        {
-            *row = default_cells(columns);
+        match e {
+            TableEvent::RowAdded(n) => {
+                if let Some(row) = cells.get_mut(*n) {
+                    *row = default_cells(columns);
+                }
+            }
+            // the hidden values of the rows after it move with their rows
+            TableEvent::RowRemoved(n) if *n < old.len() => drop(old.remove(*n)),
+            _ => {}
         }
     }
-    let nv = (!out.events.is_empty()).then(|| ParamValue::List(table_rows(columns, &cells, rows)));
+    let nv = (!out.events.is_empty()).then(|| ParamValue::List(table_rows(columns, &cells, &old)));
     plain(nv.filter(|v| v != value), out.response)
 }
 

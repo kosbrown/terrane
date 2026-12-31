@@ -1,0 +1,73 @@
+# P6: villages, towns and cities by hand. First Village: the button Edit places of Settlements starts
+# the tool. A place that came by itself moves and is deleted, a new town gets a number of people, and
+# all other places stay. Every edit is one undo step. The card stays in the view near an edge.
+# Run: tools/ui-golden.sh tests/ui/places_tool.jsonl (tiers A and B).
+{"wait": {"until": {"label": "About Terrane", "role": "popover"}}, "timeout": 10}
+{"key": "Escape"}
+{"wait": {"until": {"label": "Not now", "role": "button"}}, "timeout": 10}
+{"click": {"label": "Not now", "role": "button"}}
+{"click": {"label": "Templates", "role": "tab"}}
+{"wait": {"until": {"target": {"label": "First Village", "role": "thumbnail"}, "enabled": true}}, "timeout": 300}
+{"scroll": {"at": {"pane": "sidebar", "uv": [0.5, 0.5]}, "delta": [0, -4000]}}
+{"wait": {"frames": 5}}
+{"click": {"label": "First Village", "role": "thumbnail"}, "count": 2}
+{"wait": {"until": {"state": "/title", "eq": "First Village - Terrane"}}, "timeout": 30}
+{"wait": {"idle": true}, "timeout": 900}
+{"action": "graph.select", "args": {"nodes": [12]}}
+{"wait": {"until": {"label": "Edit places", "role": "button"}}, "timeout": 10}
+{"click": {"label": "Edit places", "role": "button"}}
+{"wait": {"until": {"state": "/panels/viewport/tool/detail/ready", "eq": true}}, "timeout": 900}
+{"wait": {"idle": true}, "timeout": 900}
+{"assert": {"state": "/panels/viewport/tool/detail/places", "eq": 21}, "comment": "the places of year 800"}
+{"assert": {"state": "/panels/viewport/tool/detail/kept", "eq": 0}}
+{"caption": "Move a place that came by itself", "seconds": 1}
+{"drag": {"from": {"label": "Place 3"}, "to": {"pane": "viewport", "uv": [0.45, 0.62]}}}
+{"wait": {"until": {"state": "/panels/viewport/tool/detail/kept", "eq": 21}}, "timeout": 10}
+{"wait": {"until": {"state": "/panels/viewport/tool/detail/ready", "eq": true}}, "timeout": 900}
+{"wait": {"idle": true}, "timeout": 900}
+{"assert": {"state": "/panels/viewport/tool/detail/places", "eq": 21}, "comment": "no new place on its old ground"}
+{"assert": {"state": "/panels/viewport/tool/detail/selected/own", "eq": false}}
+{"screenshot": "1_moved.png"}
+{"caption": "Delete it", "seconds": 1}
+{"key": "Delete"}
+{"wait": {"until": {"state": "/panels/viewport/tool/detail/deleted", "eq": 1}}, "timeout": 10}
+{"assert": {"state": "/doc/nodes", "eq": 19}, "comment": "the node stays"}
+{"wait": {"until": {"state": "/panels/viewport/tool/detail/ready", "eq": true}}, "timeout": 900}
+{"wait": {"idle": true}, "timeout": 900}
+{"assert": {"state": "/panels/viewport/tool/detail/places", "eq": 20}}
+{"caption": "Add a town with 2,500 people", "seconds": 1}
+{"click": {"pane": "viewport", "uv": [0.60, 0.36]}}
+{"wait": {"until": {"state": "/panels/viewport/tool/detail/own", "eq": 1}}, "timeout": 10}
+{"click": {"label": "Town", "role": "button"}}
+{"wait": {"until": {"state": "/panels/viewport/tool/detail/selected/people", "eq": 2000.0}}, "timeout": 10}
+{"click": {"label": "People", "role": "number_field"}}
+{"type": "2500"}
+{"key": "Enter"}
+{"wait": {"until": {"state": "/panels/viewport/tool/detail/selected/people", "eq": 2500.0}}, "timeout": 10}
+{"wait": {"until": {"state": "/panels/viewport/tool/detail/ready", "eq": true}}, "timeout": 900}
+{"wait": {"idle": true}, "timeout": 900}
+{"assert": {"state": "/panels/viewport/tool/detail/places", "eq": 21}}
+{"assert": {"state": "/panels/viewport/tool/detail/selected/kind", "eq": "town"}}
+{"screenshot": "2_town.png"}
+{"caption": "The same places from the top", "seconds": 1}
+{"action": "view.camera_preset", "args": {"preset": 5}}
+{"wait": {"idle": true}, "timeout": 900}
+{"screenshot": "3_top.png"}
+{"caption": "Five edits, five undo steps", "seconds": 1}
+{"action": "edit.undo"}
+{"wait": {"until": {"state": "/panels/viewport/tool/detail/selected/people", "eq": 2000.0}}, "timeout": 10}
+{"action": "edit.undo"}
+{"action": "edit.undo"}
+{"wait": {"until": {"state": "/panels/viewport/tool/detail/own", "eq": 0}}, "timeout": 10}
+{"assert": {"state": "/panels/viewport/tool/detail/deleted", "eq": 1}}
+{"action": "edit.undo"}
+{"wait": {"until": {"state": "/panels/viewport/tool/detail/deleted", "eq": 0}}, "timeout": 10}
+{"action": "edit.undo"}
+{"wait": {"until": {"state": "/panels/viewport/tool/detail/ready", "eq": true}}, "timeout": 900}
+{"wait": {"idle": true}, "timeout": 900}
+{"assert": {"state": "/panels/viewport/tool/detail/kept", "eq": 0}}
+{"assert": {"state": "/panels/viewport/tool/detail/places", "eq": 21}}
+{"key": "Escape"}
+{"wait": {"until": {"state": "/ui/tool", "eq": "navigate"}}, "timeout": 10}
+{"key": "T"}
+{"wait": {"until": {"state": "/ui/tool", "eq": "places"}}, "timeout": 10}
