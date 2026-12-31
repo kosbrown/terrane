@@ -4,10 +4,12 @@
 #![allow(dead_code)]
 
 use crate::common::worlds::{Kind, TestWorld, good_plain};
+use glam::DVec2;
 use std::sync::Arc;
 use terrane_core::field::{Field, FieldKind};
 use terrane_core::ops::distance::edt_banded;
 use terrane_core::ops::hash::hash_unit;
+use terrane_core::region::DRect;
 use terrane_pack_resources::geology::{MineralSettings, OrePlace, minerals};
 use terrane_pack_resources::land::keys::LandCode;
 use terrane_pack_resources::land::{Land, down, up};
@@ -191,6 +193,15 @@ pub fn natural(seed: u64) -> TestWorld {
         let plain = 260.0 * (far - 0.16) + bays;
         plain + 1100.0 * mountain * mountain + rough * (0.45 + noise(seed ^ 9, x, y, 3500.0)) * 0.5
     });
+    w
+}
+
+/// The same land, `km` wide: all shapes are wider, the heights stay.
+pub fn natural_km(seed: u64, km: f64) -> TestWorld {
+    let mut w = natural(seed);
+    let (small, scale) = (w.height.clone(), 16.0 / km);
+    w.height = Arc::new(move |x, y| small(x * scale, y * scale));
+    w.info.rect = DRect::new(DVec2::ZERO, DVec2::splat(km * 1000.0));
     w
 }
 

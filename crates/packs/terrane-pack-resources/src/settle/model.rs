@@ -122,6 +122,10 @@ pub struct Place {
     pub around: f64,
     /// 2 to 4.
     pub level: u8,
+    /// People that live from its fields, also those who buy from it.
+    pub farmed: f64,
+    /// People that one km2 of its best fields feeds.
+    pub field_people: f64,
     /// The need that sets the limit: 0 water, 1 food, 2 wood, 3 building material, 4 land.
     pub scarce: u8,
     /// Built ground in hectares.
@@ -132,7 +136,7 @@ pub struct Place {
     pub can_feed: f64,
     /// The row in My places.
     pub row: Option<u32>,
-    /// The people do not change.
+    /// The user gave the number of people or the kind.
     pub fixed: bool,
 }
 
@@ -390,6 +394,8 @@ fn place_of(sim: &Sim, t: &Town) -> Place {
         people,
         around: (t.people - people).max(0.0),
         level: t.level,
+        farmed: t.farmed,
+        field_people: t.field_people,
         scarce: t.scarce,
         built_ha: built_ha(people),
         yaw_deg: street_direction(sim, t.block),
@@ -399,7 +405,7 @@ fn place_of(sim: &Sim, t: &Town) -> Place {
             0.0
         },
         row: t.row,
-        fixed: t.fixed.is_some(),
+        fixed: (t.row).is_some_and(|r| sim.s.my_places[r as usize].fixed_people().is_some()),
     }
 }
 

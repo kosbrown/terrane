@@ -1974,7 +1974,7 @@
       },
       {
         "from": {
-          "node": 140,
+          "node": 135,
           "port": "height"
         },
         "slot": 0,
@@ -1985,7 +1985,7 @@
       },
       {
         "from": {
-          "node": 140,
+          "node": 135,
           "port": "height"
         },
         "slot": 0,
@@ -1996,7 +1996,7 @@
       },
       {
         "from": {
-          "node": 140,
+          "node": 135,
           "port": "height"
         },
         "slot": 0,
@@ -2007,24 +2007,13 @@
       },
       {
         "from": {
-          "node": 140,
+          "node": 135,
           "port": "height"
         },
         "slot": 0,
         "to": {
           "node": 139,
           "port": "height"
-        }
-      },
-      {
-        "from": {
-          "node": 93,
-          "port": "masks"
-        },
-        "slot": 0,
-        "to": {
-          "node": 136,
-          "port": "masks"
         }
       },
       {
@@ -2103,20 +2092,9 @@
           "node": 139,
           "port": "mineral_places"
         }
-      },
-      {
-        "from": {
-          "node": 135,
-          "port": "height"
-        },
-        "slot": 0,
-        "to": {
-          "node": 140,
-          "port": "height"
-        }
       }
     ],
-    "next_id": 141,
+    "next_id": 140,
     "nodes": [
       {
         "bypass": false,
@@ -7437,19 +7415,35 @@
         "bypass": false,
         "id": 135,
         "label": null,
-        "note": "Gets the ground from chapter 8.",
+        "note": "Makes a land with a coast, hills and lakes.",
         "override_res": null,
         "params": {
-          "channel": {
-            "t": "Text",
-            "v": "wet"
+          "amplitude": {
+            "t": "Float",
+            "v": 650.0
+          },
+          "base": {
+            "t": "Float",
+            "v": -300.0
+          },
+          "octaves": {
+            "t": "Int",
+            "v": 6
+          },
+          "period": {
+            "t": "Float",
+            "v": 9000.0
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 21
           }
         },
         "pos": [
           0.0,
           8390.0
         ],
-        "type": "basic.receive"
+        "type": "basic.noise"
       },
       {
         "bypass": false,
@@ -7459,7 +7453,7 @@
         "override_res": null,
         "params": {},
         "pos": [
-          528.0,
+          264.0,
           8390.0
         ],
         "type": "resources.mineral_deposits"
@@ -7472,7 +7466,7 @@
         "override_res": null,
         "params": {},
         "pos": [
-          792.0,
+          528.0,
           8390.0
         ],
         "type": "resources.natural_ways"
@@ -7485,7 +7479,7 @@
         "override_res": null,
         "params": {},
         "pos": [
-          1056.0,
+          792.0,
           8390.0
         ],
         "type": "resources.resource_map"
@@ -7496,51 +7490,12 @@
         "label": null,
         "note": "Lets villages grow over the years.",
         "override_res": null,
-        "params": {
-          "years": {
-            "t": "Float",
-            "v": 800.0
-          }
-        },
+        "params": {},
         "pos": [
-          1320.0,
+          1056.0,
           8390.0
         ],
         "type": "resources.settlements"
-      },
-      {
-        "bypass": false,
-        "id": 140,
-        "label": null,
-        "note": "Makes the mountain lower, so that there is flat land for people.",
-        "override_res": null,
-        "params": {
-          "in_min": {
-            "t": "Float",
-            "v": 0.0
-          },
-          "in_max": {
-            "t": "Float",
-            "v": 1000.0
-          },
-          "out_min": {
-            "t": "Float",
-            "v": 0.0
-          },
-          "out_max": {
-            "t": "Float",
-            "v": 200.0
-          },
-          "clamp": {
-            "t": "Bool",
-            "v": false
-          }
-        },
-        "pos": [
-          264.0,
-          8390.0
-        ],
-        "type": "basic.remap"
       }
     ]
   },
@@ -7795,7 +7750,6 @@
         "id": 14,
         "nodes": [
           135,
-          140,
           136,
           137,
           138,
@@ -7804,7 +7758,7 @@
         "rect": [
           -24.0,
           8338.0,
-          1528.0,
+          1264.0,
           8898.0
         ],
         "title": "11 Resources and settlements"

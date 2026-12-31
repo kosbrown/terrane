@@ -645,6 +645,39 @@ fn hidden_columns_stay_with_their_row() {
     );
 }
 
+/// The panel has one row of a long table; short tables and other values are complete.
+#[test]
+fn a_long_table_is_not_copied_for_the_panel() {
+    static COLS: &[ParamSpec] = &[ParamSpec::float("x", "X", 0.0, 9.0, 1.0)];
+    static PARAMS: &[ParamSpec] = &[
+        ParamSpec::new(
+            "t",
+            "T",
+            ParamKind::Table {
+                columns: COLS,
+                max_rows: 5000,
+            },
+        ),
+        ParamSpec::float("v", "V", 0.0, 9.0, 1.0),
+    ];
+    static SPEC: NodeSpec = NodeSpec {
+        params: PARAMS,
+        ..NodeSpec::new("t.long", "Long", "Test")
+    };
+    let node = |n: usize| {
+        let mut nd = NodeDoc::new("t.long");
+        nd.params
+            .set("t", ParamValue::List(vec![Params::defaults(COLS); n]));
+        nd.params.set("v", ParamValue::Float(3.0));
+        nd
+    };
+    let short = node(MOST_ROWS_SHOWN);
+    assert_eq!(for_display(&SPEC, &short), short);
+    let long = node(MOST_ROWS_SHOWN + 1);
+    assert_eq!(for_display(&SPEC, &long), node(1));
+    assert!(long_table(&PARAMS[0], &long.params).is_some());
+}
+
 #[test]
 fn knot_tables_edit_paths() {
     let mut p = PathSet::default();

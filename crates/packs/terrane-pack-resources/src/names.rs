@@ -173,6 +173,10 @@ pub mod column {
     /// 2 First farmers, 3 Bronze, 4 Iron (1 and 5 are reserved).
     pub const LEVEL: &str = "level";
     pub const AROUND: &str = "around";
+    /// People that live from the fields of the place, also those who buy from it.
+    pub const FARMED: &str = "farmed";
+    /// People that one km2 of its best fields feeds.
+    pub const FIELD_PEOPLE: &str = "field_people";
     /// The most people that the land and the trade feed; 0 for a ruin.
     pub const CAN_FEED: &str = "can_feed";
     /// The row in My places, from 0; not known = the place began by itself.

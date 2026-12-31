@@ -54,6 +54,8 @@ fn history(land: &Land, seats: &[Seat]) -> History {
             can_feed: 0.0,
             row: None,
             fixed: false,
+            farmed: 0.0,
+            field_people: 0.0,
         });
     }
     for i in 0..grid.len() {
