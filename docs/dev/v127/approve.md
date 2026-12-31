@@ -223,7 +223,7 @@ The rows of the parts below explain each name. This part has no numbers of its o
 | No. | Where | Words |
 |---|---|---|
 | 139 | Titles of the folded groups | **Growth, Level, Trade, Places, Map** |
-| 140 | Choices of Start level | **First farmers, Bronze, Iron** |
+| 140 | Choices of Start level | **First farmers, Bronze, Iron**. PROPOSED: **Gatherers, Early machines** |
 | 141 | Choices of Show | **Settlements, Scarcest need** |
 | 142 | Choices of Places come from | **History, My places only** |
 | 143 | Choices of Draw as | **Houses and fields, Dots** |

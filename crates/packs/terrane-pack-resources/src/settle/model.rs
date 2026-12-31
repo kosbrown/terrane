@@ -15,9 +15,11 @@ use terrane_core::ops::fmath;
 use terrane_core::params::Params;
 
 /// What people know. The numbers are those of the column `level`.
+pub const LEVEL_GATHERERS: u8 = 1;
 pub const LEVEL_FIRST_FARMERS: u8 = 2;
 pub const LEVEL_BRONZE: u8 = 3;
 pub const LEVEL_IRON: u8 = 4;
+pub const LEVEL_MACHINES: u8 = 5;
 
 /// Needs in the order of [`Place::scarce`] and [`History::need`].
 pub const NEED_WATER: u8 = 0;
@@ -39,7 +41,7 @@ pub struct SettleSettings {
     pub growth: f64,
     /// m; 0 = from the size of the world.
     pub distance: f64,
-    /// 2 to 4.
+    /// 1 to 5.
     pub start_level: u8,
     pub trade: bool,
     pub outside: f64,
@@ -69,7 +71,7 @@ impl Default for SettleSettings {
             max_places: 2000,
             bad_years: 0.5,
             wood_use: 1.0,
-            highest_level: LEVEL_IRON,
+            highest_level: LEVEL_MACHINES,
         }
     }
 }
@@ -82,6 +84,8 @@ impl SettleSettings {
             growth: p.float("growth")?,
             distance: p.float("distance")?,
             start_level: match p.choice("start_level")? {
+                "gatherers" => LEVEL_GATHERERS,
+                "machines" => LEVEL_MACHINES,
                 "bronze" => LEVEL_BRONZE,
                 "iron" => LEVEL_IRON,
                 _ => LEVEL_FIRST_FARMERS,
@@ -120,7 +124,7 @@ pub struct Place {
     pub people: f64,
     /// People in the country around it that the place stands for.
     pub around: f64,
-    /// 2 to 4.
+    /// 1 to 5.
     pub level: u8,
     /// People that live from its fields, also those who buy from it.
     pub farmed: f64,

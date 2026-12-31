@@ -30,6 +30,7 @@ Already approved, not asked again: Resource Map, Mineral Deposits, Settlements, 
 | 15 | Settlements | **Smallest distance** | Setting: no new place is nearer than this |
 | 16 | Settlements | **Start level** | Setting: what people know in year 0 |
 | 17 | Settlements | **First farmers, Bronze, Iron** | The levels |
+| 17a | Settlements | **Gatherers, Early machines** | The first and the last level (PROPOSED) |
 | 18 | Settlements | **Trade** | Setting: on or off |
 | 19 | Settlements | **Outside trade** | Setting: metals and salt from beyond the map |
 | 20 | Settlements | **Drawn places** | Setting: places that you draw |
@@ -157,7 +158,7 @@ Already approved, not asked again: Resource Map, Mineral Deposits, Settlements, 
 | 119 | Setting Seed | Another seed makes other choices between places that are nearly equal. |
 | 120 | Setting Growth | How fast people increase. 1 is at most 1.5 percent in a year. |
 | 121 | Setting Smallest distance | No new place is nearer than this. 0 sets it from the size of the world. |
-| 122 | Setting Start level | What people know in year 0. |
+| 122 | Setting Start level | What people know in year 0. Gatherers have no fields for 150 years. Machines need coal. (sentences 2 and 3: PROPOSED) |
 | 123 | Setting Trade | Places send food, wood, metals and salt to each other. |
 | 124 | Setting Outside trade | Metals and salt that come from beyond the map. 0 brings nothing. |
 | 125 | Setting Drawn places | Draw places on the map. People settle there first. Other places come by themselves. |
@@ -189,6 +190,8 @@ Already approved, not asked again: Resource Map, Mineral Deposits, Settlements, 
 | 141 | Settlements | Each place stands for about {n} villages, because the world is large. (N13) | one place stands for more than 1.5 villages |
 | 142 | Settlements | The limit of {2000} places is reached. (N14) | 2,000 places |
 | 143 | Settlements | No metal here, so people stay at First farmers. Raise Outside trade, or raise Ore amount in Mineral Deposits. (N15) | Years is 300 or more, no place is above First farmers, and no copper, tin or iron is on the map |
+| 143a | Settlements | No good ground for fields here, so people stay at Gatherers. (N23) | Years is more than 150, and all places are Gatherers |
+| 143b | Settlements | No coal here, so people lose their machines. Raise Ore amount in Mineral Deposits, or start at Iron. (N24) | Start level is Early machines, no place has machines now, and no coal is on the map |
 | 144 | Settlements | {n} drawn places are in water or outside the world. They are not used. (N16) | steep or poor ground is allowed and gives no notice |
 | 144a | Road Network | **Small tracks** | Setting, off at first: "Also shows the roads to all villages. Off: only the main routes between important places. It works when Trade Links has a wire." |
 | 145 | Road Network | {n} points are not towns, so they get no road. (N18) | mines, springs, harbours and so on are connected to Towns. Ruins give no notice |

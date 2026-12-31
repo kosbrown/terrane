@@ -14,6 +14,8 @@ const SALT_SITE: u32 = 0x5e77_1e01;
 pub struct Sites {
     /// The value below Iron, and at Iron; 0 = no place here.
     pub value: [Vec<f64>; 2],
+    /// The value for a camp of gatherers; empty when the history has none.
+    pub camps: Vec<f64>,
     /// 0 to 1.
     pub pull: Vec<f64>,
     /// The distance to other places here, as a share of the usual one.
@@ -21,11 +23,29 @@ pub struct Sites {
 }
 
 impl Sites {
-    pub fn new(g: &WorkGround, reach: f64, seed: u64) -> Self {
+    pub fn new(g: &WorkGround, reach: f64, seed: u64, with_camps: bool) -> Self {
         let pull = pull(g, reach);
-        let (value, spacing) = values(g, &pull, reach, seed);
+        let least = [&g.wood_value, &g.firewood_value].map(|wood| {
+            let needs = [&g.water_value, &g.food_value, wood, &g.building_value];
+            smallest(g, &[&needs[..], &[&g.land_value]].concat())
+        });
+        let spacing = spacing(&least[0], &pull);
+        // coal helps only people at Iron
+        let value = least.map(|v| values(g, &v, &pull, reach, seed));
+        // a camp needs no fields and no stone; `Sim` counts its food
+        let camps = match with_camps {
+            true => values(
+                g,
+                &smallest(g, &[&g.water_value, &g.wood_value]),
+                &pull,
+                reach,
+                seed,
+            ),
+            false => Vec::new(),
+        };
         Self {
             value,
+            camps,
             pull,
             spacing,
         }
@@ -127,54 +147,44 @@ fn pull(g: &WorkGround, reach: f64) -> Vec<f64> {
     pull.into_iter().map(|v| rounded(v.min(1.0))).collect()
 }
 
-fn values(g: &WorkGround, pull: &[f64], reach: f64, seed: u64) -> ([Vec<f64>; 2], Vec<f64>) {
+/// The smallest of some needs in each block.
+fn smallest(g: &WorkGround, needs: &[&Vec<f32>]) -> Vec<f64> {
+    let least = |b: usize| needs.iter().map(|v| v[b]).fold(f32::INFINITY, f32::min);
+    (0..g.len()).map(|b| least(b).into()).collect()
+}
+
+fn spacing(least: &[f64], pull: &[f64]) -> Vec<f64> {
+    (least.iter().zip(pull))
+        .map(|(least, pull)| {
+            let good = n::DISTANCE_VALUE * least + n::DISTANCE_PULL * pull;
+            let poor = down(rounded(good), 0.0, 1.0);
+            n::DISTANCE_BEST + (n::DISTANCE_POOR - n::DISTANCE_BEST) * poor
+        })
+        .collect()
+}
+
+/// The value of each block for a new place, from its smallest need.
+fn values(g: &WorkGround, least: &[f64], pull: &[f64], reach: f64, seed: u64) -> Vec<f64> {
     let mut water: Vec<f64> = g.fresh.iter().map(|f| f64::from(u8::from(*f))).collect();
     let (near, far) = n::SITE_WATER_REACHES;
     fade(g, &mut water, far * reach);
     let (w, h) = (g.grid.w as usize, g.grid.h as usize);
-    // coal helps only people at Iron
-    let least = [&g.wood_value, &g.firewood_value].map(|wood| -> Vec<f64> {
-        (0..g.len())
-            .map(|b| {
-                [
-                    g.water_value[b],
-                    g.food_value[b],
-                    wood[b],
-                    g.building_value[b],
-                    g.land_value[b],
-                ]
-                .into_iter()
-                .fold(f32::INFINITY, f32::min)
-                .into()
-            })
-            .collect()
-    });
-    let spacing = (0..g.len())
+    (0..g.len())
         .map(|b| {
-            let good = n::DISTANCE_VALUE * least[0][b] + n::DISTANCE_PULL * pull[b];
-            let poor = down(rounded(good), 0.0, 1.0);
-            n::DISTANCE_BEST + (n::DISTANCE_POOR - n::DISTANCE_BEST) * poor
+            let (x, y) = (b % w, b / w);
+            let at_edge = x == 0 || y == 0 || x + 1 == w || y + 1 == h;
+            let can_build = rounded(f64::from(g.site_ground[b])) >= n::SITE_MIN
+                && rounded(f64::from(g.area[b])) >= n::SITE_MIN;
+            if at_edge || !can_build || !g.land[b] {
+                return 0.0;
+            }
+            let value = least[b]
+                * (1.0 + n::SITE_METALS * f64::from(g.metals[b]))
+                * (1.0 + n::SITE_WATER * up(water[b], 0.0, 1.0 - near / far))
+                * (1.0 + n::SITE_WAYS * f64::from(g.ways[b]))
+                * (1.0 + n::SITE_PULL * pull[b]);
+            let chance = f64::from(hash_unit(seed, SALT_SITE, x as i64, y as i64, 0));
+            rounded(value) * (1.0 - n::SITE_CHANCE + 2.0 * n::SITE_CHANCE * chance)
         })
-        .collect();
-    let value = least.map(|least| {
-        (0..g.len())
-            .map(|b| {
-                let (x, y) = (b % w, b / w);
-                let at_edge = x == 0 || y == 0 || x + 1 == w || y + 1 == h;
-                let can_build = rounded(f64::from(g.site_ground[b])) >= n::SITE_MIN
-                    && rounded(f64::from(g.area[b])) >= n::SITE_MIN;
-                if at_edge || !can_build || !g.land[b] {
-                    return 0.0;
-                }
-                let value = least[b]
-                    * (1.0 + n::SITE_METALS * f64::from(g.metals[b]))
-                    * (1.0 + n::SITE_WATER * up(water[b], 0.0, 1.0 - near / far))
-                    * (1.0 + n::SITE_WAYS * f64::from(g.ways[b]))
-                    * (1.0 + n::SITE_PULL * pull[b]);
-                let chance = f64::from(hash_unit(seed, SALT_SITE, x as i64, y as i64, 0));
-                rounded(value) * (1.0 - n::SITE_CHANCE + 2.0 * n::SITE_CHANCE * chance)
-            })
-            .collect()
-    });
-    (value, spacing)
+        .collect()
 }

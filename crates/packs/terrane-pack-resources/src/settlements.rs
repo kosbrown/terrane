@@ -14,7 +14,8 @@ use crate::resource::{ResourceSettings, Resources, WayView, resources};
 use crate::settle::draw::{self, Scene, Show};
 use crate::settle::ground;
 use crate::settle::model::{
-    Ground, History, LEVEL_FIRST_FARMERS, NEED_NONE, Place, SettleSettings, simulate,
+    Ground, History, LEVEL_FIRST_FARMERS, LEVEL_GATHERERS, LEVEL_MACHINES, NEED_NONE, Place,
+    SettleSettings, simulate,
 };
 use crate::settle::numbers as n;
 use crate::settle::own::{self, OwnPlace};
@@ -36,9 +37,13 @@ use terrane_core::world::WorldInfo;
 
 // Words: docs/dev/v127/approve.md (this whole block, without Years and Seed)
 static LEVELS: &[(&str, &str)] = &[
+    // PROPOSED word: docs/dev/v127/words.md
+    ("gatherers", "Gatherers"),
     ("farmers", "First farmers"),
     ("bronze", "Bronze"),
     ("iron", "Iron"),
+    // PROPOSED word: docs/dev/v127/words.md
+    ("machines", "Early machines"),
 ];
 
 static SHOW: &[(&str, &str)] = &[("settlements", "Settlements"), ("need", "Scarcest need")];
@@ -94,7 +99,8 @@ static PARAMS: &[ParamSpec] = &[
         },
     )
     .group("Level")
-    .help("What people know in year 0."),
+    // PROPOSED word: docs/dev/v127/words.md
+    .help("What people know in year 0. Gatherers have no fields for 150 years. Machines need coal."),
     ParamSpec::new("trade", "Trade", ParamKind::Bool { default: true })
         .group("Trade")
         .help("Places send food, wood, metals and salt to each other."),
@@ -480,7 +486,11 @@ fn notice_of(read: &ReadGround, h: &History, s: &SettleSettings) -> Option<Strin
     }
     // after Keep places a map is empty only when the user deleted all
     if h.places.is_empty() && !s.only_my_places && !s.my_places.iter().any(OwnPlace::is_kept) {
-        return Some(notice::n11_nobody(most_scarce(h)));
+        let need = match s.start_level {
+            LEVEL_GATHERERS => "Food",
+            _ => most_scarce(h),
+        };
+        return Some(notice::n11_nobody(need));
     }
     if h.drawn_in_water() > 0 {
         return Some(notice::n16_my_places(h.drawn_in_water()));
@@ -500,8 +510,17 @@ fn notice_of(read: &ReadGround, h: &History, s: &SettleSettings) -> Option<Strin
     if s.only_my_places {
         return None;
     }
+    let years = f64::from(h.year);
+    if years > n::GATHER_YEARS && h.places.iter().all(|p| p.level == LEVEL_GATHERERS) {
+        return Some(notice::N23_NO_FIELDS.into());
+    }
     if !read.has_ore_wire {
         return Some(notice::N20_NO_ORE_PLACES.into());
+    }
+    let without_coal = || !read.ore.iter().any(|o| o.class == class::COAL);
+    let has_machines = || h.places.iter().any(|p| p.level == LEVEL_MACHINES);
+    if s.start_level == LEVEL_MACHINES && !has_machines() && without_coal() {
+        return Some(notice::N24_NO_COAL.into());
     }
     if is_without_metal(h, &read.ore) {
         return Some(notice::N15_NO_METAL.into());
