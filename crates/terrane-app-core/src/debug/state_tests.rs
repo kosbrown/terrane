@@ -134,6 +134,34 @@ fn the_report_and_the_log_have_the_cause_and_no_private_name() {
 }
 
 #[test]
+fn the_log_counts_the_frames_of_a_preview() {
+    let d = tempfile::tempdir().expect("a folder");
+    let mut s = app(d.path());
+    s.prefs.preview.res_cap = 256;
+    let prefs = s.prefs.clone();
+    s.bridge.set_prefs(&prefs.perf, &prefs.preview);
+    s.set_debug(true);
+    let mut doc = Document::new("t");
+    doc.project.graph.add_node(NodeDoc::new("basic.noise"));
+    s.replace_document(doc);
+    s.end_frame();
+    // the frame that asks, two frames that wait, the frame that has the result
+    for _ in 0..3 {
+        frame(&mut s, &[]);
+    }
+    assert!(s.bridge.wait_idle(WAIT));
+    for _ in 0..2 {
+        frame(&mut s, &[]);
+    }
+    s.set_debug(false);
+    let log = std::fs::read_to_string(d.path().join("logs/terrane.log")).expect("the log");
+    let ready = log.lines().filter(|l| l.contains("preview ready"));
+    let ready: Vec<&str> = ready.collect();
+    assert_eq!(ready.len(), 1, "{log}");
+    assert!(ready[0].contains("from the cache, 3 frames"), "{log}");
+}
+
+#[test]
 fn an_error_is_one_entry_and_stays_after_the_repair() {
     let d = tempfile::tempdir().expect("a folder");
     let mut s = failed(d.path());

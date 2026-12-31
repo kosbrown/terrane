@@ -14,6 +14,7 @@
 //! | `Unsupported` | the allocation is treated as over the buffer limit | `Unsupported` |
 //! | `Cancel` | the executor's own cancel is raised | `Cancelled` |
 //! | `Corrupt` | (readback only) NaN is written into the buffer before it is read | `NonFinite` from the attempt wrapper (rule A4.1) |
+//! | `PanicInPoll` | from now on every wait for the device panics, as wgpu does after a real loss (`DeviceLost` above never takes that path) | `DeviceLost` (then as for `DeviceLost`) |
 //!
 //! Only out of memory is simulated at the call (lavapipe over-commits and never reports a clean
 //! one); every other kind takes the real device path.
@@ -71,6 +72,7 @@ pub enum FaultKind {
     Unsupported,
     Cancel,
     Corrupt,
+    PanicInPoll,
 }
 
 impl FaultKind {
@@ -86,6 +88,7 @@ impl FaultKind {
             FaultKind::Unsupported => GpuError::Unsupported,
             FaultKind::Cancel => GpuError::Cancelled,
             FaultKind::Corrupt => GpuError::NonFinite,
+            FaultKind::PanicInPoll => GpuError::DeviceLost,
         }
     }
 
@@ -303,6 +306,7 @@ mod tests {
             FaultKind::Unsupported,
             FaultKind::Cancel,
             FaultKind::Corrupt,
+            FaultKind::PanicInPoll,
         ];
         for e in GpuError::all() {
             assert!(
@@ -312,6 +316,7 @@ mod tests {
         }
         assert!(FaultKind::Validation.matches(&GpuError::Validation("any text".into())));
         assert!(!FaultKind::Validation.matches(&GpuError::Timeout));
+        assert!(FaultKind::PanicInPoll.matches(&GpuError::DeviceLost));
         for s in FaultSite::ALL {
             assert!(!s.label().is_empty());
         }

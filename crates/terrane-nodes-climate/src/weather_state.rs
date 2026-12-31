@@ -12,8 +12,8 @@
 //! clock runs 48 hours.
 
 use crate::common::{
-    self, GridState, LOCALITY, cancel_check, climate_error, model_params, model_setup, number,
-    placement, read_terrain, write_outputs,
+    self, GridState, LOCALITY, Land, cancel_check, climate_error, finish, make_outputs,
+    model_params, model_setup, number, placement, read_terrain, state_of,
 };
 use crate::maps::MapLayer;
 use terrane_climate::Model;
@@ -209,6 +209,10 @@ impl Node for WeatherState {
         ConformanceCfg::for_locality(SPEC.locality)
     }
 
+    fn eval_only_params(&self) -> &'static [&'static str] {
+        &["map"]
+    }
+
     fn prepare(&self, ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError> {
         ctx.cancelled()?;
         let p = ctx.p().clone();
@@ -230,18 +234,20 @@ impl Node for WeatherState {
         }
         ctx.cancelled()?;
         let cells = moment_cells(&model);
-        let map = MapLayer::from_id(p.choice("map")?).unwrap_or(MapLayer::CloudCover);
         Ok(GlobalState::new(GridState {
             placement: pl,
-            stats: common::summary_stats(&cells, &terrain),
+            stats: common::summary_stats(&cells, &Land::of(&terrain)),
             cells,
-            map,
         }))
     }
 
     fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError> {
-        write_outputs(ctx, &OUTPUTS)?;
-        common::report_stats(ctx)
+        let map = MapLayer::from_id(ctx.p().choice("map")?).unwrap_or(MapLayer::CloudCover);
+        let st: &GridState = state_of(ctx)?;
+        let done = make_outputs(ctx, &OUTPUTS, st, map)?;
+        let stats = st.stats.clone();
+        finish(ctx, done, &stats);
+        Ok(())
     }
 }
 

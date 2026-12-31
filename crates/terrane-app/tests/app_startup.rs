@@ -245,6 +245,8 @@ fn debug_mode_for_one_run_writes_a_log_and_no_pref() {
         for part in ["Display adapter: ", "display device lost"] {
             assert!(log.contains(part), "{part} in {log}");
         }
+        // the run after the restart is in debug mode too
+        assert_eq!(log.matches("Display adapter: ").count(), 2, "{log}");
         let prefs = std::fs::read_to_string(cfg.join("prefs.json")).unwrap_or_default();
         assert!(!prefs.contains("\"debug_mode\": true"), "{prefs}");
         assert!(!prefs.contains("\"debug_mode\":true"), "{prefs}");

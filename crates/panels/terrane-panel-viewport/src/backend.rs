@@ -8,14 +8,21 @@
 //! options, and paints the returned egui texture. Without a backend (no graphics device) the
 //! panel shows an empty state.
 
+use std::sync::Arc;
+
 use egui::TextureId;
 use serde::Serialize;
 use terrane_app_core::panel::Extensions;
 use terrane_app_core::state::AppState;
+pub use terrane_core::eval::preview::Wake;
 
 use crate::camera_ctrl::{Bounds, CameraState};
 use crate::globe_ctrl::GlobeCameraState;
 use crate::view_tab::ViewOptions;
+
+/// Whether the window's graphics device is lost: the loss message, `None` while it works. Can be
+/// asked from each thread and in each frame.
+pub type LostCheck = Arc<dyn Fn() -> Option<String> + Send + Sync>;
 
 /// One frame of the viewport.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -72,8 +79,18 @@ pub struct BackendStatus {
     pub tiles_done: usize,
     pub tiles_total: usize,
     pub light_maps: LightMapState,
-    /// CPU jobs of the backend still running or queued.
+    /// CPU jobs of the backend still running or queued, and `uploads`.
     pub jobs: usize,
+    /// Pages that wait for their upload (each frame uploads some). Not in the dumps.
+    #[serde(skip)]
+    pub uploads: usize,
+    /// Bytes sent to the graphics card for textures since the start. Not in the dumps, like
+    /// `texture_bytes`.
+    #[serde(skip)]
+    pub sent_bytes: u64,
+    /// Bytes of the backend's textures that exist now.
+    #[serde(skip)]
+    pub texture_bytes: u64,
     /// Why the viewed output shows no terrain (paths, points ...).
     pub message: Option<String>,
     /// Triangles and render size of the last frame.
@@ -138,6 +155,10 @@ pub trait ViewportBackend {
     }
     /// The backend's facts.
     fn status(&self) -> BackendStatus;
+    /// Draws the window from another thread: the backend calls it when one of its jobs is ready.
+    fn set_wake(&mut self, _wake: Wake) {}
+    /// Tells the backend how to ask whether its device is lost.
+    fn set_lost(&mut self, _lost: LostCheck) {}
     /// Whether the backend draws the reference overlay itself (draped and depth-tested in the
     /// renderer); the reference tool then paints only its placement frame.
     fn draws_reference(&self) -> bool {
@@ -151,6 +172,15 @@ pub struct BackendSlot(pub Box<dyn ViewportBackend>);
 /// Put `backend` into the extensions (the host does this once after creating its device).
 pub fn install(ext: &mut Extensions, backend: Box<dyn ViewportBackend>) {
     ext.insert(BackendSlot(backend));
+}
+
+/// Give the installed backend the host's `wake` and `lost` (the host does this once after
+/// [`install`]). Nothing happens without a backend.
+pub fn connect(ext: &mut Extensions, wake: Wake, lost: LostCheck) {
+    if let Some(slot) = ext.get_mut::<BackendSlot>() {
+        slot.0.set_wake(wake);
+        slot.0.set_lost(lost);
+    }
 }
 
 /// A backend without a device: no image, no terrain (tests and hosts without wgpu).
@@ -205,9 +235,61 @@ mod tests {
     }
 
     #[test]
+    fn connect_reaches_the_backend() {
+        #[derive(Default)]
+        struct Wired(NullBackend, Option<(Option<Wake>, Option<String>)>);
+        impl ViewportBackend for Wired {
+            fn update(&mut self, app: &mut AppState, view: &ViewOptions) {
+                self.0.update(app, view);
+            }
+            fn render(&mut self, req: &FrameRequest) -> Option<ViewportImage> {
+                self.0.render(req)
+            }
+            fn scene_bounds(&self) -> Option<Bounds> {
+                None
+            }
+            fn pick(&self, _c: &CameraState, _s: [u32; 2], _px: [f32; 2]) -> Option<[f64; 3]> {
+                None
+            }
+            fn status(&self) -> BackendStatus {
+                BackendStatus {
+                    error: self.1.as_ref().and_then(|w| w.1.clone()),
+                    ..BackendStatus::default()
+                }
+            }
+            fn set_wake(&mut self, wake: Wake) {
+                wake();
+                self.1.get_or_insert_default().0 = Some(wake);
+            }
+            fn set_lost(&mut self, lost: LostCheck) {
+                self.1.get_or_insert_default().1 = lost();
+            }
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        let wake: Wake = Arc::new(move || {
+            let _ = tx.send(());
+        });
+        let lost: LostCheck = Arc::new(|| Some("gone".into()));
+        let mut ext = Extensions::new();
+        connect(&mut ext, wake.clone(), lost.clone()); // no backend: nothing
+        assert!(rx.try_recv().is_err());
+        // a backend that does not use them
+        install(&mut ext, Box::new(NullBackend::default()));
+        connect(&mut ext, wake.clone(), lost.clone());
+        assert!(rx.try_recv().is_err());
+        install(&mut ext, Box::new(Wired::default()));
+        connect(&mut ext, wake, lost);
+        assert!(rx.try_recv().is_ok());
+        let slot = ext.get_mut::<BackendSlot>().expect("slot");
+        assert_eq!(slot.0.status().error.as_deref(), Some("gone"));
+    }
+
+    #[test]
     fn busy_counts_jobs_light_maps_and_filling_tiles() {
         let mut s = BackendStatus::default();
         assert!(!s.busy());
+        s.uploads = 1;
+        assert!(serde_json::to_value(&s).unwrap().get("uploads").is_none());
         s.jobs = 1;
         assert!(s.busy());
         s.jobs = 0;

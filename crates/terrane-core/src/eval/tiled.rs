@@ -1465,14 +1465,13 @@ impl Request<'_> {
                     }
                 };
                 let bytes = outputs.values().map(Data::bytes).sum();
-                if !ecache.insert(s.key, CacheValue::Outputs(Arc::new(outputs))) {
+                if !ecache.insert_pinned(s.key, CacheValue::Outputs(Arc::new(outputs))) {
                     unpin_all(&injected);
                     return Err(EvalError::Node {
                         node: s.node,
                         error: NodeError::OutOfBudget { bytes },
                     });
                 }
-                ecache.pin(&s.key);
                 injected.push(s.key);
             }
         }

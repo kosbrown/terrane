@@ -823,14 +823,21 @@ fn the_estimate_of_a_long_world_counts_its_real_pixels() {
     let dir = tempfile::tempdir().unwrap();
     let base = fixture("../trial-landscape.terrane");
     let mut v: Value = serde_json::from_str(&std::fs::read_to_string(base).unwrap()).unwrap();
-    let thermal = v["graph"]["nodes"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|n| n["type"] == "trial.thermal")
-        .unwrap()["id"]
-        .clone();
-    let id = v["graph"]["next_id"].as_u64().unwrap();
+    // Noise into Thermal Erosion, with the nodes that every build of the command has: the trial
+    // nodes of the fixture need the feature `trial-nodes`, and without it nothing is estimated.
+    let (noise, thermal, id) = (0, 1, 2);
+    let node = |id: u32, ty: &str| {
+        json!({"bypass": false, "id": id, "label": null, "override_res": null,
+               "params": {}, "pos": [0.0, 0.0], "type": ty})
+    };
+    v["graph"]["nodes"] = json!([
+        node(noise, "basic.noise"),
+        node(thermal, "erosion.thermal_erosion"),
+    ]);
+    v["graph"]["edges"] = json!([{
+        "from": {"node": noise, "port": "height"}, "slot": 0,
+        "to": {"node": thermal, "port": "height"}
+    }]);
     v["graph"]["next_id"] = json!(id + 1);
     v["graph"]["nodes"].as_array_mut().unwrap().push(json!({
         "bypass": false, "id": id, "label": null, "override_res": null, "pos": [0.0, 0.0],

@@ -7,6 +7,10 @@
 //! (consumer reference count). [`Cache::make_room`] evicts the least recently used unpinned
 //! entries until a charge fits; [`Cache::shrink_to`] is the "shrink call" the app makes before it
 //! starts a build child.
+//!
+//! Low free memory (the cap of the budget) empties the cache, it does not refuse a value that a
+//! running step must have: [`Cache::charge_needed`] and [`Cache::insert`] evict every unpinned
+//! entry first and then go above the cap, up to the set limit.
 
 use crate::data::Data;
 use crate::eval::budget::Budget;
@@ -90,7 +94,17 @@ pub type Outputs = BTreeMap<String, Data>;
 #[derive(Clone, Debug)]
 pub enum CacheValue {
     Outputs(Arc<Outputs>),
-    State(GlobalState),
+    State(GlobalState, Arc<Messages>),
+}
+
+/// What a `prepare` told the user. A request that takes the state from the cache tells it again,
+/// because it is still true.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Messages {
+    pub warnings: Vec<String>,
+    /// (largest pixels without the warning, text): see `EvalCtx::warn_unless_finer`.
+    pub coarse_warnings: Vec<(f64, String)>,
+    pub stats: Vec<(&'static str, f64)>,
 }
 
 impl CacheValue {
@@ -98,20 +112,20 @@ impl CacheValue {
     pub fn bytes(&self) -> u64 {
         match self {
             CacheValue::Outputs(o) => o.values().map(Data::bytes).sum(),
-            CacheValue::State(s) => s.bytes(),
+            CacheValue::State(s, _) => s.bytes(),
         }
     }
 
     pub fn as_outputs(&self) -> Option<&Arc<Outputs>> {
         match self {
             CacheValue::Outputs(o) => Some(o),
-            CacheValue::State(_) => None,
+            CacheValue::State(..) => None,
         }
     }
 
     pub fn as_state(&self) -> Option<&GlobalState> {
         match self {
-            CacheValue::State(s) => Some(s),
+            CacheValue::State(s, _) => Some(s),
             CacheValue::Outputs(_) => None,
         }
     }
@@ -127,6 +141,8 @@ pub struct CacheStats {
     pub inserts: u64,
     pub evictions: u64,
     pub pinned: usize,
+    /// Charges that went above the cap, because a running step needed them.
+    pub over_cap: u64,
 }
 
 struct Entry {
@@ -147,6 +163,7 @@ struct Inner {
     misses: u64,
     inserts: u64,
     evictions: u64,
+    over_cap: u64,
 }
 
 impl Inner {
@@ -178,6 +195,27 @@ impl Inner {
         let e = self.remove(&key, budget)?;
         self.evictions += 1;
         Some(e.bytes())
+    }
+
+    /// Charge `bytes`: under the present limit if evictions make room, else above the cap. False
+    /// (nothing charged) if they do not fit the set limit with every unpinned entry and all spare
+    /// memory gone.
+    fn charge_needed(&mut self, budget: &Budget, bytes: u64) -> bool {
+        loop {
+            if budget.try_charge(bytes) {
+                return true;
+            }
+            if self.evict_one(budget).is_none() {
+                break;
+            }
+        }
+        budget.give_back_spare();
+        if budget.try_charge(bytes) {
+            return true;
+        }
+        let charged = budget.try_charge_needed(bytes);
+        self.over_cap += u64::from(charged);
+        charged
     }
 }
 
@@ -232,8 +270,19 @@ impl Cache {
     }
 
     /// Store a value. Evicts unpinned entries until its bytes fit the budget; returns false
-    /// (nothing stored) if they never fit. Replacing a key keeps its pins.
+    /// (nothing stored) if they do not fit the set limit. Above the cap the value is stored all
+    /// the same: its step holds it anyway, and the memory watch drops it when it is not pinned.
+    /// Replacing a key keeps its pins.
     pub fn insert(&self, key: CacheKey, value: CacheValue) -> bool {
+        self.store(key, value, 0)
+    }
+
+    /// [`Cache::insert`] and [`Cache::pin`] in one step: no eviction can come between them.
+    pub fn insert_pinned(&self, key: CacheKey, value: CacheValue) -> bool {
+        self.store(key, value, 1)
+    }
+
+    fn store(&self, key: CacheKey, value: CacheValue, new_pins: u32) -> bool {
         let bytes = value.bytes();
         let mut g = self.lock();
         let pins = g.map.get(&key).map_or(0, |e| e.pins);
@@ -244,13 +293,8 @@ impl Cache {
             }
         }
         g.remove(&key, &self.budget);
-        loop {
-            if self.budget.try_charge(bytes) {
-                break;
-            }
-            if g.evict_one(&self.budget).is_none() {
-                return false;
-            }
+        if !g.charge_needed(&self.budget, bytes) {
+            return false;
         }
         g.tick += 1;
         let tick = g.tick;
@@ -260,7 +304,7 @@ impl Cache {
                 value,
                 bytes,
                 tick,
-                pins,
+                pins: pins + new_pins,
             },
         );
         g.order.insert(tick, key);
@@ -282,8 +326,11 @@ impl Cache {
     }
 
     /// Evict unpinned entries until the budget is not over its limit (the limit became lower).
-    /// Returns the bytes freed.
+    /// Spare memory goes first: it costs less to make again. Returns the bytes of the entries.
     pub fn evict_to_limit(&self) -> u64 {
+        if self.budget.used() > self.budget.limit() {
+            self.budget.give_back_spare();
+        }
         let mut g = self.lock();
         let mut freed = 0;
         while self.budget.used() > self.budget.limit() {
@@ -307,6 +354,13 @@ impl Cache {
                 return false;
             }
         }
+    }
+
+    /// Charge `bytes` that a running step must have. As [`Cache::charge_evicting`], but low free
+    /// memory alone does not refuse them: when every unpinned entry is gone and only the cap is
+    /// in the way, the charge goes above the cap. False if they do not fit the set limit.
+    pub fn charge_needed(&self, bytes: u64) -> bool {
+        self.lock().charge_needed(&self.budget, bytes)
     }
 
     /// Evict unpinned entries until the cache holds at most `bytes`. Returns the bytes freed.
@@ -374,6 +428,7 @@ impl Cache {
             inserts: g.inserts,
             evictions: g.evictions,
             pinned: g.map.values().filter(|e| e.pins > 0).count(),
+            over_cap: g.over_cap,
         }
     }
 }
@@ -412,6 +467,31 @@ mod tests {
         );
         assert_eq!(a.short().len(), 16);
         assert!(format!("{a:?}").starts_with("CacheKey("));
+    }
+
+    #[test]
+    fn spare_memory_goes_before_a_step_is_refused() {
+        let b = Budget::new(100);
+        let c = Cache::new(b.clone());
+        // 60 bytes that nobody uses, as the idle buffers of a pool
+        let spare = Arc::new(Mutex::new(Some(b.force_guard(60))));
+        let idle = spare.clone();
+        b.set_give_back(Some(Arc::new(move || drop(idle.lock().unwrap().take()))));
+        assert!(c.charge_needed(40));
+        assert!(spare.lock().unwrap().is_some(), "there is room");
+        assert!(c.charge_needed(50), "the spare memory went");
+        assert_eq!((b.used(), c.stats().over_cap), (90, 0));
+        assert!(!c.charge_needed(11), "the set limit still holds");
+        // the free memory of the computer falls: the spare memory goes before a result
+        b.release(90);
+        assert!(c.insert(key(1), outputs(2)));
+        *spare.lock().unwrap() = Some(b.force_guard(60));
+        b.set_cap(20);
+        assert_eq!(c.evict_to_limit(), 0);
+        assert_eq!((b.used(), c.contains(&key(1))), (16, true));
+        // without a pool nothing changes
+        b.set_give_back(None);
+        assert!(!c.charge_needed(200));
     }
 
     #[test]
@@ -501,7 +581,7 @@ mod tests {
                 10
             }
         }
-        let v = CacheValue::State(GlobalState::new(S));
+        let v = CacheValue::State(GlobalState::new(S), Arc::default());
         assert_eq!(v.bytes(), 10);
         assert!(v.as_state().is_some() && v.as_outputs().is_none());
         let o = outputs(2);

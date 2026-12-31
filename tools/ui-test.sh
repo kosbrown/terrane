@@ -10,7 +10,7 @@
 #      pane, AccessKit labels, and a viewport image;
 #   2. offscreen (kittest host): the same dump; its viewport image must have the same size and
 #      checksum as the window's (the same offscreen texture in both hosts);
-#   3. a simulated loss of the viewport device writes an autosave and shows the banner, exit 0;
+#   3. after a simulated loss of the window's device the program starts again with the work, exit 0;
 #   4. without any Vulkan driver the window starts on GL and compute is off (CPU);
 #   5. the software frame time of the 150k-triangle scene at 800 x 500 (printed, not gated).
 # Exit code 0 when every check passes. Artefacts go to --out (default: a temporary folder).
@@ -53,7 +53,7 @@ if [ "$tier" = b ] || [ "$tier" = all ]; then
     . "$root/tools/lavapipe-icd.sh"
     export VK_ICD_FILENAMES="${VK_ICD_FILENAMES:-$(lavapipe_icd_or_default)}"
     export LP_NUM_THREADS="${LP_NUM_THREADS:-2}"
-    xvfb=(xvfb-run -a -s "-screen 0 1920x1200x24")
+    xvfb=(xvfb-run -a -s "-screen 0 1920x1200x24 -noreset")
 
     check "window: screenshot and UI dump" \
         "${xvfb[@]}" "$bin" --screenshot "$out/window.png" --dump-ui "$out/window.json"
@@ -89,17 +89,17 @@ sys.exit(0 if ok else 1)
 EOF
 
     rm -rf "$out/state"
-    check "simulated device loss: autosave and banner, no crash" \
-        env XDG_STATE_HOME="$out/state" "${xvfb[@]}" "$bin" --simulate-device-loss 2 --frames 6 \
+    check "device loss in the window: Terrane starts again, no crash" \
+        env XDG_STATE_HOME="$out/state" "${xvfb[@]}" "$bin" --simulate-device-loss 2:paint --frames 6 \
             --screenshot "$out/lost.png" --dump-ui "$out/lost.json"
-    check "device-loss dump" python3 -I - "$out/lost.json" <<'EOF'
+    check "dump after the restart" python3 -I - "$out/lost.json" "$out/state" <<'EOF'
 import json, os, sys
 d = json.load(open(sys.argv[1]))
-banner = [h["label"] for h in d["hit"] if h["role"] == "banner"]
-ok = d["device_lost"] is not None and "ok" in (d["autosave"] or {}) \
-    and os.path.exists(d["autosave"]["ok"]) \
-    and any(b.startswith("The graphics device was reset. Restart Terrane to continue.") for b in banner)
-print("  autosave:", d["autosave"], "| banner:", banner[:1])
+toasts = [h["label"] for h in d["hit"] if h["role"] == "toast"]
+crash = os.path.exists(os.path.join(sys.argv[2], "terrane/logs/crash.log"))
+ok = d["device_lost"] is None and "checksum" in d["viewport"] and not crash \
+    and "The graphics card was reset. Terrane started again with your work." in toasts
+print("  toasts:", toasts, "| crash file:", crash)
 sys.exit(0 if ok else 1)
 EOF
 

@@ -26,6 +26,7 @@ use terrane_core::project::format::{Project, autosave_dir, autosave_path};
 use terrane_ui_kit::fonts::TextRole;
 use terrane_ui_kit::hit::{HitEntry, HitExt, HitRegistry, HitRole};
 use terrane_ui_kit::icons::Icon;
+use terrane_ui_kit::pace;
 use terrane_ui_kit::press::click_pending;
 use terrane_ui_kit::theme::controls::{self, Button, IconButton, key_cap};
 use terrane_ui_kit::theme::{Theme, ThemeSettings, tokens};
@@ -178,6 +179,8 @@ pub struct AppCore {
     text_field_last_frame: bool,
     /// What the properties panel showed when its extra width was measured (selection, tab).
     grow_key: Option<(Option<terrane_core::graph::NodeId>, &'static str)>,
+    /// Work ran at the end of the last frame ([`AppCore::keep_frames_coming`]).
+    waited: bool,
 }
 
 impl AppCore {
@@ -221,6 +224,7 @@ impl AppCore {
             typing_last_frame: false,
             text_field_last_frame: false,
             grow_key: None,
+            waited: false,
         }
         .with_panel_list()
     }
@@ -369,6 +373,9 @@ impl AppCore {
     pub fn ui(&mut self, ui: &mut Ui, gpu: &GpuHandles) {
         let start = self.app.debug.is_some().then(std::time::Instant::now);
         let ctx = ui.ctx().clone();
+        if !self.app.bridge.has_wake() {
+            self.app.bridge.set_wake(pace::waker(&ctx));
+        }
         HitRegistry::begin_pass(&ctx);
         self.begin_frame_a1(&ctx, gpu);
         self.apply_theme(&ctx);
@@ -712,13 +719,35 @@ impl AppCore {
         if self.lost.message.is_none()
             && let Some(m) = &gpu.device_lost
         {
-            self.lost.message = Some(m.clone());
-            self.lost.autosave = Some(if self.custom_autosave {
+            let _ = self.save_after_loss(m);
+        }
+    }
+
+    /// The app ends normally. The autosave goes away when the user agreed to that, or when the
+    /// document has no changes; a window that the desktop closed asked nothing, so its work is
+    /// saved for the next start. `discard`: a program drove this run.
+    pub fn end_work(&mut self, discard: bool) {
+        let app = &mut self.app;
+        if discard || app.ui.quit || !app.doc.is_dirty() {
+            app.autosave.discard();
+        } else if let Err(e) = app.autosave.save_now(&app.doc) {
+            crate::debug::log::line(crate::debug::log::Level::Warn, "autosave", || e);
+        }
+    }
+
+    /// Autosave the document because the display device is lost; the same result at each call.
+    pub fn save_after_loss(&mut self, message: &str) -> Result<PathBuf, String> {
+        self.lost.message.get_or_insert_with(|| message.into());
+        let saved = self.lost.autosave.get_or_insert_with(|| {
+            if self.custom_autosave {
                 self.autosave.autosave("graphics device lost")
             } else {
-                self.app.autosave.save_now(&self.app.doc)
-            });
-        }
+                let doc = &self.app.doc;
+                let saved = self.app.autosave.save_now(doc);
+                saved.or_else(|e| crate::state::autosave::save_elsewhere(doc).map_err(|_| e))
+            }
+        });
+        saved.clone()
     }
 
     fn device_lost_banner(&mut self, ui: &mut Ui) {
@@ -1127,6 +1156,10 @@ impl AppCore {
         }
         let before = self.app.clipboard.clone();
         self.app.end_frame();
+        // an autosave needs a frame, also when the user does nothing after the last edit
+        if let Some(wait) = self.app.next_autosave_look() {
+            ctx.request_repaint_after(wait);
+        }
         if self.app.clipboard != before
             && let Some(t) = &self.app.clipboard
         {
@@ -1137,9 +1170,22 @@ impl AppCore {
         }
         self.document = self.app.doc.name().to_string();
         self.app.drain_toasts_into(&mut self.toasts);
-        if !self.app.bridge.is_idle() || self.app.queued() > 0 {
-            self.requests.repaint = true;
+        self.keep_frames_coming(ctx);
+    }
+
+    /// Results are taken in a frame, so frames must come while work runs. The core asks for them,
+    /// not the 3D view: that is not drawn while the graph fills the window.
+    fn keep_frames_coming(&mut self, ctx: &egui::Context) {
+        let waits = self.app.waits_for_work();
+        if self.app.queued() > 0 {
+            ctx.request_repaint();
         }
+        if waits {
+            pace::wait_frame(ctx);
+        } else if self.waited {
+            pace::settle(ctx);
+        }
+        self.waited = waits;
     }
 }
 
@@ -2584,5 +2630,34 @@ mod tests {
         let _ = step(&ctx, press(egui::Key::S, ctrl_alt), &mut core, &gpu);
         let _ = frame(&ctx, &mut core, &gpu);
         assert!(!core.app().ui.sidebar_visible);
+    }
+
+    /// Quit without saving leaves no work; a window that the desktop closes keeps it.
+    #[test]
+    fn the_end_of_a_run_keeps_only_work_that_nobody_gave_up() {
+        use crate::state::autosave::{Autosaver, record::left_over};
+        let dir = tempfile::tempdir().expect("tmp");
+        let offered = |quit: bool, dirty: bool, program: bool| {
+            let mut core = AppCore::new(Vec::new(), HostInfo::default());
+            let app = core.app_mut();
+            app.autosave = Autosaver::new(Some(dir.path().into()), 60);
+            app.doc.mark_dirty();
+            app.autosave.save_now(&app.doc).expect("save");
+            if !dirty {
+                app.doc.mark_saved(None);
+            }
+            app.ui.quit = quit;
+            core.end_work(program);
+            drop(core);
+            let found = left_over(dir.path());
+            if let Some(r) = &found {
+                crate::state::autosave::record::stop_offering(dir.path(), &r.autosave);
+            }
+            found.is_some()
+        };
+        assert!(!offered(true, true, false), "Quit without saving");
+        assert!(!offered(false, false, false), "saved");
+        assert!(!offered(false, true, true), "a script");
+        assert!(offered(false, true, false), "closed by the desktop");
     }
 }

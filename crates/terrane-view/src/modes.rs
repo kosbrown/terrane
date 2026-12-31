@@ -18,6 +18,7 @@ use glam::{DMat4, DVec2, DVec4};
 
 use crate::camera::{Camera, Projection};
 use crate::topographic::{TopographicLook, TopographicUniform};
+use crate::uploads::Uploader;
 use crate::water::{WaterProbe, WaterStyle};
 
 /// The terrain shader with every V2 shader: one module, one set of page look-ups.
@@ -395,52 +396,6 @@ pub(crate) fn feature_bgl(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     })
 }
 
-/// A 2D texture with `data` as its only level (rows bottom-up as given).
-pub(crate) fn texture_2d(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    label: &str,
-    format: wgpu::TextureFormat,
-    size: [u32; 2],
-    bpp: u32,
-    data: &[u8],
-) -> wgpu::Texture {
-    let t = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some(label),
-        size: wgpu::Extent3d {
-            width: size[0].max(1),
-            height: size[1].max(1),
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        view_formats: &[],
-    });
-    queue.write_texture(
-        wgpu::TexelCopyTextureInfo {
-            texture: &t,
-            mip_level: 0,
-            origin: wgpu::Origin3d::ZERO,
-            aspect: wgpu::TextureAspect::All,
-        },
-        data,
-        wgpu::TexelCopyBufferLayout {
-            offset: 0,
-            bytes_per_row: Some(size[0].max(1) * bpp),
-            rows_per_image: Some(size[1].max(1)),
-        },
-        wgpu::Extent3d {
-            width: size[0].max(1),
-            height: size[1].max(1),
-            depth_or_array_layers: 1,
-        },
-    );
-    t
-}
-
 /// Common pipeline settings of the V2 passes.
 pub(crate) struct PipelineEnv<'a> {
     pub device: &'a wgpu::Device,
@@ -552,7 +507,7 @@ impl FeaturePasses {
     /// and `module` ([`SCENE_WGSL`]).
     pub fn new(
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        up: &Uploader,
         bgl: wgpu::BindGroupLayout,
         env: &PipelineEnv<'_>,
     ) -> FeaturePasses {
@@ -576,9 +531,9 @@ impl FeaturePasses {
             bgl,
             uniform,
             bind_group: None,
-            mask: crate::overlay::MaskOverlay::new(device, queue),
-            reference: crate::reference::ReferenceLayer::new(device, queue),
-            water: crate::water::WaterPass::new(device, queue, env),
+            mask: crate::overlay::MaskOverlay::new(up),
+            reference: crate::reference::ReferenceLayer::new(up),
+            water: crate::water::WaterPass::new(device, up, env),
             points: crate::points::PointPass::new(device, env),
             lines: crate::lines::LinePass::new(device, env),
             mesh: crate::mesh_proxy::MeshPass::new(device, env),
@@ -739,15 +694,15 @@ impl FeaturePasses {
                     },
                     wgpu::BindGroupEntry {
                         binding: 1,
-                        resource: wgpu::BindingResource::TextureView(self.mask.view()),
+                        resource: wgpu::BindingResource::TextureView(&self.mask.view()),
                     },
                     wgpu::BindGroupEntry {
                         binding: 2,
-                        resource: wgpu::BindingResource::TextureView(self.reference.view()),
+                        resource: wgpu::BindingResource::TextureView(&self.reference.view()),
                     },
                     wgpu::BindGroupEntry {
                         binding: 3,
-                        resource: wgpu::BindingResource::TextureView(self.water.view()),
+                        resource: wgpu::BindingResource::TextureView(&self.water.view()),
                     },
                 ],
             }));

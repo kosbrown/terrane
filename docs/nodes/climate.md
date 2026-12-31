@@ -63,8 +63,9 @@ ocean about 170 km from the coast. Land and lakes keep their real height above t
 State) is 96 steps. Measured on the 4-core development machine with 4 threads, under load from
 other work: Climate about 8 s at grid 100 and about 25 s at grid 200 (four times the cells);
 Weather State about 0.5 s at grid 100. The time does not depend on the size of the terrain.
-Changing any parameter of a node runs the model again (the season and the map too); the result
-is cached, so changes of other nodes downstream do not.
+In Climate, Season, Map, Full rain and Full snowfall change at once, and in Weather State the
+Map; the other parameters run the model again. The result is cached, so changes of other nodes
+downstream do not run it.
 
 ## Climate
 

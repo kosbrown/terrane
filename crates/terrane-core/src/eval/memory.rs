@@ -39,13 +39,8 @@ impl Memory {
     /// a start with `systemd-run -p MemoryMax=`). `None` when it cannot be read.
     pub fn read() -> Option<Self> {
         let system = Self::parse(&std::fs::read_to_string("/proc/meminfo").ok()?)?;
-        let groups = std::fs::read_to_string("/proc/self/cgroup")
-            .ok()
-            .and_then(|s| group_path(&s));
-        Some(match groups {
-            Some(g) => system.with_groups(Path::new("/sys/fs/cgroup"), &g),
-            None => system,
-        })
+        let groups = std::fs::read_to_string("/proc/self/cgroup").unwrap_or_default();
+        Some(system.with_groups_of(Path::new("/sys/fs/cgroup"), &groups))
     }
 
     /// `MemTotal` and `MemAvailable` of a `/proc/meminfo` text.
@@ -56,8 +51,20 @@ impl Memory {
         })
     }
 
+    /// The smallest of this memory and of the limits of the groups in a `/proc/self/cgroup`
+    /// text. A computer can have both versions of the groups; then one of them limits the memory.
+    fn with_groups_of(mut self, root: &Path, cgroup: &str) -> Self {
+        if let Some(g) = group_path(cgroup) {
+            self = self.with_groups(root, &g, &VERSION_2);
+        }
+        if let Some(g) = group_path_v1(cgroup) {
+            self = self.with_groups(&root.join("memory"), &g, &VERSION_1);
+        }
+        self
+    }
+
     /// The smallest of this memory and of the limits of `group` and the groups above it.
-    fn with_groups(mut self, root: &Path, group: &Path) -> Self {
+    fn with_groups(mut self, root: &Path, group: &Path, names: &GroupFiles) -> Self {
         for g in group.ancestors() {
             let dir = root.join(g);
             let number = |file: &str| -> Option<u64> {
@@ -67,12 +74,9 @@ impl Memory {
                     .parse()
                     .ok()
             };
-            // "max" (no limit) is no number
-            let limit = [number("memory.max"), number("memory.high")]
-                .into_iter()
-                .flatten()
-                .min();
-            let (Some(limit), Some(used)) = (limit, number("memory.current")) else {
+            // No limit is the text "max" in version 2, and a number above all memory in version 1.
+            let limit = names.limits.iter().filter_map(|f| number(f)).min();
+            let (Some(limit), Some(used)) = (limit, number(names.used)) else {
                 continue;
             };
             // The system takes the cached files of a group back when the group needs memory.
@@ -80,7 +84,7 @@ impl Memory {
                 .ok()
                 .and_then(|s| {
                     s.lines()
-                        .find_map(|l| l.strip_prefix("inactive_file ")?.trim().parse().ok())
+                        .find_map(|l| l.strip_prefix(names.files)?.trim().parse().ok())
                 })
                 .unwrap_or(0);
             self.total = self.total.min(limit);
@@ -106,10 +110,40 @@ impl Memory {
     }
 }
 
+/// The names of the files of a control group, and of the cached files in its `memory.stat`.
+struct GroupFiles {
+    limits: &'static [&'static str],
+    used: &'static str,
+    files: &'static str,
+}
+
+const VERSION_2: GroupFiles = GroupFiles {
+    limits: &["memory.max", "memory.high"],
+    used: "memory.current",
+    files: "inactive_file ",
+};
+
+const VERSION_1: GroupFiles = GroupFiles {
+    limits: &["memory.limit_in_bytes"],
+    used: "memory.usage_in_bytes",
+    files: "total_inactive_file ",
+};
+
 /// The group of a `/proc/self/cgroup` text (version 2), relative to the root.
 fn group_path(cgroup: &str) -> Option<PathBuf> {
     let p = cgroup.lines().find_map(|l| l.strip_prefix("0::/"))?;
     Some(PathBuf::from(p))
+}
+
+/// The memory group of a `/proc/self/cgroup` text (version 1, lines `4:memory:/path`), relative
+/// to the folder of the memory groups.
+fn group_path_v1(cgroup: &str) -> Option<PathBuf> {
+    cgroup.lines().find_map(|l| {
+        let mut parts = l.splitn(3, ':').skip(1);
+        let (kinds, path) = (parts.next()?, parts.next()?);
+        let memory = kinds.split(',').any(|k| k == "memory");
+        memory.then(|| PathBuf::from(path.trim_start_matches('/')))
+    })
 }
 
 /// Watches the memory for one cache until it drops.
@@ -240,10 +274,51 @@ mod tests {
             std::fs::write(dir.join("memory.current"), current).unwrap();
         }
         std::fs::write(leaf.join("memory.stat"), "anon 4400\ninactive_file 100\n").unwrap();
-        let group = group_path("0::/user.slice/app.scope\n").unwrap();
-        let m = mem(100_000, 50_000).with_groups(&root, &group);
+        let m = mem(100_000, 50_000).with_groups_of(&root, "0::/user.slice/app.scope\n");
         std::fs::remove_dir_all(&root).unwrap();
         assert_eq!(m, mem(5000, 600));
+    }
+
+    #[test]
+    fn the_limit_of_a_version_1_group_counts() {
+        const NONE: &str = "9223372036854771712\n";
+        let root = std::env::temp_dir().join(format!("terrane-groups1-{}", std::process::id()));
+        let outer = root.join("memory/box");
+        let inner = outer.join("shell");
+        std::fs::create_dir_all(&inner).unwrap();
+        let set = |dir: &Path, limit: &str, used: &str, stat: &str| {
+            std::fs::write(dir.join("memory.limit_in_bytes"), limit).unwrap();
+            std::fs::write(dir.join("memory.usage_in_bytes"), used).unwrap();
+            std::fs::write(dir.join("memory.stat"), stat).unwrap();
+        };
+        let all = mem(100_000, 50_000);
+        let text = "9:name=systemd:/\n5:cpu,cpuacct:/a\n4:memory:/box/shell\n0::/\n";
+        let read = || all.with_groups_of(&root, text);
+
+        // no limit in any group
+        set(&root.join("memory"), NONE, "70000", "");
+        set(&outer, NONE, "9000", "");
+        set(&inner, NONE, "4500", "");
+        assert_eq!(read(), all);
+        // a limit of the group itself; its cached files are free memory
+        let stat = "inactive_file 1\ntotal_inactive_file 100\n";
+        set(&inner, "5000\n", "4500", stat);
+        assert_eq!(read(), mem(5000, 600));
+        // a smaller limit of the group around it
+        set(&outer, "4800", "4700", stat);
+        assert_eq!(read(), mem(4800, 200));
+        // the kinds can share one line, and a container can show its own group as the root
+        let shared = "3:hugetlb,memory:/not/visible\n";
+        assert_eq!(all.with_groups_of(&root, shared), all);
+        set(&root.join("memory"), "3000", "1000", "");
+        assert_eq!(all.with_groups_of(&root, shared), mem(3000, 2000));
+        // both versions: the smallest limit and the smallest rest count (500 of version 2, 200 of
+        // the group around it)
+        std::fs::write(root.join("memory.max"), "2000").unwrap();
+        std::fs::write(root.join("memory.current"), "1500").unwrap();
+        assert_eq!(read(), mem(2000, 200));
+        assert_eq!(all.with_groups_of(&root, ""), all);
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     /// Other programs take the memory while old results fill the cache: the cache gives it

@@ -191,7 +191,9 @@ pub fn prepare_core(core: AppCore, args: &Args) -> AppCore {
     if crate::update::may_check_at_start(args, std::env::var("CI").ok().as_deref()) {
         core.extensions().insert(crate::update::AtStart);
     }
-    crate::startup::apply(core, &st)
+    let mut core = crate::startup::apply(core, &st);
+    crate::recover::resume(&mut core, args);
+    core
 }
 
 /// The app state for the command line (M1 verify threads-gpu): `--threads` and
@@ -238,6 +240,9 @@ pub fn app_state(registry: Arc<Registry>, args: &Args) -> AppState {
         state
             .bridge
             .set_prefs(&state.prefs.perf, &state.prefs.preview);
+    }
+    if crate::recover::on_cpu(args) {
+        state.cpu_for_this_run();
     }
     state
 }
@@ -732,7 +737,7 @@ mod tests {
                 kind: HostKind::Kittest,
                 ..HostInfo::default()
             };
-            let mut h = match KittestHost::for_args(&args, host, None) {
+            let mut h = match KittestHost::for_args(&args, host, |_| None) {
                 Ok(h) => h,
                 Err(e) => {
                     eprintln!("{e}: skipped");

@@ -4,6 +4,7 @@ pub mod escape;
 pub mod fonts;
 pub mod hit;
 pub mod icons;
+pub mod pace;
 pub mod perf;
 pub mod press;
 pub mod system_theme;

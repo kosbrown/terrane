@@ -9,6 +9,7 @@
 //! - [`modes`]: display modes, the Flat 2D map and the feature passes (bind group 1).
 //! - [`water`], [`points`], [`lines`], [`overlay`], [`reference`], [`mesh_proxy`],
 //!   [`topographic`]: the feature passes and their CPU preparation.
+//! - [`uploads`]: the textures, and the count of what is sent to the GPU.
 
 pub mod camera;
 pub mod cdlod;
@@ -24,4 +25,5 @@ pub mod points;
 pub mod reference;
 pub mod renderer;
 pub mod topographic;
+pub mod uploads;
 pub mod water;

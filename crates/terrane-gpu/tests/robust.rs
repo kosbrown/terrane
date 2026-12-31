@@ -604,6 +604,28 @@ fn shrink_limits_the_pool() {
     e.shrink(u64::MAX);
 }
 
+#[test]
+fn the_limit_during_a_build_is_reported_and_holds_for_jobs() {
+    let _serial = serial();
+    let e = open();
+    let before = 1024 * MIB;
+    e.budget().set_limit(before);
+    assert_eq!(e.status().budget_bytes, before);
+    e.shrink(256 * MIB);
+    assert_eq!(e.status().budget_bytes, 256 * MIB);
+    // two jobs that fit the old limit do not fit the new one together
+    let first = e.budget().try_reserve(200 * MIB).expect("the first job");
+    assert!(e.budget().try_reserve(200 * MIB).is_none());
+    e.shrink(u64::MAX);
+    assert_eq!(e.status().budget_bytes, before);
+    assert!(e.budget().try_reserve(200 * MIB).is_some());
+    drop(first);
+    // a job above the limit still runs, alone
+    e.shrink(256 * MIB);
+    e.run(1 << 30, &mut |_| Ok(())).expect("a large job");
+    e.shrink(u64::MAX);
+}
+
 // ---------------------------------------------------------------------------------------------
 // RAM budget
 // ---------------------------------------------------------------------------------------------
@@ -644,6 +666,30 @@ fn ram_charging_is_visible_in_the_budget() {
     assert!(ram.peak() >= class + size_class(1 << 20, u64::MAX) + (2 << 20));
     e.shrink(0);
     assert_eq!(ram.used(), 0, "evicted buffers give their RAM back");
+}
+
+#[test]
+fn a_job_over_the_ram_limit_keeps_no_idle_buffers() {
+    let _serial = serial();
+    let e = open();
+    let ram = Budget::new(1 << 30);
+    e.set_ram_budget(ram.clone());
+    let job = || {
+        e.run(0, &mut |gx: &mut dyn GpuCtx| {
+            gx.alloc(4 << 20, 1, 1).map(|_| ()) // 16 MiB
+        })
+        .unwrap();
+        (e.pool().stats().idle_bytes, ram.used())
+    };
+    assert_eq!(
+        job(),
+        (16 * MIB, 16 * MIB),
+        "enough memory: the buffer stays"
+    );
+    ram.set_cap(8 * MIB); // the computer has little free memory
+    assert_eq!(job(), (0, 0), "too little memory: it goes back");
+    ram.set_cap(u64::MAX);
+    assert_eq!(job(), (16 * MIB, 16 * MIB));
 }
 
 // ---------------------------------------------------------------------------------------------

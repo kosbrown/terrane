@@ -575,6 +575,9 @@ impl Node for ThermalErosion {
     fn conformance(&self) -> ConformanceCfg {
         conformance_cfg(&THERMAL_SPEC)
     }
+    fn eval_only_params(&self) -> &'static [&'static str] {
+        &["mask_depth"]
+    }
     fn prepare(&self, ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError> {
         prepare_impl(ctx, Variant::Thermal)
     }
@@ -598,6 +601,9 @@ impl Node for TalusApron {
     }
     fn conformance(&self) -> ConformanceCfg {
         conformance_cfg(&APRON_SPEC)
+    }
+    fn eval_only_params(&self) -> &'static [&'static str] {
+        &["mask_depth"]
     }
     fn prepare(&self, ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError> {
         prepare_impl(ctx, Variant::TalusApron)

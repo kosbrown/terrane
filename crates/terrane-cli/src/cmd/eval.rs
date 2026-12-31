@@ -1566,6 +1566,23 @@ mod tests {
             .unwrap();
     }
 
+    /// Low free memory changes the time of `terrane eval`, not its result.
+    #[test]
+    fn a_low_and_a_high_cap_give_the_same_bits() {
+        let reg = trial_registry();
+        let p = landscape();
+        let target = PortRef::new(NodeId(5), "height");
+        let run = |cap: u64| {
+            let mut st = Setup::cpu(&reg, 4).unwrap();
+            // the cap of the test, not of this computer
+            st.memory = None;
+            st.exec.engine().budget().set_cap(cap);
+            evaluate(&p, &st, &target, 512).unwrap()
+        };
+        let (low, high) = (run(1 << 20), run(u64::MAX));
+        assert!(low.as_field().unwrap().bits_eq(high.as_field().unwrap()));
+    }
+
     /// Definition of done: the same PNG for 1 and 4 threads on the CPU, for every field output
     /// of the landscape fixture.
     #[test]

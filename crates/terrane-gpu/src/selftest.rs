@@ -384,7 +384,13 @@ pub fn probe(
     if let Err(e) = cpu.run(node) {
         return not_tested(format!("the CPU node failed on the probe: {e}"));
     }
-    match run_gpu(exec, kernel, node, &mut gpu, wanted.len()) {
+    let losses = exec.status().device_losses;
+    let ran = run_gpu(exec, kernel, node, &mut gpu, wanted.len());
+    // Whatever a probe gave while the device was lost says nothing about the kernel.
+    if exec.status().device_losses != losses {
+        return not_tested("the graphics device was lost, tried again later".into());
+    }
+    match ran {
         Ok(()) => {}
         Err(ProbeRunError::Gpu(
             e @ (GpuError::Validation(_) | GpuError::NonFinite | GpuError::Unsupported),

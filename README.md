@@ -61,7 +61,7 @@ The pictures are concept drawings.
 
 <table>
 <tr><td colspan="2"><img src="https://raw.githubusercontent.com/kosbrown/terrane/gh-pages/readme/r-ember.webp" width="100%" alt="A volcano at the sea, with the rock layers and the magma below"><br><b>1.1.6 Ember Tide</b> · out now<br>Volcanoes, lava, waves, and color images with relief.</td></tr>
-<tr><td width="50%" valign="top"><img src="https://raw.githubusercontent.com/kosbrown/terrane/gh-pages/readme/r-swift.webp" width="100%" alt="The same land, calculated square by square"><br><b>1.1.7 Swift Current</b> · in test<br>Less waiting and less memory. A safe new start when the graphics card has a problem.</td>
+<tr><td width="50%" valign="top"><img src="https://raw.githubusercontent.com/kosbrown/terrane/gh-pages/readme/r-swift.webp" width="100%" alt="The same land, calculated square by square"><br><b>1.1.7 Swift Current</b> · out now<br>Less waiting and less memory. A safe new start when the graphics card has a problem.</td>
 <td width="50%" valign="top"><img src="https://raw.githubusercontent.com/kosbrown/terrane/gh-pages/readme/r-settlers.webp" width="100%" alt="A city with fields in a green valley"><br><b>1.2.7 First Settlers</b> · in work<br>Resources follow the rules of nature. Villages, towns and cities grow in the good places. Trade routes join them.</td></tr>
 <tr><td valign="top"><img src="https://raw.githubusercontent.com/kosbrown/terrane/gh-pages/readme/r-restless.webp" width="100%" alt="An ocean plate goes down below the land"><br><b>1.3.x Restless Ground</b> · planned<br>Tectonic plates. Mountains, volcanoes and ore get a reason.</td>
 <td valign="top"><img src="https://raw.githubusercontent.com/kosbrown/terrane/gh-pages/readme/r-storm.webp" width="100%" alt="Rain and dark clouds over snow mountains"><br><b>1.4.x Storm Glass</b> · planned<br>Weather that moves over your own land: clouds, rain, storms and tides.</td></tr>
@@ -132,7 +132,7 @@ Contents: [Install](#install) · [Quick start](#quick-start) · [Command-line ex
 | | |
 |---|---|
 | System | Linux on x86-64 with **glibc 2.39 or newer** (Ubuntu 24.04, Debian 13, Fedora 40 or newer). The programs link only to glibc; `ldd` lists `libc`, `libm`, `libgcc_s` and the loader. |
-| Window | X11 or Wayland (the app loads `libX11`/`libxcb`/`libxkbcommon` or `libwayland-client` at start). The command-line tool needs no window system. |
+| Window | X11 or Wayland (the app loads `libX11`/`libxcb`/`libxkbcommon`/`libxkbcommon-x11` or `libwayland-client` at start). The command-line tool needs no window system. |
 | File dialogs | The app uses the file dialogs of your desktop, through the desktop portal (`xdg-desktop-portal` with the back end of your desktop). Without them it uses its own file browser. `TERRANE_FILE_DIALOGS=builtin` always uses the browser of the app. |
 | Graphics | **No GPU is needed.** The app draws its window with Vulkan: the driver of your graphics card (Mesa for AMD and Intel, the NVIDIA driver) or the software driver **lavapipe** (`mesa-vulkan-drivers`). With no Vulkan driver at all, the window falls back to OpenGL ES through EGL (Mesa's llvmpipe works); everything is then computed on the CPU. The command-line tool needs neither; without Vulkan it computes on the CPU. |
 | Memory | Depends on the graph and the size. Measured peaks on the 15 GB dev machine: 0.79 GiB (light graph, 4K), 8.82 GiB (Mountain Range template, 4K), 10.71 GiB (light graph, 16K, default budget); the Mountain Range template does not build at 8K in 15 GB. See [Sizes and speed](#sizes-and-speed). |
@@ -141,8 +141,8 @@ Contents: [Install](#install) · [Quick start](#quick-start) · [Command-line ex
 ### From the tar.gz (the guaranteed package)
 
 ```bash
-tar -xzf terrane-1.1.6-linux-x86_64.tar.gz
-cd terrane-1.1.6-linux-x86_64
+tar -xzf terrane-1.1.7-linux-x86_64.tar.gz
+cd terrane-1.1.7-linux-x86_64
 ./bin/terrane-app                 # run in place, or:
 ./install.sh                      # links terrane and terrane-app into ~/.local/bin, adds the menu entry
 ./install.sh --uninstall          # removes the links, the menu entry and the icon again
@@ -150,18 +150,18 @@ cd terrane-1.1.6-linux-x86_64
 
 The package holds `bin/terrane` (command line), `bin/terrane-app` (the app), `assets/templates`,
 `assets/examples` and `assets/tour` (share data the app reads next to `bin/`), the menu entry and icon under
-`share/`, the Blender add-on `share/terrane/blender/terrane_live_link-1.1.6.zip` (install it in
+`share/`, the Blender add-on `share/terrane/blender/terrane_live_link-1.1.7.zip` (install it in
 Blender with Install from Disk; see [`tools/blender-addon`](tools/blender-addon/README.md)),
 `install.sh`, this README, `LICENSE`, `THIRD-PARTY.md` and the licence texts of every bundled
 component under `licenses/`. `install.sh` copies nothing out of the folder: keep the folder
-where it is. Check the download with `sha256sum -c terrane-1.1.6-linux-x86_64.tar.gz.sha256`.
+where it is. Check the download with `sha256sum -c terrane-1.1.7-linux-x86_64.tar.gz.sha256`.
 
 ### AppImage (best effort)
 
 `packaging/appimage.sh <package .tar.gz> [out dir]` makes an AppDir from the tar.gz and, when
-`appimagetool` is installed, `Terrane-1.1.6-x86_64.AppImage`. The AppImage starts the app; give
+`appimagetool` is installed, `Terrane-1.1.7-x86_64.AppImage`. The AppImage starts the app; give
 `terrane` as the first argument to run the command-line tool
-(`./Terrane-1.1.6-x86_64.AppImage terrane info my.terrane`). The tar.gz is the tested package; the
+(`./Terrane-1.1.7-x86_64.AppImage terrane info my.terrane`). The tar.gz is the tested package; the
 AppImage is not part of the definition of done.
 
 ### Updates
@@ -324,7 +324,7 @@ for it (`--gpu-allow-software`, for tests).
 |---|---|---|---|
 | Compute | Settings > Performance; `--compute`; `TERRANE_COMPUTE` | Auto, CPU only, GPU preferred | Auto |
 | Compute of a build | Build profile | Inherit, Auto after benchmark, Auto, CPU only, GPU preferred | Auto after benchmark: CPU until `terrane gpu bench` has run for this card and driver |
-| GPU adapter | Settings > Performance; `--gpu-adapter`; `TERRANE_GPU_ADAPTER` | name or index | discrete, then integrated |
+| GPU adapter | Settings > Performance; `--gpu-adapter`; `TERRANE_GPU_ADAPTER` | name or index (Settings: name) | The card that draws the window; without a window discrete, then integrated |
 | GPU memory budget | Settings > Performance; `--gpu-mem` | 256 MiB ... 16 GiB | Auto |
 
 At first use on a card and driver, every kernel runs a short **self-test** against the CPU result;

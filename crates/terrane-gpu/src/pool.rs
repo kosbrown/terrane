@@ -21,7 +21,7 @@
 
 use crate::error::scoped;
 use crate::executor::GpuBudget;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 use terrane_core::eval::budget::{Budget, BudgetGuard as RamGuard};
 use terrane_core::gpu::types::{AdapterKind, GpuError};
 
@@ -313,7 +313,7 @@ impl<B> PoolCore<B> {
 
 /// The wgpu buffer pool of one executor.
 pub struct GpuPool {
-    core: Mutex<PoolCore<wgpu::Buffer>>,
+    core: Arc<Mutex<PoolCore<wgpu::Buffer>>>,
     budget: GpuBudget,
     max_buffer: u64,
 }
@@ -348,7 +348,7 @@ impl GpuPool {
     /// A pool inside `budget` for an adapter of `kind` whose largest buffer is `max_buffer`.
     pub fn new(budget: GpuBudget, kind: AdapterKind, max_buffer: u64) -> Self {
         Self {
-            core: Mutex::new(PoolCore::new(pool_is_host_memory(kind))),
+            core: Arc::new(Mutex::new(PoolCore::new(pool_is_host_memory(kind)))),
             budget,
             max_buffer,
         }
@@ -374,8 +374,9 @@ impl GpuPool {
         self.lock().release(lease, limit);
     }
 
-    /// Limit the pool to `bytes` (`GpuExecutor::shrink`).
+    /// Limit the pool and the jobs that run at the same time to `bytes` (`GpuExecutor::shrink`).
     pub fn shrink(&self, bytes: u64) {
+        self.budget.set_cap(bytes);
         let limit = self.budget.limit();
         self.lock().shrink(bytes, limit);
     }
@@ -415,13 +416,35 @@ impl GpuPool {
         self.lock().host_memory()
     }
 
-    /// Set the RAM budget for pool buffers (host-memory adapters) and staging memory.
+    /// Set the RAM budget for pool buffers (host-memory adapters) and staging memory. A pool that
+    /// is RAM gives its idle buffers back when that budget is full.
     pub fn set_ram_budget(&self, ram: Option<Budget>) {
-        self.lock().set_ram_budget(ram);
+        let mut g = self.lock();
+        if g.host_memory() {
+            if let Some(old) = g.ram_budget() {
+                old.set_give_back(None);
+            }
+            if let Some(new) = &ram {
+                let core = Arc::downgrade(&self.core);
+                new.set_give_back(Some(Arc::new(move || {
+                    if let Some(core) = core.upgrade() {
+                        core.lock().unwrap_or_else(|p| p.into_inner()).empty_idle();
+                    }
+                })));
+            }
+        }
+        g.set_ram_budget(ram);
     }
 
     pub fn ram_budget(&self) -> Option<Budget> {
         self.lock().ram_budget().cloned()
+    }
+
+    /// The pool is RAM, and the RAM budget is over its limit (or over what the free memory of the
+    /// computer permits).
+    pub fn over_ram_budget(&self) -> bool {
+        let g = self.lock();
+        g.host_memory() && g.ram_budget().is_some_and(|b| b.used() > b.limit())
     }
 
     /// Charge `bytes` of staging memory (host memory on every adapter) to the RAM budget until
