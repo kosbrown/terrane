@@ -98,8 +98,10 @@ impl Desk {
         c.args(["--frames", "20"]);
         let out = c.arg("--dump-ui").arg(&dump).output().expect("xvfb-run");
         Run {
-            // xvfb-run puts both streams of the program into stdout
-            err: String::from_utf8_lossy(&out.stdout).into_owned(),
+            // xvfb-run puts both streams of the program into stdout; its own errors are in stderr
+            err: [&out.stdout, &out.stderr]
+                .map(|s| String::from_utf8_lossy(s))
+                .concat(),
             out,
             dump: std::fs::read(&dump)
                 .ok()
