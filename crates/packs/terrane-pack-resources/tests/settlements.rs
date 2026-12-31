@@ -432,6 +432,41 @@ fn a_large_world_has_cities_but_no_giant() {
     }
 }
 
+/// Good soil in a strip along the river: the fields stretch along it and leave out poor ground.
+#[test]
+fn fields_take_the_best_ground_and_leave_the_rest() {
+    let good = |y: f64| (y - 8000.0).abs() < 500.0;
+    let site = hand_made(worlds::good_plain().land(), |_, y| Values {
+        fields: if good(y) { 0.9 } else { 0.3 },
+        ..GOOD
+    });
+    let s = SettleSettings {
+        drawn_places: drawn(&[(8000.0, 8000.0)]),
+        ..alone(400.0)
+    };
+    let h = site.run(&s, 1);
+    let (mut inside, mut all, mut far) = ([0.0f64; 2], 0.0, 0.0f64);
+    for (b, share) in h.field_share.iter().enumerate() {
+        let p = (h.grid.region).pixel_center((b % 256) as i64, (b / 256) as i64);
+        inside[usize::from(good(p.y))] += f64::from(*share);
+        all += f64::from(*share);
+        if *share > 0.0 {
+            far = far.max((p.x - 8000.0).abs());
+        }
+    }
+    assert!(inside[1] > 0.9 * all, "{inside:?}");
+    // longer than wide
+    assert!(far > 700.0, "{far}");
+    // half a hectare for each person
+    let km = h.grid.region.px * 1e-3;
+    let km2 = all * km * km;
+    let people = h.places[0].people;
+    assert!(
+        (km2 * 100.0 / people - 0.5).abs() < 0.15,
+        "{km2} km2, {people}"
+    );
+}
+
 // ---- Rules -----------------------------------------------------------------------------------
 
 #[test]

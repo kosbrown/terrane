@@ -1,30 +1,29 @@
-P3 step 3: numbers of the 20 seeds, 16 km, with the real Resource Map (P2).
+P3 step 3, 20 seeds, 16 km, with the real Resource Map (P2) and Natural Ways (P4), trade on, Outside trade 0.3.
 
-== Trade off
 world level | places@400 places@2000 people@800 largest@800 ruins@800 | median_m spread near_land near_people size_ratio
-wet farmers | 23.5 27.5 3790 218 0.0 | 2395 0.11 0.33 0.51 1.31 min places 26.0
-wet iron | 24.5 28.0 3811 219 0.0 | 2401 0.11 0.33 0.52 1.33 min places 26.0
-dry farmers | 16.0 17.5 1646 170 0.0 | 3065 0.08 0.33 0.57 1.41 min places 16.0
-dry iron | 17.0 18.0 1653 170 0.0 | 3078 0.08 0.33 0.54 1.42 min places 16.0
+wet farmers | 17.0 28.0 5509 635 1.0 | 2388 0.12 0.33 0.65 2.08 min places 25.0
+wet iron | 17.0 29.0 5467 609 1.0 | 2376 0.13 0.33 0.64 1.99 min places 25.0
+dry farmers | 16.0 19.0 2256 308 0.0 | 2799 0.1 0.33 0.68 1.74 min places 18.0
+dry iron | 18.0 19.0 2278 315 0.5 | 2796 0.11 0.33 0.67 1.78 min places 18.0
 year 800 medians: living ruins% people/km2 largest towns town_people% bronze iron links link_km mines
-wet farmers 27.5 ruins 0 (max 0) 18.0 218 (206-229) 0.0 0.0 0.0 0.0 0.0 0.0 1.0
-wet iron 28.0 ruins 0 (max 0) 18.1 219 (207-607) 0.0 0.0 0.0 0.0 0.0 0.0 1.0
-dry farmers 17.0 ruins 0 (max 0) 7.8 170 (147-179) 0.0 0.0 0.0 0.0 0.0 0.0 0.5
-dry iron 18.0 ruins 0 (max 0) 7.8 170 (145-199) 0.0 0.0 0.0 0.0 0.0 0.0 1.0
+wet farmers 28.5 ruins 3 (max 10) 26.1 635 (474-1104) 0.0 0.0 0.0 4.0 54.5 3.6 0.0
+wet iron 28.0 ruins 3 (max 7) 25.9 609 (451-992) 0.0 0.0 0.0 4.0 52.0 3.6 0.0
+dry farmers 19.0 ruins 0 (max 5) 10.7 308 (262-360) 0.0 0.0 0.0 3.0 24.0 3.9 0.0
+dry iron 19.0 ruins 2 (max 17) 10.8 315 (259-364) 0.0 0.0 0.0 3.0 26.0 3.8 0.0
 
-== Trade on, Outside trade 0.3
+== The same before P4 was in
 world level | places@400 places@2000 people@800 largest@800 ruins@800 | median_m spread near_land near_people size_ratio
-wet farmers | 21.0 27.0 4285 303 0.0 | 2412 0.11 0.33 0.54 1.43 min places 25.0
-wet iron | 22.0 27.0 4309 304 0.0 | 2411 0.11 0.33 0.53 1.41 min places 25.0
-dry farmers | 16.0 17.5 1841 210 0.0 | 3056 0.08 0.33 0.57 1.39 min places 16.0
+wet farmers | 21.0 27.0 4285 303 0.0 | 2412 0.11 0.33 0.53 1.42 min places 25.0
+wet iron | 22.0 27.0 4309 304 0.0 | 2420 0.11 0.33 0.53 1.41 min places 25.0
+dry farmers | 16.0 17.5 1842 210 0.0 | 3056 0.08 0.33 0.57 1.39 min places 16.0
 dry iron | 17.0 18.0 1846 224 0.0 | 3065 0.08 0.33 0.57 1.38 min places 16.0
 year 800 medians: living ruins% people/km2 largest towns town_people% bronze iron links link_km mines
-wet farmers 27.0 ruins 0 (max 10) 20.3 303 (253-924) 0.0 0.0 0.0 0.0 54.0 3.6 0.0
-wet iron 28.0 ruins 0 (max 18) 20.4 304 (270-1029) 0.0 0.0 0.0 0.0 54.0 3.5 0.0
-dry farmers 17.0 ruins 0 (max 0) 8.7 210 (177-319) 0.0 0.0 0.0 0.0 20.5 3.9 0.0
-dry iron 17.5 ruins 0 (max 20) 8.8 224 (183-267) 0.0 0.0 0.0 0.0 20.0 3.9 0.0
+wet farmers 27.0 ruins 0 (max 10) 20.3 303 (253-925) 0.0 0.0 0.0 0.0 54.0 3.6 0.0
+wet iron 28.0 ruins 0 (max 18) 20.4 304 (270-1043) 0.0 0.0 0.0 0.0 54.0 3.5 0.0
+dry farmers 17.0 ruins 0 (max 0) 8.7 210 (177-321) 0.0 0.0 0.0 0.0 20.5 3.9 0.0
+dry iron 17.5 ruins 0 (max 20) 8.8 224 (183-273) 0.0 0.0 0.0 0.0 20.0 3.9 0.0
 
-== Simulated worlds of 16, 200 and 1000 km (y = year, o = Outside trade, L = start level)
+== Worlds of 16, 200 and 1000 km (y = year, o = Outside trade, L = start level), before P4 and before the change of the fields
 w16 y400 o0.3 L2: 21 places, ruins 1, people/km2 8.4, first [179, 177, 136, 130, 127, 113], over 1000: 0, bronze 0, iron 0, links 13, 331.849575ms
   people live on: poor 0% of 0% land | middle 0% of 21% land | good 78% of 79% land
 w16 y800 o0 L2: 27 places, ruins 1, people/km2 19.2, first [289, 235, 231, 225, 211, 202], over 1000: 0, bronze 0, iron 0, links 49, 545.578615ms

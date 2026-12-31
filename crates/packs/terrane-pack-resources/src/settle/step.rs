@@ -14,13 +14,17 @@ use super::numbers as n;
 use super::site::{Sites, fade};
 use super::trade::{Lode, Network};
 use super::walk::{Neighbours, Owners, Walks, cost_of, metres_of};
+use crate::geology::rocks::wpos;
 use crate::land::{Cancel, reach_m};
 use glam::DVec2;
 use terrane_core::error::NodeError;
+use terrane_core::noise::simplex::simplex2_h;
+use terrane_core::noise::value::{Freq, KeyHash, NoiseKey, lattice2};
 use terrane_core::ops::fmath;
 use terrane_core::ops::hash::hash_unit;
 
 /// Salt of the random numbers.
+const SALT_TASTE: u32 = 0x5e77_1e07;
 const SALT_HARVEST: u32 = 0x5e77_1e02;
 /// km2 to hectares.
 const HA: f64 = 100.0;
@@ -118,6 +122,8 @@ pub struct Sim<'a> {
     owners: Owners,
     /// The blocks of each place up to the walk for wood, the nearest first.
     own: Vec<Vec<Own>>,
+    /// For each place its blocks with fields, best first.
+    best_first: Vec<Vec<u32>>,
     own_is_old: bool,
     /// Wood in each block (m3 in each hectare).
     wood: Vec<f64>,
@@ -192,6 +198,7 @@ impl<'a> Sim<'a> {
             year: 0.0,
             towns: Vec::new(),
             own: Vec::new(),
+            best_first: Vec::new(),
             own_is_old: false,
             wood,
             peat_years: vec![n::PEAT_YEARS; blocks],
@@ -282,6 +289,7 @@ impl<'a> Sim<'a> {
         for own in &mut self.own {
             own.sort_unstable_by_key(|o| (o.cost, o.block));
         }
+        self.best_first = (0..self.towns.len()).map(|i| self.best_first(i)).collect();
         self.net.resize(self.towns.len());
         if self.s.trade {
             self.neighbours = self.walks.neighbours(&self.owners);
@@ -405,8 +413,8 @@ impl<'a> Sim<'a> {
 
     // ---- Use of the ground -------------------------------------------------------------------
 
-    /// Each place works the nearest fields until all its people have food. A part of the fields is
-    /// sown, the rest is fallow in this year.
+    /// Each place works its best ground until all its people have food. The very best part is
+    /// sown, close together. The rest is fallow, and more of it is forest again farther out.
     fn use_fields(&mut self) {
         self.field_share.fill(0.0);
         self.open_to_wood.fill(1.0);
@@ -416,22 +424,53 @@ impl<'a> Sim<'a> {
                 continue;
             }
             let (mut hungry, level) = (t.farmed, t.level);
-            let sown = n::sown_share(level);
-            let cleared = n::FIELDS_CLEAR * sown + n::FALLOW_CLEARS * (1.0 - sown);
-            for k in 0..self.own_within(i, 1.0).len() {
+            // (block, its fields that are worked)
+            let mut worked: Vec<(usize, f64)> = Vec::new();
+            for &b in &self.best_first[i] {
                 if hungry <= 0.0 {
                     break;
                 }
-                let b = self.own[i][k].block as usize;
+                let b = b as usize;
                 let food = self.food(b, level, 1.0);
-                if food > 0.0 {
-                    let fields = f64::from(self.ground.fields[b]) * (hungry / food).min(1.0);
-                    self.field_share[b] = (fields * sown) as f32;
-                    self.open_to_wood[b] = (1.0 - fields * cleared) as f32;
-                    hungry -= food;
-                }
+                let share = (hungry / food).min(1.0);
+                worked.push((b, f64::from(self.ground.fields[b]) * share));
+                hungry -= food;
+            }
+            let all: f64 = worked.iter().map(|w| w.1).sum();
+            let mut to_sow = all * n::sown_share(level);
+            let mut done = 0.0;
+            for (b, fields) in worked {
+                let sown = to_sow.min(n::SOWN_DENSE * fields);
+                to_sow -= sown;
+                let near = 1.0 - done / all;
+                done += fields;
+                let cleared = n::FIELDS_CLEAR * sown + n::FALLOW_CLEARS * near * (fields - sown);
+                self.field_share[b] = sown as f32;
+                self.open_to_wood[b] = (1.0 - cleared) as f32;
             }
         }
+    }
+
+    /// The own ground with fields, best first: good soil near the place. A little noise makes the
+    /// edge uneven, because no two farmers think the same of a piece of ground.
+    fn best_first(&self, i: usize) -> Vec<u32> {
+        let taste = KeyHash::new(NoiseKey::new(self.seed, SALT_TASTE));
+        let wave = (n::TASTE_REACHES * self.reach) as f32;
+        let wave = Freq::from_period_m(wave).unwrap_or(Freq(1));
+        let score = |o: &Own| {
+            let at = lattice2(wpos(self.ground.center(o.block as usize)), wave);
+            let good = f64::from(self.ground.fields[o.block as usize]);
+            let walk = metres_of(o.cost) / self.reach;
+            let taste = f64::from(simplex2_h(&taste, &at).v);
+            rounded(good + n::TASTE * taste - n::FIELD_WALK * walk)
+        };
+        let own = self.own_within(i, 1.0).iter();
+        let mut best: Vec<(f64, u32, u32)> = own
+            .filter(|o| self.ground.fields[o.block as usize] > 0.0)
+            .map(|o| (score(o), o.cost, o.block))
+            .collect();
+        best.sort_unstable_by(|a, b| b.0.total_cmp(&a.0).then((a.1, a.2).cmp(&(b.1, b.2))));
+        best.into_iter().map(|b| b.2).collect()
     }
 
     /// People cut wood and burn peat; the forest grows. `people` is the number at the start of the
@@ -472,7 +511,7 @@ impl<'a> Sim<'a> {
         let mut open: Vec<(usize, f64)> = own
             .iter()
             .map(|o| {
-                let near = fmath::exp64(-metres_of(o.cost) / self.reach);
+                let near = fmath::exp64(-metres_of(o.cost) / (n::WOOD_WALK * self.reach));
                 (o.block as usize, near)
             })
             .collect();
