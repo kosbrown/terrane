@@ -114,12 +114,13 @@
       "title": "See the trade routes",
       "body": [
         "In the frame People, double-click Road Network.",
-        "The roads connect villages that trade.",
-        "They go around steep ground."
+        "The main routes connect the important villages.",
+        "They avoid steep ground.",
+        "Turn Small tracks on to see the roads to all villages."
       ],
       "target": {"node_type": "route.road_network"},
       "look_for": "The Road Network node, in the frame People.",
-      "done_when": {"kind": "node_viewed", "type": "route.road_network"}
+      "done_when": {"kind": "param_is", "type": "route.road_network", "param": "small_tracks", "value": true}
     },
     {
       "id": "learned",

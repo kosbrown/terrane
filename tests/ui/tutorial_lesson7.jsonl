@@ -79,6 +79,10 @@
 {"caption": "9. The routes", "seconds": 2}
 {"click": {"node": 13, "uv": [0.5, 0.06]}, "count": 2}
 {"wait": {"until": {"state": "/panels/viewport/target/node", "eq": 13}}, "timeout": 10}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"seconds": 3}}
+{"screenshot": "step09b.png"}
+{"click": {"label": "Small tracks", "role": "toggle"}}
 {"wait": {"until": {"state": "/panels/tutorial/step", "eq": 10}}, "timeout": 60}
 {"wait": {"idle": true}, "timeout": 900}
 {"wait": {"seconds": 3}}
