@@ -20,12 +20,12 @@ use terrane_core::field::{Field, FieldKind};
 use terrane_core::graph::{Edge, GraphDoc, GraphSnapshot, NodeDoc, NodeId, PortRef};
 use terrane_core::node::{ActionResult, Node};
 use terrane_core::params::ParamValue;
-use terrane_core::paths::PathSet;
 use terrane_core::points::PointSet;
 use terrane_core::region::Region;
 use terrane_core::registry::Registry;
 use terrane_core::spec::{Locality, NodeSpec, OutputSpec};
 use terrane_core::world::WorldInfo;
+use terrane_pack_resources::settle::own::{self, MY_PLACES, OwnPlace};
 use terrane_pack_resources::settlements::{KEEP_PLACES, Settlements};
 
 /// The ground of the wet test world as a node that gives the same height at each size. `up` lifts
@@ -170,7 +170,7 @@ impl Rig {
     }
 
     /// Runs the action as the app does: all inputs on the whole world with 1024 pixels.
-    fn keep(&self) -> PathSet {
+    fn keep(&self) -> ParamValue {
         let snap = GraphSnapshot::new(self.graph.clone(), 0);
         let r = self.world.preview_region(self.world.preview_res(1024));
         let spec = Settlements.spec();
@@ -188,11 +188,8 @@ impl Rig {
         let done = b.run_action(&Settlements, KEEP_PLACES, ViewInfo::default(), None);
         match done.unwrap() {
             ActionResult::ParamEdits(mut e) => {
-                assert_eq!((e.len(), e[0].param.as_str()), (1, "drawn_places"));
-                match e.remove(0).value {
-                    ParamValue::Paths(p) => p,
-                    other => panic!("{other:?}"),
-                }
+                assert_eq!((e.len(), e[0].param.as_str()), (1, MY_PLACES));
+                e.remove(0).value
             }
             other => panic!("{other:?}"),
         }
@@ -266,12 +263,16 @@ fn kept_places_repeat_the_history_in_the_app() {
     let free = years.map(|y| rig.years(y));
     rig.years(400.0);
     let kept = rig.keep();
-    assert_eq!(kept.paths.len(), free[2].len());
-    rig.set("drawn_places", ParamValue::Paths(kept.clone()));
+    assert_eq!(rows(&kept), free[2].len());
+    rig.set(MY_PLACES, kept.clone());
     // the button again changes nothing
     assert_eq!(rig.keep(), kept);
     for (y, free) in years.iter().zip(&free) {
-        assert!(*rig.years(*y) == **free, "{y}");
+        // only the rows in My places are new
+        let mut again = (*rig.years(*y)).clone();
+        let row = free.extra.column("row").unwrap().to_vec();
+        again.extra.set("row", row);
+        assert!(again == **free, "{y}");
     }
 }
 
@@ -288,36 +289,38 @@ fn a_change_of_the_ground_moves_no_kept_place() {
     lift(&mut rig);
     let free = rig.years(400.0);
     assert!(free.pos != before.pos, "the change is too small");
-    rig.set("drawn_places", ParamValue::Paths(kept));
+    rig.set(MY_PLACES, kept);
     assert_eq!(rig.years(400.0).pos, before.pos);
     let later = rig.years(800.0);
     assert!(later.len() > before.len());
     assert_eq!(later.pos[..before.len()], before.pos[..]);
 }
 
-/// A drawn place with its own number of people keeps this number.
+/// A place with a fixed number of people keeps it, also after Keep places.
 #[test]
-fn a_large_drawn_place_stays_large() {
-    use terrane_core::paths::{Knot, PathCurve};
+fn a_fixed_number_of_people_stays() {
     let mut rig = Rig::new(true);
     let first = rig.years(0.0).pos[0];
-    let knot = Knot {
-        width: 150.0,
-        ..Knot::at(first.into())
+    let one = OwnPlace {
+        people: 3000,
+        ..OwnPlace::at(first.into())
     };
-    let one = PathSet {
-        paths: vec![PathCurve {
-            knots: vec![knot],
-            ..PathCurve::default()
-        }],
-    };
-    rig.set("drawn_places", ParamValue::Paths(one));
+    rig.set(MY_PLACES, own::write(&[one]));
     let people = |p: &PointSet| p.extra.column("people").unwrap()[0];
-    let drawn = rig.years(0.0);
-    assert!(people(&drawn) > 100.0, "{}", people(&drawn));
-    let drawn = rig.years(100.0);
+    assert_eq!(people(&rig.years(0.0)), 3000.0);
+    let before = rig.years(200.0);
+    assert_eq!(people(&before), 3000.0);
     let kept = rig.keep();
-    assert_eq!(kept.paths[0].knots[0].width, 150.0);
-    rig.set("drawn_places", ParamValue::Paths(kept));
-    assert!(*rig.years(100.0) == *drawn);
+    rig.set(MY_PLACES, kept.clone());
+    assert_eq!(rig.keep(), kept);
+    let after = rig.years(200.0);
+    assert_eq!(after.pos, before.pos);
+    assert_eq!(after.extra.column("people"), before.extra.column("people"));
+}
+
+fn rows(v: &ParamValue) -> usize {
+    match v {
+        ParamValue::List(rows) => rows.len(),
+        other => panic!("{other:?}"),
+    }
 }
