@@ -16,12 +16,14 @@ use terrane_core::error::NodeError;
 use terrane_core::eval::threads::EvalPool;
 use terrane_core::field::{Field, FieldKind};
 use terrane_core::ops::fmath;
+use terrane_core::points::PointSet;
 use terrane_core::region::Region;
 use terrane_pack_resources::land::{Land, WorkGrid};
 use terrane_pack_resources::look::{LandWater, Water, WaterView, relief, to_color};
 use terrane_pack_resources::names::class;
 use terrane_pack_resources::settle::draw::{self, Plan, Scene, Show};
 use terrane_pack_resources::settle::model::*;
+use terrane_pack_resources::settlements::{MOST_HOUSES, houses_of};
 
 const FARM_SLOPE: f32 = 25.0;
 
@@ -405,6 +407,69 @@ fn no_stream_runs_through_a_house() {
         }
     }
     assert!(streams > 1000, "{streams}");
+}
+
+/// The points of the output Houses are the houses of the picture.
+#[test]
+fn the_points_of_houses_are_the_houses_of_the_picture() {
+    let c = small_country(natural(16.0), 512);
+    let ground = draw::town::Ground::new(&c.land, &c.water);
+    let all = houses_of(&c.plan, &ground, MOST_HOUSES);
+    let column = |set: &PointSet, name: &str| set.extra.column(name).unwrap().to_vec();
+    let place = column(&all, "place");
+    assert!(all.is_consistent());
+    assert_eq!(all.len(), c.plan.living_houses());
+    assert!(c.plan.houses() > all.len(), "no ruin has houses here");
+    let middles: std::collections::HashSet<[u64; 2]> = (c.plan.house_middles())
+        .map(|p| p.to_array().map(f64::to_bits))
+        .collect();
+    let (length, width) = (column(&all, "length"), column(&all, "width"));
+    for i in 0..all.len() {
+        let p = all.get(i).unwrap();
+        assert!(middles.contains(&p.pos.map(f64::to_bits)));
+        assert!(c.history.places[place[i] as usize].ended.is_none());
+        let [long, wide] = match p.class {
+            311 => [8.0, 5.0],
+            312 => [10.0, 6.0],
+            313 => [20.0, 6.0],
+            other => panic!("class {other}"),
+        };
+        assert!((length[i] - long * p.scale).abs() < 1e-4);
+        assert!((width[i] - wide * p.scale).abs() < 1e-4);
+        assert!((0.0..360.0).contains(&p.yaw), "{}", p.yaw);
+        let h = c.land.h[c.land.cell_of(p.pos.into()).unwrap()];
+        assert!((p.z - h).abs() < 30.0, "{} {h}", p.z);
+    }
+    for class in 311..=313 {
+        assert!(all.class.contains(&class), "{class}");
+    }
+
+    // a limit takes the same share from each place, and keeps the middle
+    let half = houses_of(&c.plan, &ground, all.len() / 2);
+    assert!(half.len() <= all.len() / 2 && half.len() * 3 > all.len());
+    let part = column(&half, "place");
+    for i in 0..c.history.places.len() {
+        let of = |set: &PointSet, place: &[f32]| -> Vec<[f64; 2]> {
+            let mine = place.iter().zip(&set.pos).filter(|(p, _)| **p == i as f32);
+            mine.map(|(_, at)| *at).collect()
+        };
+        let (all, half) = (of(&all, &place), of(&half, &part));
+        assert_eq!(half[..], all[..half.len()]);
+        assert!(half.len().abs_diff(all.len() / 2) <= 1);
+    }
+}
+
+#[test]
+#[ignore = "prints the time of 200,000 houses"]
+fn the_time_of_the_points() {
+    let c = small_country(natural(16.0), 512);
+    let ground = draw::town::Ground::new(&c.land, &c.water);
+    let t = std::time::Instant::now();
+    let mut n = 0;
+    while n < MOST_HOUSES {
+        n += houses_of(&c.plan, &ground, MOST_HOUSES).len();
+    }
+    println!("{n} houses: {:?}", t.elapsed());
 }
 
 #[test]

@@ -180,6 +180,8 @@ pub static SPEC: NodeSpec = NodeSpec {
     outputs: &[
         OutputSpec::new(port::MAP, "Map", PortKind::Color),
         OutputSpec::new(port::PLACES, "Places", PortKind::Points),
+        // PROPOSED word: docs/dev/v127/words.md
+        OutputSpec::new(port::HOUSES, "Houses", PortKind::Points),
         OutputSpec::new(port::BUILDINGS, "Buildings", PortKind::Mask),
         OutputSpec::new(port::FIELDS, "Fields", PortKind::Mask),
         OutputSpec::new(port::FOREST_LEFT, "Forest Left", PortKind::Mask),
@@ -202,12 +204,16 @@ pub struct SettleState {
     pub history: Arc<History>,
     pub plan: draw::Plan,
     pub places: Arc<PointSet>,
+    pub houses: Arc<PointSet>,
     pub links: Arc<PathSet>,
 }
 
 impl SimState for SettleState {
     fn bytes(&self) -> u64 {
-        self.water.bytes() + self.history.bytes() + self.plan.bytes()
+        // position, height, scale, yaw, class, color and three columns
+        const POINT_BYTES: u64 = 46;
+        let houses = self.houses.len() as u64 * POINT_BYTES;
+        self.water.bytes() + self.history.bytes() + self.plan.bytes() + houses
     }
 }
 
@@ -246,11 +252,17 @@ impl Node for Settlements {
         if let Some(text) = notice_of(&read, &history, &s) {
             ctx.warn(text);
         }
+        if plan.living_houses() > MOST_HOUSES {
+            ctx.warn(notice::n23_houses(MOST_HOUSES, plan.living_houses()));
+        }
         for (name, value) in statistics(&history) {
             ctx.stat(name, value);
         }
+        let water = LandWater::of(&read.land);
+        let ground = draw::town::Ground::new(&read.land, &water);
         Ok(GlobalState::new(SettleState {
-            water: LandWater::of(&read.land),
+            houses: Arc::new(houses_of(&plan, &ground, MOST_HOUSES)),
+            water,
             plan,
             places: Arc::new(points_of(&history, &read.land)),
             links: Arc::new(lines_of(&history)),
@@ -302,9 +314,10 @@ impl Node for Settlements {
             FieldKind::Scalar,
         )
         .with_unit(Unit::Count);
-        let (places, links) = (st.places.clone(), st.links.clone());
+        let (places, houses, links) = (st.places.clone(), st.houses.clone(), st.links.clone());
         ctx.set(port::MAP, map);
         ctx.set(port::PLACES, places);
+        ctx.set(port::HOUSES, houses);
         ctx.set(port::BUILDINGS, buildings);
         ctx.set(port::FIELDS, fields);
         ctx.set(port::FOREST_LEFT, forest_left);
@@ -582,6 +595,35 @@ fn points_of(h: &History, land: &Land) -> PointSet {
     let number = |v: Option<u32>| v.map_or(NOT_KNOWN, |v| v as f32);
     out.extra.set(column::ROW, column(&|p| number(p.row)));
     out.extra.set(column::MOTHER, column(&|p| number(p.mother)));
+    out
+}
+
+/// The most points of the output Houses.
+pub const MOST_HOUSES: usize = 200_000;
+
+/// The output Houses: the houses of the picture, place after place, the middle of each place
+/// first. A ruin has none.
+pub fn houses_of(plan: &draw::Plan, ground: &draw::town::Ground, most: usize) -> PointSet {
+    let mut out = PointSet::default();
+    let [mut length, mut width, mut place] = [const { Vec::new() }; 3];
+    for (i, h) in plan.houses_at_most(most) {
+        let class = h.class();
+        out.push(Point {
+            pos: h.at.into(),
+            z: ground.height(h.at) as f32,
+            scale: h.scale,
+            yaw: h.yaw_deg(),
+            class,
+            color: color::point(class),
+        });
+        let [long, wide] = h.size();
+        length.push(long);
+        width.push(wide);
+        place.push(i as f32);
+    }
+    out.extra.set(column::LENGTH, length);
+    out.extra.set(column::WIDTH, width);
+    out.extra.set(column::PLACE, place);
     out
 }
 

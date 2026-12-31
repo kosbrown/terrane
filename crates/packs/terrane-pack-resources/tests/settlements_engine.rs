@@ -151,7 +151,11 @@ impl Rig {
     }
 
     fn places(&self, opts: &EvalOpts, res: u32) -> Arc<PointSet> {
-        let from = PortRef::new(self.node, "places");
+        self.points("places", opts, res)
+    }
+
+    fn points(&self, port: &str, opts: &EvalOpts, res: u32) -> Arc<PointSet> {
+        let from = PortRef::new(self.node, port);
         // a part of the map is enough: the simulation always reads the whole world
         let mut r = self.world.grid_region(res);
         (r.w, r.h) = (64, 64);
@@ -213,6 +217,41 @@ fn a_preview_and_a_build_have_the_same_places() {
         let build = pool.install(|| rig.places(&EvalOpts::build(1024), 1024));
         assert!(*build == *preview, "{threads} threads");
     }
+}
+
+/// The points of the houses: the same in each size and with each number of threads, also with
+/// Dots, and with My places only as the same places have in the history.
+#[test]
+fn houses_come_in_each_size_and_mode() {
+    let mut rig = Rig::new(true);
+    rig.fresh = true;
+    rig.set("years", ParamValue::Float(800.0));
+    let houses = |rig: &Rig| rig.points("houses", &EvalOpts::build(1024), 1024);
+    let first = houses(&rig);
+    assert!(first.len() > 200, "{}", first.len());
+    assert!(*rig.points("houses", &EvalOpts::default(), 512) == *first);
+    assert!(*rig.points("houses", &EvalOpts::build(1024), 4096) == *first);
+    for threads in [1, 7] {
+        let pool = EvalPool::new("houses", threads, 0).unwrap();
+        assert!(
+            *pool.install(|| houses(&rig)) == *first,
+            "{threads} threads"
+        );
+    }
+    let people: f32 = (rig.years(800.0).extra.column("people").unwrap().iter()).sum();
+    let in_each = people / first.len() as f32;
+    assert!((3.0..8.0).contains(&in_each), "{in_each} people in a house");
+    rig.set("draw_as", ParamValue::Enum("dots".into()));
+    assert!(*houses(&rig) == *first);
+    let kept = rig.keep();
+    rig.set(MY_PLACES, kept);
+    rig.set("come_from", ParamValue::Enum("mine".into()));
+    let mine = houses(&rig);
+    assert!(
+        mine.len().abs_diff(first.len()) * 20 < first.len(),
+        "{}",
+        mine.len()
+    );
 }
 
 #[test]

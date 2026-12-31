@@ -28,6 +28,7 @@ pub mod port {
 
     pub const MAP: &str = "map";
     pub const PLACES: &str = "places";
+    pub const HOUSES: &str = "houses";
 
     pub const WATER: &str = "water";
     pub const FOOD: &str = "food";
@@ -141,10 +142,10 @@ pub mod class {
     pub const CITY: u16 = 304;
     /// Nobody lives here now.
     pub const RUIN: u16 = 305;
-    /// Reserved: long house, house and town house.
-    pub const LONG_HOUSE: u16 = 311;
+    /// A house of 8 x 5 m, 10 x 6 m and 20 x 6 m, at the scale 1.
+    pub const SMALL_HOUSE: u16 = 311;
     pub const HOUSE: u16 = 312;
-    pub const TOWN_HOUSE: u16 = 313;
+    pub const LARGE_HOUSE: u16 = 313;
 
     /// The class of a living place with this many people.
     pub fn of_people(people: f64) -> u16 {
@@ -183,6 +184,11 @@ pub mod column {
     pub const ROW: &str = "row";
     /// The place that the first people came from, as its number in these points, from 0.
     pub const MOTHER: &str = "mother";
+    /// Houses: the size on the ground in metres.
+    pub const LENGTH: &str = "length";
+    pub const WIDTH: &str = "width";
+    /// Houses: the number of its place in the output Places, from 0.
+    pub const PLACE: &str = "place";
 }
 
 /// Rock kinds (output Rock Kind).
@@ -217,9 +223,9 @@ pub mod color {
             class::TOWN => [160, 74, 48],
             class::CITY => [120, 34, 40],
             class::RUIN => [150, 150, 140],
-            class::LONG_HOUSE => [142, 124, 92],
+            class::SMALL_HOUSE => [142, 124, 92],
             class::HOUSE => [112, 98, 80],
-            class::TOWN_HOUSE => [150, 92, 70],
+            class::LARGE_HOUSE => [150, 92, 70],
             _ => [128, 128, 128],
         }
     }
@@ -295,6 +301,21 @@ pub mod notice {
         format!("The limit of {places} places is reached.")
     }
     // Words: docs/dev/v127/approve.md
+    /// A number from 1,000 on, with a comma.
+    fn thousands(n: usize) -> String {
+        match n / 1000 {
+            0 => n.to_string(),
+            k => format!("{},{:03}", thousands(k), n % 1000),
+        }
+    }
+    // PROPOSED word: docs/dev/v127/words.md
+    pub fn n23_houses(shown: usize, all: usize) -> String {
+        format!(
+            "Houses has {} of {} houses. Each place keeps the houses near its middle.",
+            thousands(shown),
+            thousands(all)
+        )
+    }
     pub const N21_NO_ROWS: &str = "My places is empty. Put a place on the map, or set Places \
          come from to History.";
     // Words: docs/dev/v127/approve.md

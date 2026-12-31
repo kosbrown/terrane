@@ -9,6 +9,7 @@ use super::{BRIDGE, FAR_PLACE, PATH};
 use crate::geology::rocks::wpos;
 use crate::land::{Land, reach_m, up};
 use crate::look::{LandWater, Rgb, Water, WaterView, mix, rgb};
+use crate::names::class;
 use glam::DVec2;
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
@@ -62,6 +63,69 @@ pub struct House {
     /// Direction of the long side.
     along: [f32; 2],
     color: Rgb,
+    kind: Kind,
+    /// The size as a share of the size of its kind.
+    pub scale: f32,
+}
+
+/// The shapes of the houses.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Kind {
+    Small,
+    #[default]
+    Normal,
+    /// A long house of the first farmers.
+    Large,
+}
+
+impl Kind {
+    /// Length and width (m).
+    const fn size(self) -> [f64; 2] {
+        match self {
+            Kind::Small => [8.0, 5.0],
+            Kind::Normal => [10.0, 6.0],
+            Kind::Large => [20.0, 6.0],
+        }
+    }
+}
+
+impl House {
+    /// Ground with this shape: a street or a square.
+    fn ground(at: DVec2, half: [f32; 2], along: DVec2) -> Self {
+        Self {
+            at,
+            half,
+            along: [along.x as f32, along.y as f32],
+            color: [0.0; 3],
+            kind: Kind::default(),
+            scale: 1.0,
+        }
+    }
+
+    /// The class of its point.
+    pub fn class(&self) -> u16 {
+        match self.kind {
+            Kind::Small => class::SMALL_HOUSE,
+            Kind::Normal => class::HOUSE,
+            Kind::Large => class::LARGE_HOUSE,
+        }
+    }
+
+    /// Length and width (m).
+    pub fn size(&self) -> [f32; 2] {
+        self.half.map(|v| 2.0 * v)
+    }
+
+    /// The direction of the long side, in degrees from east to north, from 0 to under 360.
+    pub fn yaw_deg(&self) -> f32 {
+        let [x, y] = self.along.map(f64::from);
+        let deg = fmath::atan2_64(y, x).to_degrees() as f32;
+        if deg < 0.0 {
+            (deg + 360.0) % 360.0
+        } else {
+            deg
+        }
+    }
 }
 
 /// The walking cost less the cost at the outline, on a small grid around the place.
@@ -131,7 +195,7 @@ impl<'a> Ground<'a> {
         Self { land, water }
     }
 
-    fn height(&self, p: DVec2) -> f64 {
+    pub fn height(&self, p: DVec2) -> f64 {
         let r = &self.land.region;
         let q = (p - r.origin) / r.px - 0.5;
         let q = q.clamp(
@@ -433,12 +497,8 @@ impl Free {
         for ab in line.windows(2) {
             let d = ab[1] - ab[0];
             let along = d.normalize_or(DVec2::X);
-            let piece = House {
-                at: ab[0] + d * 0.5,
-                half: [(0.5 * d.length() + 1.0) as f32, half as f32],
-                along: [along.x as f32, along.y as f32],
-                color: [0.0; 3],
-            };
+            let size = [(0.5 * d.length() + 1.0) as f32, half as f32];
+            let piece = House::ground(ab[0] + d * 0.5, size, along);
             self.take(&piece, 0.0);
         }
     }
@@ -569,12 +629,7 @@ impl Town {
             }
         }
         if self.square > 0.0 {
-            let place = House {
-                at: self.pos,
-                half: [self.square as f32; 2],
-                along: [self.along.x as f32, self.along.y as f32],
-                color: [0.0; 3],
-            };
+            let place = House::ground(self.pos, [self.square as f32; 2], self.along);
             free.take(&place, 1.0);
         }
 
@@ -625,13 +680,14 @@ impl Town {
                 continue;
             }
             let kind = u(k, 210);
-            let [mut long, mut wide] = if level <= LEVEL_FIRST_FARMERS && kind < 0.15 {
-                [20.0, 6.0]
+            let kind = if level <= LEVEL_FIRST_FARMERS && kind < 0.15 {
+                Kind::Large
             } else if level <= LEVEL_FIRST_FARMERS {
-                [8.0, 5.0]
+                Kind::Small
             } else {
-                [10.0, 6.0]
+                Kind::Normal
             };
+            let [mut long, mut wide] = kind.size();
             let size = 0.85 + 0.35 * u(k, 211);
             (long, wide) = (long * size, wide * size);
             // one in three stands with the gable to the street
@@ -652,6 +708,8 @@ impl Town {
                 half: [0.5 * long as f32, 0.5 * wide as f32],
                 along: [along.x as f32, along.y as f32],
                 color: rgb(color).map(|v| v * light),
+                kind,
+                scale: size as f32,
             };
             let gap = if self.town {
                 0.8

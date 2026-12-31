@@ -25,7 +25,7 @@ use terrane_core::field::{Field, FieldKind};
 use terrane_core::ops::par;
 use terrane_core::region::Region;
 use terrane_core::world::WorldInfo;
-use town::Town;
+use town::{House, Town};
 
 /// What the Map output shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -54,7 +54,25 @@ impl Plan {
         towns + self.soil.bytes() + (self.mines.len() * size_of::<DVec2>()) as u64
     }
 
-    /// Number of houses in the picture, for the tests.
+    /// Number of houses where people live now: not those of ruins.
+    pub fn living_houses(&self) -> usize {
+        let living = self.towns.iter().filter(|t| !t.ruin);
+        living.map(|t| t.houses.len()).sum()
+    }
+
+    /// The houses where people live, with the number of their place, at most `most`. When there
+    /// are more, each place keeps the same share: the houses near its middle.
+    pub fn houses_at_most(&self, most: usize) -> impl Iterator<Item = (usize, &House)> {
+        let all = self.living_houses().max(1);
+        let living = self.towns.iter().enumerate().filter(|(_, t)| !t.ruin);
+        living.flat_map(move |(i, t)| {
+            let n = t.houses.len();
+            let n = if all > most { n * most / all } else { n };
+            t.houses[..n].iter().map(move |h| (i, h))
+        })
+    }
+
+    /// Number of houses in the picture.
     pub fn houses(&self) -> usize {
         self.towns.iter().map(|t| t.houses.len()).sum()
     }
