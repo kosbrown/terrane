@@ -11,6 +11,8 @@
 
 pub mod fields;
 mod paint;
+mod place;
+mod shape;
 pub mod town;
 
 use super::model::{History, NEED_NONE, NO_OWNER};
@@ -56,14 +58,12 @@ impl Plan {
 
     /// Number of houses in the picture, for the tests.
     pub fn houses(&self) -> usize {
-        self.towns.iter().map(|t| t.houses.len()).sum()
+        self.towns.iter().map(|t| t.look.houses).sum()
     }
 
     /// The middles of all houses, for the tests.
     pub fn house_middles(&self) -> impl Iterator<Item = DVec2> {
-        self.towns
-            .iter()
-            .flat_map(|t| t.houses.iter().map(|h| h.at))
+        self.towns.iter().flat_map(|t| t.look.house_middles())
     }
 }
 
@@ -80,6 +80,7 @@ pub fn plan(
     const STEP: usize = 32;
     cancel()?;
     let links = town::directions(h);
+    let sizes = town::sizes(h);
     let water = LandWater::of(land);
     let mut towns = Vec::with_capacity(h.places.len());
     for from in (0..h.places.len()).step_by(STEP) {
@@ -87,7 +88,14 @@ pub fn plan(
         let n = STEP.min(h.places.len() - from);
         let part = par::map_chunks(n, 1, |r| {
             let i = from + r.start;
-            Town::new(h, i, &links[i], town::Ground::new(land, &water), seed)
+            Town::new(
+                h,
+                i,
+                &links[i],
+                sizes[i],
+                town::Ground::new(land, &water),
+                seed,
+            )
         });
         towns.extend(part);
     }
@@ -213,7 +221,7 @@ pub fn map(s: &Scene, r: Region) -> Result<Field, NodeError> {
     if s.show == Show::Settlements {
         let mut canvas = Canvas::new(r, picture);
         for t in s.plan.towns.iter().filter(|t| !t.ruin) {
-            t.paint_bridges(&mut canvas, s.water);
+            t.look.paint_bridges(&mut canvas, s.water);
         }
         picture = canvas.pixels;
     }
@@ -313,13 +321,13 @@ fn settled_ground(s: &Scene, r: Region) -> Result<Vec<Rgb>, NodeError> {
     }
     (s.cancel)()?;
     for t in plan.towns.iter().filter(|t| !t.ruin) {
-        t.paint_paths(&mut canvas);
+        t.look.paint_paths(&mut canvas);
     }
     for (i, t) in plan.towns.iter().enumerate() {
         if i % 64 == 0 {
             (s.cancel)()?;
         }
-        t.paint(&mut canvas);
+        t.look.paint(&mut canvas);
     }
     Ok(canvas.pixels)
 }

@@ -29,6 +29,34 @@ impl Canvas {
         Self { region, pixels }
     }
 
+    /// Black pixels on the part of `region` in the box `min..max`.
+    pub fn blank(region: Region, min: DVec2, max: DVec2) -> Self {
+        let (xs, ys) = pixels_in(region, min, max);
+        let (w, h) = (xs.len() as u32, ys.len() as u32);
+        let origin = region.origin + DVec2::new(xs.start.into(), ys.start.into()) * region.px;
+        Self {
+            region: Region {
+                origin,
+                w,
+                h,
+                ..region
+            },
+            pixels: vec![[0.0; 3]; w as usize * h as usize],
+        }
+    }
+
+    /// Lays `color` on the pixels where `on` is white.
+    pub fn over(&mut self, on: &Canvas, color: Rgb, full: f32) {
+        let (r, small) = (self.region, on.region);
+        let from = ((small.origin - r.origin) / r.px).round();
+        for (i, v) in on.pixels.iter().enumerate().filter(|v| v.1[0] > 0.0) {
+            let x = from.x as usize + i % small.w as usize;
+            let y = from.y as usize + i / small.w as usize;
+            let c = &mut self.pixels[y * r.w as usize + x];
+            *c = mix(*c, color, v[0] * full);
+        }
+    }
+
     /// Changes each pixel in the box `min..max`.
     pub fn each(&mut self, min: DVec2, max: DVec2, mut f: impl FnMut(DVec2, &mut Rgb)) {
         let r = self.region;
@@ -50,6 +78,48 @@ impl Canvas {
                 *c = mix(*c, color, t);
             }
         });
+    }
+
+    /// The ground inside of a closed line, which can have bays. Each pixel has four rows.
+    pub fn area(&mut self, line: &[DVec2], color: Rgb, full: f32) {
+        const ROWS: u32 = 4;
+        let r = self.region;
+        let Some(first) = line.first() else { return };
+        let (min, max) = (line.iter()).fold((*first, *first), |(a, b), p| (a.min(*p), b.max(*p)));
+        let half = DVec2::splat(0.5 * r.px);
+        let (xs, ys) = pixels_in(r, min - half, max + half);
+        let mut hits: Vec<f64> = Vec::new();
+        let mut share = vec![0.0f32; xs.len()];
+        for y in ys {
+            share.fill(0.0);
+            for row in 0..ROWS {
+                let up = (f64::from(row) + 0.5) / f64::from(ROWS) - 0.5;
+                let at = r.pixel_center(0, i64::from(y)).y + up * r.px;
+                hits.clear();
+                for (k, a) in line.iter().enumerate() {
+                    let b = line[(k + 1) % line.len()];
+                    if (a.y > at) != (b.y > at) {
+                        hits.push(a.x + (b.x - a.x) * (at - a.y) / (b.y - a.y));
+                    }
+                }
+                hits.sort_by(f64::total_cmp);
+                for ab in hits.chunks_exact(2) {
+                    for x in xs.clone() {
+                        let m = r.pixel_center(i64::from(x), i64::from(y)).x;
+                        let part = |e: f64| ((m - e) / r.px + 0.5).clamp(0.0, 1.0);
+                        share[(x - xs.start) as usize] +=
+                            (part(ab[0]) - part(ab[1])) as f32 / ROWS as f32;
+                    }
+                }
+            }
+            for x in xs.clone() {
+                let t = share[(x - xs.start) as usize];
+                if t > 0.0 {
+                    let c = &mut self.pixels[y as usize * r.w as usize + x as usize];
+                    *c = mix(*c, color, t.min(1.0) * full);
+                }
+            }
+        }
     }
 
     /// A line of the width `width` m; `strength(k)` for the piece from point `k` to `k + 1`.

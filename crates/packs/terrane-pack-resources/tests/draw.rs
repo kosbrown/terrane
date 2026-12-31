@@ -450,7 +450,12 @@ fn pictures() {
         nature::save(&dir.join(format!("{name}.ppm")), f, nature::plain);
     };
     let t = std::time::Instant::now();
-    let c = small_country(natural(16.0), 1024);
+    let mut c = small_country(natural(16.0), 1024);
+    // the last place is a camp, one of the ruins was a town
+    let last = c.history.places.len() - 1;
+    c.history.places[last].level = LEVEL_GATHERERS;
+    c.history.places[6].built_ha = 0.134 * fmath::powf64(2500.0, 2.0 / 3.0);
+    let c = Ready::with(c.world, c.land, c.history);
     println!(
         "16 km, land and plan: {:?}, houses {}",
         t.elapsed(),
