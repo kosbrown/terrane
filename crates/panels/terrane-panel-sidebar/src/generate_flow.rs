@@ -69,6 +69,7 @@ use terrane_core::params::ParamValue;
 use terrane_ui_kit::fonts::TextRole;
 use terrane_ui_kit::hit::{HitEntry, HitExt, HitRegistry, HitRole};
 use terrane_ui_kit::icons::{self, Icon};
+use terrane_ui_kit::pace;
 use terrane_ui_kit::theme::controls::Button;
 use terrane_ui_kit::theme::tokens;
 use terrane_ui_kit::tokens::{Status, metrics};
@@ -447,6 +448,12 @@ impl GenerateFlowPanel {
         }
     }
 
+    /// A picture of the sheet or a file is being made.
+    fn waits(&self) -> bool {
+        let thumb = self.sheet.as_ref().is_some_and(|s| s.thumb.job.is_some());
+        thumb || self.tiles.busy() || self.save_job.is_some()
+    }
+
     fn poll_save(&mut self, cx: &mut AppCtx<'_>) {
         let Some(result) = self.save_job.as_ref().and_then(HeightJob::poll) else {
             return;
@@ -547,6 +554,7 @@ impl Panel for GenerateFlowPanel {
     fn ui(&mut self, _ui: &mut Ui, _cx: &mut AppCtx<'_>) {}
 
     fn tick(&mut self, ctx: &egui::Context, cx: &mut AppCtx<'_>) {
+        let waited = self.waits();
         self.inbox(cx);
         if cx.take_alternative(IMPORT_DIALOG_TAG) {
             self.open_sheet(cx, GenTarget::NewDocument);
@@ -554,9 +562,10 @@ impl Panel for GenerateFlowPanel {
         self.save_dialog_result(cx);
         self.poll_save(cx);
         self.sheets(ctx, cx);
-        let thumb_busy = self.sheet.as_ref().is_some_and(|s| s.thumb.job.is_some());
-        if thumb_busy || self.tiles.busy() || self.save_job.is_some() {
-            ctx.request_repaint();
+        if self.waits() {
+            pace::wait_frame(ctx);
+        } else if waited {
+            pace::settle(ctx);
         }
         self.probe(cx);
     }

@@ -251,7 +251,7 @@ for it (`--gpu-allow-software`, for tests).
 |---|---|---|---|
 | Compute | Settings > Performance; `--compute`; `TERRANE_COMPUTE` | Auto, CPU only, GPU preferred | Auto |
 | Compute of a build | Build profile | Inherit, Auto after benchmark, Auto, CPU only, GPU preferred | Auto after benchmark: CPU until `terrane gpu bench` has run for this card and driver |
-| GPU adapter | Settings > Performance; `--gpu-adapter`; `TERRANE_GPU_ADAPTER` | name or index | discrete, then integrated |
+| GPU adapter | Settings > Performance; `--gpu-adapter`; `TERRANE_GPU_ADAPTER` | name or index (Settings: name) | The card that draws the window; without a window discrete, then integrated |
 | GPU memory budget | Settings > Performance; `--gpu-mem` | 256 MiB ... 16 GiB | Auto |
 
 At first use on a card and driver, every kernel runs a short **self-test** against the CPU result;

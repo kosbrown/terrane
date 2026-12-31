@@ -11,6 +11,8 @@ use std::sync::Arc;
 use terrane_core::region::DRect;
 use thiserror::Error;
 
+use crate::uploads::{GpuTexture, UploadKind, Uploader};
+
 /// Errors of [`ReferenceImage::new`].
 #[derive(Debug, Error, PartialEq)]
 pub enum ReferenceError {
@@ -149,54 +151,41 @@ fn linear_to_srgb(c: f32) -> f32 {
 
 /// The reference image on the GPU.
 pub(crate) struct ReferenceLayer {
-    view: wgpu::TextureView,
+    texture: GpuTexture,
     rect: Option<DRect>,
     opacity: f32,
 }
 
 impl ReferenceLayer {
-    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> ReferenceLayer {
-        let t = crate::modes::texture_2d(
-            device,
-            queue,
-            "terrane-reference",
-            wgpu::TextureFormat::Rgba8UnormSrgb,
-            [1, 1],
-            4,
-            &[0, 0, 0, 0],
-        );
+    pub fn new(up: &Uploader) -> ReferenceLayer {
         ReferenceLayer {
-            view: t.create_view(&wgpu::TextureViewDescriptor::default()),
+            texture: Self::upload(up, [1, 1], &[0; 4]),
             rect: None,
             opacity: 0.0,
         }
     }
 
+    fn upload(up: &Uploader, size: [u32; 2], rgba8: &[u8]) -> GpuTexture {
+        let format = wgpu::TextureFormat::Rgba8UnormSrgb;
+        up.texture_2d(
+            UploadKind::Overlay,
+            "terrane-reference",
+            format,
+            size,
+            rgba8,
+        )
+    }
+
     /// Uploads `r` (fitted to `cap` texels per side).
-    pub fn set(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        r: Option<&ReferenceImage>,
-        cap: u32,
-    ) {
+    pub fn set(&mut self, up: &Uploader, r: Option<&ReferenceImage>, cap: u32) {
         match r {
             Some(r) => {
                 let r = r.fit(cap);
-                let t = crate::modes::texture_2d(
-                    device,
-                    queue,
-                    "terrane-reference",
-                    wgpu::TextureFormat::Rgba8UnormSrgb,
-                    r.size,
-                    4,
-                    &r.rgba8,
-                );
-                self.view = t.create_view(&wgpu::TextureViewDescriptor::default());
+                self.texture = Self::upload(up, r.size, &r.rgba8);
                 self.rect = Some(r.rect);
                 self.opacity = r.opacity;
             }
-            None => *self = ReferenceLayer::new(device, queue),
+            None => *self = ReferenceLayer::new(up),
         }
     }
 
@@ -212,8 +201,8 @@ impl ReferenceLayer {
         self.opacity
     }
 
-    pub fn view(&self) -> &wgpu::TextureView {
-        &self.view
+    pub fn view(&self) -> wgpu::TextureView {
+        self.texture.view()
     }
 }
 

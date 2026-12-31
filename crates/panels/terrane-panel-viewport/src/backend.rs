@@ -84,6 +84,13 @@ pub struct BackendStatus {
     /// Pages that wait for their upload (each frame uploads some). Not in the dumps.
     #[serde(skip)]
     pub uploads: usize,
+    /// Bytes sent to the graphics card for textures since the start. Not in the dumps, like
+    /// `texture_bytes`.
+    #[serde(skip)]
+    pub sent_bytes: u64,
+    /// Bytes of the backend's textures that exist now.
+    #[serde(skip)]
+    pub texture_bytes: u64,
     /// Why the viewed output shows no terrain (paths, points ...).
     pub message: Option<String>,
     /// Triangles and render size of the last frame.

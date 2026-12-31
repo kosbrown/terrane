@@ -44,6 +44,8 @@ use terrane_core::field::Field;
 use terrane_core::ops::resample::sample_bilinear;
 use terrane_core::region::{DRect, Region};
 
+use crate::uploads::{GpuTexture, UploadKind, Uploader};
+
 /// Largest side of the water surface image on the GPU (pixels).
 pub const WATER_CAP: u32 = 4096;
 /// Texels per side of one cell of the occupancy grid.
@@ -560,7 +562,7 @@ fn occupancy(dist: &[u16], allowed: impl Fn(u16) -> bool, w: u32, h: u32) -> (Ve
 /// The water surface image on the GPU and the water pipeline.
 pub(crate) struct WaterPass {
     pipeline: wgpu::RenderPipeline,
-    view: wgpu::TextureView,
+    texture: GpuTexture,
     map: Option<WaterMap>,
     instances: wgpu::Buffer,
     cap: u64,
@@ -570,7 +572,7 @@ pub(crate) struct WaterPass {
 impl WaterPass {
     pub fn new(
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        up: &Uploader,
         env: &crate::modes::PipelineEnv<'_>,
     ) -> WaterPass {
         let attrs_v = [wgpu::VertexAttribute {
@@ -607,7 +609,7 @@ impl WaterPass {
         let cap = 64u64;
         WaterPass {
             pipeline,
-            view: Self::empty(device, queue),
+            texture: Self::empty(up),
             map: None,
             instances: Self::buffer(device, cap),
             cap,
@@ -615,17 +617,13 @@ impl WaterPass {
         }
     }
 
-    fn empty(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::TextureView {
-        crate::modes::texture_2d(
-            device,
-            queue,
-            "terrane-water",
-            wgpu::TextureFormat::R32Float,
-            [1, 1],
-            4,
-            &[0; 4],
-        )
-        .create_view(&wgpu::TextureViewDescriptor::default())
+    fn upload(up: &Uploader, size: [u32; 2], surface: &[u8]) -> GpuTexture {
+        let format = wgpu::TextureFormat::R32Float;
+        up.texture_2d(UploadKind::Overlay, "terrane-water", format, size, surface)
+    }
+
+    fn empty(up: &Uploader) -> GpuTexture {
+        Self::upload(up, [1, 1], &[0; 4])
     }
 
     fn buffer(device: &wgpu::Device, cap: u64) -> wgpu::Buffer {
@@ -637,22 +635,11 @@ impl WaterPass {
         })
     }
 
-    pub fn set(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, m: Option<WaterMap>) {
-        match &m {
-            Some(m) => {
-                self.view = crate::modes::texture_2d(
-                    device,
-                    queue,
-                    "terrane-water",
-                    wgpu::TextureFormat::R32Float,
-                    [m.w, m.h],
-                    4,
-                    bytemuck::cast_slice(&m.surface),
-                )
-                .create_view(&wgpu::TextureViewDescriptor::default());
-            }
-            None => self.view = Self::empty(device, queue),
-        }
+    pub fn set(&mut self, up: &Uploader, m: Option<WaterMap>) {
+        self.texture = match &m {
+            Some(m) => Self::upload(up, [m.w, m.h], bytemuck::cast_slice(&m.surface)),
+            None => Self::empty(up),
+        };
         self.map = m;
         self.count = 0;
     }
@@ -673,8 +660,8 @@ impl WaterPass {
         self.map.as_ref().is_some_and(|m| m.has_kinds)
     }
 
-    pub fn view(&self) -> &wgpu::TextureView {
-        &self.view
+    pub fn view(&self) -> wgpu::TextureView {
+        self.texture.view()
     }
 
     /// Keeps the terrain nodes whose footprint holds water.

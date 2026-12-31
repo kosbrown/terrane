@@ -13,6 +13,7 @@ mod log;
 mod native_dialog;
 mod panels;
 mod record;
+mod recover;
 mod render_bridge;
 mod startup;
 mod update;
@@ -47,7 +48,7 @@ fn main() -> ExitCode {
 }
 
 fn run(args: Args) -> ExitCode {
-    if args.simulate_crash {
+    if args.simulate_crash == Some(0) {
         panic!("Simulated crash (--simulate-crash) of {:?}", args.file);
     }
     for f in args.not_available() {
@@ -72,7 +73,11 @@ fn run(args: Args) -> ExitCode {
             return ExitCode::from(2);
         }
     }
-    let compute = args.compute.unwrap_or(ComputePolicy::Auto);
+    let compute = if recover::on_cpu(&args) {
+        ComputePolicy::CpuOnly
+    } else {
+        args.compute.unwrap_or(ComputePolicy::Auto)
+    };
     log::info(&format!(
         "threads {} of {} cores ({:?}); compute {}",
         plan.threads,

@@ -39,6 +39,8 @@ pub struct Startup {
     pub fixtures: Vec<PathBuf>,
     /// Minimum display time of the splash (0: not drawn).
     pub splash_min_s: f64,
+    /// The start after a graphics reset: no splash, no About window.
+    pub after_reset: bool,
     /// Warnings for the log.
     pub warnings: Vec<String>,
 }
@@ -128,9 +130,10 @@ pub fn is_automation(args: &Args) -> bool {
         || args.offscreen
 }
 
-/// The splash's minimum time for `args`: 0 under automation and with `--offscreen`.
+/// The splash's minimum time for `args`: 0 under automation, with `--offscreen` and after a
+/// graphics reset.
 pub fn splash_min_s(args: &Args) -> f64 {
-    if is_automation(args) {
+    if is_automation(args) || args.after.resets > 0 {
         0.0
     } else {
         DEFAULT_MIN_S
@@ -145,6 +148,7 @@ pub fn plan_with(
 ) -> Result<Startup, String> {
     let mut st = Startup {
         splash_min_s: splash_min_s(args),
+        after_reset: args.after.resets > 0,
         ..Startup::default()
     };
     let fixtures = if args.fixtures {
@@ -209,7 +213,7 @@ pub fn apply(mut core: AppCore, st: &Startup) -> AppCore {
             .queue(terrane_app_core::action::Action::Open(f.clone()));
     }
     let mut splash = Splash::new(st.splash_min_s);
-    if st.file.is_some() {
+    if st.file.is_some() || st.after_reset {
         splash = splash.without_about();
     }
     if let Some(t) = &st.template {

@@ -29,6 +29,7 @@ use terrane_panel_sidebar::SidebarTab;
 use terrane_panel_sidebar::util::{caption, note};
 use terrane_ui_kit::fonts::TextRole;
 use terrane_ui_kit::hit::{HitEntry, HitRegistry, HitRole};
+use terrane_ui_kit::pace;
 use terrane_ui_kit::theme::controls::{Button, focus_ring};
 use terrane_ui_kit::theme::tokens;
 use terrane_ui_kit::tokens::{Status, Tokens, metrics};
@@ -1080,6 +1081,7 @@ impl ColorsTab {
             }
         }
         if let Some(s) = &mut self.image {
+            let waited = s.busy();
             let created = s.poll();
             let out = s.show(ctx, cx);
             let done = match (created, out) {
@@ -1103,7 +1105,9 @@ impl ColorsTab {
                 self.put_new(cx.app, p, label);
             }
             if self.image.as_ref().is_some_and(ImageSheet::busy) {
-                ctx.request_repaint();
+                pace::wait_frame(ctx);
+            } else if waited {
+                pace::settle(ctx);
             }
         }
     }
@@ -1211,7 +1215,11 @@ impl SidebarTab for ColorsTab {
         let t0 = Instant::now();
         let t = tokens(ui.ctx());
         self.tab_rect = ui.available_rect_before_wrap();
+        let waited = self.builtin.is_none() && self.load_error.is_none();
         self.background(cx.app);
+        if waited && (self.builtin.is_some() || self.load_error.is_some()) {
+            pace::settle(ui.ctx());
+        }
         if self.builtin.is_none() {
             caption(ui, "Search");
             ui.add_space(8.0);
@@ -1219,7 +1227,7 @@ impl SidebarTab for ColorsTab {
                 Some(e) => note(ui, &format!("The palette library could not be loaded: {e}")),
                 None => {
                     note(ui, "Loading palettes...");
-                    ui.ctx().request_repaint();
+                    pace::wait_frame(ui.ctx());
                 }
             }
             return;

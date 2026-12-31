@@ -2,7 +2,8 @@
 //! test scene (plan 2.7, 2.8, 2.10). Owner: A0.
 //!
 //! - [`open_compute`] opens the compute runtime of `terrane-gpu` on its own device, on the same
-//!   adapter as the window unless the user chose another (`--gpu-adapter`), and builds the
+//!   adapter as the window unless the user chose another (`--gpu-adapter`,
+//!   `TERRANE_GPU_ADAPTER`, Settings), with the GPU memory limit of the user, and builds the
 //!   [`GpuRegistry`] with `terrane_gpu_kernels::attach`. A software adapter (lavapipe) is opened
 //!   too, so the executor exists, but [`SoftwareGate`] reports it as not allowed unless
 //!   `--gpu-allow-software` (or `TERRANE_GPU_ALLOW_SOFTWARE=1`) was given: the planner then
@@ -13,7 +14,7 @@
 //!   CPU; the results take effect at the next backend snapshot (next edit or build).
 //! - [`LostSignal`] and [`install_lost_handler`]: the device-lost callback of the viewport
 //!   device; the host turns the signal into `GpuHandles::device_lost`, and the core autosaves and
-//!   shows the restart banner. `--simulate-device-loss N` raises the same signal.
+//!   shows the restart banner. `--simulate-device-loss N` destroys the device ([`lose_device`]).
 //! - [`Scene`]: the offscreen viewport image of the shell, a 150,152-triangle height field drawn
 //!   with the default Isometric camera (orthographic, azimuth 45, elevation 35.264), the same in
 //!   both hosts; [`measure_frame_time`] times it at 800 x 500 (the software triangle budget of
@@ -32,7 +33,8 @@ use terrane_core::gpu::types::{GpuCaps, GpuError, GpuExecutor, GpuJob, GpuStatus
 use terrane_core::registry::Registry;
 use terrane_gpu::adapter::{AdapterChoice, AdapterSelector};
 use terrane_gpu::calibrate;
-use terrane_gpu::executor::{ExecutorOptions, WgpuExecutor};
+use terrane_gpu::device::poll;
+use terrane_gpu::executor::{ExecutorOptions, WgpuExecutor, clamp_budget};
 use terrane_gpu::selftest::{self, SelfTestReport};
 use terrane_gpu::store::GpuStore;
 
@@ -94,6 +96,8 @@ pub struct ComputeRequest {
     pub adapter: Option<String>,
     /// `--gpu-allow-software`.
     pub allow_software: bool,
+    /// Open no device: this run is on the CPU after graphics resets.
+    pub off: bool,
     /// The window's adapter name: used when the user chose none.
     pub window_adapter: Option<String>,
     /// The pool for the CPU parts of kernels (`gx.cpu`); the GPU lane when `None`.
@@ -101,13 +105,10 @@ pub struct ComputeRequest {
     /// Folder of the self-test store; `None`: `TERRANE_GPU_STORE` or the user's cache folder.
     pub store_dir: Option<PathBuf>,
     /// The adapter of Settings (a name).
-    #[allow(dead_code)] // [`open_compute`] does not use it yet
     pub setting_adapter: Option<String>,
     /// The GPU memory limit in MiB, not clamped: `--gpu-mem`, else Settings; `None`: automatic.
-    #[allow(dead_code)] // [`open_compute`] does not use it yet
     pub budget_mib: Option<u64>,
     /// The RAM budget of the app's cache and nodes, for GPU memory that is RAM.
-    #[allow(dead_code)] // [`open_compute`] does not use it yet
     pub ram_budget: Option<Budget>,
 }
 
@@ -123,6 +124,7 @@ impl ComputeRequest {
         Self {
             adapter: args.gpu_adapter.clone(),
             allow_software: args.gpu_allow_software,
+            off: crate::recover::on_cpu(args),
             window_adapter,
             eval_pool: None,
             store_dir: None,
@@ -162,47 +164,90 @@ fn node_registry() -> Registry {
     nodes
 }
 
+/// Who chose an adapter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum AdapterSource {
+    /// `--gpu-adapter`.
+    Flag,
+    /// `TERRANE_GPU_ADAPTER`.
+    Variable,
+    /// Settings > Performance.
+    Settings,
+    /// The adapter that draws the window.
+    Window,
+    /// The best one (`None` as the selector).
+    Ranking,
+}
+
+/// The adapters to try, in order. The flag and the variable are orders for this run: when that
+/// adapter is not there, no other one takes its place. A stored setting can name a card that is
+/// gone: then the adapter of the window is used, as without a setting.
+fn adapter_order(
+    req: &ComputeRequest,
+    variable: Option<AdapterSelector>,
+) -> Vec<(AdapterSource, Option<AdapterSelector>)> {
+    let flag = req.adapter.as_deref().and_then(AdapterSelector::parse);
+    if let Some(s) = flag {
+        return vec![(AdapterSource::Flag, Some(s))];
+    }
+    if let Some(s) = variable {
+        return vec![(AdapterSource::Variable, Some(s))];
+    }
+    let named = |name: &Option<String>| {
+        let name = name.as_deref().map(str::trim).filter(|n| !n.is_empty());
+        name.map(|n| AdapterSelector::Name(n.into()))
+    };
+    let mut order = Vec::new();
+    if let Some(s) = named(&req.setting_adapter) {
+        order.push((AdapterSource::Settings, Some(s)));
+    }
+    if let Some(s) = named(&req.window_adapter) {
+        order.push((AdapterSource::Window, Some(s)));
+    }
+    order.push((AdapterSource::Ranking, None));
+    order
+}
+
 /// Open the compute executor on its own device. Never panics: with no usable Vulkan adapter it
 /// returns no handles and a note.
 pub fn open_compute(req: &ComputeRequest) -> ComputeOpen {
     let mut notes = Vec::new();
+    if req.off {
+        notes.push("compute: CPU after graphics resets".into());
+        return ComputeOpen {
+            handles: None,
+            notes,
+            selftest: None,
+        };
+    }
     let env = AdapterChoice::from_env();
     let allow = req.allow_software || env.allow_software;
-    let user_selector = match req.adapter.as_deref() {
-        Some(a) => match AdapterSelector::parse(a) {
-            Some(s) => Some(s),
-            None => {
-                notes.push("compute: --gpu-adapter is empty; ignored".into());
-                None
-            }
-        },
-        None => env.selector.clone(),
-    };
-    // The executor is opened with software allowed so that it exists on lavapipe; the gate
-    // below tells the planner what the user allowed.
-    let base = AdapterChoice {
-        selector: None,
-        allow_software: true,
-    };
-    let mut attempts: Vec<AdapterChoice> = Vec::new();
-    match (&user_selector, &req.window_adapter) {
-        (Some(s), _) => attempts.push(base.clone().with_selector(s.clone())),
-        (None, Some(w)) => {
-            attempts.push(base.clone().with_selector(AdapterSelector::Name(w.clone())));
-            attempts.push(base.clone());
-        }
-        (None, None) => attempts.push(base.clone()),
+    if req.adapter.as_deref().is_some_and(|a| a.trim().is_empty()) {
+        notes.push("compute: --gpu-adapter is empty; ignored".into());
     }
+    let budget = req
+        .budget_mib
+        .map(|mib| clamp_budget(mib.saturating_mul(1 << 20)));
     let mut last_err = String::new();
-    for choice in attempts {
+    for (source, selector) in adapter_order(req, env.selector) {
         let opts = ExecutorOptions {
-            choice,
+            // The executor is opened with software allowed so that it exists on lavapipe; the
+            // gate below tells the planner what the user allowed.
+            choice: AdapterChoice {
+                selector,
+                allow_software: true,
+            },
+            budget,
             eval_pool: req.eval_pool.clone(),
             ..ExecutorOptions::default()
         };
         match WgpuExecutor::open(opts) {
             Ok(exec) => {
                 let exec = Arc::new(exec);
+                // Before the first job, so that every buffer is counted.
+                if let Some(ram) = &req.ram_budget {
+                    exec.set_ram_budget(ram.clone());
+                }
                 let nodes = node_registry();
                 let kernels = Arc::new(kernel_registry(&nodes, &mut notes));
                 let gate = SoftwareGate::new(exec.clone(), allow);
@@ -218,6 +263,11 @@ pub fn open_compute(req: &ComputeRequest) -> ComputeOpen {
                 if let Some(e) = &installed.store_error {
                     notes.push(format!("compute: GPU store not used: {e}"));
                 }
+                notes.push(format!(
+                    "compute: GPU memory limit {} MiB ({})",
+                    exec.budget().limit() >> 20,
+                    if budget.is_some() { "set" } else { "automatic" }
+                ));
                 notes.push(format!(
                     "compute: {} ({} kernels){}",
                     terrane_gpu::caps::summary_line(&caps),
@@ -244,7 +294,14 @@ pub fn open_compute(req: &ComputeRequest) -> ComputeOpen {
                     selftest,
                 };
             }
-            Err(e) => last_err = e.to_string(),
+            Err(e) => {
+                last_err = e.to_string();
+                if source == AdapterSource::Settings {
+                    notes.push(format!(
+                        "compute: the GPU adapter of Settings is not used ({last_err})"
+                    ));
+                }
+            }
         }
     }
     notes.push(format!(
@@ -337,6 +394,19 @@ impl LostSignal {
     /// The loss message, if lost.
     pub fn get(&self) -> Option<String> {
         self.0.lock().ok().and_then(|g| g.clone())
+    }
+}
+
+/// Lose the device as a graphics reset does (`--simulate-device-loss`): it is destroyed, and a
+/// poll makes wgpu call the device-lost callback. Whoever draws with it after that panics.
+pub fn lose_device(device: &wgpu::Device) {
+    device.destroy();
+    let wait = wgpu::PollType::Wait {
+        submission_index: None,
+        timeout: Some(WAIT),
+    };
+    if let Err(e) = terrane_gpu::device::poll(device, wait) {
+        crate::log::warn(&format!("--simulate-device-loss: {e}"));
     }
 }
 
@@ -759,12 +829,7 @@ impl Scene {
     ) -> Result<Duration, String> {
         let t0 = Instant::now();
         let idx = self.render(device, queue).ok_or("no target")?;
-        device
-            .poll(wgpu::PollType::Wait {
-                submission_index: Some(idx),
-                timeout: Some(WAIT),
-            })
-            .map_err(|e| format!("wait: {e}"))?;
+        wait_for(device, idx)?;
         Ok(t0.elapsed())
     }
 
@@ -808,12 +873,7 @@ impl Scene {
         buf.map_async(wgpu::MapMode::Read, .., move |r| {
             let _ = tx.send(r);
         });
-        device
-            .poll(wgpu::PollType::Wait {
-                submission_index: Some(idx),
-                timeout: Some(WAIT),
-            })
-            .map_err(|e| format!("wait: {e}"))?;
+        wait_for(device, idx)?;
         match rx.recv_timeout(WAIT) {
             Ok(Ok(())) => {}
             Ok(Err(e)) => return Err(format!("map: {e}")),
@@ -830,6 +890,17 @@ impl Scene {
         buf.unmap();
         Ok(out)
     }
+}
+
+/// Wait for a submission of the window's device; a loss is an error here, not a panic.
+fn wait_for(device: &wgpu::Device, index: wgpu::SubmissionIndex) -> Result<(), String> {
+    let wait = wgpu::PollType::Wait {
+        submission_index: Some(index),
+        timeout: Some(WAIT),
+    };
+    poll(device, wait)
+        .map(|_| ())
+        .map_err(|e| format!("wait: {e}"))
 }
 
 /// The viewport image of a host: the scene on the host's egui-wgpu device, registered as a
@@ -865,7 +936,7 @@ impl ViewportDriver {
         }
     }
 
-    /// The loss signal (the simulation raises it too).
+    /// The loss signal.
     pub fn lost(&self) -> &LostSignal {
         &self.lost
     }
@@ -1382,6 +1453,152 @@ pub(crate) mod tests {
         });
         assert!(open.handles.is_none());
         assert!(open.notes.iter().any(|n| n.contains("CPU")));
+    }
+
+    /// A compute device on the software adapter with the limit `mib`, or `None` without Vulkan.
+    fn opened(req: ComputeRequest) -> Option<(ComputeHandles, Vec<String>)> {
+        let store = tempfile::tempdir().expect("temp dir");
+        let open = open_compute(&ComputeRequest {
+            store_dir: Some(store.path().to_path_buf()),
+            ..req
+        });
+        if open.handles.is_none() {
+            eprintln!("no Vulkan compute device: skipped");
+        }
+        Some((open.handles?, open.notes))
+    }
+
+    #[test]
+    fn the_order_of_the_adapters() {
+        use AdapterSource::*;
+        let name = |n: &str| Some(AdapterSelector::Name(n.into()));
+        let order =
+            |flag: Option<&str>, var: Option<&str>, set: Option<&str>, win: Option<&str>| {
+                let own = |s: Option<&str>| s.map(str::to_string);
+                let req = ComputeRequest {
+                    adapter: own(flag),
+                    setting_adapter: own(set),
+                    window_adapter: own(win),
+                    ..Default::default()
+                };
+                adapter_order(&req, var.and_then(AdapterSelector::parse))
+            };
+        let (f, v, s, w) = (Some("F"), Some("V"), Some("S"), Some("W"));
+        assert_eq!(order(f, v, s, w), [(Flag, name("F"))]);
+        assert_eq!(order(None, v, s, w), [(Variable, name("V"))]);
+        assert_eq!(
+            order(None, None, s, w),
+            [(Settings, name("S")), (Window, name("W")), (Ranking, None)]
+        );
+        assert_eq!(
+            order(None, None, None, w),
+            [(Window, name("W")), (Ranking, None)]
+        );
+        assert_eq!(
+            order(None, None, s, None),
+            [(Settings, name("S")), (Ranking, None)]
+        );
+        assert_eq!(order(None, None, None, None), [(Ranking, None)]);
+        // an empty flag is no choice; a setting is always a name, also when it is a number
+        assert_eq!(order(Some(" "), v, s, w), [(Variable, name("V"))]);
+        assert_eq!(
+            order(Some("1"), None, None, None),
+            [(Flag, Some(AdapterSelector::Index(1)))]
+        );
+        assert_eq!(
+            order(None, None, Some("1"), None),
+            [(Settings, name("1")), (Ranking, None)]
+        );
+        assert_eq!(order(None, None, Some(""), None), [(Ranking, None)]);
+    }
+
+    #[test]
+    fn the_memory_limit_of_the_settings_reaches_the_executor() {
+        for (mib, bytes) in [(256, 268_435_456), (1, 256 << 20), (u64::MAX, 16 << 30)] {
+            let Some((h, notes)) = opened(ComputeRequest {
+                budget_mib: Some(mib),
+                ..Default::default()
+            }) else {
+                return;
+            };
+            assert_eq!(h.executor.status().budget_bytes, bytes, "{mib} MiB");
+            let line = format!("GPU memory limit {} MiB (set)", bytes >> 20);
+            assert!(notes.iter().any(|n| n.contains(&line)), "{notes:?}");
+        }
+    }
+
+    #[test]
+    fn a_build_lowers_the_limit_and_its_end_gives_the_old_one_back() {
+        let Some((h, _)) = opened(ComputeRequest {
+            budget_mib: Some(1024),
+            ..Default::default()
+        }) else {
+            return;
+        };
+        let mut app = terrane_app_core::state::AppState::default();
+        app.bridge.set_compute(Some(&h));
+        let limit = || h.executor.status().budget_bytes >> 20;
+        assert_eq!(limit(), 1024);
+        // a limit that is changed now is for the next start, also when a build ends
+        app.prefs.perf.gpu_mem_budget = Some(512);
+        let (perf, preview) = (app.prefs.perf.clone(), app.prefs.preview.clone());
+        app.bridge.set_prefs(&perf, &preview);
+        app.bridge.set_build_running(true);
+        assert_eq!(limit(), 256, "while a build runs");
+        app.bridge.set_build_running(false);
+        assert_eq!(limit(), 1024);
+    }
+
+    #[test]
+    fn gpu_memory_that_is_ram_counts_in_the_budget_of_the_app() {
+        let app = terrane_app_core::state::AppState::default();
+        let ram = app.bridge.budget();
+        let Some((h, _)) = opened(ComputeRequest {
+            ram_budget: Some(ram.clone()),
+            ..Default::default()
+        }) else {
+            return;
+        };
+        if h.executor.caps().kind != terrane_core::gpu::types::AdapterKind::Software {
+            return;
+        }
+        let before = ram.used();
+        h.executor
+            .run(0, &mut |gx| gx.alloc(1 << 20, 1, 1).map(|_| ()))
+            .expect("a job");
+        let pool = h.executor.status().pool_bytes;
+        assert!(pool >= 4 << 20);
+        assert_eq!(ram.used() - before, pool);
+    }
+
+    #[test]
+    fn a_stored_adapter_that_is_gone_leaves_the_adapter_of_the_window() {
+        let gone = || Some("no-such-adapter-xyz".to_string());
+        let Some((h, notes)) = opened(ComputeRequest {
+            setting_adapter: gone(),
+            ..Default::default()
+        }) else {
+            return;
+        };
+        assert!(
+            notes.iter().any(|n| n.contains("no-such-adapter-xyz")),
+            "{notes:?}"
+        );
+        // a stored adapter that is there is used without a note
+        let (_, notes) = opened(ComputeRequest {
+            setting_adapter: Some(h.adapter()),
+            window_adapter: gone(),
+            ..Default::default()
+        })
+        .expect("opened before");
+        assert!(notes.iter().all(|n| !n.contains("Settings")), "{notes:?}");
+        // the flag is an order: no other adapter in its place
+        let open = open_compute(&ComputeRequest {
+            adapter: gone(),
+            setting_adapter: Some(h.adapter()),
+            ..Default::default()
+        });
+        assert!(open.handles.is_none());
     }
 
     #[test]

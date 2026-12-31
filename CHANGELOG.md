@@ -33,6 +33,40 @@ The name of this update is **First Settlers**.
   sea and no foam.
 - **Terrane plans missing nodes faster** in a large graph.
 
+## 1.1.7 - unreleased
+
+The name of this update is **Swift Current**. It makes Terrane faster and steadier, and it needs less
+memory. Your terrain does not change.
+
+### Changed
+
+- **The 3D view sends much less data to the graphics card** for each edit: 18 MB in place of 202 MB
+  for a preview of 1024 pixels.
+- **Climate shows another season or map at once.** Season, Map, Full rain and Full snowfall do not
+  run the year again. Other nodes have such parameters, too: Map of Weather State, Incision and Mask
+  depth of Hydraulic Erosion and Cut Deepen, Mask depth of Thermal Erosion and Talus Apron, and
+  Roughness of Lava Flow.
+- **The 3D view shows pictures during a long drag of a slider.** Before, a slow node showed nothing
+  until you stopped.
+- **Less work while you wait.** While Terrane calculates, it draws its window about 30 times each
+  second. The camera stays as smooth as before.
+
+### Fixed
+
+- **Little free memory makes Terrane slower, but does not stop it.** Before, a preview could stop with
+  "Not enough memory".
+- **All commands of `terrane` look at the free memory**, not only `terrane build`. A memory limit of an
+  older control group (version 1) counts, too.
+- **GPU memory that is a part of the computer's memory counts as memory.** This is so for graphics
+  cards without their own memory.
+- **After a reset of the graphics card, Terrane saves your work and starts again with it.** The undo
+  history is not kept. After a second reset within ten minutes, Terrane calculates on the CPU.
+- **After a crash, Terrane offers your unsaved work at the next start.**
+- **"GPU adapter" and "GPU memory budget" in Settings now work for the preview.** If you chose an
+  adapter before, the preview now uses it. Another card can give very small differences in the
+  result.
+- **The 3D view comes to rest when a tile fails.** Before, it could draw without end.
+
 ## 1.1.6 - 2026-12-31
 
 The name of this update is **Ember Tide**.

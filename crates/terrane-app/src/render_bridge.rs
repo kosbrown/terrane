@@ -67,7 +67,8 @@ use terrane_light::sun_pos::SunDir;
 use terrane_light::sun_sweep::{SunShadowParams, sun_shadow};
 use terrane_panel_viewport::ViewportPanel;
 use terrane_panel_viewport::backend::{
-    BackendStatus, FrameRequest, GlobeStatus, LightMapState, ViewportBackend, ViewportImage,
+    BackendStatus, FrameRequest, GlobeStatus, LightMapState, LostCheck, ViewportBackend,
+    ViewportImage, Wake,
 };
 use terrane_panel_viewport::camera_ctrl::{Bounds, CameraState};
 use terrane_panel_viewport::globe_ctrl::GlobeCameraState;
@@ -83,16 +84,15 @@ use terrane_view::pages::{PageId, TerrainLayout, TerrainLevels};
 use terrane_view::points::{PointLayer, PreparedPoints};
 use terrane_view::reference::ReferenceImage;
 use terrane_view::renderer::{Caps, OffscreenTarget, ViewRenderer, ViewSettings};
+use terrane_view::uploads::UploadStats;
 use terrane_view::water::{WATER_CAP, WaterInput, WaterKinds, WaterMap};
 
 /// Format of the offscreen image (sRGB is encoded in the shader: egui-wgpu samples native
 /// textures as gamma data, see A0's `Scene`).
 pub const TARGET_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
-/// Height pages uploaded per frame (the rest wait for the next frames).
-pub const UPLOADS_PER_FRAME: usize = 4;
-/// Height texels uploaded per frame at most (after the first page of the frame): one 2048-px
-/// page with gutters, or four 1024-px ones. Four 2048-px pages took about 250 ms on the UI
-/// thread on lavapipe.
+/// Texels uploaded per frame at most (after the first page of the frame): one page of 2048 px with
+/// gutters, or 15 of 512 px. Four pages of 2048 px took about 250 ms on the UI thread on lavapipe.
+/// The rest wait for the next frames.
 pub const UPLOAD_TEXELS_PER_FRAME: usize = 2052 * 2052;
 /// Largest radius of the AO scan in metres.
 pub const AO_RADIUS_M: f64 = 2_000.0;
@@ -848,7 +848,7 @@ pub fn prepare_scene_draped(
         ),
         Shown::Nothing(m) => return Err(m.clone()),
     };
-    let layout = TerrainLayout::new(height.region, caps.page_px, caps.max_texture_px)
+    let layout = TerrainLayout::fitted(height.region, caps.page_px, caps.max_texture_px)
         .map_err(|e| e.to_string())?;
     let levels = TerrainLevels::build(&layout, &height).map_err(|e| e.to_string())?;
     let finest = levels.level(layout.min_level).ok_or("no GPU level")?;
@@ -993,7 +993,7 @@ enum Done {
     Prepared {
         epoch: u64,
         /// The scene and its height pages (coarsest level first), cut in the job.
-        result: Result<(Scene, HeightPages), String>,
+        result: Result<(Arc<Scene>, HeightPages), String>,
     },
     Colors {
         epoch: u64,
@@ -1093,6 +1093,37 @@ struct Fill {
     busy: bool,
 }
 
+/// The message of a job that panicked.
+const PANICKED: &str = "a viewport job panicked";
+
+/// The result of `job`; a panic is an error. The jobs that the view waits for use it: without a
+/// result of their own kind the view would wait for ever.
+fn no_panic<T>(job: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    std::panic::catch_unwind(AssertUnwindSafe(job)).unwrap_or_else(|_| Err(PANICKED.into()))
+}
+
+/// What the engine bridge says about its preview requests.
+#[derive(Clone, Copy, Debug)]
+struct PreviewNow {
+    /// No request runs.
+    idle: bool,
+    /// Generation of the newest request.
+    issued: u64,
+    /// Generation and resolution of the newest picture.
+    latest: Option<(u64, u32)>,
+}
+
+impl PreviewNow {
+    fn of(app: &AppState) -> Self {
+        let b = &app.bridge;
+        PreviewNow {
+            idle: b.is_idle(),
+            issued: b.generation_issued(),
+            latest: b.latest().map(|l| (l.generation, l.res)),
+        }
+    }
+}
+
 /// The viewport backend on the host's wgpu device.
 pub struct RenderBridge {
     rs: egui_wgpu::RenderState,
@@ -1172,6 +1203,12 @@ pub struct RenderBridge {
     drape: Option<Arc<Field>>,
     /// Colour pages uploaded since the renderer's colour pages were last cleared.
     color_pages: u32,
+    /// Draws the window when a job is ready (`None`: a host without a window).
+    wake: Option<Wake>,
+    /// Asks whether the device is lost (`None`: a host that cannot say).
+    lost: Option<LostCheck>,
+    /// The device was lost, and what was sent to it until then. Nothing is drawn any more.
+    stopped: Option<UploadStats>,
 }
 
 impl RenderBridge {
@@ -1193,6 +1230,12 @@ impl RenderBridge {
     /// starting budget, or hardware mode).
     pub fn measured_ms(&self) -> Option<f64> {
         self.measured_ms
+    }
+
+    /// What was sent to the GPU for the 3D view, and how much is there now.
+    pub fn upload_stats(&self) -> UploadStats {
+        let now = self.renderer.as_ref().map(|r| r.upload_stats());
+        now.or(self.stopped).unwrap_or_default()
     }
 
     /// A bridge with given caps (tests use small pages).
@@ -1256,15 +1299,23 @@ impl RenderBridge {
             sea_level: 0.0,
             drape: None,
             color_pages: 0,
+            wake: None,
+            lost: None,
+            stopped: None,
         }
     }
 
     fn spawn(&mut self, job: impl FnOnce() -> Done + Send + 'static) {
         let tx = self.tx.clone();
+        let wake = self.wake.clone();
         let run = move || {
             let d = std::panic::catch_unwind(AssertUnwindSafe(job))
-                .unwrap_or_else(|_| Done::Panicked("a viewport job panicked".into()));
+                .unwrap_or_else(|_| Done::Panicked(PANICKED.into()));
             let _ = tx.send(d);
+            // The next job of a picture starts in a frame, so do not wait for one.
+            if let Some(wake) = wake {
+                wake();
+            }
         };
         self.jobs += 1;
         match &self.pool {
@@ -1328,14 +1379,18 @@ impl RenderBridge {
                 ready,
             } => self.apply_overlay(kind, serial, ready),
             Done::Reference { path, result } => self.apply_reference(path, result),
-            Done::Panicked(m) => self.error = Some(m),
+            Done::Panicked(m) => {
+                self.error = Some(m);
+                // the mirror can be lost with its job: the next tile starts a new fill
+                self.fill = None;
+            }
         }
     }
 
     /// A prepared rung: its scene replaces the shown one (a new page layout when it changed)
     /// and its height pages queue for upload; colours and light maps start again. A failed
     /// preparation clears the terrain and shows its message.
-    fn apply_prepared(&mut self, epoch: u64, result: Result<(Scene, HeightPages), String>) {
+    fn apply_prepared(&mut self, epoch: u64, result: Result<(Arc<Scene>, HeightPages), String>) {
         if epoch != self.epoch {
             return;
         }
@@ -1352,7 +1407,7 @@ impl RenderBridge {
                     }
                 }
                 self.uploads = pages.into();
-                self.scene = Some(Arc::new(scene));
+                self.scene = Some(scene);
                 self.scene_base = self.preparing_base;
                 self.scene_serial += 1;
                 self.shown_key = key;
@@ -1392,7 +1447,7 @@ impl RenderBridge {
         pages: Vec<(PageId, Vec<u8>)>,
     ) {
         self.color_job = false;
-        if epoch != self.epoch || scene != self.scene_serial {
+        if epoch != self.epoch || scene != self.scene_serial || !self.scene_has_the_pages() {
             return;
         }
         if let Some(rd) = self.renderer.as_mut() {
@@ -1744,7 +1799,7 @@ impl RenderBridge {
             if fresh {
                 let region = region_of(t.res);
                 let Ok(layout) =
-                    TerrainLayout::new(region, self.caps.page_px, self.caps.max_texture_px)
+                    TerrainLayout::fitted(region, self.caps.page_px, self.caps.max_texture_px)
                 else {
                     continue;
                 };
@@ -1976,11 +2031,116 @@ impl RenderBridge {
         let drape = self.drape.clone().filter(|_| self.preparing_base);
         self.spawn(move || Done::Prepared {
             epoch,
-            result: prepare_scene_draped(&shown, &port, drape.as_deref(), &caps, k).map(|scene| {
+            result: no_panic(|| {
+                let scene = prepare_scene_draped(&shown, &port, drape.as_deref(), &caps, k)?;
                 let pages = scene.height_pages();
-                (scene, pages)
+                Ok((Arc::new(scene), pages))
             }),
         });
+    }
+
+    /// Ends the fill of a tiled rung: when the whole rung is on screen; when a newer request
+    /// exists; and when no more tiles come because one failed. Without this the viewport would
+    /// stay busy, and the window would be drawn without end. True when a fill ended.
+    fn end_fill(&mut self, now: PreviewNow) -> bool {
+        if self.preparing.is_some() {
+            return false;
+        }
+        let on_screen =
+            |k: &Option<RungKey>, rung| k.is_some_and(|k| (k.generation, k.res) == rung);
+        let taken = |rung| on_screen(&self.shown_key, rung) || on_screen(&self.overlay_key, rung);
+        // A picture that came and is not on screen yet.
+        let waiting = now.latest.filter(|rung| !taken(*rung));
+        let had_fill = self.fill.is_some();
+        if let Some(f) = self.fill.as_mut() {
+            let rung = (f.generation, f.res);
+            let newer = now.issued > f.generation;
+            if newer {
+                f.queue.clear();
+            }
+            // a lower picture does not count: the fill keeps it away from the screen
+            let no_more_tiles = now.idle && waiting.is_none_or(|w| w < rung);
+            if f.busy || !f.queue.is_empty() || !(newer || taken(rung) || no_more_tiles) {
+                return false;
+            }
+            self.fill = None;
+        }
+        if now.idle && waiting.is_none() {
+            self.show_scene_again();
+        }
+        had_fill
+    }
+
+    /// Whether the page textures are cut for the grid of the scene. They are not while a tiled
+    /// rung fills: the scene is still the terrain before it.
+    fn scene_has_the_pages(&self) -> bool {
+        let pages = self.renderer.as_ref().and_then(|r| r.layout());
+        self.scene
+            .as_ref()
+            .is_some_and(|s| Some(&s.layout) == pages)
+    }
+
+    /// Puts the last whole terrain on screen again after a fill that did not reach its end. The
+    /// half-filled pages can have no colours and no light, because those belong to the scene.
+    fn show_scene_again(&mut self) {
+        let Some(scene) = self.scene.clone().filter(|_| !self.scene_has_the_pages()) else {
+            return;
+        };
+        let old = RungKey {
+            generation: 0,
+            res: scene.layout.w.max(scene.layout.h),
+            exaggeration: scene.exaggeration.to_bits(),
+        };
+        self.preparing = Some(self.shown_key.unwrap_or(old));
+        self.preparing_base = self.scene_base;
+        self.epoch += 1;
+        let epoch = self.epoch;
+        self.spawn(move || {
+            let pages = scene.height_pages();
+            Done::Prepared {
+                epoch,
+                result: Ok((scene, pages)),
+            }
+        });
+    }
+
+    /// Whether the device is lost. At the first time everything on it goes and all work ends: a
+    /// call on a dead device can stop the program.
+    fn stop_on_loss(&mut self) -> bool {
+        if self.stopped.is_some() {
+            return true;
+        }
+        let Some(message) = self.lost.as_ref().and_then(|lost| lost()) else {
+            return false;
+        };
+        self.stopped = Some(UploadStats {
+            live_bytes: 0,
+            ..self.upload_stats()
+        });
+        self.error = Some(message);
+        self.renderer = None;
+        self.target = None;
+        // the results of running jobs go nowhere
+        (self.tx, self.rx) = unbounded();
+        self.jobs = 0;
+        self.color_job = false;
+        (self.light, self.light_job) = (LightMapState::None, None);
+        self.sky_job = None;
+        self.reference = RefState::default();
+        self.clear_scene();
+        true
+    }
+
+    /// Forgets the terrain and everything that waits for it.
+    fn clear_scene(&mut self) {
+        self.preparing = None;
+        self.fill = None;
+        self.scene = None;
+        self.scene_base = false;
+        self.shown_key = None;
+        self.resident.clear();
+        self.uploads.clear();
+        self.color_uploads.clear();
     }
 
     /// Set the look without an app (tests and tools).
@@ -2022,6 +2182,9 @@ impl RenderBridge {
     /// Advance the background work once (what `update` does after taking new preview data).
     /// Returns true while work is left.
     pub fn pump(&mut self) -> bool {
+        if self.stop_on_loss() {
+            return false;
+        }
         while let Ok(d) = self.rx.try_recv() {
             self.apply_done(d);
         }
@@ -2048,7 +2211,7 @@ impl RenderBridge {
     }
 
     fn want_colors(&mut self) {
-        let Some(scene) = self.scene.clone() else {
+        let Some(scene) = self.scene.clone().filter(|_| self.scene_has_the_pages()) else {
             return;
         };
         // a draped colour shows only with the Color layer; a flat output always shows its own
@@ -2115,12 +2278,10 @@ impl RenderBridge {
             epoch,
             scene: serial,
             key,
-            result: light_maps(
-                &h,
-                SunDir::new(key.sun.0, key.sun.1),
-                key.softness,
-                key.want,
-            ),
+            result: no_panic(|| {
+                let sun = SunDir::new(key.sun.0, key.sun.1);
+                light_maps(&h, sun, key.softness, key.want)
+            }),
         });
     }
 
@@ -2151,12 +2312,11 @@ impl RenderBridge {
         });
     }
 
-    /// Uploads queued height pages: at most [`UPLOADS_PER_FRAME`] pages and, after the first,
-    /// [`UPLOAD_TEXELS_PER_FRAME`] texels per frame, so a large rung arrives over a few frames
-    /// instead of stalling one.
+    /// Uploads queued pages, after the first one at most [`UPLOAD_TEXELS_PER_FRAME`] texels, so a
+    /// large rung arrives over a few frames instead of stalling one.
     fn upload_some(&mut self) {
         let mut texels_sent = 0usize;
-        for _ in 0..UPLOADS_PER_FRAME {
+        loop {
             if texels_sent > 0
                 && texels_sent + self.uploads.front().map_or(0, |p| p.1.len())
                     > UPLOAD_TEXELS_PER_FRAME
@@ -2182,7 +2342,7 @@ impl RenderBridge {
             }
         }
         // Colour pages share the frame's budget (an RGBA8 texel counts as one).
-        for _ in 0..UPLOADS_PER_FRAME {
+        loop {
             if texels_sent > 0
                 && texels_sent + self.color_uploads.front().map_or(0, |p| p.1.len() / 4)
                     > UPLOAD_TEXELS_PER_FRAME
@@ -2207,6 +2367,10 @@ impl RenderBridge {
 
 impl ViewportBackend for RenderBridge {
     fn update(&mut self, app: &mut AppState, view: &ViewOptions) {
+        if self.stop_on_loss() {
+            drop(app.bridge.take_tiles());
+            return;
+        }
         // The engine's own pool (its solo pool while a build child runs), refreshed every
         // frame: an older pool is dropped once its jobs end, so the viewport never adds threads.
         if let Some(p) = app.bridge.eval_pool() {
@@ -2225,20 +2389,16 @@ impl ViewportBackend for RenderBridge {
         self.take_rung(app);
         self.want_reference(app);
         self.pump();
-        if let Some(f) = &self.fill
-            && f.done >= f.total
-            && f.queue.is_empty()
-            && !f.busy
-            && self.preparing.is_none()
-            && self
-                .shown_key
-                .is_some_and(|k| k.generation == f.generation && k.res == f.res)
-        {
-            self.fill = None;
+        if self.end_fill(PreviewNow::of(app)) {
+            // the fill can have kept a lower picture away from the screen
+            self.take_rung(app);
         }
     }
 
     fn render(&mut self, req: &FrameRequest) -> Option<ViewportImage> {
+        if self.stop_on_loss() {
+            return None;
+        }
         let mut size = self.caps.render_size(req.size);
         if req.interacting {
             size = [(size[0] / 2).max(1), (size[1] / 2).max(1)];
@@ -2347,11 +2507,20 @@ impl ViewportBackend for RenderBridge {
         Some([lon.to_degrees(), lat.to_degrees(), h])
     }
 
+    fn set_wake(&mut self, wake: Wake) {
+        self.wake = Some(wake);
+    }
+
+    fn set_lost(&mut self, lost: LostCheck) {
+        self.lost = Some(lost);
+    }
+
     fn draws_reference(&self) -> bool {
         self.reference.applied.is_some()
     }
 
     fn status(&self) -> BackendStatus {
+        let sent = self.upload_stats();
         let total = self
             .renderer
             .as_ref()
@@ -2375,6 +2544,8 @@ impl ViewportBackend for RenderBridge {
             light_maps: self.light,
             jobs: self.jobs + self.uploads.len() + self.color_uploads.len(),
             uploads: self.uploads.len() + self.color_uploads.len(),
+            sent_bytes: sent.sent_bytes(),
+            texture_bytes: sent.live_bytes,
             message: self.message.clone(),
             triangles: self.triangles,
             render_size: self.render_size,
@@ -3866,6 +4037,255 @@ mod tests {
         assert_eq!(s.pages_resident, s.pages_total);
     }
 
+    /// A bridge with the 256 rung of generation 2 on screen, and `n` of the 4 tiles of its 512
+    /// rung.
+    fn partly_filled(n: usize) -> Option<(RenderBridge, Field)> {
+        // no texture cap: the 512 rung has page numbers that the 256 rung has too
+        let mut b = bridge_with(Some(Caps::software(None).with_page_px(64)))?;
+        b.show_rung(2, 256, &Data::Field(Arc::new(terrain(256))));
+        settle(&mut b);
+        let full = terrain(512);
+        let region = full.region;
+        for t in tiles_of(&full, 2).into_iter().take(n) {
+            b.feed_tiles(vec![t], |_| region);
+        }
+        settle(&mut b);
+        assert!(b.status().busy(), "tiles are to come");
+        Some((b, full))
+    }
+
+    /// The scene and the page textures are of the same terrain grid.
+    fn layouts_agree(b: &RenderBridge) -> bool {
+        let shown = b.renderer.as_ref().and_then(|r| r.layout());
+        b.scene.as_ref().map(|s| &s.layout) == shown
+    }
+
+    #[test]
+    fn gpu_a_fill_that_fails_ends_with_the_last_whole_picture() {
+        let Some((mut b, _)) = partly_filled(1) else {
+            return;
+        };
+        let running = PreviewNow {
+            idle: false,
+            issued: 2,
+            latest: Some((2, 256)),
+        };
+        b.end_fill(running);
+        assert!(b.status().busy(), "the next tile is still to come");
+        // the tile failed: the engine bridge is idle, the newest picture is the 256 rung
+        b.end_fill(PreviewNow {
+            idle: true,
+            ..running
+        });
+        settle(&mut b);
+        let s = b.status();
+        assert!(!s.busy(), "busy for ever: {s:?}");
+        assert_eq!((s.generation, s.res), (Some(2), Some(256)));
+        assert!(layouts_agree(&b), "the colours need the scene's own pages");
+        assert_eq!(s.pages_resident, s.pages_total);
+        // and at rest nothing starts again
+        let sent = b.upload_stats();
+        b.end_fill(PreviewNow {
+            idle: true,
+            ..running
+        });
+        assert!(!b.pump());
+        assert_eq!(b.upload_stats(), sent);
+    }
+
+    #[test]
+    fn gpu_a_fill_that_fails_ends_after_a_change_of_exaggeration() {
+        let Some((mut b, _)) = partly_filled(1) else {
+            return;
+        };
+        let mut view = b.view;
+        view.exaggeration = 2.0;
+        b.set_view(&view);
+        let failed = PreviewNow {
+            idle: true,
+            issued: 2,
+            latest: Some((2, 256)),
+        };
+        assert!(b.end_fill(failed), "the fill keeps the lower rung away");
+        // what `update` does then
+        b.show_rung(2, 256, &Data::Field(Arc::new(terrain(256))));
+        settle(&mut b);
+        assert!(!b.status().busy());
+        assert!(layouts_agree(&b));
+        assert_eq!(b.scene.as_ref().map(|s| s.exaggeration), Some(2.0));
+    }
+
+    #[test]
+    fn gpu_a_mask_during_a_fill_ends_it() {
+        let Some((mut b, _)) = partly_filled(1) else {
+            return;
+        };
+        let view = ViewOptions {
+            mode: DisplayMode::MaskOverlay,
+            ..ViewOptions::default()
+        };
+        b.set_view(&view);
+        // the user views a mask: request 3 runs, then its picture comes
+        let mut now = PreviewNow {
+            idle: false,
+            issued: 3,
+            latest: Some((2, 256)),
+        };
+        b.end_fill(now);
+        settle(&mut b);
+        assert!(!b.status().busy(), "{:?}", b.status());
+        let mask = Field::filled(FieldKind::Mask, terrain(256).region, 1.0);
+        b.show_output(3, 256, "mask", 1, &Data::Field(Arc::new(mask)));
+        now.idle = true;
+        now.latest = Some((3, 256));
+        b.end_fill(now);
+        settle(&mut b);
+        assert!(!b.status().busy(), "{:?}", b.status());
+        assert!(layouts_agree(&b), "the terrain under the mask is whole");
+        assert!(b.mask_on);
+    }
+
+    #[test]
+    fn gpu_colours_wait_while_a_fill_has_other_pages() {
+        let Some((mut b, full)) = partly_filled(1) else {
+            return;
+        };
+        let sent = b.upload_stats().color_bytes;
+        let mut view = b.view;
+        view.mode = DisplayMode::HeightRamp;
+        b.set_view(&view);
+        settle(&mut b);
+        assert_eq!(
+            b.upload_stats().color_bytes,
+            sent,
+            "colours of the old grid"
+        );
+        assert!(b.error.is_none(), "{:?}", b.error);
+        // the whole rung: colours for its pages
+        let region = full.region;
+        for t in tiles_of(&full, 2).into_iter().skip(1) {
+            b.feed_tiles(vec![t], |_| region);
+            settle(&mut b);
+        }
+        let now = PreviewNow {
+            idle: true,
+            issued: 2,
+            latest: Some((2, 512)),
+        };
+        // the last picture can wait for a job: its fill stays until it is on screen
+        b.end_fill(now);
+        assert!(b.fill.is_some(), "a normal end is not cut short");
+        b.show_rung(2, 512, &Data::Field(Arc::new(full)));
+        settle(&mut b);
+        b.end_fill(now);
+        assert!(b.fill.is_none());
+        let s = b.status();
+        assert_eq!((s.res, s.busy()), (Some(512), false));
+        assert_eq!(s.color_pages, s.pages_total);
+    }
+
+    #[test]
+    fn gpu_the_view_does_not_wait_for_a_job_that_panicked() {
+        let Some(mut b) = bridge_with(Some(small_caps())) else {
+            return;
+        };
+        let _ = shown(&mut b, terrain(256));
+        // the light maps
+        let key = b.light_key.take().expect("light maps");
+        (b.light_job, b.light) = (Some(key), LightMapState::Computing);
+        assert!(b.status().busy());
+        b.apply_light(b.epoch, b.scene_serial, key, no_panic(|| panic!("light")));
+        assert!(!b.pump() && !b.status().busy(), "{:?}", b.status());
+        assert!(b.error.as_ref().is_some_and(|e| e.contains(PANICKED)));
+        // the terrain
+        b.preparing = b.shown_key.take();
+        assert!(b.pump(), "it waits for the terrain");
+        b.apply_prepared(b.epoch, no_panic(|| panic!("terrain")));
+        assert!(!b.pump() && !b.status().busy(), "{:?}", b.status());
+        assert_eq!(b.message.as_deref(), Some(PANICKED));
+        // the next picture comes
+        b.show_rung(2, 256, &Data::Field(Arc::new(terrain(256))));
+        settle(&mut b);
+        assert!(b.scene_bounds().is_some() && b.message.is_none());
+    }
+
+    #[test]
+    fn gpu_a_job_wakes_the_window_when_its_result_is_there() {
+        let Some(mut b) = bridge_with(None) else {
+            return;
+        };
+        b.pool = Some(Arc::new(EvalPool::new("view", 1, 0).expect("pool")));
+        let (tx, woken) = std::sync::mpsc::channel();
+        b.set_wake(Arc::new(move || {
+            let _ = tx.send(());
+        }));
+        b.show_rung(1, 256, &Data::Field(Arc::new(terrain(256))));
+        // no frame asks: the wake alone says that a result is there
+        let limit = std::time::Duration::from_secs(30);
+        while b.status().light_maps != LightMapState::Ready {
+            woken.recv_timeout(limit).expect("a wake");
+            b.pump();
+        }
+    }
+
+    /// Loses the device of `b`: bytes sent and jobs started after it, over some frames in which
+    /// new pictures come.
+    fn work_after_a_loss(b: &mut RenderBridge) -> (u64, usize) {
+        b.set_lost(Arc::new(|| Some("the device is gone".into())));
+        let sent = b.upload_stats().sent_bytes();
+        let view = ViewOptions {
+            mode: DisplayMode::HeightRamp,
+            ..b.view
+        };
+        let request = FrameRequest {
+            size: SIZE,
+            camera: CameraState::isometric(Bounds::default_world(), 1.6),
+            globe: None,
+            view,
+            interacting: false,
+        };
+        let mut app = AppState::default();
+        let mut jobs = 0;
+        for _ in 0..5 {
+            b.update(&mut app, &view);
+            jobs += b.jobs;
+            b.pump();
+            jobs += b.jobs;
+            assert!(b.render(&request).is_none(), "no image of a dead device");
+        }
+        let s = b.status();
+        assert!(!s.busy(), "{s:?}");
+        assert_eq!(s.error.as_deref(), Some("the device is gone"));
+        assert_eq!((s.texture_bytes, s.pages_total), (0, 0), "{s:?}");
+        assert!(b.scene_bounds().is_none());
+        (b.upload_stats().sent_bytes() - sent, jobs)
+    }
+
+    #[test]
+    fn gpu_the_view_stops_on_a_dead_device() {
+        // at rest
+        let Some(mut b) = bridge_with(Some(small_caps())) else {
+            return;
+        };
+        let _ = shown(&mut b, terrain(256));
+        assert_eq!(work_after_a_loss(&mut b), (0, 0));
+        // while pages wait for their upload
+        let Some(mut b) = bridge_with(None) else {
+            return;
+        };
+        b.show_rung(1, 2048, &Data::Field(Arc::new(terrain(2048))));
+        b.pump();
+        assert!(!b.uploads.is_empty());
+        assert_eq!(work_after_a_loss(&mut b), (0, 0));
+        // during a fill
+        let Some((mut b, full)) = partly_filled(1) else {
+            return;
+        };
+        let region = full.region;
+        b.feed_tiles(tiles_of(&full, 2).split_off(1), |_| region);
+        assert_eq!(work_after_a_loss(&mut b), (0, 0));
+    }
+
     #[test]
     fn gpu_a_lower_rung_arriving_after_the_tiles_does_not_stop_the_fill() {
         // The 256 rung of generation 2 is taken late, after the tiles of its 512 rung started:
@@ -3944,16 +4364,135 @@ mod tests {
         );
     }
 
+    /// What one edit costs: every step of the preview up to `cap`, height and colour.
+    struct EditCost {
+        height_bytes: u64,
+        color_bytes: u64,
+        writes: u64,
+        /// Bytes of the page textures of the last step.
+        page_bytes: u64,
+        /// Frames that sent pages.
+        frames: usize,
+        /// The slowest frame and all frames, milliseconds.
+        slowest_ms: f64,
+        all_ms: f64,
+    }
+
+    impl EditCost {
+        fn mb(&self) -> f64 {
+            (self.height_bytes + self.color_bytes) as f64 / 1e6
+        }
+    }
+
+    fn edit_cost(b: &mut RenderBridge, cap: u32) -> EditCost {
+        // light maps are not counted here
+        let mut view = b.view;
+        (view.ao, view.shadows) = (false, false);
+        b.set_view(&view);
+        let before = b.upload_stats();
+        let (mut frames, mut slowest_ms, mut all_ms) = (0, 0.0f64, 0.0);
+        let steps = std::iter::successors(Some(256), |r| (r * 2 <= cap).then_some(r * 2));
+        for (i, res) in steps.enumerate() {
+            let height = terrain(res);
+            let color = Field::with_channels(FieldKind::Color, height.region, 4);
+            b.set_drape(Some(&Data::Field(Arc::new(color))));
+            b.show_rung(i as u64 + 1, res, &Data::Field(Arc::new(height)));
+            loop {
+                // a pump in its parts: without a pool the jobs run in it, and only the uploads
+                // are timed
+                let sent = b.upload_stats().writes;
+                while let Ok(d) = b.rx.try_recv() {
+                    b.apply_done(d);
+                }
+                let start = std::time::Instant::now();
+                b.upload_some();
+                let ms = start.elapsed().as_secs_f64() * 1e3;
+                if b.upload_stats().writes > sent {
+                    frames += 1;
+                    slowest_ms = slowest_ms.max(ms);
+                    all_ms += ms;
+                }
+                if b.uploads.is_empty() {
+                    b.want_colors();
+                }
+                if b.jobs == 0 && b.uploads.is_empty() && b.color_uploads.is_empty() {
+                    break;
+                }
+            }
+            assert_eq!(
+                b.status().color_res,
+                Some(res),
+                "the colour is on the terrain"
+            );
+        }
+        let after = b.upload_stats();
+        let layout = *b
+            .renderer
+            .as_ref()
+            .and_then(|r| r.layout())
+            .expect("layout");
+        let texels = u64::from(layout.texels()).pow(2) * u64::from(layout.page_count());
+        EditCost {
+            height_bytes: after.height_bytes - before.height_bytes,
+            color_bytes: after.color_bytes - before.color_bytes,
+            writes: after.writes - before.writes,
+            page_bytes: texels * 8,
+            frames,
+            slowest_ms,
+            all_ms,
+        }
+    }
+
+    #[test]
+    fn gpu_uploads_of_an_edit_are_counted() {
+        let page = |px: u64| (px + 4) * (px + 4) * 4;
+        let to_512 = page(256) + 2 * page(512);
+        for (cap, bytes) in [(512, to_512), (1024, to_512 + 6 * page(512))] {
+            let Some(mut b) = bridge_with(Some(Caps::hardware())) else {
+                return;
+            };
+            let cost = edit_cost(&mut b, cap);
+            assert_eq!(cost.height_bytes, bytes, "{cap}");
+            assert_eq!(cost.color_bytes, bytes, "{cap}");
+            // the textures of the steps before are gone
+            let live = b.upload_stats().live_bytes;
+            let small = 1 << 20; // the page table and other small textures
+            assert!(live >= cost.page_bytes && live < cost.page_bytes + small);
+            assert_eq!(b.status().texture_bytes, live);
+            assert_eq!(b.status().sent_bytes, b.upload_stats().sent_bytes());
+        }
+    }
+
+    /// The table of the plan for 1.1.7. Needs about 2 GB; run alone, with `--ignored --nocapture`.
+    #[test]
+    #[ignore = "a measurement"]
+    fn gpu_measure_the_uploads_of_an_edit() {
+        for cap in [512, 1024, 2048, 4096] {
+            let Some(mut b) = bridge_with(Some(Caps::hardware())) else {
+                return;
+            };
+            let cost = edit_cost(&mut b, cap);
+            println!(
+                "{cap}: {:.1} MB in {} writes and {} frames; upload calls {:.1} ms, slowest \
+                 frame {:.1} ms",
+                cost.mb(),
+                cost.writes,
+                cost.frames,
+                cost.all_ms,
+                cost.slowest_ms
+            );
+        }
+    }
+
     #[test]
     fn gpu_large_pages_upload_over_several_frames() {
         // UI-thread work per frame stays bounded: pages arrive cut (from the job) and at most
         // UPLOAD_TEXELS_PER_FRAME texels go up per frame after the first page.
-        let caps = Caps::software(None).with_page_px(1024);
-        let Some(mut b) = bridge_with(Some(caps)) else {
+        let Some(mut b) = bridge_with(Some(Caps::software(None))) else {
             return;
         };
         b.show_rung(1, 2048, &Data::Field(Arc::new(terrain(2048))));
-        let page = 1028usize * 1028;
+        let page = 516usize * 516;
         let mut steps = Vec::new();
         let mut last = 0;
         for _ in 0..1000 {
@@ -3990,7 +4529,11 @@ mod tests {
             let more = b.pump();
             if queued > 0 {
                 frames += 1;
-                assert!(queued - b.color_uploads.len() <= UPLOADS_PER_FRAME);
+                let sent = queued - b.color_uploads.len();
+                assert!(
+                    sent == 1 || sent * page <= UPLOAD_TEXELS_PER_FRAME,
+                    "{sent}"
+                );
             }
             if !more {
                 break;

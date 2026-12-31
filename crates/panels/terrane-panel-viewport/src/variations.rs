@@ -22,6 +22,7 @@ use terrane_core::field::{Field, FieldKind};
 use terrane_core::graph::{GraphPatch, GraphSnapshot, NodeId, PortRef};
 use terrane_core::variation;
 use terrane_ui_kit::fonts::TextRole;
+use terrane_ui_kit::pace;
 use terrane_ui_kit::press::click_pending;
 use terrane_ui_kit::theme::controls;
 use terrane_ui_kit::theme::tokens;
@@ -244,11 +245,12 @@ impl VariationsSheet {
                     self.message = Some(e);
                 }
                 Err(TryRecvError::Empty) => {
-                    ctx.request_repaint();
+                    pace::wait_frame(ctx);
                     break;
                 }
                 Err(TryRecvError::Disconnected) => {
                     self.run = None;
+                    pace::settle(ctx);
                     break;
                 }
             }
@@ -410,5 +412,33 @@ mod tests {
         assert_eq!(s.ready(), 0);
         assert_eq!(s.probe()["open"], false);
         s.close();
+    }
+    /// The sheet waits for its pictures at the rate of a wait, and the frame that sees the end
+    /// asks for one more.
+    #[test]
+    fn the_pictures_wait_slowly() {
+        use std::time::Duration;
+        use terrane_ui_kit::pace::WORK_FRAME;
+        let ctx = Context::default();
+        let step = |s: &mut VariationsSheet| {
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| s.poll(ui.ctx()));
+            out.textures_delta.clear();
+            out.viewport_output[&egui::ViewportId::ROOT].repaint_delay
+        };
+        let mut s = VariationsSheet::default();
+        for _ in 0..4 {
+            step(&mut s);
+        }
+        assert_eq!(step(&mut s), Duration::MAX, "at rest");
+        let (tx, rx) = channel();
+        let cancel = CancelToken::new();
+        s.run = Some(Run { rx, cancel });
+        assert_eq!(step(&mut s), WORK_FRAME);
+        tx.send((0, Err("no".into()))).expect("send");
+        assert_eq!(step(&mut s), WORK_FRAME);
+        assert_eq!(s.errors, 1);
+        drop(tx);
+        assert_eq!(step(&mut s), Duration::ZERO, "one more frame");
+        assert!(s.run.is_none());
     }
 }

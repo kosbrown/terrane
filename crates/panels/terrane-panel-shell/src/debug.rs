@@ -183,6 +183,7 @@ fn report_text(ctx: &Context, cx: &mut AppCtx<'_>) -> String {
         size: [size.x, size.y],
         scale: ctx.pixels_per_point(),
         dark: ctx.theme() == egui::Theme::Dark,
+        view: cx.ext.get::<report::ViewData>().copied(),
     };
     report::text(cx.app, cx.gpu, cx.host, window)
 }
