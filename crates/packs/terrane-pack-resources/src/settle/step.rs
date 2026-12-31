@@ -41,14 +41,17 @@ pub struct Town {
     pub founded: f64,
     pub ended: Option<f64>,
     pub mother: Option<u32>,
-    pub drawn: bool,
-    /// The width of its knot; 1 is a usual group.
-    pub width: f32,
+    /// The row in My places.
+    pub row: Option<u32>,
+    /// The place always has this many people.
+    pub fixed: Option<f64>,
     /// All people: in the place and in the country around it.
     pub people: f64,
     pub level: u8,
-    /// The most people that can live here.
+    /// The most people that can live here; less than 0 = not known yet.
     pub limit: f64,
+    /// The same for the outputs, known from the first year on.
+    pub can_feed: f64,
     pub scarce: u8,
     /// Villages that the place stands for.
     pub villages: f64,
@@ -77,6 +80,9 @@ impl Town {
     /// People in the place itself: those who live from its work, and one village of the country
     /// around it.
     pub fn central(&self) -> f64 {
+        if self.fixed.is_some() {
+            return self.people;
+        }
         let work = self.fed_by_jobs.min(self.people);
         work + (self.people - work) / self.villages
     }
@@ -96,18 +102,18 @@ pub(super) struct Needs {
     villages: f64,
 }
 
-/// A place that the user drew, or that Keep places wrote.
+/// A row of My places that has not begun.
 struct Drawn {
     pos: DVec2,
     block: usize,
     people: f64,
-    width: f32,
+    fixed: Option<f64>,
     year: f64,
     /// The kept place that the first people come from, by its own number.
     mother: Option<usize>,
     /// The own number of a kept place.
     number: Option<usize>,
-    knot: usize,
+    row: usize,
 }
 
 /// The state of the simulation in one year.
@@ -147,11 +153,11 @@ pub struct Sim<'a> {
     /// The share of the food in the circle around a site that people can walk to.
     on_foot: BTreeMap<usize, f64>,
     drawn: Vec<Drawn>,
-    /// The place of each kept knot, by its own number.
+    /// The place of each kept row, by its own number.
     town_of_kept: BTreeMap<usize, u32>,
-    /// Up to this year only drawn places begin.
+    /// Up to this year only places of the user begin.
     kept_until: f64,
-    /// Drawn places that are not on land.
+    /// My places that are not on land.
     pub drawn_in_water: usize,
     pub limit_reached: bool,
     pub net: Network,
@@ -252,7 +258,9 @@ impl<'a> Sim<'a> {
         let before: Vec<f64> = self.towns.iter().map(|t| t.people).collect();
         for (i, t) in self.towns.iter_mut().enumerate().filter(|(_, t)| t.lives()) {
             t.take(&needs[i]);
-            t.people = people_after(t.people, t.limit, rate, years);
+            t.people = t
+                .fixed
+                .unwrap_or_else(|| people_after(t.people, t.limit, rate, years));
             t.fed_by_jobs = work[i].jobs;
             t.farmed = (t.people - work[i].food_bought).max(0.0) + work[i].food_sent;
         }
@@ -272,7 +280,8 @@ impl<'a> Sim<'a> {
             if self.towns[i].lives() && self.towns[i].limit < 0.0 {
                 let needs = self.needs(i, 1.0);
                 let t = &mut self.towns[i];
-                (t.scarce, t.villages) = (needs.scarcest().0, needs.villages);
+                (t.scarce, t.can_feed) = needs.scarcest();
+                t.villages = needs.villages;
             }
         }
         self.use_fields();
@@ -620,7 +629,8 @@ impl<'a> Sim<'a> {
             } else {
                 0.0
             };
-            if t.people < n::END_GROUPS * self.group || t.weak_years >= n::LEAVE_YEARS {
+            let ends = t.people < n::END_GROUPS * self.group || t.weak_years >= n::LEAVE_YEARS;
+            if ends && t.fixed.is_none() {
                 leave.push(i);
             }
         }
@@ -636,7 +646,9 @@ impl<'a> Sim<'a> {
         for &i in &leave {
             // the last people go to the nearest partner
             let near = self.net.partners(i).filter(|(p, _)| self.towns[*p].lives());
-            if let Some((p, _)) = near.min_by_key(|(p, cost)| (*cost, *p)) {
+            if let Some((p, _)) = near.min_by_key(|(p, cost)| (*cost, *p))
+                && self.towns[p].fixed.is_none()
+            {
                 self.towns[p].people += people[i];
             }
         }
@@ -707,11 +719,12 @@ impl<'a> Sim<'a> {
             founded: self.year,
             ended: None,
             mother: None,
-            drawn: false,
-            width: 1.0,
+            row: None,
+            fixed: None,
             people,
             level,
             limit: -1.0,
+            can_feed: 0.0,
             scarce: NEED_WATER,
             villages: 1.0,
             knowledge: match level {
@@ -729,41 +742,41 @@ impl<'a> Sim<'a> {
         }
     }
 
-    /// Reads the knots of Drawn places: the width is the number of people (1 = a usual group). Keep
-    /// places writes `attrs`: the own number of a place from 1 on, its founding year, the year of
-    /// the action, and the number of its mother. All of them are 0 in a knot that a person drew.
+    /// Reads My places. Two rows with the same own number: the second one is a new place.
     fn read_drawn(&mut self, g: &Ground) {
-        let knots = self.s.drawn_places.paths.iter().flat_map(|c| &c.knots);
         let mut numbers = BTreeSet::new();
-        for (knot, k) in knots.enumerate() {
-            let number = (k.attrs[0] >= 1.0).then_some(k.attrs[0] as usize);
-            // the path tool gives a new knot the numbers of the last one
+        for (row, p) in self.s.my_places.iter().enumerate() {
+            if p.is_deleted() {
+                continue;
+            }
+            let number = (p.number > 0).then_some(p.number as usize);
             let is_copy = number.is_some_and(|n| !numbers.insert(n));
-            let [_, founded, kept, mother] = if is_copy { [0.0; 4] } else { k.attrs };
-            let on_land = g.land.cell_of(k.pos).filter(|&c| g.land.land[c]);
+            let [founded, kept, mother] = if is_copy {
+                [0; 3]
+            } else {
+                [p.founded, p.kept, p.mother]
+            };
+            let on_land = g.land.cell_of(p.pos).filter(|&c| g.land.land[c]);
             let Some(cell) = on_land else {
                 self.drawn_in_water += 1;
                 continue;
             };
-            self.kept_until = self.kept_until.max(f64::from(kept));
+            self.kept_until = self.kept_until.max(kept.into());
+            let fixed = p.fixed_people();
             self.drawn.push(Drawn {
-                pos: k.pos,
+                pos: p.pos,
                 block: self.ground.grid.block_of(cell),
-                people: if k.width > 1.0 {
-                    f64::from(k.width)
-                } else {
-                    self.group
-                },
-                width: k.width,
-                year: f64::from(founded).max(0.0),
-                mother: (mother >= 1.0).then_some(mother as usize),
+                people: fixed.unwrap_or(self.group),
+                fixed,
+                year: founded.into(),
+                mother: (mother > 0).then_some(mother as usize),
                 number: number.filter(|_| !is_copy),
-                knot,
+                row,
             });
         }
         // the first one stays the first one
         self.drawn
-            .sort_by(|a, b| b.year.total_cmp(&a.year).then(b.knot.cmp(&a.knot)));
+            .sort_by(|a, b| b.year.total_cmp(&a.year).then(b.row.cmp(&a.row)));
     }
 
     /// The drawn places whose year has come.
@@ -774,14 +787,16 @@ impl<'a> Sim<'a> {
                 break;
             }
             let mut t = self.town(d.pos, d.block, d.people);
-            t.drawn = true;
-            t.width = d.width;
+            t.row = Some(d.row as u32);
+            t.fixed = d.fixed;
             let mother = d.mother.and_then(|m| self.town_of_kept.get(&m).copied());
             if let Some(m) = mother {
                 t.mother = Some(m);
                 let m = &mut self.towns[m as usize];
                 if m.lives() && m.people >= 2.0 * d.people {
-                    m.people -= d.people;
+                    if m.fixed.is_none() {
+                        m.people -= d.people;
+                    }
                     t.learn_from(m);
                 }
             }
@@ -898,7 +913,9 @@ impl<'a> Sim<'a> {
             let mut t = self.town(pos.0, pos.1, self.group);
             t.mother = Some(mother as u32);
             t.learn_from(&self.towns[mother]);
-            self.towns[mother].people -= self.group;
+            if self.towns[mother].fixed.is_none() {
+                self.towns[mother].people -= self.group;
+            }
             self.found(t)?;
             free = None;
         }
@@ -1042,6 +1059,7 @@ impl Town {
 
     fn take(&mut self, needs: &Needs) {
         (self.scarce, self.limit) = needs.scarcest();
+        self.can_feed = self.limit;
         self.villages = needs.villages;
     }
 }

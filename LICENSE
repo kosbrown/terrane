@@ -1,17 +1,39 @@
 Terrane
 Copyright (c) 2026 The Terrane authors. All rights reserved.
 
-This software and its documentation are proprietary. No licence to use, copy, modify,
-merge, publish, distribute, sublicense or sell copies of this software, in whole or in
-part, is granted except by a separate written agreement with the copyright holder.
+1. What you may do
+   You may download, install and use Terrane for free, for private and for
+   commercial work, on as many computers as you want. This applies to every
+   official release, also to releases before this text.
+   You may read the source code, and you may build it for your own use.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,
-INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR
-PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE
-FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
-OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
+2. What you make is yours
+   The authors claim no rights to the terrains, maps, images, meshes and other
+   files that you make with Terrane. You may use, share and sell them. This
+   includes files that start from the templates, presets and palettes that come
+   with Terrane.
 
-The software includes third-party components under their own open-source licences; they
-are listed in THIRD-PARTY.md, and their licence texts are in the licenses/ folder of the
-distributed package. Those licences apply to those components only.
+3. What you may not do without written permission
+   You may not sell, rent or sublicense Terrane.
+   You may not distribute Terrane or changed versions of it. Please share the
+   link to the official download page instead.
+   You may not use its source code in another product.
+
+4. Other components
+   The Blender add-on in tools/blender-addon has its own licence,
+   GPL-3.0-or-later. Third-party components have their own licences, listed in
+   THIRD-PARTY.md. Those licences apply to those parts, and nothing here limits
+   the rights that they give you.
+
+5. No warranty
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+   FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+   AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+   LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+   SOFTWARE.
+
+6. Later versions
+   A later version of Terrane can have another licence. The rights that you have
+   for a version you already use do not end, as long as you follow this licence.

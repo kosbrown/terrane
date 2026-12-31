@@ -28,7 +28,8 @@ The name of this update is **First Settlers**.
   invented from the shape of the land. They are not a map of real ore.
 - **Road Network makes roads for trade.** Connect Trade Links of Settlements, and Water of Water
   Bodies to Lakes and Rivers. Without these wires the roads are as before.
-- **The template First Village** and the lesson **Find a place for a village** show these nodes.
+- **The template First Village** and the lessons **Find a place for a village** and **From ore to
+  trade routes** show these nodes.
 - **A new template, Volcano Island**, and the lesson **Make a volcano**: the crater, the lava streams,
   the lava lake, the sea around the island, and the glow of the lava.
 - **A new lesson, Make a color map**: color the land by its height and the water by its depth, and save
@@ -36,6 +37,9 @@ The name of this update is **First Settlers**.
 
 ### Changed
 
+- **A clear licence.** Terrane is free to use, for private and for commercial work, and what you make
+  with it is yours. This applies to earlier releases too. The source code stays closed: you may read
+  it, but you may not sell or distribute the app. See `LICENSE`.
 - **The 3D view shows salt water dark blue and fresh water light blue.**
 - **A new Water Tint has light blue rivers and lakes** (Bright Lake; before: Clear and Alpine), so
   that they look different from the sea, and it shows the depth. The water colors of your projects

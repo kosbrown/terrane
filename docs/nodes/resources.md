@@ -357,7 +357,7 @@ connect Places and Trade Links to Road Network to get roads.
 Settings:
 
 - **Years**: the year of the map. Year 0 shows the first settlers.
-- **First places**: number of places in year 0, drawn places too. 0 sets it from the size of the
+- **First places**: number of places in year 0, My places too. 0 sets it from the size of the
   land.
 - **Seed**: another seed makes other choices between places that are nearly equal.
 - **Growth** (Growth): how fast people increase. 1 is at most 1.5 percent in a year.
@@ -366,9 +366,13 @@ Settings:
 - **Start level** (Level): what people know in year 0: *First farmers*, *Bronze* or *Iron*.
 - **Trade** (Trade): places send food, wood, metals and salt to each other.
 - **Outside trade** (Trade): metals and salt that come from beyond the map. 0 brings nothing.
-- **Drawn places** (Places): draw places on the map. People settle there first. Other places come
-  by themselves.
+- **Places come from** (Places): *History* or *My places only*. With *My places only* no place begins
+  by itself.
+- **My places** (Places): places that you put on the map. *Kind* and *People* set how large a place
+  is. With the kind *By itself* and no number, it grows and shrinks like the others. With the kind
+  *Deleted* no place begins there.
 - **Show** (Map): what the Map output shows.
+- **Draw as** (Map): *Houses and fields*, or *Dots* with one round mark for each place.
 
 **The Map output.** With *Settlements* it is a picture of an old land from the air. What you see
 depends on the size of the pixels:
@@ -397,7 +401,7 @@ where no village uses the ground.
 | Building Material | red-brown |
 | Land | gray |
 
-The button **Keep places** writes all places of this year to Drawn places, also ruins. After this,
+The button **Keep places** writes all places of this year to My places, also ruins. After this,
 a change of the ground moves none of them.
 You can then move, delete or add single places. After the kept year, new places come by themselves
 again.
@@ -423,15 +427,17 @@ Tips:
 <!-- guide-page -->
 how: The first people take the best places. Each village grows until one need is too small. Then some people leave and begin a new village. Trade brings food, wood, metals and salt, so some villages can become towns. Water cannot come by trade.
 effect years: Year 0 shows the first settlers. Later years show more and larger places. Some places can become ruins.
-effect first_places: A high value starts with more villages. Drawn places count too. 0 sets the number from the size of the land.
+effect first_places: A high value starts with more villages. My places count too. 0 sets the number from the size of the land.
 effect seed: Another seed changes the choice between places that are nearly equal. Very good places stay in use.
 effect growth: A high value fills the land sooner. A low value keeps the villages small for a longer time. With 0 no village grows.
 effect distance: A high value gives fewer places that are far from each other. A low value allows many places. 0 sets it from the size of the world.
 effect start_level: With Bronze or Iron people know more in year 0. They get more food from the same fields.
 effect trade: Without trade each place lives only from its own ground. Fewer places become towns.
 effect outside: A high value brings more metals and salt from beyond the map. With 0 people have only the ore of this map.
-effect drawn_places: Each point that you draw is a place. People settle there first. Other places come by themselves, up to the number in First places.
+effect come_from: With History places begin, grow and end by themselves. With My places only you see just the places that you put on the map.
+effect my_places: Each row is a place. A place with a number of people always keeps it. A deleted place stays empty.
 effect show: Settlements shows villages, fields and forest. Scarcest need shows for each place which need is the weakest.
+effect draw_as: Houses and fields draws each village as from the air. Dots draws one round mark for each place.
 port height: The ground. Use the same ground as for Resource Map.
 port masks: Connect Masks of Resource Map. With other masks the node estimates the resources.
 port mineral_places: Ore places for mines. Connect Resource Places of Resource Map.

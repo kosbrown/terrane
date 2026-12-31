@@ -143,6 +143,7 @@ mod tests {
                 "from-scratch",
                 "how-nodes-work",
                 "village-place",
+                "ore-to-trade",
                 "color-map",
                 "volcano",
                 "topographic-map",
