@@ -222,6 +222,20 @@ impl PreviewResult {
             .find(|(p, _)| p == want)
             .map(|(_, d)| d)
     }
+
+    /// The result of `output`, when it came with this preview.
+    pub fn output(&self, output: &PortRef) -> Option<&Data> {
+        if self.target == *output {
+            return Some(&self.data);
+        }
+        let also = (self.target.node == output.node)
+            .then(|| self.also.iter().find(|(p, _)| *p == output.port))
+            .flatten();
+        also.map(|(_, d)| d).or_else(|| {
+            let other = self.companions.iter().find(|(p, _)| p == output);
+            other.map(|(_, d)| d)
+        })
+    }
 }
 
 /// A finished tile of a tiled rung (above 4096), for the viewport's pages (A7).
@@ -545,6 +559,8 @@ pub struct EngineBridge {
     request_also: Vec<String>,
     /// The Color layer is on (M4 viewport layers).
     color_wanted: bool,
+    /// See [`EngineBridge::set_output_wanted`].
+    output_wanted: Option<PortRef>,
     /// The user's choice of colour when several belong to the viewed height (a node id).
     color_from: Option<NodeId>,
     /// What the current request was asked for: the viewed output and its pair.
@@ -625,6 +641,7 @@ impl EngineBridge {
             water_wanted: false,
             request_also: Vec::new(),
             color_wanted: false,
+            output_wanted: None,
             color_from: None,
             request_view: None,
             tiles: Vec::new(),
@@ -893,7 +910,7 @@ impl EngineBridge {
             .as_ref()
             .and_then(|p| p.shape.clone())
             .unwrap_or_else(|| viewed.clone());
-        let (also, companions) = self.wanted_outputs(&target, pair.as_ref());
+        let (also, companions) = self.wanted_outputs(g, &target, pair.as_ref());
         let mut up = g.upstream(target.node);
         up.insert(target.node);
         for c in &companions {
@@ -982,29 +999,36 @@ impl EngineBridge {
 
     /// The outputs to ask for next to `target`: further outputs of its node (`also`) and outputs
     /// of other nodes (companions): the pair's colour, and its water with View > Water on (an
-    /// output of the target's node, else a companion).
+    /// output of the target's node, else a companion), and the output that a tool of the viewport
+    /// wants ([`EngineBridge::set_output_wanted`]).
     fn wanted_outputs(
         &self,
+        g: &GraphDoc,
         target: &PortRef,
         pair: Option<&ViewPair>,
     ) -> (Vec<String>, Vec<PortRef>) {
-        let Some(pair) = pair else {
-            return (Vec::new(), Vec::new());
-        };
         let mut also = Vec::new();
         let mut companions: Vec<PortRef> = pair
-            .color
-            .iter()
+            .and_then(|p| p.color.as_ref())
             .filter(|c| *c != target)
             .cloned()
+            .into_iter()
             .collect();
-        if self.water_wanted {
-            for w in pair.water.iter().chain(&pair.water_type) {
-                if w.node == target.node {
-                    also.push(w.port.clone());
-                } else {
+        let water = pair
+            .filter(|_| self.water_wanted)
+            .into_iter()
+            .flat_map(|p| p.water.iter().chain(&p.water_type));
+        let tool = self
+            .output_wanted
+            .as_ref()
+            .filter(|w| *w != target && g.nodes.contains_key(&w.node));
+        for w in water.chain(tool) {
+            if w.node != target.node {
+                if !companions.contains(w) {
                     companions.push(w.clone());
                 }
+            } else if !also.contains(&w.port) {
+                also.push(w.port.clone());
             }
         }
         (also, companions)
@@ -1578,6 +1602,15 @@ impl EngineBridge {
                 .color
                 .is_some()
         })
+    }
+
+    /// An output that a tool of the viewport needs next to the preview, for example the places of
+    /// Settlements. Returns true when the preview should be asked for again: another output is
+    /// wanted now. [`PreviewResult::output`] gives the result.
+    pub fn set_output_wanted(&mut self, output: Option<PortRef>) -> bool {
+        let changed = self.output_wanted != output;
+        self.output_wanted = output;
+        changed && self.output_wanted.is_some()
     }
 
     /// Whether the Color layer is on (see [`EngineBridge::set_color_wanted`]).
@@ -2350,6 +2383,33 @@ mod tests {
         assert_eq!(l.target, height);
         assert!(l.color().is_none());
         assert!(l.pair.as_ref().is_some_and(|pair| pair.color.is_none()));
+    }
+
+    /// A tool of the viewport gets the output of another node with the preview.
+    #[test]
+    fn a_wanted_output_comes_with_the_preview() {
+        let mut p = painted();
+        let height = PortRef::new(p.height_out, "height");
+        let color = PortRef::new(p.colorize, "color");
+        assert!(p.preview(Some(height.clone())).output(&color).is_none());
+        assert!(p.bridge.set_output_wanted(Some(color.clone())));
+        assert!(!p.bridge.set_output_wanted(Some(color.clone())), "the same");
+        let l = p.preview(Some(height.clone()));
+        assert_eq!(l.target, height);
+        assert!(l.output(&color).is_some() && l.output(&height).is_some());
+        assert!(l.color().is_none(), "the Color layer is off");
+        // also next to the pair of the Color layer, and only once
+        p.bridge.set_color_wanted(true, &p.doc);
+        let l = p.preview(Some(height.clone()));
+        let count = l.companions.iter().filter(|(c, _)| *c == color).count();
+        assert!(count == 1 && l.output(&color).is_some());
+        p.bridge.set_color_wanted(false, &p.doc);
+        // a node that is gone, or no tool: nothing more is asked for
+        p.bridge
+            .set_output_wanted(Some(PortRef::new(NodeId(999), "color")));
+        assert!(p.preview(Some(height.clone())).companions.is_empty());
+        assert!(!p.bridge.set_output_wanted(None));
+        assert!(p.preview(Some(height)).companions.is_empty());
     }
 
     #[test]

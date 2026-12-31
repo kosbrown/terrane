@@ -275,8 +275,8 @@ and land. The weakest of these five sets the total. Metals, salt and easy ways o
 Settings:
 
 - **Show**: what the Map output shows.
-- **Values**: *Within reach* counts the ground around each place. *At the place* shows only the
-  ground itself.
+- **Values**: *Within reach* counts the ground around each place. *At the place* shows the
+  ground itself. Fish and coal always count within reach.
 - **Reach**: how far people walk for food and wood. 0 sets it from the size of the world.
 - **Farm slope** (Rules): steeper ground has no fields, in percent.
 - **Building slope** (Rules): steeper ground has no houses, in degrees.
@@ -298,7 +298,7 @@ Tips:
 <!-- guide-page -->
 how: The node gives each place a value for each need, from 0 to 1. The smallest of water, food, firewood, building material and land sets the total. Good land without water stays weak. Metals, salt and easy ways can only help.
 effect show: Chooses the picture of the Map output. The other outputs do not change. Look at one need after the other to find the weakest one.
-effect values: Within reach counts the ground around each place, so the picture is smooth. At the place shows only the ground itself, with sharp borders. The outputs use Within reach.
+effect values: Within reach counts the ground around each place, so the picture is smooth. At the place shows the ground itself, with sharp borders. Fish and coal always count within reach. The outputs use Within reach.
 effect reach: A high value lets people use ground that is far away. A low value makes the ground near the place more important. 0 sets it from the size of the world.
 effect farm_slope: A high value allows fields on steep ground, so there is more food. A low value keeps the fields on flat ground.
 effect building_slope: A high value allows houses on steep ground. A low value keeps them on flat ground.
@@ -349,6 +349,10 @@ try values: place
 Lets villages and towns begin, grow and trade over the years. Water, food, firewood, building
 material and land set the limit. Metals, salt and trade help them grow. History here is much
 faster than real history.
+
+**Before a build:** set Simulation resolution to 1024 in the erosion node and in Water Bodies. Then
+the preview and the build have the same places. With 0, these nodes can make other ground in the
+build, and other villages. Keep places also prevents this.
 
 Places has all villages, towns and ruins as points, in the order of their beginning. A ruin is a
 place where nobody lives now. Trade Links says who trades with whom. These lines are not roads:
@@ -401,15 +405,43 @@ where no village uses the ground.
 | Building Material | red-brown |
 | Land | gray |
 
+The button **Edit places** starts a tool in the view, also in the view from the top. The key T
+starts it too. The tool shows all places of this year.
+
+- Click free ground to add a place. The bar at the bottom says what a click adds.
+- Click a place to see its card. Drag a place to move it.
+- In the card, choose *Hamlet* (40 people), *Village* (250), *Town* (2,000) or *City* (10,000), or
+  type a number of people. The place always has this number, and its mark has a ring.
+- *By itself* lets the place grow and shrink. The card also shows how many people the land and the
+  trade can feed.
+- Press Delete to delete the place. A red cross shows that no place begins there. Click the cross,
+  and then *Allow places here*, to end this.
+
+All other places stay where they are. The tool writes them to My places when you change something.
+Each change is one step for Undo.
+
 The button **Keep places** writes all places of this year to My places, also ruins. After this,
 a change of the ground moves none of them.
-You can then move, delete or add single places. After the kept year, new places come by themselves
-again.
+You can then change single places. After the kept year, new places come by themselves again.
 
-On the same ground, a preview and a build give the same places. But an erosion node can give other
-ground in the build than in a small preview. Then places move, and their number can change much.
-Keep places prevents this for the places that you kept. You can also set Simulation resolution of
-the erosion node to a fixed value.
+**My places.** Each row is one place:
+
+| Kind and People | What the place does |
+|---|---|
+| *By itself*, no number | begins in year 0, then grows and shrinks |
+| *Hamlet*, *Village*, *Town* or *City*, no number | always has 40, 250, 2,000 or 10,000 people |
+| any kind, with a number | always has this many people |
+| *Deleted* | no place begins here by itself, up to half of the smallest distance |
+
+A place with a fixed number never ends. It trades, and it can send people to new places. A notice
+says when places have many more people than their land can feed. The picture is correct in this case
+too.
+
+With *My places only* there is no history. Years then changes nothing but the age of ruins. A place
+*By itself* has the people of the kept year, or 250. Trade Links join all places that people can
+reach, first on land, so that Road Network can make roads.
+
+Keep places also holds the places in a build that has other ground than the preview.
 
 An ore place does not last forever. When half of the ore is gone, a mine gives less each year.
 People melt old metal and use it again, so a town becomes smaller over 200 to 300 years.
@@ -451,7 +483,7 @@ port trade_links: Lines between places that trade. They are not roads. Connect t
 port people_per_km2: People on each square kilometer.
 port masks: All masks from before, and the new ones.
 when: Use it after Resource Map to fill your map with villages and towns.
-not: Do not use it to place one village by hand only. Path can draw a place without a history.
+not: Do not use it for real history. The years here go much faster than in real history.
 similar resources.resource_map: Shows where people can live, but places no village.
 similar route.road_network: Makes the roads between the places.
 look: The villages are on good ground near fresh water. Large places are far from each other, with small ones between them.

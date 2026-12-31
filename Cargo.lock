@@ -4530,6 +4530,7 @@ dependencies = [
  "serde_json",
  "terrane-app-core",
  "terrane-core",
+ "terrane-pack-resources",
  "terrane-pack-trial",
  "terrane-pack-water",
  "terrane-ui-kit",

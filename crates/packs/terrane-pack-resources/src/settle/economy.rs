@@ -85,6 +85,41 @@ impl Sim<'_> {
         (self.cancel)()
     }
 
+    /// The links of a map without a history: all places that a walk or a boat joins, the large and
+    /// near ones first. The trade between two places grows with their people and falls with the
+    /// square of the way, and it goes over all links between them.
+    pub(super) fn link_my_places(&mut self) -> Result<(), NodeError> {
+        let people: Vec<f64> = self.towns.iter().map(|t| t.people).collect();
+        let ready: Vec<bool> = self.towns.iter().map(|t| t.lives()).collect();
+        // a road goes only along a link on land, so these come first; a boat helps where the way on
+        // land is long, or where there is none
+        let on_land = self.walks.without_boats();
+        let owners = on_land.owners(self.living_blocks(), self.cancel)?;
+        for neighbours in [&on_land.neighbours(&owners), &self.neighbours] {
+            self.net.grow(neighbours, &people, &ready, NO_WAY - 1, 0.0);
+        }
+        for i in (0..self.towns.len()).filter(|i| ready[*i]) {
+            self.net.look_far(i);
+        }
+        (self.cancel)()?;
+        self.net.renew();
+        let pull = |a: usize, b: usize, cost: u32| {
+            let metres = metres_of(cost).max(1.0);
+            people[a] * people[b] / (metres * metres)
+        };
+        for l in &mut self.net.links {
+            l.flow = pull(l.a as usize, l.b as usize, l.cost);
+        }
+        for i in 0..self.towns.len() {
+            for k in 0..self.net.near[i].len() {
+                let near = self.net.near[i][k];
+                let flow = pull(i, near.place as usize, near.cost);
+                self.net.carry(i, k as u32, flow);
+            }
+        }
+        (self.cancel)()
+    }
+
     /// Links, income, ore and goods. The bought goods are added to `needs`.
     pub(super) fn trade(&mut self, needs: &mut [Needs]) -> Result<Vec<Work>, NodeError> {
         let count = self.towns.len();

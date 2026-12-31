@@ -121,7 +121,7 @@ colour_out: basic.output
   name = colour
   depth = u8
   at 1520 216
-  note "Writes the colour map when you build."
+  note "Writes the color map when you build."
 
 slope.height -> sum.a
 hills.height -> sum.b

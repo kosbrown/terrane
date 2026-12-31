@@ -850,7 +850,7 @@
         "bypass": false,
         "id": 18,
         "label": null,
-        "note": "Writes the colour map when you build.",
+        "note": "Writes the color map when you build.",
         "override_res": null,
         "params": {
           "depth": {

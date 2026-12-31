@@ -20,10 +20,10 @@ use terrane_pack_resources::names::{class, column};
 use terrane_pack_resources::settle::ground::WorkGround;
 use terrane_pack_resources::settle::model::{
     History, LEVEL_BRONZE, LEVEL_FIRST_FARMERS, LEVEL_IRON, NEED_FOOD, NEED_WATER, NEED_WOOD,
-    SettleSettings,
+    Place, SettleSettings,
 };
 use terrane_pack_resources::settle::numbers::{DIRECTIONS_16, WOOD_REACHES, built_ha};
-use terrane_pack_resources::settle::own::OwnPlace;
+use terrane_pack_resources::settle::own::{self, Kind, OwnPlace};
 use terrane_pack_resources::settle::walk::{Walks, cost_of, metres_of};
 use terrane_pack_resources::settlements::{SPEC, SettleState, Settlements, kept_places};
 
@@ -789,6 +789,197 @@ fn kept_places_can_be_deleted_and_new_ones_added() {
         assert_eq!(p.founded, first.places[old].founded);
         assert_eq!(mother(&again, i), mother(&first, old), "place {old}");
     }
+}
+
+// ---- My places -------------------------------------------------------------------------------
+
+#[test]
+fn a_deleted_place_does_not_come_back() {
+    let site = valued(natural(2).land());
+    for settings in quiet_and_busy() {
+        let settings = |my_places| SettleSettings {
+            my_places,
+            distance: 1500.0,
+            ..settings(800.0)
+        };
+        let first = site.run(&settings(Vec::new()), 6);
+        for gone in [0, first.places.len() / 2] {
+            let pos = first.places[gone].pos;
+            let row = OwnPlace {
+                kind: Kind::Deleted,
+                ..OwnPlace::at(pos)
+            };
+            let h = site.run(&settings(vec![row]), 6);
+            assert!(h.places.len() > 5);
+            assert!(h.places.iter().all(|p| p.row.is_none()));
+            let nearest = (h.places.iter().map(|p| p.pos.distance(pos))).fold(1e9, f64::min);
+            assert!(nearest >= 750.0, "{nearest}");
+        }
+    }
+}
+
+#[test]
+fn a_city_of_the_user_never_changes_and_sends_people() {
+    let site = valued(natural(2).land());
+    let first = site.run(&quiet(0.0), 6).places[0].pos;
+    for trade in [false, true] {
+        let s = SettleSettings {
+            my_places: vec![OwnPlace {
+                kind: Kind::City,
+                ..OwnPlace::at(first)
+            }],
+            first_places: 1,
+            trade,
+            ..SettleSettings::default()
+        };
+        for years in [0.0, 100.0, 1500.0] {
+            let h = site.run(&SettleSettings { years, ..s.clone() }, 6);
+            let city = &h.places[0];
+            assert_eq!((city.people, city.around), (10_000.0, 0.0));
+            assert!(city.ended.is_none() && city.can_feed > 0.0 && city.can_feed < 10_000.0);
+            assert!(years == 0.0 || h.places.iter().any(|p| p.mother == Some(0)));
+            assert!(h.places.iter().all(|p| p.people.is_finite()));
+        }
+    }
+}
+
+/// With My places only, the map after Keep places is the same one, and no other place begins.
+#[test]
+fn only_my_places_shows_the_kept_map() {
+    let site = valued(natural(2).land());
+    for settings in quiet_and_busy() {
+        let first = site.run(&settings(800.0), 6);
+        assert!(first.places.iter().any(|p| p.ended.is_none()));
+        for years in [0.0, 800.0] {
+            let s = SettleSettings {
+                my_places: kept_places(&first, &[]),
+                only_my_places: true,
+                ..settings(years)
+            };
+            let h = site.run(&s, 6);
+            let key = |h: &History| -> Vec<_> {
+                let lives = |p: &Place| (p.people.to_bits(), p.ended.is_none());
+                (h.places.iter())
+                    .map(|p| (p.pos.to_array(), p.founded, lives(p), p.mother))
+                    .collect()
+            };
+            assert_eq!(key(&h), key(&first));
+            assert_eq!(h.stats.steps, 0);
+        }
+    }
+}
+
+#[test]
+fn trade_links_join_all_of_my_places() {
+    let site = good_plain();
+    let at = |x: f64, y: f64, kind: Kind| OwnPlace {
+        kind,
+        ..OwnPlace::at(DVec2::new(x, y))
+    };
+    let s = SettleSettings {
+        my_places: vec![
+            at(1500.0, 1500.0, Kind::City),
+            at(14_500.0, 14_500.0, Kind::City),
+            at(8000.0, 8200.0, Kind::Hamlet),
+            at(14_000.0, 2000.0, Kind::Hamlet),
+            at(2000.0, 12_000.0, Kind::ByItself),
+        ],
+        only_my_places: true,
+        ..SettleSettings::default()
+    };
+    let h = site.run(&s, 1);
+    let people: Vec<f64> = h.places.iter().map(|p| p.people).collect();
+    assert_eq!(people, [10_000.0, 10_000.0, 40.0, 40.0, 250.0]);
+    // every place is on the net
+    let mut seen = vec![0u32];
+    let mut k = 0;
+    while k < seen.len() {
+        for l in &h.links {
+            for (a, b) in [(l.a, l.b), (l.b, l.a)] {
+                if a == seen[k] && !seen.contains(&b) {
+                    seen.push(b);
+                }
+            }
+        }
+        k += 1;
+    }
+    assert_eq!(seen.len(), 5, "{:?}", h.links);
+    // the way between the cities goes through the hamlet in the middle and is the main one
+    let trade = |a: u32, b: u32| {
+        let l = (h.links.iter()).find(|l| (l.a, l.b) == (a, b) || (l.a, l.b) == (b, a));
+        l.map_or(0.0, |l| l.trade)
+    };
+    let main = trade(0, 1).max(trade(0, 2).min(trade(1, 2)));
+    assert!(main > 0.9, "{:?}", h.links);
+    assert!(trade(0, 3) < 0.7 && trade(1, 3) < 0.7, "{:?}", h.links);
+    let off = SettleSettings { trade: false, ..s };
+    assert!(site.run(&off, 1).links.is_empty());
+}
+
+/// A road goes only along a link on land, so places that a walk joins do not depend on a boat.
+#[test]
+fn my_places_have_links_on_land() {
+    let site = valued(natural(2).land());
+    let (g, walks) = walks_of(&site);
+    let w = g.grid.w as usize;
+    // places on the shore, where a boat is the shortest way
+    let shore: Vec<usize> = (w..g.len() - w)
+        .filter(|b| g.land[*b] && g.water[*b - 1] | g.water[*b + 1])
+        .collect();
+    let blocks: Vec<usize> = shore.iter().copied().step_by(shore.len() / 8).collect();
+    let s = SettleSettings {
+        my_places: (blocks.iter()).map(|b| OwnPlace::at(g.spot[*b])).collect(),
+        only_my_places: true,
+        ..SettleSettings::default()
+    };
+    let h = site.run(&s, 6);
+    let walks = walks.without_boats();
+    let blocks = blocks.iter().enumerate().map(|(i, b)| (i as u16, *b));
+    let owners = walks.owners(blocks, &|| Ok(())).unwrap();
+    let groups = |pairs: &mut dyn Iterator<Item = (u32, u32)>| {
+        let mut group: Vec<usize> = (0..h.places.len()).collect();
+        for (a, b) in pairs {
+            let (a, b) = (group[a as usize], group[b as usize]);
+            group.iter_mut().filter(|g| **g == a).for_each(|g| *g = b);
+        }
+        group
+            .iter()
+            .collect::<std::collections::BTreeSet<_>>()
+            .len()
+    };
+    let walked = walks.neighbours(&owners);
+    let can = groups(&mut walked.iter().map(|n| (n.a.into(), n.b.into())));
+    let on_land = groups(&mut h.links.iter().filter(|l| !l.by_boat).map(|l| (l.a, l.b)));
+    assert_eq!(on_land, can);
+}
+
+/// One notice for each case of My places.
+#[test]
+fn my_places_have_their_notices() {
+    let w = natural(2);
+    let site = valued(w.land());
+    let land = site.run(&quiet(0.0), 6).places[0].pos;
+    let notice = |rows: &[OwnPlace], from: &str| {
+        let params = [
+            ("my_places", own::write(rows)),
+            ("come_from", ParamValue::Enum(from.into())),
+            ("years", ParamValue::Float(0.0)),
+        ];
+        let mut b = node(&w, &site, &params);
+        run(&mut b, |_| ());
+        b.warnings().first().cloned().unwrap_or_default()
+    };
+    let city = OwnPlace {
+        kind: Kind::City,
+        ..OwnPlace::at(land)
+    };
+    let sea = OwnPlace::at(DVec2::splat(-500.0));
+    for from in ["history", "mine"] {
+        assert!(notice(&[city], from).starts_with("1 of My places have more people"));
+        assert!(notice(&[city, sea], from).starts_with("1 of My places are in water"));
+    }
+    assert!(notice(&[], "mine").starts_with("My places is empty."));
+    assert_eq!(notice(&[OwnPlace::at(land)], "mine"), "");
 }
 
 // ---- Walks -----------------------------------------------------------------------------------

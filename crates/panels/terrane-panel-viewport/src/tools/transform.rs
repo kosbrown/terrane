@@ -24,7 +24,7 @@ use std::collections::HashMap;
 use egui::{Color32, Modifiers, PointerButton, Pos2, Rect, Response, Stroke, Ui, vec2};
 use glam::{DVec2, DVec3};
 use serde_json::{Value, json};
-use terrane_app_core::action::{Action, MoveMode, Tool};
+use terrane_app_core::action::{Action, MoveMode, Tool, is_places_table};
 use terrane_app_core::edits::{Edit, Transaction};
 use terrane_app_core::state::{AppState, PANES};
 use terrane_core::graph::NodeId;
@@ -42,6 +42,7 @@ use crate::picking;
 use crate::tools::navigate::{self, Gesture, NavOutcome};
 use crate::tools::paint::PaintTool;
 use crate::tools::path::PathTool;
+use crate::tools::places::PlacesTool;
 use crate::tools::reference::ReferenceOverlay;
 use crate::tools::region::RegionTool;
 use crate::variations::VariationsSheet;
@@ -484,6 +485,7 @@ pub fn tool_wants(tool: Tool, k: &ParamKind) -> bool {
         Tool::Path => matches!(k, ParamKind::Paths { .. }),
         Tool::Paint => matches!(k, ParamKind::Paint { .. }),
         Tool::Region => matches!(k, ParamKind::Region),
+        Tool::Places => is_places_table(k),
     }
 }
 
@@ -493,6 +495,7 @@ fn kind_word(tool: Tool) -> &'static str {
         Tool::Path => "path",
         Tool::Paint => "paint",
         Tool::Region => "region",
+        Tool::Places => "places",
         Tool::Navigate => "",
     }
 }
@@ -1404,6 +1407,7 @@ pub struct ToolHost {
     pub path: PathTool,
     pub paint: PaintTool,
     pub region: RegionTool,
+    pub places: PlacesTool,
     pub reference: ReferenceOverlay,
     pub variations: VariationsSheet,
     pub heights: Heights,
@@ -1473,6 +1477,7 @@ impl ToolHost {
             self.path.reset();
             self.paint.reset();
             self.region.reset();
+            self.places.reset();
             self.tool = tool;
         }
         let mut cx = ToolCx {
@@ -1494,6 +1499,7 @@ impl ToolHost {
             Tool::Path => self.path.frame(&mut cx),
             Tool::Paint => self.paint.frame(&mut cx),
             Tool::Region => self.region.frame(&mut cx),
+            Tool::Places => self.places.frame(&mut cx),
         }
     }
 
@@ -1517,6 +1523,7 @@ impl ToolHost {
             Tool::Path => Some(&mut self.path),
             Tool::Paint => Some(&mut self.paint),
             Tool::Region => Some(&mut self.region),
+            Tool::Places => Some(&mut self.places),
         }
     }
 
@@ -1533,6 +1540,7 @@ impl ToolHost {
     pub fn escape(&mut self, app: &AppState) -> bool {
         match app.ui.tool {
             Tool::Path => self.path.escape(),
+            Tool::Places => self.places.escape(),
             _ => false,
         }
     }
@@ -1542,10 +1550,14 @@ impl ToolHost {
         let path = (self.tool == Tool::Path)
             .then(|| self.path.card_rect(rect))
             .flatten();
+        let place = (self.tool == Tool::Places)
+            .then(|| self.places.card_rect(rect))
+            .flatten();
         self.reference
             .card_rect(rect)
             .into_iter()
             .chain(path)
+            .chain(place)
             .collect()
     }
 
@@ -1554,6 +1566,9 @@ impl ToolHost {
         self.reference.card(ui, rect, app, view);
         if self.tool == Tool::Path {
             self.path.card(ui, rect);
+        }
+        if self.tool == Tool::Places {
+            self.places.card(ui, rect, app);
         }
         self.variations.show(ui.ctx(), app);
     }
@@ -1567,6 +1582,7 @@ impl ToolHost {
             Tool::Path => self.path.probe(),
             Tool::Paint => self.paint.probe(),
             Tool::Region => self.region.probe(),
+            Tool::Places => self.places.probe(),
         };
         (
             json!({
