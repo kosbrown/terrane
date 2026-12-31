@@ -311,7 +311,7 @@ The user approved the names Town Layer, Draw towns, Name, Towns and Roads. The s
 | L5 | Guide, output Buildings | Ground with houses, in true size. |
 | L6 | Guide, Color Layers | Name changes only the name in the list. |
 | L7 | Guide page of Settlements | The table of pixel sizes, the text about hamlets, villages, towns and cities, and the part Town Layer |
-| L8 | CHANGELOG.md | Two new points: Towns and roads as layers; Color Layers has names |
+| L8 | CHANGELOG.md | Three new points: Villages and towns that you can read; Towns and roads as layers; Color Layers has names |
 
 ## 6. Colors
 

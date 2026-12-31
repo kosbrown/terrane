@@ -19,10 +19,15 @@ The name of this update is **First Settlers**. Villages now begin, grow and trad
 - **Settlements without a history.** Set Places come from to My places only: then you see just the places
   that you put on the map. Set Draw as to Dots to show one round mark for each place. Keep places writes the
   places of this year to your list, so that they stay when the ground changes.
+- **Villages and towns that you can read.** The map shows hamlets, villages with gardens and a church, towns
+  with blocks, a square and a wall, and cities with a keep. They are drawn larger than they are.
 - **Towns and roads as layers.** Settlements has the output Town Layer with only the places. Turn Draw
   towns off, and put Town Layer on the map with Color Layers. The template First Village has the layers
-  Roads and Towns: click the eye of a layer to turn it on or off.
+  Roads, Boats and Towns: click the eye of a layer to turn it on or off.
 - **Color Layers has names.** Give each layer its own name in the list.
+- **Five start levels, from Gatherers to Early machines.** Gatherers live in a few camps without fields. After
+  150 years they learn to farm, if the ground is good for fields. Bronze, iron and machines need metals, coal
+  and time, and each level gets more food from the same fields.
 - **Resource Map**, a new node, shows where people find what they need. Choose one need, or see how good
   each place is in total.
 - **Mineral Deposits**, a new node, gives your land rock kinds and rare places with ore, coal and salt.
@@ -33,6 +38,8 @@ The name of this update is **First Settlers**. Villages now begin, grow and trad
   tracks on to see the roads to all villages. Without these wires the roads are as before.
 - **Boat routes.** Road Network has the new output Boat Routes: the ways of boats between places that
   trade, on the sea, on lakes and on wide rivers.
+- **Boat routes.** Road Network has the new output Boat Routes: the ways of boats between the places that trade,
+  on the sea, on lakes and on wide rivers. Connect Trade Links of Settlements to get them.
 - **The template First Village** shows all of this on one coast.
 - **The template Volcano Island** shows a volcano in the sea, with lava streams and a lava lake.
 - **Four new lessons:** Find a place for a village, From ore to trade routes, Make a volcano, and Make a

@@ -14,8 +14,8 @@ A user makes land. Terrane shows where people can live. Then villages begin, gro
 | **Mineral Deposits**: rock kinds and ore with real rarity, no fixed number of places | Streets, squares and 3D houses |
 | **Natural Ways**: easy ground, passes, harbours, boat rivers | War, illness, tired soil, a climate that changes |
 | **Resource Map**: seven resources, total, people | Show waves with the user's own colors |
-| **Settlements**: Years, growth, trade inside, ruins. Levels First farmers, Bronze, Iron | Levels Gatherers and Early machines; settings for bad years, wood use, number of places, highest level |
-| **Road Network**: trade routes from the trade links of the settlements | Own node Trade Routes, if the owner wants one; ways of boats; Houses as points |
+| **Settlements**: Years, growth, trade inside, ruins. Levels Gatherers, First farmers, Bronze, Iron, Early machines | Settings for bad years, wood use, number of places, highest level |
+| **Road Network**: trade routes and boat routes from the trade links of the settlements | Own node Trade Routes, if the owner wants one; Houses as points |
 | The Inspector names the colors of the new pictures | Quick add connects the found output at once |
 | Search finds output names; towns and ore look different in 3D | A real map of rocks as an input |
 | Template First Village, lesson, tour, docs, examples | A second template for a large map with Climate |
@@ -221,7 +221,7 @@ None stops the build. The build uses the recommendation.
 
 ### To change on the public page (coordinator)
 
-"Trade Routes" as an own node (after question 2); "One climate" (after question 8); the levels Gatherers and Early machines: "later"; "checked before the build": "before the release".
+"Trade Routes" as an own node (after question 2); "One climate" (after question 8); "checked before the build": "before the release".
 
 ## 9. What the reviews changed
 
