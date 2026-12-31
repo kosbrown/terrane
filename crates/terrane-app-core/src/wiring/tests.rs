@@ -1165,3 +1165,16 @@ fn a_pulled_score_goes_to_the_input_with_its_name() {
         "{wires:?}"
     );
 }
+
+/// Plant Cover hands the water on to the nodes after it. The masks of other nodes stay out, and a
+/// Plant Cover before the water gets no masks.
+#[test]
+fn plant_cover_takes_the_masks_of_water_bodies_only() {
+    let mut s = Graph::new(&[LANDFORM], &[]);
+    let masks = |s: &Graph, from: &str| into(&s.add("life.plant_cover", from).0, &["masks"]);
+    assert!(masks(&s, LANDFORM).is_empty());
+    s.keep("aeolian.snow_cover", LANDFORM);
+    assert!(masks(&s, "aeolian.snow_cover").is_empty());
+    s.keep(WATER, "aeolian.snow_cover");
+    assert_eq!(masks(&s, WATER), ["masks <- water.water_bodies:masks"]);
+}
