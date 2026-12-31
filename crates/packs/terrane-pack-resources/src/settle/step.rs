@@ -1072,16 +1072,47 @@ impl<'a> Sim<'a> {
             for (b, need) in needs.iter_mut().enumerate() {
                 let [food, wood_m3] = free.around(b, self.camp_reach, 0.0);
                 self.sites.camps[b] *= rounded((food / plenty).min(1.0));
-                *need = self.camp_need(b, food / plenty, food, wood_m3);
+                *need = self.site_need(b, LEVEL_GATHERERS, food / plenty, [food, wood_m3]);
             }
             self.sites.camp_needs = needs;
         }
     }
 
-    /// The scarcest need of a camp in `block`. One that keeps a camp away is below 0.
-    fn camp_need(&self, block: usize, food_value: f64, food: f64, wood_m3: f64) -> u8 {
+    /// The needs of the first group, on a map that nobody could settle.
+    pub(super) fn needs_of_nobody(&self) -> Option<Vec<u8>> {
+        let level = self.s.start_level.min(self.s.highest_level);
+        if !self.towns.is_empty() || level == LEVEL_GATHERERS {
+            return None;
+        }
+        let free = FreeGround::of(self, false);
+        let need = |b: usize| {
+            let found = free.around(b, self.reach, n::field_people_km2(level));
+            self.site_need(b, level, self.ground.food_value[b].into(), found)
+        };
+        Some((0..self.ground.len()).map(need).collect())
+    }
+
+    /// The least food for a group that founds a place, in people.
+    fn enough_at(&self, level: u8) -> f64 {
+        self.group_at(level)
+            * match level {
+                LEVEL_GATHERERS => n::CAMP_FOOD_MIN,
+                _ => n::FREE_FOOD_MIN,
+            }
+    }
+
+    /// The people whose houses the ground of a block can give material for.
+    fn material(&self, block: usize) -> f64 {
+        let value = f64::from(self.ground.building_value[block]);
+        n::BUILDING_PEOPLE * value / n::BUILDING_ENOUGH * self.villages
+    }
+
+    /// The scarcest need of a new place in `block`. One that keeps a group away is below 0.
+    fn site_need(&self, block: usize, level: u8, food_value: f64, found: [f64; 2]) -> u8 {
         let g = &self.ground;
-        let enough = n::CAMP_FOOD_MIN * self.camp_group;
+        let camp = level == LEVEL_GATHERERS;
+        let [food, wood_m3] = found;
+        let enough = self.enough_at(level);
         let value = |value: f64, has: f64, least: f64| match has >= least && value > 0.0 {
             true => value.min(1.0),
             false => (has / least).min(1.0) * 0.5 - 1.0,
@@ -1101,7 +1132,22 @@ impl<'a> Sim<'a> {
                     enough * self.wood_need(block),
                 ),
             ),
-            (NEED_LAND, if can_build(g, block) { 1.0 } else { -1.0 }),
+            // a camp needs no stone, and only ground where people can build
+            (
+                NEED_BUILDING,
+                match camp {
+                    true => 1.0,
+                    false => value(g.building_value[block].into(), self.material(block), enough),
+                },
+            ),
+            (
+                NEED_LAND,
+                match (can_build(g, block), camp) {
+                    (false, _) => -1.0,
+                    (true, true) => 1.0,
+                    (true, false) => value(g.land_value[block].into(), 1.0, 1.0),
+                },
+            ),
         ];
         // of equal ones the first
         let least = |a: (u8, f64), b: (u8, f64)| if b.1 < a.1 { b } else { a };
@@ -1250,16 +1296,11 @@ impl<'a> Sim<'a> {
         let camp = level == LEVEL_GATHERERS;
         let [food, wood_m3] = free.around(block, self.reach_at(level), field_people);
         let group = self.group_at(level);
-        let enough = group
-            * match camp {
-                true => n::CAMP_FOOD_MIN,
-                false => n::FREE_FOOD_MIN,
-            };
-        let material = n::BUILDING_PEOPLE * f64::from(g.building_value[block]) / n::BUILDING_ENOUGH;
+        let enough = self.enough_at(level);
         let lives = food >= enough
             && wood_m3 >= enough * self.wood_need(block)
             && f64::from(g.drink[block]) * self.villages >= enough
-            && (camp || material * self.villages >= enough);
+            && (camp || self.material(block) >= enough);
         if !lives {
             return Ok(None);
         }

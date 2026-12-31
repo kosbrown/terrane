@@ -1464,6 +1464,48 @@ fn the_notice_names_what_a_camp_needs() {
     }
 }
 
+/// The values of the needs can be good while the amounts are too small for a group.
+#[test]
+fn the_notice_names_what_keeps_first_farmers_away() {
+    let bare = Values { wood: 0.0, ..GOOD };
+    let dry = Values { drink: 0.5, ..GOOD };
+    let hungry = Values {
+        fields: 0.0,
+        wild: 0.0,
+        ..GOOD
+    };
+    let no_stone = Values {
+        needs: [0.8, 0.5, 0.9, 0.0, 1.0],
+        ..GOOD
+    };
+    // the smallest value of `needs` is the land, but people can build here
+    let poor_land = |v: Values| Values {
+        needs: [0.8, 0.5, 0.9, 0.9, 0.1],
+        ..v
+    };
+    let steep = Values {
+        building_ground: 0.0,
+        ..GOOD
+    };
+    let cases = [
+        (bare, "Firewood"),
+        (poor_land(bare), "Firewood"),
+        (dry, "Water"),
+        (poor_land(dry), "Water"),
+        (hungry, "Food"),
+        (no_stone, "Building material"),
+        (steep, "Good land"),
+    ];
+    for (values, need) in cases {
+        let w = worlds::good_plain();
+        let site = hand_made(w.land(), |_, _| values);
+        let mut b = node(&w, &site, &[]);
+        let places = run(&mut b, |s| s.places.len());
+        let text = format!("No place is good enough. {need} is missing.");
+        assert_eq!((places, &b.warnings()[0]), (0, &text));
+    }
+}
+
 #[test]
 fn grass_feeds_only_hamlets() {
     let grass = Values {
