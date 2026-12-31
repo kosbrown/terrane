@@ -4,6 +4,13 @@ All notable changes to Terrane are in this file. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The version numbers follow the rule in
 [docs/dev/versions.md](docs/dev/versions.md).
 
+## Unreleased
+
+### Fixed
+
+- **"GPU adapter" and "GPU memory budget" in Settings now work for the preview.** If you chose an
+  adapter before, the preview now uses it.
+
 ## 1.1.6 - 2026-12-31
 
 The name of this update is **Ember Tide**.
@@ -44,8 +51,6 @@ The name of this update is **Ember Tide**.
 
 ### Fixed
 
-- **"GPU adapter" and "GPU memory budget" in Settings now work for the preview.** If you chose an
-  adapter before, the preview now uses it.
 - **Lakes have their true shape.** Hydraulic Erosion put the sand of a river in thin walls through
   the lake. The walls made straight lines, dry holes and a rough shore. Now the sand covers the
   bed of the lake. Lakes in your projects can change a little. An unfinished file build with
