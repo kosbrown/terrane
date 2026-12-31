@@ -629,15 +629,21 @@ The words of the setting are constants of `ProgressPlace` in
 
 ## Salt water and fresh water
 
+The owner approved Salt water and Fresh water as outputs of Water Bodies. All other uses and names
+of this section wait for approval.
+
 | Name | Where | Status |
 |---|---|---|
-| Salt water (new) | output of Water Bodies; input and color setting of Palette Map and Photo Gradient | approved |
-| Fresh water (new use) | input and color setting of Palette Map and Photo Gradient; the output of Water Bodies has it already | approved |
+| Salt water (new), Fresh water | outputs of Water Bodies | approved |
+| Salt water, Fresh water (new use) | inputs and color settings of Palette Map and Photo Gradient | proposed |
+| Salt water (new use) | output of Mask Split | proposed |
 | Rainfall, Snowfall, Temperature (new use) | inputs of Water Bodies, as the outputs of Climate | proposed |
-| Salt lakes, Salt lake (new) | setting of Water Tint; choice of its setting Water Type | proposed |
+| Salt lakes (new) | setting of Water Tint | proposed |
+| Salt lake (new) | choice of the setting Water Type of Water Tint | proposed |
 | Water (new use) | group of the water settings of Palette Map and Photo Gradient | proposed |
 | Water depth (new use) | input of Palette Map and Photo Gradient, as the output of Water Bodies | proposed |
-| Full depth (new) | setting of Palette Map and Photo Gradient; "Full Depth" in Water Tint | proposed |
+| Full depth (new) | setting of Palette Map and Photo Gradient | proposed |
+| Full Depth (new) | setting of Water Tint | proposed |
 | Depth Shading (new) | setting of Water Tint | proposed |
 
 ## Missing nodes
