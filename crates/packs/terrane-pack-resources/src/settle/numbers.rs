@@ -364,3 +364,10 @@ pub const LEAVE_PARTNER: f64 = 1.5;
 pub fn built_ha(people: f64) -> f64 {
     BUILT_HA * terrane_core::ops::fmath::powf64(people.max(0.0), BUILT_POWER)
 }
+
+/// My places: people of a place that grows by itself, when no history runs.
+pub const OWN_PLACE_PEOPLE: f64 = 250.0;
+/// A deleted place keeps new places away: part of the smallest distance.
+pub const DELETED_DISTANCES: f64 = 0.5;
+/// The notice about fixed people comes when a place has more than this many times what it can feed.
+pub const TOO_MANY_PEOPLE: f64 = 1.5;

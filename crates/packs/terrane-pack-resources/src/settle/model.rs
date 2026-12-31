@@ -132,6 +132,8 @@ pub struct Place {
     pub can_feed: f64,
     /// The row in My places.
     pub row: Option<u32>,
+    /// The people do not change.
+    pub fixed: bool,
 }
 
 /// Two places that trade.
@@ -293,7 +295,10 @@ pub fn simulate_and_watch(
     watch: &mut dyn FnMut(&YearView),
 ) -> Result<History, NodeError> {
     let mut sim = Sim::new(g, s, seed, cancel)?;
-    let steps = (s.years / STEP_YEARS).max(0.0).floor() as u32;
+    let steps = match s.only_my_places {
+        true => 0,
+        false => (s.years / STEP_YEARS).max(0.0).floor() as u32,
+    };
     watch(&sim.view());
     for step in 0..steps {
         progress(step as f32 / steps as f32);
@@ -394,6 +399,7 @@ fn place_of(sim: &Sim, t: &Town) -> Place {
             0.0
         },
         row: t.row,
+        fixed: t.fixed.is_some(),
     }
 }
 
