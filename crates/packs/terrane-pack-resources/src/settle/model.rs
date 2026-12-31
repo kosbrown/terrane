@@ -177,6 +177,8 @@ pub struct Stats {
 pub struct History {
     pub grid: WorkGrid,
     pub year: f32,
+    /// The year that Keep places writes: with My places only, kept rows stay those of their year.
+    pub kept_year: f32,
     /// In the order in which they began.
     pub places: Vec<Place>,
     /// The scarcest need of each cell, [`NEED_NONE`] = water.
@@ -208,6 +210,7 @@ impl History {
         Self {
             grid,
             year,
+            kept_year: year,
             places: Vec::new(),
             need: vec![NEED_NONE; n],
             links: Vec::new(),
@@ -317,6 +320,9 @@ pub fn simulate_and_watch(
 /// The present state of the simulation as a history.
 fn history_of(sim: &Sim, steps: u32) -> History {
     let mut out = History::empty(sim.ground.grid, sim.year as f32);
+    if let Some(kept) = sim.kept_until.filter(|_| sim.s.only_my_places) {
+        out.kept_year = kept as f32;
+    }
     out.places = sim.towns.iter().map(|t| place_of(sim, t)).collect();
     for (cell, place, walk_m) in sim.owned() {
         out.owner[cell] = place as u16;

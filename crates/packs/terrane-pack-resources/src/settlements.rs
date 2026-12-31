@@ -376,7 +376,7 @@ pub fn kept_places(h: &History, before: &[OwnPlace]) -> Vec<OwnPlace> {
         });
         out.push(OwnPlace {
             founded: p.founded as u32,
-            kept: h.year as u32,
+            kept: h.kept_year as u32,
             kept_people: p.people,
             number,
             mother: p.mother.map_or(0, |m| m + 1),

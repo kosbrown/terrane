@@ -904,6 +904,34 @@ fn only_my_places_shows(site: &Site, settings: fn(f64) -> SettleSettings, kept_y
     }
 }
 
+/// Keep places with My places only does not change the year of the rows: History goes on from there.
+#[test]
+fn a_second_keep_does_not_move_the_kept_year() {
+    let site = valued(natural_km(2, 200.0).land());
+    let run = |rows: &[OwnPlace], years: f64, only_my_places: bool| {
+        let s = SettleSettings {
+            years,
+            my_places: rows.to_vec(),
+            only_my_places,
+            ..SettleSettings::default()
+        };
+        site.run(&s, 6)
+    };
+    let kept = kept_places(&run(&[], 400.0, false), &[]);
+    let map = |h: &History| -> Vec<_> {
+        let bits = |p: &Place| (p.pos.to_array(), p.people.to_bits(), p.ended.is_none());
+        h.places.iter().map(bits).collect()
+    };
+    for (years, later) in [(200.0, 400.0), (600.0, 800.0)] {
+        let again = kept_places(&run(&kept, years, true), &kept);
+        assert!(again.iter().all(|r| r.kept == 400));
+        assert_eq!(
+            map(&run(&again, later, false)),
+            map(&run(&kept, later, false))
+        );
+    }
+}
+
 /// A person can keep the places of year 0, and nothing comes in the place of a deleted one.
 #[test]
 fn places_kept_in_year_0_stay() {
