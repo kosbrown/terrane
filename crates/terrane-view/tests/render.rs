@@ -11,18 +11,18 @@ mod common;
 use std::time::Instant;
 
 use glam::{DVec2, DVec3};
-use terrane_core::field::Field;
+use terrane_core::field::{Field, FieldKind};
 use terrane_core::region::Region;
 use terrane_light::pick::Picker;
 use terrane_testkit::fixtures::{Terrain, terrain};
 use terrane_view::camera::{Camera, Projection};
-use terrane_view::pages::PageId;
+use terrane_view::pages::{PageId, TerrainLayout, TerrainLevels};
 use terrane_view::renderer::{
     Caps, OffscreenTarget, ViewRenderer, ViewSettings, device_descriptor,
 };
 
 use common::{
-    FORMAT, GoldenSet, Gpu, SIZE, diff, driver, gpu, height, iso, light_maps, render,
+    FORMAT, GoldenSet, Gpu, SIZE, WORLD_M, diff, driver, gpu, height, iso, light_maps, render,
     renderer_with, sun, world,
 };
 
@@ -171,6 +171,72 @@ fn render_across_page_boundaries_equals_single_page_render() {
         let (max, _) = diff(&a, &b, 1);
         println!("{:?}: max difference {max}/255", cam.projection);
         assert!(max <= 1, "page boundary render differs by {max}/255");
+    }
+}
+
+/// A renderer that shows `h` with pages of `layout`, colours and light maps on them.
+fn shown_on(g: &Gpu, h: &Field, layout: TerrainLayout, maps: &(Field, Field)) -> ViewRenderer {
+    let caps = Caps {
+        msaa: 1,
+        ..Caps::hardware()
+    };
+    let mut r = renderer_with(g, caps);
+    r.set_pages(layout).expect("pages");
+    let levels = TerrainLevels::build(&layout, h).expect("levels");
+    for id in layout.page_ids() {
+        let texels = levels.page(id).expect("page");
+        assert!(r.set_terrain_page_texels(id, &texels).expect("upload"));
+        let region = layout.level_region(id.level);
+        // 16 colours along each axis, in steps: an error of a texel shows
+        let rgba: Vec<u8> = (0..region.h)
+            .flat_map(|y| (0..region.w).map(move |x| (x, y)))
+            .flat_map(|(x, y)| [(x % 16 * 16) as u8, (y % 16 * 16) as u8, 120, 255])
+            .collect();
+        let page = layout.extract_page(id, &region, &rgba, 4).expect("page");
+        assert!(r.set_color_page(id, &page).expect("upload"));
+    }
+    r.set_light_maps(Some(&maps.0), Some(&maps.1));
+    r
+}
+
+/// The pages that fit the terrain draw the picture that pages of 2048 texels draw, also close to
+/// the corner of four pages.
+#[test]
+fn fitted_pages_draw_the_picture_of_large_pages() {
+    let g = gpu();
+    for (w, h) in [(256, 256), (1024, 1024), (2048, 700)] {
+        let region = Region::on_grid(WORLD_M / f64::from(w), 0, 0, w, h);
+        let height = Field::from_fn(FieldKind::Height, region, |x, y, _| {
+            let (u, v) = (x as f32 / 90.0, y as f32 / 70.0);
+            900.0 * (u.sin() * v.cos()).abs() + 3.0 * ((x * 7 + y * 13) % 11) as f32
+        });
+        let maps = light_maps(&height, sun());
+        let fitted = TerrainLayout::fitted(region, 2048, 16384).expect("layout");
+        let large = TerrainLayout::new(region, 2048, 16384).expect("layout");
+        assert!(fitted.page_px <= 512 && large.page_px == 2048);
+        let mut a = shown_on(&g, &height, large, &maps);
+        let mut b = shown_on(&g, &height, fitted, &maps);
+        let mut close = perspective(&a);
+        let corner = 512.0 * region.px;
+        close.pivot = DVec3::new(corner, corner.min(300.0 * region.px), 400.0);
+        close.distance = 60.0 * region.px;
+        let mut below = close;
+        below.elevation_deg = 80.0;
+        below.distance *= 0.3;
+        for (name, cam) in [
+            ("iso", iso(&a)),
+            ("perspective", perspective(&a)),
+            ("close", close),
+            ("from above", below),
+        ] {
+            let s = ViewSettings::default();
+            let old = render(&g, &mut a, &cam, &s);
+            let new = render(&g, &mut b, &cam, &s);
+            assert_eq!(a.stats(), b.stats(), "{w} x {h} {name}");
+            let (max, count) = diff(&old, &new, 0);
+            println!("{w} x {h} {name}: max {max}/255, {count} pixels differ");
+            assert!(max <= 1, "{w} x {h} {name}: {max}/255");
+        }
     }
 }
 

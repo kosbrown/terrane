@@ -27,6 +27,7 @@ use terrane_core::spec::NodeSpec;
 use terrane_ui_kit::fonts::TextRole;
 use terrane_ui_kit::hit::{HitEntry, HitExt, HitRegistry, HitRole};
 use terrane_ui_kit::icons::{self, Icon};
+use terrane_ui_kit::pace;
 use terrane_ui_kit::theme::controls::{self, Button};
 use terrane_ui_kit::theme::tokens;
 use terrane_ui_kit::tokens::{Status, metrics};
@@ -70,6 +71,7 @@ impl InspectorPanel {
             .and_then(ImportHighlight::node)
             == Some(id);
         let file = file_of(spec, &nd.params);
+        let waited = cx.ext.get::<FactsCache>().is_some_and(FactsCache::busy);
         let facts = file.as_deref().and_then(|p| {
             cx.ext
                 .get_or_default::<FactsCache>()
@@ -77,7 +79,9 @@ impl InspectorPanel {
                 .cloned()
         });
         if cx.ext.get::<FactsCache>().is_some_and(FactsCache::busy) {
-            ui.ctx().request_repaint();
+            pace::wait_frame(ui.ctx());
+        } else if waited {
+            pace::settle(ui.ctx());
         }
         // no usable file: offer to choose one or to generate a heightmap in its place
         let unreadable = matches!(facts, Some(Err(_))) && node_failed(cx, id);
