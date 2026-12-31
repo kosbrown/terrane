@@ -266,7 +266,7 @@ already.
 | V28 | `color-map`, step 5 | Show how deep the water is | Click the Water Tint node, and set Depth Shading to 0. The sea does not get lighter near the coast now. Set Depth Shading to 1 again. Shallow water is light, and deep water is dark. |
 | V29 | `color-map`, step 6 | Save the image | Click File, and then Export color image. Keep Show relief on for light and shade on the mountains. Keep Show waves on for waves and foam on the water. Click Export, choose a folder, and click Export again. |
 | V30 | `color-map`, step 7 | Look at your map | A message shows the name of the image file. Open the file to see your map from above. For a game engine, turn Show relief and Show waves off. Click Finish to end the lesson. |
-| V31 | Welcome sheet | Caption | Eight lessons, about n min. (before: Five lessons) |
+| V31 | Welcome sheet | Caption | Nine lessons, about n min. (before: Five lessons) |
 
 ## 6. Colors
 

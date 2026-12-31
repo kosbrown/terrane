@@ -982,6 +982,11 @@
         200.0
       ],
       "projection": "orthographic"
+    },
+    "viewport.view": {
+      "ao": false,
+      "sun_elevation_deg": 65.0,
+      "water": true
     }
   },
   "version": 1,
