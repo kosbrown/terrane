@@ -18,6 +18,9 @@
 {"action": "graph.view_node", "args": {"node": 9}}
 {"action": "graph.select", "args": {"nodes": [9]}}
 {"action": "window.view_tab"}
+{"wait": {"until": {"label": "Water", "role": "toggle"}}, "timeout": 10}
+{"assert": {"state": "/panels/viewport/view/water", "eq": true}}
+{"click": {"label": "Water", "role": "toggle"}}
 {"wait": {"idle": true}, "timeout": 900}
 {"wait": {"until": {"state": "/panels/viewport/busy", "eq": false}}, "timeout": 300}
 {"wait": {"seconds": 3}}

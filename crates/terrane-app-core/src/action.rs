@@ -709,12 +709,9 @@ impl ViewLayer {
         }
     }
 
-    /// Whether the layer is on in a new view: Shape, Color, Light and Points and curves.
+    /// Whether the layer is on in a new view: all but the two overlays.
     pub const fn on_by_default(self) -> bool {
-        matches!(
-            self,
-            ViewLayer::Shape | ViewLayer::Color | ViewLayer::Light | ViewLayer::Points
-        )
+        !matches!(self, ViewLayer::Mask | ViewLayer::Contours)
     }
 
     /// The layer whose action has this id.
@@ -1490,6 +1487,7 @@ mod tests {
                 ViewLayer::Shape,
                 ViewLayer::Color,
                 ViewLayer::Light,
+                ViewLayer::Water,
                 ViewLayer::Points
             ]
         );

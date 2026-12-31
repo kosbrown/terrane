@@ -18,7 +18,7 @@
 {"wait": {"until": {"all": [{"state": "/panels/viewport/busy", "eq": false}, {"state": "/panels/viewport/backend/color_res", "ge": 256}]}}, "timeout": 900}
 {"wait": {"frames": 3}}
 {"assert": {"all": [{"state": "/panels/viewport/mode", "eq": "Lit"}, {"state": "/panels/viewport/view/layers/shape", "eq": true}, {"state": "/panels/viewport/view/layers/color", "eq": true}, {"state": "/panels/viewport/view/layers/light", "eq": true}, {"state": "/panels/viewport/pair/color/node", "eq": 7}, {"state": "/panels/viewport/pair/color/port", "eq": "color"}, {"state": "/panels/viewport/backend/color_res", "ge": 256}, {"state": "/panels/viewport/backend/color_pages", "ge": 1}, {"state": "/panels/viewport/height_range/1", "gt": 10}]}}
-{"assert": {"target": {"label": "Layers", "role": "button"}, "value": "Shape, Color, Light, Points and curves"}}
+{"assert": {"target": {"label": "Layers", "role": "button"}, "value": "Shape, Color, Light, Water, Points and curves"}}
 {"screenshot": "canyon_all_layers.png"}
 {"dump_ui": "canyon_all_layers.json"}
 {"caption": "Switch each layer in the Layers pop-over", "seconds": 2}
@@ -50,11 +50,11 @@
 {"wait": {"until": {"all": [{"state": "/panels/viewport/busy", "eq": false}, {"state": "/panels/viewport/backend/light_maps", "eq": "ready"}]}}, "timeout": 300}
 {"click": {"label": "Water", "role": "toggle"}}
 {"wait": {"idle": true}, "timeout": 900}
-{"wait": {"until": {"all": [{"state": "/panels/viewport/busy", "eq": false}, {"state": "/panels/viewport/view/water", "eq": true}]}}, "timeout": 300}
+{"wait": {"until": {"all": [{"state": "/panels/viewport/busy", "eq": false}, {"state": "/panels/viewport/view/water", "eq": false}]}}, "timeout": 300}
 {"wait": {"frames": 3}}
-{"screenshot": "canyon_water_on.png"}
+{"screenshot": "canyon_water_off.png"}
 {"click": {"label": "Water", "role": "toggle"}}
-{"wait": {"until": {"state": "/panels/viewport/view/water", "eq": false}}, "timeout": 30}
+{"wait": {"until": {"state": "/panels/viewport/view/water", "eq": true}}, "timeout": 30}
 {"click": {"label": "Points and curves", "role": "toggle"}}
 {"wait": {"until": {"state": "/panels/viewport/view/layers/points", "eq": false}}, "timeout": 30}
 {"wait": {"frames": 3}}
@@ -70,7 +70,7 @@
 {"click": {"label": "Contour overlay", "role": "toggle"}}
 {"wait": {"until": {"all": [{"state": "/panels/viewport/busy", "eq": false}, {"state": "/panels/viewport/view/layers/contours", "eq": true}]}}, "timeout": 300}
 {"wait": {"frames": 3}}
-{"assert": {"target": {"label": "Layers", "role": "button"}, "value": "Shape, Color, Light, Points and curves, Contour overlay"}}
+{"assert": {"target": {"label": "Layers", "role": "button"}, "value": "Shape, Color, Light, Water, Points and curves, Contour overlay"}}
 {"screenshot": "canyon_contours_on.png"}
 {"click": {"label": "Contour overlay", "role": "toggle"}}
 {"wait": {"until": {"state": "/panels/viewport/view/layers/contours", "eq": false}}, "timeout": 30}
@@ -95,7 +95,7 @@
 {"wait": {"until": {"all": [{"state": "/panels/viewport/busy", "eq": false}, {"state": "/panels/viewport/target/node", "eq": 1}]}}, "timeout": 300}
 {"wait": {"frames": 3}}
 {"assert": {"all": [{"state": "/panels/viewport/pair/color", "eq": null}, {"state": "/panels/viewport/pair/shape/node", "eq": 1}, {"state": "/panels/viewport/backend/color_res", "eq": null}]}}
-{"assert": {"target": {"label": "Layers", "role": "button"}, "value": "Shape, Light, Points and curves. No color for this height"}}
+{"assert": {"target": {"label": "Layers", "role": "button"}, "value": "Shape, Light, Water, Points and curves. No color for this height"}}
 {"assert": {"target": {"label": "No color for this height", "role": "label", "pane": "viewport"}, "exists": true}}
 {"screenshot": "canyon_landform_no_color.png"}
 {"caption": "Open Island and Coast from the Templates tab", "seconds": 2}

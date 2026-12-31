@@ -118,7 +118,7 @@
       "title": "See the water",
       "body": [
         "Double-click the Water Bodies node.",
-        "Click Layers above the 3D view, and turn Water on.",
+        "Make sure that Water is on in Layers, above the 3D view.",
         "Camera View gets the same water from Water depth.",
         "Without this wire, the picture shows green ground in the place of the lake."
       ],

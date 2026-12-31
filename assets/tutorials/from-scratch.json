@@ -323,7 +323,8 @@
       ],
       "target": {"label": "Layers", "pane": "viewport"},
       "look_for": "Layers, at the top of the 3D view.",
-      "done_when": {"kind": "layer_is", "layer": "water", "on": true}
+      "done_when": {"kind": "layer_is", "layer": "water", "on": true},
+      "skip_if": {"kind": "layer_is", "layer": "water", "on": true}
     },
     {
       "id": "save",
