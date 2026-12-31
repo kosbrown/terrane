@@ -393,6 +393,16 @@ where no village uses the ground.
 
 The button **Keep places** writes all places of this year to Drawn places, also ruins. After this,
 a change of the ground moves none of them.
+You can then move, delete or add single places. After the kept year, new places come by themselves
+again.
+
+A preview and a build give the same places. If an erosion or water node before gives another ground
+in the build, a place can move. Keep places prevents this.
+
+An ore place does not last forever. When half of the ore is gone, a mine gives less each year.
+People melt old metal and use it again, so a town becomes smaller over 200 to 300 years.
+
+Not in this version: war, illness, tired soil and a climate that changes.
 
 <!-- guide-tips -->
 Tips:
