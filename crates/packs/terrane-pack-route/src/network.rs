@@ -38,6 +38,7 @@
 //! Everything runs on one thread in a fixed order, so the result is the same for every thread
 //! count and every request region (rule 10).
 
+mod boats;
 mod main_routes;
 
 use crate::assist::{self, AssistSettings, MOVES, SIMPLIFY_CELLS};
@@ -77,6 +78,8 @@ const ROUND_CELLS: f64 = 1.5;
 const ROUND_TOLERANCE: f64 = 0.2;
 /// Main routes cross water that is at most so many cells wide.
 const FERRY_CELLS: i64 = 3;
+/// The shore is dearer for boats up to at least so many cells.
+const MIN_CELLS_TO_SHORE: f64 = 3.0;
 /// Marks a grid cell without a road node.
 const NO_NODE: u32 = u32::MAX;
 /// The eight moves to the next cells: the even entries of [`MOVES`] (so the turn cost of
@@ -221,7 +224,11 @@ pub static SPEC: NodeSpec = NodeSpec {
         InputSpec::new("trade_links", "Trade Links", PortKind::Path).optional(),
         InputSpec::new("lakes_and_rivers", "Lakes and Rivers", PortKind::Mask).optional(),
     ],
-    outputs: &[OutputSpec::new("roads", "Roads", PortKind::Path)],
+    outputs: &[
+        OutputSpec::new("roads", "Roads", PortKind::Path),
+        // PROPOSED word: docs/dev/v127/words.md
+        OutputSpec::new("boat_routes", "Boat Routes", PortKind::Path),
+    ],
     locality: Locality::Vector,
     context_inputs: &["height", "lakes_and_rivers"],
     cost: NodeCost {
@@ -421,6 +428,8 @@ pub struct SearchGrid {
     heights: Vec<f64>,
     /// Input Lakes and Rivers.
     water: Option<Vec<Water>>,
+    /// Boats: the cost of each cell, 1 on open water, without end on land.
+    ground: Option<Vec<f32>>,
     sea: f64,
     /// A cell of the grid can be higher than the world, so its middle can lie outside.
     world: DRect,
@@ -446,6 +455,7 @@ impl SearchGrid {
             region,
             heights,
             water: None,
+            ground: None,
             sea,
             world: world.rect,
             w: region.w as i64,
@@ -526,6 +536,11 @@ impl SearchGrid {
             }
             _ => 0.0,
         }
+    }
+
+    /// Land, for a boat.
+    fn is_shut(&self, cell: usize) -> bool {
+        self.ground.as_ref().is_some_and(|g| g[cell].is_infinite())
     }
 
     /// Number of cells.
@@ -921,7 +936,8 @@ fn build_links(
         max_grade: s.max_grade,
         sea_level,
     };
-    let costs = MoveCosts::new(assist_settings, s.reuse, grid.region.px, trade);
+    let mut costs = MoveCosts::new(assist_settings, s.reuse, grid.region.px, trade);
+    costs.ground.clone_from(&grid.ground);
     let mut search = Search::new(grid.len());
     let limits = Limits {
         detour: 1.0 + s.detour,
@@ -1070,7 +1086,7 @@ struct MoveCosts {
     reuse: f64,
     /// Turn cost in metres from [`step`] `i` to step `j`.
     turn_m: [[f64; STEPS]; STEPS],
-    /// Main routes: the cost of a new road in each cell is this many times as high.
+    /// Main routes and boats: the cost of a new road in each cell is this many times as high.
     ground: Option<Vec<f32>>,
 }
 
@@ -1329,13 +1345,14 @@ fn long_step(
 }
 
 /// True if the diagonal move `(dx, dy)` from cell `(cx, cy)` crosses a diagonal road step
-/// between its two side cells (the roads would cross without a shared cell).
+/// between its two side cells (the roads would cross without a shared cell), or if a boat would
+/// cross the land between them.
 fn crosses_road(grid: &SearchGrid, roads: &RoadGraph, cx: i64, cy: i64, dx: i64, dy: i64) -> bool {
     if dx == 0 || dy == 0 {
         return false;
     }
     match (grid.cell_at(cx + dx, cy), grid.cell_at(cx, cy + dy)) {
-        (Some(s1), Some(s2)) => roads.has_edge(s1, s2),
+        (Some(s1), Some(s2)) => roads.has_edge(s1, s2) || (grid.is_shut(s1) && grid.is_shut(s2)),
         _ => false,
     }
 }
@@ -1385,6 +1402,52 @@ fn chain_curve(points: &[DVec2], closed: bool, tolerance: f64) -> PathCurve {
     }
 }
 
+/// The output Roads, and what the statistics say.
+struct Roads {
+    paths: PathSet,
+    links_built: usize,
+    links_reused: usize,
+    length_m: f64,
+}
+
+/// Builds the roads between `towns`. `people`: the towns have a number of people.
+fn roads(
+    ctx: &EvalCtx,
+    towns: &[Town],
+    people: bool,
+    grid: &SearchGrid,
+    s: &NetworkSettings,
+    sea: f64,
+) -> Result<Roads, NodeError> {
+    let lines = ctx.paths("trade_links");
+    let links = match lines {
+        Some(lines) => trade::by_age(towns, &trade::trade_links(lines, towns, grid.region.px)),
+        None => near_links(towns, s),
+    };
+    let traffic = (people || lines.is_some()).then(Traffic::default);
+    let trade = lines.is_some();
+    let cancel = || ctx.cancelled();
+    let progress = |f| ctx.progress(f);
+    let full = build_links(
+        towns, &links, traffic, trade, grid, s, sea, &cancel, &progress,
+    )?;
+    let made = |net: &Network, towns: &[Town], grid: &SearchGrid| Roads {
+        paths: network_paths(net, towns, grid),
+        links_built: net.links_built,
+        links_reused: net.links_reused,
+        length_m: net.roads.length(grid),
+    };
+    match lines {
+        Some(lines) if !s.small_tracks => {
+            let boats = trade::boat_links(lines, towns, grid.region.px);
+            let (net, hubs, grid) =
+                main_routes::main_routes(&full, towns, &boats, grid, s, sea, &cancel)?;
+            Ok(made(&net, &hubs, &grid))
+        }
+        _ => Ok(made(&full, towns, grid)),
+    }
+}
+
 /// The Road Network node.
 pub struct RoadNetwork;
 
@@ -1410,48 +1473,6 @@ impl Node for RoadNetwork {
         if let Some(water) = ctx.coarse("lakes_and_rivers") {
             grid = grid.with_water(water);
         }
-        let links = match trade_links {
-            Some(lines) => {
-                let links = trade::trade_links(lines, &list.towns, grid.region.px);
-                trade::by_age(&list.towns, &links)
-            }
-            None => near_links(&list.towns, &settings),
-        };
-        let traffic = (people || trade_links.is_some()).then(Traffic::default);
-        let net = {
-            let ctx_ref = &*ctx;
-            build_links(
-                &list.towns,
-                &links,
-                traffic,
-                trade_links.is_some(),
-                &grid,
-                &settings,
-                world.sea_level as f64,
-                &|| ctx_ref.cancelled(),
-                &|f| ctx_ref.progress(f),
-            )?
-        };
-        let main = match trade_links {
-            Some(lines) if !settings.small_tracks => {
-                let boats = trade::boat_links(lines, &list.towns, grid.region.px);
-                let ctx_ref = &*ctx;
-                Some(main_routes::main_routes(
-                    &net,
-                    &list.towns,
-                    &boats,
-                    &grid,
-                    &settings,
-                    world.sea_level as f64,
-                    &|| ctx_ref.cancelled(),
-                )?)
-            }
-            _ => None,
-        };
-        let (net, towns, grid) = match &main {
-            Some((net, hubs, grid)) => (net, hubs, grid),
-            None => (&net, &list.towns, &grid),
-        };
         if list.skipped > 0 {
             ctx.warn(format!(
                 "Road Network: {} towns are outside the world or beyond the {most} largest \
@@ -1467,10 +1488,27 @@ impl Node for RoadNetwork {
             ));
         }
         ctx.stat("towns", list.towns.len() as f64);
-        ctx.stat("links_built", net.links_built as f64);
-        ctx.stat("links_reused", net.links_reused as f64);
-        ctx.stat("length_m", net.roads.length(grid));
-        ctx.set("roads", network_paths(net, towns, grid));
+        let sea = world.sea_level as f64;
+        if ctx.wants("roads") {
+            let made = roads(ctx, &list.towns, people, &grid, &settings, sea)?;
+            ctx.stat("links_built", made.links_built as f64);
+            ctx.stat("links_reused", made.links_reused as f64);
+            ctx.stat("length_m", made.length_m);
+            ctx.set("roads", made.paths);
+        }
+        if ctx.wants("boat_routes")
+            && let Some(lines) = ctx.paths("trade_links")
+        {
+            let links = trade::boat_links(lines, &list.towns, grid.region.px);
+            let water = ctx.coarse("lakes_and_rivers");
+            let cancel = || ctx.cancelled();
+            let made = boats::boat_routes(&list.towns, &links, &grid, water, &settings, &cancel)?;
+            ctx.stat("boat_links", made.links as f64);
+            ctx.stat("boat_links_without_water", made.left_out as f64);
+            ctx.set("boat_routes", made.paths);
+        } else if ctx.wants("boat_routes") {
+            ctx.set("boat_routes", PathSet::default());
+        }
         Ok(())
     }
 }
