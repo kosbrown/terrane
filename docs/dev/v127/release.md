@@ -31,10 +31,10 @@ Changed are `imported-heightmap.png`, `island-and-coast.png`, `island-with-clima
 
 ## 3. Remove on the day of the release
 
-**First move one picture.** `README.md` shows `trial/p5-first-village-years.webp`. Put it with the other
-pictures of the front page (gh-pages, folder `readme`), and change the address in `README.md`.
+`README.md` takes its picture of the years from gh-pages now, so no page outside `docs/dev/v127` needs these
+files.
 
-Then remove these pictures:
+Remove these pictures:
 
 - `docs/dev/v127/p3-step2/`: `curves`, `maps`, `values` (.webp)
 - `docs/dev/v127/p3-step3/`: `curves`, `large`, `main-after`, `main-before`, `main-near`, `maps`,
