@@ -1,29 +1,53 @@
-P3 step 3, 20 seeds, 16 km, with the real Resource Map (P2) and Natural Ways (P4), trade on, Outside trade 0.3.
+P3 step 3, 20 seeds, 16 km, with P2 and P4, trade on, Outside trade 0.3, slow end of the ore.
 
 world level | places@400 places@2000 people@800 largest@800 ruins@800 | median_m spread near_land near_people size_ratio
-wet farmers | 17.0 28.0 5509 635 1.0 | 2388 0.12 0.33 0.65 2.08 min places 25.0
-wet iron | 17.0 29.0 5467 609 1.0 | 2376 0.13 0.33 0.64 1.99 min places 25.0
-dry farmers | 16.0 19.0 2256 308 0.0 | 2799 0.1 0.33 0.68 1.74 min places 18.0
-dry iron | 18.0 19.0 2278 315 0.5 | 2796 0.11 0.33 0.67 1.78 min places 18.0
+wet farmers | 17.0 28.5 5618 668 1.0 | 2380 0.12 0.33 0.63 2.08 min places 25.0
+wet iron | 19.0 28.0 5595 600 2.0 | 2390 0.13 0.33 0.62 2.07 min places 26.0
+dry farmers | 16.0 19.0 2287 312 0.0 | 2799 0.11 0.33 0.68 1.75 min places 18.0
+dry iron | 18.0 19.0 2258 313 2.0 | 2731 0.12 0.33 0.67 1.74 min places 18.0
 year 800 medians: living ruins% people/km2 largest towns town_people% bronze iron links link_km mines
-wet farmers 28.5 ruins 3 (max 10) 26.1 635 (474-1104) 0.0 0.0 0.0 4.0 54.5 3.6 0.0
-wet iron 28.0 ruins 3 (max 7) 25.9 609 (451-992) 0.0 0.0 0.0 4.0 52.0 3.6 0.0
-dry farmers 19.0 ruins 0 (max 5) 10.7 308 (262-360) 0.0 0.0 0.0 3.0 24.0 3.9 0.0
-dry iron 19.0 ruins 2 (max 17) 10.8 315 (259-364) 0.0 0.0 0.0 3.0 26.0 3.8 0.0
+wet farmers 28.5 ruins 3 (max 7) 26.6 668 (476-1110) 0.0 0.0 0.0 4.5 55.5 3.6 0.0
+wet iron 28.0 ruins 6 (max 17) 26.5 600 (459-966) 0.0 0.0 0.0 5.0 52.0 3.5 0.0
+dry farmers 19.0 ruins 0 (max 5) 10.8 312 (248-360) 0.0 0.0 0.0 3.0 28.0 3.8 0.0
+dry iron 19.0 ruins 10 (max 20) 10.7 313 (225-357) 0.0 0.0 0.0 3.0 29.0 3.8 0.0
+wet farmers metal 20/20 bronze 0/20 iron 20/20, metal places mean 10.0 median 4.5 of 28; ruins 4.2% in 20; people med 5618; largest med 668 max 1110
+wet iron metal 20/20 bronze 0/20 iron 20/20, metal places mean 10.5 median 5.0 of 28; ruins 5.6% in 18; people med 5595; largest med 600 max 966
+dry farmers metal 20/20 bronze 0/20 iron 20/20, metal places mean 4.3 median 3.0 of 19; ruins 0.5% in 2; people med 2287; largest med 312 max 360
+dry iron metal 20/20 bronze 0/20 iron 20/20, metal places mean 3.1 median 3.0 of 19; ruins 12.2% in 20; people med 2258; largest med 313 max 357
+before: falls (level, seed, most, least, years): [('farmers', '2', 11606, 4444, 100), ('farmers', '3', 7353, 5087, 140), ('farmers', '8', 11209, 4585, 90), ('farmers', '14', 11466, 4470, 110), ('iron', '2', 11492, 4579, 90), ('iron', '8', 11744, 4421, 100), ('iron', '11', 11686, 4573, 100), ('iron', '14', 11612, 4641, 100)]
+after: falls (level, seed, most, least, years): [('farmers', '2', 11747, 4729, 210), ('farmers', '3', 9293, 4560, 190), ('farmers', '8', 11305, 5244, 300), ('farmers', '14', 11563, 5336, 240), ('iron', '2', 11903, 5178, 230), ('iron', '8', 11591, 5376, 300), ('iron', '14', 11920, 5909, 560)]
 
-== The same before P4 was in
-world level | places@400 places@2000 people@800 largest@800 ruins@800 | median_m spread near_land near_people size_ratio
-wet farmers | 21.0 27.0 4285 303 0.0 | 2412 0.11 0.33 0.53 1.42 min places 25.0
-wet iron | 22.0 27.0 4309 304 0.0 | 2420 0.11 0.33 0.53 1.41 min places 25.0
-dry farmers | 16.0 17.5 1842 210 0.0 | 3056 0.08 0.33 0.57 1.39 min places 16.0
-dry iron | 17.0 18.0 1846 224 0.0 | 3065 0.08 0.33 0.57 1.38 min places 16.0
-year 800 medians: living ruins% people/km2 largest towns town_people% bronze iron links link_km mines
-wet farmers 27.0 ruins 0 (max 10) 20.3 303 (253-925) 0.0 0.0 0.0 0.0 54.0 3.6 0.0
-wet iron 28.0 ruins 0 (max 18) 20.4 304 (270-1043) 0.0 0.0 0.0 0.0 54.0 3.5 0.0
-dry farmers 17.0 ruins 0 (max 0) 8.7 210 (177-321) 0.0 0.0 0.0 0.0 20.5 3.9 0.0
-dry iron 17.5 ruins 0 (max 20) 8.8 224 (183-273) 0.0 0.0 0.0 0.0 20.0 3.9 0.0
+== 20 different lands and seven values of Outside trade (year 800; measured with METAL_YEARS 100, now 150)
+wet level 2 outside 0: metal on 5 of 20, median share of places 0.00, ruins on 13, no people on 0
+wet level 2 outside 0.1: metal on 5 of 20, median share of places 0.00, ruins on 13, no people on 0
+wet level 2 outside 0.2: metal on 20 of 20, median share of places 0.16, ruins on 12, no people on 0
+wet level 2 outside 0.3: metal on 20 of 20, median share of places 0.15, ruins on 11, no people on 0
+wet level 2 outside 0.4: metal on 20 of 20, median share of places 0.64, ruins on 11, no people on 0
+wet level 2 outside 0.6: metal on 20 of 20, median share of places 0.81, ruins on 8, no people on 0
+wet level 2 outside 1: metal on 20 of 20, median share of places 0.86, ruins on 8, no people on 0
+wet level 4 outside 0: metal on 4 of 20, median share of places 0.00, ruins on 18, no people on 0
+wet level 4 outside 0.1: metal on 4 of 20, median share of places 0.00, ruins on 18, no people on 0
+wet level 4 outside 0.2: metal on 20 of 20, median share of places 0.14, ruins on 12, no people on 0
+wet level 4 outside 0.3: metal on 20 of 20, median share of places 0.14, ruins on 11, no people on 0
+wet level 4 outside 0.4: metal on 20 of 20, median share of places 0.63, ruins on 8, no people on 0
+wet level 4 outside 0.6: metal on 20 of 20, median share of places 0.86, ruins on 6, no people on 0
+wet level 4 outside 1: metal on 20 of 20, median share of places 0.93, ruins on 3, no people on 0
+dry level 2 outside 0: metal on 2 of 20, median share of places 0.00, ruins on 3, no people on 0
+dry level 2 outside 0.1: metal on 2 of 20, median share of places 0.00, ruins on 3, no people on 0
+dry level 2 outside 0.2: metal on 3 of 20, median share of places 0.00, ruins on 3, no people on 0
+dry level 2 outside 0.3: metal on 20 of 20, median share of places 0.17, ruins on 3, no people on 0
+dry level 2 outside 0.4: metal on 20 of 20, median share of places 0.19, ruins on 5, no people on 0
+dry level 2 outside 0.6: metal on 20 of 20, median share of places 0.50, ruins on 9, no people on 0
+dry level 2 outside 1: metal on 20 of 20, median share of places 0.72, ruins on 14, no people on 0
+dry level 4 outside 0: metal on 1 of 20, median share of places 0.00, ruins on 17, no people on 0
+dry level 4 outside 0.1: metal on 2 of 20, median share of places 0.00, ruins on 16, no people on 0
+dry level 4 outside 0.2: metal on 3 of 20, median share of places 0.00, ruins on 18, no people on 0
+dry level 4 outside 0.3: metal on 20 of 20, median share of places 0.17, ruins on 16, no people on 0
+dry level 4 outside 0.4: metal on 20 of 20, median share of places 0.18, ruins on 15, no people on 0
+dry level 4 outside 0.6: metal on 20 of 20, median share of places 0.47, ruins on 17, no people on 0
+dry level 4 outside 1: metal on 20 of 20, median share of places 0.75, ruins on 17, no people on 0
 
-== Worlds of 16, 200 and 1000 km (y = year, o = Outside trade, L = start level), before P4 and before the change of the fields
+== Worlds of 16, 200 and 1000 km, before P4, the change of the fields and the slow end of the ore
 w16 y400 o0.3 L2: 21 places, ruins 1, people/km2 8.4, first [179, 177, 136, 130, 127, 113], over 1000: 0, bronze 0, iron 0, links 13, 331.849575ms
   people live on: poor 0% of 0% land | middle 0% of 21% land | good 78% of 79% land
 w16 y800 o0 L2: 27 places, ruins 1, people/km2 19.2, first [289, 235, 231, 225, 211, 202], over 1000: 0, bronze 0, iron 0, links 49, 545.578615ms
