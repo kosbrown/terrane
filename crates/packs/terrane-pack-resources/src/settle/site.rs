@@ -16,6 +16,8 @@ pub struct Sites {
     pub value: [Vec<f64>; 2],
     /// The value for a camp of gatherers; empty when the history has none.
     pub camps: Vec<f64>,
+    /// The scarcest need of a camp in each block; empty like `camps`.
+    pub camp_needs: Vec<u8>,
     /// 0 to 1.
     pub pull: Vec<f64>,
     /// The distance to other places here, as a share of the usual one.
@@ -46,6 +48,7 @@ impl Sites {
         Self {
             value,
             camps,
+            camp_needs: Vec::new(),
             pull,
             spacing,
         }
@@ -163,6 +166,12 @@ fn spacing(least: &[f64], pull: &[f64]) -> Vec<f64> {
         .collect()
 }
 
+pub fn can_build(g: &WorkGround, b: usize) -> bool {
+    [g.site_ground[b], g.area[b]]
+        .iter()
+        .all(|v| rounded(f64::from(*v)) >= n::SITE_MIN)
+}
+
 /// The value of each block for a new place, from its smallest need.
 fn values(g: &WorkGround, least: &[f64], pull: &[f64], reach: f64, seed: u64) -> Vec<f64> {
     let mut water: Vec<f64> = g.fresh.iter().map(|f| f64::from(u8::from(*f))).collect();
@@ -173,9 +182,7 @@ fn values(g: &WorkGround, least: &[f64], pull: &[f64], reach: f64, seed: u64) ->
         .map(|b| {
             let (x, y) = (b % w, b / w);
             let at_edge = x == 0 || y == 0 || x + 1 == w || y + 1 == h;
-            let can_build = rounded(f64::from(g.site_ground[b])) >= n::SITE_MIN
-                && rounded(f64::from(g.area[b])) >= n::SITE_MIN;
-            if at_edge || !can_build || !g.land[b] {
+            if at_edge || !can_build(g, b) || !g.land[b] {
                 return 0.0;
             }
             let value = least[b]
