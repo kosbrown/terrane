@@ -374,8 +374,9 @@ impl GpuPool {
         self.lock().release(lease, limit);
     }
 
-    /// Limit the pool to `bytes` (`GpuExecutor::shrink`).
+    /// Limit the pool and the jobs that run at the same time to `bytes` (`GpuExecutor::shrink`).
     pub fn shrink(&self, bytes: u64) {
+        self.budget.set_cap(bytes);
         let limit = self.budget.limit();
         self.lock().shrink(bytes, limit);
     }
@@ -422,6 +423,13 @@ impl GpuPool {
 
     pub fn ram_budget(&self) -> Option<Budget> {
         self.lock().ram_budget().cloned()
+    }
+
+    /// The pool is RAM, and the RAM budget is over its limit (or over what the free memory of the
+    /// computer permits).
+    pub fn over_ram_budget(&self) -> bool {
+        let g = self.lock();
+        g.host_memory() && g.ram_budget().is_some_and(|b| b.used() > b.limit())
     }
 
     /// Charge `bytes` of staging memory (host memory on every adapter) to the RAM budget until

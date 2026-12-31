@@ -21,6 +21,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use terrane_app_core::action::Action;
 use terrane_app_core::dispatch::Forwarded;
+use terrane_app_core::engine_bridge::EngineBridge;
 use terrane_app_core::file_browser::{FileBrowser, home_dir};
 use terrane_app_core::image_size::{self, ProfileWidth};
 use terrane_app_core::panel::AppCtx;
@@ -262,7 +263,6 @@ impl BuildState {
                 self.builds_started += 1;
                 self.build = Some(run);
                 self.message = None;
-                cx.app.bridge.set_build_running(true);
             }
             Err(msg) => {
                 cx.app.toast(Status::Error, msg.clone());
@@ -509,14 +509,18 @@ impl BuildState {
                 args.push(RESUME_FLAG.into());
             }
         }
-        let run = ChildRun::start(ChildSpec {
+        let spec = ChildSpec {
             program,
             args,
             snapshot,
             profile_path,
             profile_json,
             out_dir: out_dir.clone(),
-        })?;
+        };
+        let run = match mode {
+            ChildMode::Build => with_room(&mut cx.app.bridge, || ChildRun::start(spec))?,
+            ChildMode::Plan => ChildRun::start(spec)?,
+        };
         Ok((run, out_dir, settings.threads))
     }
 
@@ -783,6 +787,20 @@ fn last_reason(log: &[String], text: &str) -> String {
         })
 }
 
+/// Starts a build after the app has made room for it: the child looks at the free memory when it
+/// starts. The app takes its limits back when the start fails.
+fn with_room<T>(
+    bridge: &mut EngineBridge,
+    start: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
+    bridge.set_build_running(true);
+    let started = start();
+    if started.is_err() {
+        bridge.set_build_running(false);
+    }
+    started
+}
+
 /// The facts of the app for the child settings.
 fn app_facts(cx: &AppCtx<'_>) -> AppFacts {
     let compute = cx.gpu.compute.as_ref().filter(|c| c.usable());
@@ -897,6 +915,36 @@ fn file_stem(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
+    use terrane_app_core::ctx::ComputeHandles;
+    use terrane_app_core::engine_bridge::BUILD_GPU_BYTES;
+    use terrane_core::eval::backend::MockExecutor;
+    use terrane_core::gpu::registry::GpuRegistry;
+    use terrane_core::gpu::types::GpuExecutor;
+
+    #[test]
+    fn the_app_makes_room_before_a_build_starts_and_takes_it_back_when_it_does_not() {
+        let mut app = AppState::default();
+        let (seen, limits) = std::sync::mpsc::channel();
+        let exec = Arc::new(MockExecutor::discrete());
+        let compute = ComputeHandles::new(exec.clone(), Arc::new(GpuRegistry::default()));
+        app.bridge.set_compute(Some(&compute));
+        let start = |ok: Result<(), String>| {
+            let (seen, exec) = (seen.clone(), exec.clone());
+            move || {
+                let _ = seen.send(exec.status().budget_bytes);
+                ok
+            }
+        };
+        assert!(with_room(&mut app.bridge, start(Err("no thread".into()))).is_err());
+        assert_eq!(limits.try_recv(), Ok(BUILD_GPU_BYTES));
+        assert!(!app.bridge.build_running());
+        assert_eq!(exec.status().budget_bytes, u64::MAX);
+        assert!(with_room(&mut app.bridge, start(Ok(()))).is_ok());
+        assert_eq!(limits.try_recv(), Ok(BUILD_GPU_BYTES));
+        assert!(app.bridge.build_running());
+        assert_eq!(exec.status().budget_bytes, BUILD_GPU_BYTES);
+    }
 
     #[test]
     fn document_names_become_safe_file_names() {
