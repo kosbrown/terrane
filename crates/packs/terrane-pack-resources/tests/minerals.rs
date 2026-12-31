@@ -6,9 +6,12 @@
 #![allow(clippy::unwrap_used)]
 
 mod common;
+#[path = "common/nature.rs"]
+mod nature;
 
 use common::worlds::{self, Kind, TestWorld};
 use glam::DVec2;
+use nature::{natural, world};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use terrane_core::ctx::{LevelInfo, MemBackend};
@@ -28,7 +31,7 @@ use terrane_pack_resources::geology::rocks::Rocks;
 use terrane_pack_resources::geology::{MineralSettings, Minerals, OrePlace, minerals};
 use terrane_pack_resources::land::{Land, places_from_keys};
 use terrane_pack_resources::minerals::MineralDeposits;
-use terrane_pack_resources::names::{class, column, notice, rock};
+use terrane_pack_resources::names::{class, color, column, notice, rock};
 
 fn go() -> impl Fn() -> Result<(), terrane_core::error::NodeError> {
     || Ok(())
@@ -59,15 +62,6 @@ fn bits(p: &OrePlace) -> (u16, bool, u64, u64, u64, u64) {
 
 fn set(m: &Minerals) -> BTreeSet<(u16, bool, u64, u64, u64, u64)> {
     m.places.iter().map(bits).collect()
-}
-
-/// A world of `size` km with a ground of its own.
-fn world(size: f64, f: impl Fn(f64, f64) -> f64 + Send + Sync + 'static) -> TestWorld {
-    let mut w = worlds::good_plain().bare();
-    w.name = "own";
-    w.info.rect = DRect::new(DVec2::ZERO, DVec2::splat(size * 1000.0));
-    w.height = Arc::new(f);
-    w
 }
 
 /// Waves of the height `a` (highest less lowest = 2 a) about every 4 km, and no level ground.
@@ -615,68 +609,17 @@ fn time_at_1024() {
     }
 }
 
-/// Ground that looks like nature, for the pictures: noise with ridges and plains, and a coast.
-fn natural(size: f64) -> TestWorld {
-    use terrane_core::noise::simplex::simplex2;
-    use terrane_core::noise::value::{Freq, NoiseKey, WPos, lattice2};
-    let side = size * 1000.0;
-    let noise = move |x: f64, y: f64, wave: f64, k: u32| {
-        let q = 4_294_967_296.0;
-        let p = WPos::new((x * q) as i64, (y * q) as i64);
-        let f = Freq::from_period_m(wave as f32).unwrap();
-        f64::from(simplex2(NoiseKey::new(11, 5).octave(k), &lattice2(p, f)).v)
-    };
-    let mut w = world(size, move |x, y| {
-        let base = side.min(90_000.0) / 2.0;
-        let (mut h, mut a, mut damp) = (0.0, 0.5, 1.0);
-        for k in 0..9 {
-            let v = 1.0 - noise(x, y, base / f64::from(1 << k), k).abs();
-            h += a * v * v * damp;
-            damp = (v * v).min(1.0);
-            a *= 0.45;
-        }
-        let tall = (side / 16_000.0).sqrt().min(2.5) * 900.0;
-        let high = (0.5 + 0.9 * noise(x, y, side * 0.6, 20)).clamp(0.02, 1.0);
-        let bend = 0.12 * noise(x, y, side * 0.4, 21) + 0.03 * noise(x, y, side * 0.09, 22);
-        let coast = (x + y) / side - 0.4 + bend;
-        tall * (0.15 * coast + h * high * coast.clamp(-0.1, 0.5))
-    });
-    w.name = "natural";
-    w
-}
-
 #[test]
 #[ignore = "writes pictures for a person"]
 fn pictures() {
     let dir = std::path::PathBuf::from(std::env::var("TERRANE_PICTURES").unwrap());
     let save = |name: String, b: &MemBackend, id: &str| {
         let f = b.output_field(id).unwrap();
-        let (w, h) = (f.region.w, f.region.h);
-        let mut out = format!("P6 {w} {h} 255\n").into_bytes();
-        for y in (0..h).rev() {
-            for x in 0..w {
-                let c = if f.channels >= 3 {
-                    [0, 1, 2].map(|c| {
-                        let v = f.get(x, y, c).unwrap();
-                        let v = if v < 0.003_130_8 {
-                            12.92 * v
-                        } else {
-                            1.055 * fmath::powf(v, 1.0 / 2.4) - 0.055
-                        };
-                        (v * 255.0 + 0.5) as u8
-                    })
-                } else {
-                    let v = f.get(x, y, 0).unwrap();
-                    if id == "rock_kind" {
-                        terrane_pack_resources::names::color::of_rock(v as u8)
-                    } else {
-                        [(v * 255.0) as u8; 3]
-                    }
-                };
-                out.extend(c);
-            }
-        }
-        std::fs::write(dir.join(format!("{name}.ppm")), out).unwrap();
+        let color = |v: &[f32]| match (v, id) {
+            ([v], "rock_kind") => color::of_rock(*v as u8),
+            _ => nature::plain(v),
+        };
+        nature::save(&dir.join(format!("{name}.ppm")), f, color);
     };
     for (size, amounts) in [
         (2.0, vec![1.0, 1000.0]),
