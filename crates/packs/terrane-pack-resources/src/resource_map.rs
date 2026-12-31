@@ -65,8 +65,8 @@ static PARAMS: &[ParamSpec] = &[
         },
     )
     .help(
-        "Within reach counts the ground around each place. At the place shows only the ground \
-         itself.",
+        "Within reach counts the ground around each place. At the place shows the ground itself. \
+         Fish and coal always count within reach.",
     ),
     number(
         "reach",
@@ -370,6 +370,10 @@ fn on_request(f: &Arc<Field>, r: Region) -> Arc<Field> {
     if f.region == r {
         return f.clone();
     }
+    if r.px > f.region.px * 1.000_001 {
+        // the means of a cut map differ in the last bits, so a tile would not be a part of the whole
+        return Arc::new(resample(f, r, Filter::Area));
+    }
     // only the cells that the request needs
     let s = f.region;
     let lo = ((r.origin - s.origin) / s.px).floor() - 2.0;
@@ -385,14 +389,9 @@ fn on_request(f: &Arc<Field>, r: Region) -> Arc<Field> {
         (hi.x - lo.x) as u32,
         (hi.y - lo.y) as u32,
     );
-    let filter = if r.px > s.px * 1.000_001 {
-        Filter::Area
-    } else {
-        Filter::Bilinear
-    };
     Arc::new(match f.crop(&part) {
-        Ok(cut) => resample(&cut, r, filter),
-        Err(_) => resample(f, r, filter),
+        Ok(cut) => resample(&cut, r, Filter::Bilinear),
+        Err(_) => resample(f, r, Filter::Bilinear),
     })
 }
 

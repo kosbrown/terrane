@@ -275,8 +275,8 @@ and land. The weakest of these five sets the total. Metals, salt and easy ways o
 Settings:
 
 - **Show**: what the Map output shows.
-- **Values**: *Within reach* counts the ground around each place. *At the place* shows only the
-  ground itself.
+- **Values**: *Within reach* counts the ground around each place. *At the place* shows the
+  ground itself. Fish and coal always count within reach.
 - **Reach**: how far people walk for food and wood. 0 sets it from the size of the world.
 - **Farm slope** (Rules): steeper ground has no fields, in percent.
 - **Building slope** (Rules): steeper ground has no houses, in degrees.
@@ -298,7 +298,7 @@ Tips:
 <!-- guide-page -->
 how: The node gives each place a value for each need, from 0 to 1. The smallest of water, food, firewood, building material and land sets the total. Good land without water stays weak. Metals, salt and easy ways can only help.
 effect show: Chooses the picture of the Map output. The other outputs do not change. Look at one need after the other to find the weakest one.
-effect values: Within reach counts the ground around each place, so the picture is smooth. At the place shows only the ground itself, with sharp borders. The outputs use Within reach.
+effect values: Within reach counts the ground around each place, so the picture is smooth. At the place shows the ground itself, with sharp borders. Fish and coal always count within reach. The outputs use Within reach.
 effect reach: A high value lets people use ground that is far away. A low value makes the ground near the place more important. 0 sets it from the size of the world.
 effect farm_slope: A high value allows fields on steep ground, so there is more food. A low value keeps the fields on flat ground.
 effect building_slope: A high value allows houses on steep ground. A low value keeps them on flat ground.
