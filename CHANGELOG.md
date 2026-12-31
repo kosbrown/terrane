@@ -19,6 +19,8 @@ The name of this update is **First Settlers**. Villages now begin, grow and trad
 - **Settlements without a history.** Set Places come from to My places only: then you see just the places
   that you put on the map. Set Draw as to Dots to show one round mark for each place. Keep places writes the
   places of this year to your list, so that they stay when the ground changes.
+- **Villages and towns that you can read.** The map shows hamlets, villages with gardens and a church, towns
+  with blocks, a square and a wall, and cities with a keep. They are drawn larger than they are.
 - **Five start levels, from Gatherers to Early machines.** Gatherers live in a few camps without fields. After
   150 years they learn to farm, if the ground is good for fields. Bronze, iron and machines need metals, coal
   and time, and each level gets more food from the same fields.

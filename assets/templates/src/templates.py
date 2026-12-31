@@ -832,8 +832,9 @@ FIRST_VILLAGE = {
         "pivot": [8192.0, 8192.0, 200.0], "azimuth_deg": 0.0, "elevation_deg": 62.0,
         "distance": 24000.0, "projection": "orthographic", "fov_y_deg": 45.0,
         "ortho_height": 16200.0},
-        # the color image has shadows of its own, so the view has a high sun and no AO
-        "viewport.view": {"sun_elevation_deg": 65.0, "ao": False, "water": True}},
+        # the color image has shadows and water of its own, so the view has a high sun, no AO and
+        # no water, which would hide the boat routes
+        "viewport.view": {"sun_elevation_deg": 65.0, "ao": False, "water": False}},
     "world": {"rect": (0, 0, 16384, 16384), "height": (-600, 2600), "sea": 0},
     "steps": [
         ("Land", [
@@ -882,13 +883,13 @@ FIRST_VILLAGE = {
         ]),
         ("Map", [
             node("road_line", "path.distance_field",
-                 "Makes the roads wide enough to see on the map.", max_distance=30.0),
+                 "Makes the roads wide enough to see on the map.", max_distance=40.0),
             # the tone of the streets, a thin dark edge, transparent outside
             node("road_color", "color.palette_map", "Light roads with a thin dark edge.",
                  range="manual", low=0.0, high=1.0,
-                 colors=stops((0.2, (0.17, 0.10, 0.05, 0.0)), (0.42, (0.17, 0.10, 0.05, 0.9)),
-                              (0.62, (0.17, 0.10, 0.05, 1.0)), (0.78, (0.84, 0.76, 0.56)),
-                              (1.0, (0.84, 0.76, 0.56)))),
+                 colors=stops((0.15, (0.09, 0.05, 0.025, 0.0)), (0.36, (0.09, 0.05, 0.025, 1.0)),
+                              (0.64, (0.09, 0.05, 0.025, 1.0)), (0.8, (0.88, 0.78, 0.56)),
+                              (1.0, (0.88, 0.78, 0.56)))),
             node("boat_line", "path.distance_field",
                  "Makes the boat routes wide enough to see on the map.", max_distance=45.0),
             node("boat_color", "color.palette_map", "One dark blue for the boat routes.",
