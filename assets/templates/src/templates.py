@@ -58,8 +58,8 @@ THUMB_SIZE = (384, 240)
 
 
 def stops(*pairs):
-    """A gradient value from (position, (r, g, b)) pairs in linear RGB."""
-    return {"stops": [{"color": [r, g, b, 1.0], "pos": p} for p, (r, g, b) in pairs]}
+    """A gradient value from (position, (r, g, b)) pairs in linear RGB; a fourth number is alpha."""
+    return {"stops": [{"color": [*c, 1.0][:4], "pos": p} for p, c in pairs]}
 
 
 def transform(rotate=0.0, scale=(1.0, 1.0), translate=(0.0, 0.0)):
@@ -827,13 +827,15 @@ PLANET_MATERIAL_TILE = {
 # rain and of temperature is right for 16 km.
 FIRST_VILLAGE = {
     "name": "First Village",
+    "new_column": ("map",),  # so that Color Layers is on the screen when the graph opens
     # the first view of the app: from the south, with the coast in front of the mountains
     "settings": {"viewport.camera": {
         "pivot": [8192.0, 8192.0, 200.0], "azimuth_deg": 0.0, "elevation_deg": 62.0,
         "distance": 24000.0, "projection": "orthographic", "fov_y_deg": 45.0,
         "ortho_height": 16200.0},
-        # the color image has shadows of its own, so the view has a high sun and no AO
-        "viewport.view": {"sun_elevation_deg": 65.0, "ao": False, "water": True}},
+        # the color image has shadows and water of its own, so the view has a high sun, no AO and
+        # no water, which would hide the boat routes
+        "viewport.view": {"sun_elevation_deg": 65.0, "ao": False, "water": False}},
     "world": {"rect": (0, 0, 16384, 16384), "height": (-600, 2600), "sea": 0},
     "steps": [
         ("Land", [
@@ -876,19 +878,28 @@ FIRST_VILLAGE = {
         ("People", [
             node("people", "resources.settlements",
                  "A coast with a plain and mountains. Move Years to see people settle.",
-                 years=800.0, seed=1),
+                 years=800.0, seed=1, draw_towns=False),
             node("roads", "route.road_network",
                  "Roads between places that trade. They go around lakes and steep ground."),
         ]),
         ("Map", [
             node("road_line", "path.distance_field",
-                 "Makes the roads wide enough to see on the map.", max_distance=30.0),
-            node("road_color", "color.palette_map", "One color for the roads.",
-                 colors=stops((0.0, (0.30, 0.17, 0.08)), (1.0, (0.30, 0.17, 0.08)))),
-            node("map", "color.color_layers", "Puts the roads on the map of the settlements.",
-                 layers=[{"visible": {"t": "Bool", "v": True}, "solo": {"t": "Bool", "v": False},
-                          "opacity": {"t": "Float", "v": 0.8},
-                          "blend": {"t": "Enum", "v": "normal"}}]),
+                 "Makes the roads wide enough to see on the map.", max_distance=40.0),
+            # the tone of the streets, a thin dark edge, transparent outside
+            node("road_color", "color.palette_map", "Light roads with a thin dark edge.",
+                 range="manual", low=0.0, high=1.0,
+                 colors=stops((0.15, (0.09, 0.05, 0.025, 0.0)), (0.36, (0.09, 0.05, 0.025, 1.0)),
+                              (0.64, (0.09, 0.05, 0.025, 1.0)), (0.8, (0.88, 0.78, 0.56)),
+                              (1.0, (0.88, 0.78, 0.56)))),
+            node("boat_line", "path.distance_field",
+                 "Makes the boat routes wide enough to see on the map.", max_distance=45.0),
+            node("boat_color", "color.palette_map", "One dark blue for the boat routes.",
+                 colors=stops((0.0, (0.05, 0.17, 0.36)), (1.0, (0.05, 0.17, 0.36)))),
+            node("map", "color.color_layers",
+                 "Puts roads, boat routes and towns on the map. The eye of a layer turns it on or off.",
+                 layers=[{"name": {"t": "Text", "v": name}, "visible": {"t": "Bool", "v": True},
+                          "solo": {"t": "Bool", "v": False}, "opacity": {"t": "Float", "v": 1.0},
+                          "blend": {"t": "Enum", "v": "normal"}} for name in ("Roads", "Boats", "Towns")]),
         ]),
         ("Outputs", [
             output("height_out", "height", "height", "Writes the height map when you build."),
@@ -926,10 +937,14 @@ FIRST_VILLAGE = {
         "people.trade_links -> roads.trade_links",
         "water.water -> roads.lakes_and_rivers",
         "roads.roads -> road_line.path",
-        "water.height -> road_color.value",
+        "road_line.falloff -> road_color.value",
         "people.map -> map.base",
         "road_color.color -> map.layers",
-        "road_line.falloff -> map.layer_masks",
+        "roads.boat_routes -> boat_line.path",
+        "water.height -> boat_color.value",
+        "boat_color.color -> map.layers slot 1",
+        "boat_line.falloff -> map.layer_masks slot 1",
+        "people.town_layer -> map.layers slot 2",
         "water.height -> height_out.height",
         "map.color -> colour_out.color",
     ],
@@ -979,7 +994,14 @@ def card_height(spec):
 
 def columns(template, nodes):
     """The nodes of a frame in columns: one column, or in a map template a node stands one column
-    to the right of the nodes of the frame that feed it."""
+    to the right of the nodes of the frame that feed it. A node in `new_column` starts a column."""
+    if "new_column" in template:
+        found = [[]]
+        for n in nodes:
+            if n["name"] in template["new_column"]:
+                found.append([])
+            found[-1].append(n)
+        return found
     if "map" not in template:
         return [nodes]
     depth = {n["name"]: 0 for n in nodes}

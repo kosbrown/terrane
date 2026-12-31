@@ -818,6 +818,9 @@ with each number and each text is `docs/dev/v127/approve.md`; the owner approved
 | Resources and settlements | Chapter of the Tour of all nodes | approved |
 | Trade Links, Lakes and Rivers | Inputs of Road Network | approved |
 | First Village | Template, file `assets/templates/first-village.terrane`; its frames Land, Water and plants, Resources, People, Map, Outputs; its notes | approved |
+| Roads, Towns | Layers of Color Layers in First Village | approved |
+| Boats | Layer of Color Layers in First Village | proposed |
+| Name | Setting of a layer of Color Layers | approved |
 | Find a place for a village (`village-place`), "See what people need, where they settle and how villages grow." | Lesson, with its summary and its texts | approved |
 | From ore to trade routes (`ore-to-trade`), "See where ore can be, how trade helps villages and where roads go." | Lesson, with its summary and its texts | approved |
 | "This rock node gives simple towns: the map uses only its points.", "For towns where people can live, see the template First Village." | Lesson Make a life and civilization map, step Where are the towns | approved |
@@ -864,9 +867,9 @@ with each number and each text is `docs/dev/v127/approve.md`; the owner approved
 |---|---|---|
 | Height, Masks, Mineral Places, Area | Inputs | approved |
 | Map, Masks | Outputs | approved |
-| Places, Buildings, Fields, Forest Left, Trade Links, People per km2 | Outputs | approved |
+| Places, Buildings, Fields, Forest Left, Trade Links, People per km2, Town Layer | Outputs | approved |
 | Years, Seed | Settings | approved |
-| First places, Growth, Smallest distance, Start level, Trade, Outside trade, Places come from, My places, Show, Draw as | Settings | approved |
+| First places, Growth, Smallest distance, Start level, Trade, Outside trade, Places come from, My places, Show, Draw as, Draw towns | Settings | approved |
 | First farmers, Bronze, Iron | Choices of Start level | approved |
 | Gatherers, Early machines | Choices of Start level | approved |
 | Settlements, Scarcest need | Choices of Show | approved |

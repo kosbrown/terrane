@@ -22,6 +22,13 @@ The name of this update is **First Settlers**. Villages now begin, grow and trad
 - **Five start levels, from Gatherers to Early machines.** Gatherers live in a few camps without fields. After
   150 years they learn to farm, if the ground is good for fields. Bronze, iron and machines need metals, coal
   and time, and each level gets more food from the same fields.
+- **A new look of places on the map.** You can tell a hamlet, a village, a town with its wall and gates, and a
+  city with its keep from each other. They are drawn larger than they are. Gatherers live in tents around a
+  fire.
+- **Towns, boats and roads as layers.** Settlements has the new output Town Layer with only the places. Turn
+  Draw towns off, and put Town Layer on the map with Color Layers. The template First Village has the layers
+  Roads, Boats and Towns: click the eye of a layer to turn it on or off.
+- **The layers of Color Layers have names.** Give each layer its own name in the list.
 - **Resource Map**, a new node, shows where people find what they need. Choose one need, or see how good
   each place is in total.
 - **Mineral Deposits**, a new node, gives your land rock kinds and rare places with ore, coal and salt.
@@ -30,8 +37,6 @@ The name of this update is **First Settlers**. Villages now begin, grow and trad
 - **Road Network makes trade routes.** Connect Trade Links of Settlements, and Water of Water Bodies to
   Lakes and Rivers. The main routes join the important places, and they go around lakes. Turn Small
   tracks on to see the roads to all villages. Without these wires the roads are as before.
-- **Boat routes.** Road Network has the new output Boat Routes: the ways of boats between places that
-  trade, on the sea, on lakes and on wide rivers.
 - **Boat routes.** Road Network has the new output Boat Routes: the ways of boats between the places that trade,
   on the sea, on lakes and on wide rivers. Connect Trade Links of Settlements to get them.
 - **The template First Village** shows all of this on one coast.
@@ -61,6 +66,8 @@ The name of this update is **First Settlers**. Villages now begin, grow and trad
   with it is yours. This applies to earlier releases too. The source code stays closed: you may read
   it, but you may not sell or distribute the app. See `LICENSE`.
 - **The 3D view shows salt water dark blue and fresh water light blue.**
+- **The Water layer of the 3D view is on in a new project.** Click Layers to turn it off. A project with a
+  saved view keeps its choice.
 - **A new Water Tint has light blue rivers and lakes** (Bright Lake; before: Clear and Alpine), so
   that they look different from the sea, and it shows the depth. The water colors of your projects
   do not change. To get the new look, reset the settings Rivers, Lakes and Depth Shading.

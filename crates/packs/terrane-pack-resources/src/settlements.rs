@@ -154,7 +154,14 @@ static PARAMS: &[ParamSpec] = &[
     )
     .group("Map")
     .help("Dots show one round mark for each place, without houses and fields. The other outputs stay the same."),
+    ParamSpec::new(DRAW_TOWNS, "Draw towns", ParamKind::Bool { default: true })
+        .group("Map")
+        // PROPOSED word: docs/dev/v127/words.md
+        .help("Off: Map shows the land and the fields without places. Put Town Layer over it in Color Layers."),
 ];
+
+/// Id of the setting Draw towns.
+pub const DRAW_TOWNS: &str = "draw_towns";
 
 /// Id of the action Keep places.
 pub const KEEP_PLACES: &str = "keep_places";
@@ -192,6 +199,7 @@ pub static SPEC: NodeSpec = NodeSpec {
         OutputSpec::new(port::TRADE_LINKS, "Trade Links", PortKind::Path),
         OutputSpec::new(port::PEOPLE_PER_KM2, "People per km2", PortKind::Scalar),
         OutputSpec::new(port::MASKS, "Masks", PortKind::Masks),
+        OutputSpec::new(port::TOWN_LAYER, "Town Layer", PortKind::Color),
     ],
     locality: LOCALITY,
     plain_prepare: true,
@@ -226,6 +234,11 @@ pub struct Settlements;
 impl Node for Settlements {
     fn spec(&self) -> &'static NodeSpec {
         &SPEC
+    }
+
+    /// Settings of the picture: they do not start the history again.
+    fn eval_only_params(&self) -> &'static [&'static str] {
+        &["show", "draw_as", DRAW_TOWNS]
     }
 
     fn halo_m(&self, _p: &Params, px: f64, input: &str) -> f64 {
@@ -284,9 +297,10 @@ impl Node for Settlements {
                 (_, "dots") => Show::Dots,
                 _ => Show::Settlements,
             },
+            towns: ctx.p().bool(DRAW_TOWNS)?,
             cancel: &|| ctx.cancelled(),
         };
-        let map = draw::map(&scene, r)?;
+        let (map, layer) = draw::pictures(&scene, r, ctx.wants(port::TOWN_LAYER))?;
         let buildings = Arc::new(draw::buildings(&scene, r)?);
         let fields = Arc::new(draw::fields(&scene, r)?);
         let forest_left = Arc::new(on_land(
@@ -317,6 +331,9 @@ impl Node for Settlements {
         ctx.set(port::TRADE_LINKS, links);
         ctx.set(port::PEOPLE_PER_KM2, people);
         ctx.set(port::MASKS, masks);
+        if let Some(layer) = layer {
+            ctx.set(port::TOWN_LAYER, layer);
+        }
         Ok(())
     }
 

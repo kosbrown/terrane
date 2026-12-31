@@ -58,6 +58,7 @@ pub mod port {
     pub const FIELDS: &str = "fields";
     pub const FOREST_LEFT: &str = "forest_left";
     pub const TRADE_LINKS: &str = "trade_links";
+    pub const TOWN_LAYER: &str = "town_layer";
     pub const PEOPLE_PER_KM2: &str = "people_per_km2";
 }
 

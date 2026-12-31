@@ -298,6 +298,21 @@ The user approved the design of the tool. The words are PROPOSED.
 | W14 | Inspector, above the list My places | A change in this list can also move other places. Edit places keeps them. |
 | W15 | Lesson, step 10 | A small card is beside your village. In the card, click Hamlet. The hamlet always has 40 people. For another number, type it in the field People. |
 
+### Layers of the map (the new look of places)
+
+The user approved the names Town Layer, Draw towns, Name, Towns and Roads. The sentences are PROPOSED.
+
+| No. | Where | Text |
+|---|---|---|
+| L1 | Help of Draw towns | Off: Map shows the land and the fields without places. Put Town Layer over it in Color Layers. |
+| L2 | Help of Name in Color Layers | The name of the layer in the list. Without a name it is Layer 1, Layer 2 and so on. |
+| L3 | Guide, Draw towns | Off shows the land and the fields without places. Town Layer always has the places. |
+| L4 | Guide, output Town Layer | Only the villages and towns. The rest is transparent. Connect it to Layers of Color Layers. |
+| L5 | Guide, output Buildings | Ground with houses, in true size. |
+| L6 | Guide, Color Layers | Name changes only the name in the list. |
+| L7 | Guide page of Settlements | The table of pixel sizes, the text about hamlets, villages, towns and cities, and the part Town Layer |
+| L8 | CHANGELOG.md | Three new points: Villages and towns that you can read; Towns and roads as layers; Color Layers has names |
+
 ## 6. Colors
 
 The colors of places and ore are in the table "Colors" of PLAN.md. You see them in pictures; you do not need to read numbers. Resource Map uses the eight colors that you saw in the trial pictures.

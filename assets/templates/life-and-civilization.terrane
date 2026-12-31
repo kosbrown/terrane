@@ -700,7 +700,7 @@
         },
         "pos": [
           1504.0,
-          136.0
+          176.0
         ],
         "type": "compose.point_stamp"
       },
@@ -1367,6 +1367,10 @@
                   "t": "Enum",
                   "v": "normal"
                 },
+                "name": {
+                  "t": "Text",
+                  "v": "Roads"
+                },
                 "opacity": {
                   "t": "Float",
                   "v": 1.0
@@ -1500,7 +1504,7 @@
           1000.0,
           -52.0,
           1952.0,
-          336.0
+          356.0
         ],
         "title": "Towns and roads"
       },
