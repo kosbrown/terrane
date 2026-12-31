@@ -36,6 +36,7 @@ Already approved, not asked again: Resource Map, Mineral Deposits, Settlements, 
 | 24 | Road Network | **Lakes and Rivers** | Input: roads go around lakes |
 | 25 | Setting groups | **Rules, Climate, Simulation; Rock, Ground; Growth, Level, Trade, Places, Map** | Titles of folded groups |
 | 26 | Inspector | **Colors** | Heading of the list that names the colors of a picture |
+| 172 | Inspector, Colors of Settlements | **Place** | The color of hamlets, villages, towns and cities where the pixels are too large for houses |
 | 27 | Tour | **Resources and settlements** | New chapter |
 | 28 | Theme | **Resources** | Name of the category color, a berry pink |
 | 29 | Templates | **First Village** | New template |

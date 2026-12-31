@@ -8,7 +8,7 @@ use terrane_pack_resources::names::{class, color, rock};
 use terrane_pack_resources::resource_map::{HUES, SHOW};
 use terrane_pack_resources::settle::draw::NEEDS;
 use terrane_pack_resources::settle::draw::fields::COLORS;
-use terrane_pack_resources::settle::draw::town::RUIN;
+use terrane_pack_resources::settle::draw::town::{ROOFS, RUIN};
 
 const TABLE: &str = include_str!("../../../assets/guide/color_names.json");
 
@@ -65,7 +65,9 @@ fn the_named_colors_are_the_colors_of_the_pictures() {
     }
 
     let places = colors(&table, "resources.settlements", Some("settlements"));
-    assert_eq!(places, named(&[("Fields", COLORS[0]), ("Ruin", RUIN)]));
+    // PROPOSED word: docs/dev/v127/words.md (Place)
+    let want = named(&[("Place", ROOFS), ("Fields", COLORS[0]), ("Ruin", RUIN)]);
+    assert_eq!(places, want);
     let need = colors(&table, "resources.settlements", Some("need"));
     let names = [
         "Water",
