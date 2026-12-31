@@ -1,11 +1,14 @@
 //! The names of the colors in the Inspector (`assets/guide/color_names.json`) are the colors that
-//! the pictures use: each one equals its constant in `terrane_pack_resources::names`.
+//! the pictures use: each one equals its constant in `terrane_pack_resources`.
 
 #![allow(clippy::unwrap_used)]
 
 use serde_json::Value;
 use terrane_pack_resources::names::{class, color, rock};
 use terrane_pack_resources::resource_map::{HUES, SHOW};
+use terrane_pack_resources::settle::draw::NEEDS;
+use terrane_pack_resources::settle::draw::fields::COLORS;
+use terrane_pack_resources::settle::draw::town::RUIN;
 
 const TABLE: &str = include_str!("../../../assets/guide/color_names.json");
 
@@ -61,15 +64,16 @@ fn the_named_colors_are_the_colors_of_the_pictures() {
         assert_eq!(got, want, "{show}");
     }
 
-    // the colors of the fields and of Scarcest need are in docs/dev/v127/P1.md until the picture
-    // of Settlements has its constants
     let places = colors(&table, "resources.settlements", Some("settlements"));
-    let want = named(&[
-        ("Hamlet", color::of_class(class::HAMLET)),
-        ("Village", color::of_class(class::VILLAGE)),
-        ("Town", color::of_class(class::TOWN)),
-        ("City", color::of_class(class::CITY)),
-        ("Ruin", color::of_class(class::RUIN)),
-    ]);
-    assert_eq!(places[..5], want);
+    assert_eq!(places, named(&[("Fields", COLORS[0]), ("Ruin", RUIN)]));
+    let need = colors(&table, "resources.settlements", Some("need"));
+    let names = [
+        "Water",
+        "Food",
+        "Firewood and Coal",
+        "Building Material",
+        "Land",
+    ];
+    let want: Vec<(&str, [u8; 3])> = names.into_iter().zip(NEEDS).collect();
+    assert_eq!(need, named(&want));
 }

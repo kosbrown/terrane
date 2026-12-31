@@ -153,20 +153,28 @@ pub fn to_color(region: Region, picture: &[Rgb]) -> Result<Field, NodeError> {
     let table: Vec<f32> = (0..=STEPS)
         .map(|i| srgb_decode(i as f32 / STEPS as f32))
         .collect();
-    let bands = par::map_chunks(picture.len(), 16_384, |r| {
-        let mut out = Vec::with_capacity(r.len() * 4);
-        for c in &picture[r] {
-            out.extend(c.map(|v| linear(&table, v)));
-            out.push(1.0);
+    if picture.len() as u64 != region.pixel_count() {
+        return Err(NodeError::Contract(
+            "the picture does not cover its region".into(),
+        ));
+    }
+    // written into the field: a copy of the picture has 256 MB at 4096 pixels
+    let mut out = Field::new(FieldKind::Color, region);
+    let w = region.w as usize;
+    par::for_rows_mut(&mut out, |rows, band| {
+        let from = &picture[rows.start as usize * w..rows.end as usize * w];
+        for (to, c) in band.chunks_exact_mut(4).zip(from) {
+            let [r, g, b] = c.map(|v| linear(&table, v));
+            to.copy_from_slice(&[r, g, b, 1.0]);
         }
-        out
     });
-    let flat = bands.concat();
-    Field::from_vec(FieldKind::Color, region, 4, &flat)
+    Ok(out)
 }
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used)]
+
     use super::*;
 
     #[test]
@@ -178,5 +186,23 @@ mod tests {
             let v = i as f32 / 100_000.0;
             assert!((linear(&table, v) - srgb_decode(v)).abs() < 1e-6, "{v}");
         }
+    }
+
+    #[test]
+    fn the_color_field_has_each_pixel_at_its_place() {
+        let r = Region::on_grid(2.0, -3, 5, 37, 150);
+        let picture: Vec<Rgb> = (0..37 * 150)
+            .map(|i| [i as f32 / 5550.0, 0.5, 1.2 - i as f32 / 4000.0])
+            .collect();
+        let table: Vec<f32> = (0..=STEPS)
+            .map(|i| srgb_decode(i as f32 / STEPS as f32))
+            .collect();
+        let f = to_color(r, &picture).unwrap();
+        assert_eq!((f.kind, f.region, f.channels), (FieldKind::Color, r, 4));
+        for (to, c) in f.data().chunks_exact(4).zip(&picture) {
+            let [r, g, b] = c.map(|v| linear(&table, v));
+            assert_eq!(to, [r, g, b, 1.0]);
+        }
+        assert!(to_color(r, &picture[1..]).is_err(), "one pixel is missing");
     }
 }

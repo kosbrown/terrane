@@ -29,7 +29,8 @@ const ROOFS: [u8; 3] = [146, 72, 50];
 const RIM: [u8; 3] = [226, 214, 188];
 const SQUARE: [u8; 3] = [184, 168, 142];
 const WALL: [u8; 3] = [128, 122, 114];
-const RUIN: [u8; 3] = [150, 154, 108];
+/// The ground of a place where nobody lives now.
+pub const RUIN: [u8; 3] = [150, 154, 108];
 const STRAW: [u8; 3] = [142, 124, 92];
 const WOOD: [u8; 3] = [112, 98, 80];
 const TILE: [u8; 3] = [150, 92, 70];
