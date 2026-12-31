@@ -643,7 +643,7 @@ mod tests {
         assert_eq!(heading_of("landform.landform"), Some("Make ground"));
         let headings: Vec<&str> = groups.iter().map(|(h, _)| h.as_str()).collect();
         assert_eq!(headings[0], "Make ground", "in the order of the Nodes tab");
-        assert_eq!(headings.len(), 8, "{headings:?}");
+        assert_eq!(headings.len(), 9, "{headings:?}");
         assert!(!headings.contains(&"aeolian"), "no pack ids: {headings:?}");
         let total: usize = groups.iter().map(|(_, v)| v.len()).sum();
         assert_eq!(total, all.len(), "every node once");
