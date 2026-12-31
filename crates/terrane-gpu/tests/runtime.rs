@@ -39,7 +39,9 @@ use terrane_gpu::readback;
 const BUDGET: u64 = 256 << 20;
 
 /// The one executor (one device) of this test process.
-static EXEC: LazyLock<Option<Arc<WgpuExecutor>>> = LazyLock::new(|| {
+static EXEC: LazyLock<Option<Arc<WgpuExecutor>>> = LazyLock::new(open);
+
+fn open() -> Option<Arc<WgpuExecutor>> {
     let pool = EvalPool::new("terrane-eval", 2, 0).ok().map(Arc::new);
     WgpuExecutor::new(ExecutorOptions {
         choice: AdapterChoice::default().software_allowed(),
@@ -48,7 +50,7 @@ static EXEC: LazyLock<Option<Arc<WgpuExecutor>>> = LazyLock::new(|| {
         eval_pool: pool,
     })
     .map(Arc::new)
-});
+}
 
 fn exec() -> Arc<WgpuExecutor> {
     EXEC.clone().expect(
@@ -213,6 +215,29 @@ fn crop_pass_reads_back_only_the_core() {
     };
     let want = padded.crop(&core).unwrap();
     assert!(got.bits_eq(&want) || bits(&got) == bits(&want));
+}
+
+/// A read larger than one staging buffer, two times (the buffers are used again), and with
+/// strips that follow the measured time: every bit arrives.
+#[test]
+fn a_large_read_comes_back_in_parts() {
+    let e = open().unwrap(); // its own: other tests count strips of a fixed height
+    e.set_pacing(true);
+    let r = Region::on_grid(1.0, 0, 0, 1500, 2100); // 12 MiB
+    assert!(r.pixel_count() * 4 > readback::STAGING_BYTES);
+    let f = Field::from_fn(FieldKind::Height, r, |x, y, _| (y * 1500 + x) as f32);
+    for _ in 0..2 {
+        let mut out = None;
+        e.run(0, &mut |gx: &mut dyn GpuCtx| {
+            let b = gx.upload(&f)?;
+            let size = [r.w, r.h];
+            let kind = FieldKind::Height;
+            out = Some(readback::readback_core(gx, b, size, kind, [0, 0], r)?);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(bits(&out.unwrap()), bits(&f));
+    }
 }
 
 // ---------------------------------------------------------------------------------------------

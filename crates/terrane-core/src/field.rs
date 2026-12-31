@@ -82,7 +82,8 @@ impl AlignedVec {
     /// `len` zeros.
     pub fn zeros(len: usize) -> Self {
         Self {
-            blocks: vec![Block([0.0; 16]); len.div_ceil(16)],
+            // zeroed memory of the system: a page costs time and memory only when it is written
+            blocks: bytemuck::zeroed_vec(len.div_ceil(16)),
             len,
         }
     }
