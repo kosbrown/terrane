@@ -1181,8 +1181,10 @@ impl Look {
             self.yard(c, y, 24.0 * s, 22.0 * s, rgb(EARTH), full);
         }
         c.area(&wall, rgb(EARTH), full);
+        // on large pixels light ground and dark roofs are easier to read than gardens
+        let plain = 1.0 - 0.8 * up(px, 6.0, 14.0) as f32;
         for y in self.yards.iter().filter(|y| y.3) {
-            self.yard(c, y, 16.0 * s, 2.0 * s, rgb(GARDEN), 0.9 * full);
+            self.yard(c, y, 16.0 * s, 2.0 * s, rgb(GARDEN), 0.9 * full * plain);
         }
         for g in &self.greens {
             c.area(&self.at_world(g), rgb(GREEN), full);
@@ -1237,6 +1239,13 @@ impl Look {
             let round = matches!(x.kind, Kind::Tent | Kind::Tree);
             let deep = if x.kind == Kind::House { 0.13 } else { 0.18 };
             let near = 1.0 - up(px, 5.0, 12.0);
+            // a house of a village stays a dark point on large pixels
+            let dark = if self.wall.is_empty() && x.kind == Kind::House {
+                up(px, 6.0, 14.0) as f32
+            } else {
+                0.0
+            };
+            let color = mix(x.color, rgb(ROOFS), 0.4 * dark);
             each_in(c, self.pos, p, |q, t, o| {
                 let d = q - m;
                 // the side of the roof to the light is lighter
@@ -1246,7 +1255,8 @@ impl Look {
                     (d.dot(across) / px.max(0.8)).clamp(-1.0, 1.0) * sun
                 };
                 let light = 1.0 + (deep * light * near) as f32;
-                lay(o, x.color.map(|v| (v * light).min(1.0)), t * full);
+                let t = (t * (1.0 + 0.4 * dark)).min(1.0);
+                lay(o, color.map(|v| (v * light).min(1.0)), t * full);
             });
         }
         for (line, wide) in [(&self.wall, 9.0), (&self.keep, 6.5)] {
@@ -1272,7 +1282,7 @@ impl Look {
         }
         let s = self.size;
         let full =
-            (1.0 - up(px, 0.5 * DETAIL_PX, DETAIL_PX)) as f32 * if self.old { 0.6 } else { 1.0 };
+            (1.0 - up(px, 0.5 * DETAIL_PX, DETAIL_PX)) as f32 * if self.old { 0.8 } else { 1.0 };
         // one grass for the whole place, so that two yards are not darker than one
         let (min, max) = self.reach();
         let more = DVec2::splat(24.0 * s + px);
@@ -1283,7 +1293,7 @@ impl Look {
         for line in self.greens.iter().chain([&self.wall]) {
             on.area(&self.at_world(line), [1.0; 3], 1.0);
         }
-        c.over(&on, rgb(RUIN), 0.5 * full);
+        c.over(&on, rgb(RUIN), 0.6 * full);
         for (line, width, inside) in &self.streets {
             let last = (*inside as usize).min(line.len());
             let line = self.at_world(&line[..last]);
