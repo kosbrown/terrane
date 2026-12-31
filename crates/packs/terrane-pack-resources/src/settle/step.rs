@@ -11,7 +11,7 @@ use super::model::{
     NEED_BUILDING, NEED_FOOD, NEED_LAND, NEED_WATER, NEED_WOOD, SettleSettings, YearView,
 };
 use super::numbers as n;
-use super::site::{Sites, fade};
+use super::site::{Sites, can_build, fade};
 use super::trade::{Lode, Network};
 use super::walk::{Neighbours, Owner, Owners, Walks, cost_of, metres_of};
 use crate::geology::rocks::wpos;
@@ -1068,11 +1068,50 @@ impl<'a> Sim<'a> {
         if !self.sites.camps.is_empty() {
             let free = FreeGround::of(self, true);
             let plenty = n::FREE_FOOD_PLENTY * self.camp_group;
-            for b in 0..self.ground.len() {
-                let food = free.around(b, self.camp_reach, 0.0)[0];
+            let mut needs = vec![NEED_WATER; self.ground.len()];
+            for (b, need) in needs.iter_mut().enumerate() {
+                let [food, wood_m3] = free.around(b, self.camp_reach, 0.0);
                 self.sites.camps[b] *= rounded((food / plenty).min(1.0));
+                *need = self.camp_need(b, food / plenty, food, wood_m3);
             }
+            self.sites.camp_needs = needs;
         }
+    }
+
+    /// The scarcest need of a camp in `block`. One that keeps a camp away is below 0.
+    fn camp_need(&self, block: usize, food_value: f64, food: f64, wood_m3: f64) -> u8 {
+        let g = &self.ground;
+        let enough = n::CAMP_FOOD_MIN * self.camp_group;
+        let value = |value: f64, has: f64, least: f64| match has >= least && value > 0.0 {
+            true => value.min(1.0),
+            false => (has / least).min(1.0) * 0.5 - 1.0,
+        };
+        let drink = f64::from(g.drink[block]) * self.villages;
+        let needs = [
+            (
+                NEED_WATER,
+                value(g.water_value[block].into(), drink, enough),
+            ),
+            (NEED_FOOD, value(food_value, food, enough)),
+            (
+                NEED_WOOD,
+                value(
+                    g.wood_value[block].into(),
+                    wood_m3,
+                    enough * self.wood_need(block),
+                ),
+            ),
+            (NEED_LAND, if can_build(g, block) { 1.0 } else { -1.0 }),
+        ];
+        // of equal ones the first
+        let least = |a: (u8, f64), b: (u8, f64)| if b.1 < a.1 { b } else { a };
+        needs.into_iter().reduce(least).map_or(NEED_WATER, |n| n.0)
+    }
+
+    /// The map has only camps, or nobody and a start with camps.
+    pub(super) fn has_only_camps(&self) -> bool {
+        !self.sites.camp_needs.is_empty()
+            && self.towns.iter().filter(|t| t.lives()).all(Town::gathers)
     }
 
     fn first_places(&mut self, village: f64) -> Result<(), NodeError> {

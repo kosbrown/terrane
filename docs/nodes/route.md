@@ -176,11 +176,11 @@ Inputs, all optional:
   passes are not towns; a notice gives their number.
 - **Height**: the terrain. Without it the ground is flat.
 - **Trade Links** (curves): the links between places from Settlements. Then roads follow these
-  links. Links by boat get no road. At first only the main routes are there; see Small tracks.
+  links. Links by boat get a boat route and no road. At first only the main routes are there; see Small tracks.
 - **Lakes and Rivers** (mask, from Water of Water Bodies): roads go around lakes and cross rivers
-  seldom.
+  seldom. Boats use this water. Without it, they use the ground below the sea level.
 
-Output: **Roads** (curves from junction to junction, with smooth handles). Towns can also be drawn
+Outputs: **Boat Routes** (curves on the water, for the links by boat; see below) and **Roads** (curves from junction to junction, with smooth handles). Towns can also be drawn
 in the viewport with **Drawn towns**: every knot is a town and its width is the town size. Towns
 outside the world are not linked (a warning gives their number). Of more than 1000 towns only the
 1000 largest are linked, or the 2000 largest with Trade Links.
@@ -235,6 +235,18 @@ Main routes (Trade Links has a wire, and Small tracks is off):
 5. The busiest main routes are 6 m wide and the others 4 m. A village without a road is no fault and
    gives no notice.
 
+Boat routes (Trade Links has a wire with links by boat):
+
+1. Boats use the sea, lakes and wide rivers. A river is wide enough from 1/500 of the side of the
+   map: 33 m on 16 km and 400 m on 200 km. It is never less than 10 m.
+2. A route begins and ends at the shore nearest to its place, at most 5 % of the side of the map
+   away. The walks to the shore are together shorter than the straight way. The two places must
+   have the same water, and a boat does not cross land. If not, the link has no route.
+   The statistics give the number of these links (`boat_links_without_water`).
+3. Water near the shore costs up to 3 times as much, so the routes keep away from the coast.
+4. The rest is as for the roads: routes share their ways, Small tracks shows all of them, and the
+   traffic sets the width of the line. The statistics of the roads do not count them.
+
 Settings:
 
 - **Drawn towns**: towns drawn in the viewport (see above).
@@ -286,6 +298,7 @@ effect small_tracks: Without it only the main routes between important places ar
 port trade_links: The links between places, from Settlements. Then the node makes trade routes, and Neighbours has no effect.
 port lakes_and_rivers: The lakes and rivers, from Water of Water Bodies. Roads go around lakes and cross rivers seldom.
 port roads: The lines of the roads. Connect them to Route of Route Grade.
+port boat_routes: The ways of boats between places, on the sea, on lakes and on wide rivers. They need Trade Links. Do not connect them to Route Grade.
 when: Use it to connect many towns without drawing each road. Use it before Route Grade.
 not: Do not use it for one road with a fixed way. Draw that road with Path. Do not expect a change of the ground, because this node only makes lines.
 similar path.path: You draw each line yourself.

@@ -17,9 +17,10 @@
 
 use super::super::model::LEVEL_GATHERERS;
 use super::paint::{Canvas, Paint, lay};
+use super::route;
 use super::shape::{self, Poly, left};
 use super::town::{BRIDGE_PX, Ground, path, turned};
-use super::{BRIDGE, FAR_PLACE, PATH};
+use super::{BRIDGE, CUT_FOREST, FAR_PLACE, PATH};
 use crate::land::up;
 use crate::look::{Rgb, Water, WaterView, mix, rgb};
 use glam::DVec2;
@@ -41,6 +42,8 @@ const PEOPLE_PER_HOUSE: f64 = 5.0;
 /// From this many people on a village has a church, a city a keep.
 const CHURCH_PEOPLE: f64 = 150.0;
 const CITY_PEOPLE: f64 = 5000.0;
+/// No bridge over a river that is wider (m).
+const WIDE_RIVER_M: f64 = 130.0;
 /// Free ground between a house and a stream (m).
 const BANK_M: f64 = 6.0;
 
@@ -58,12 +61,22 @@ const TENT: [u8; 3] = [188, 158, 116];
 const FIRE: [u8; 3] = [96, 78, 66];
 const RIM: [u8; 3] = [240, 232, 208];
 /// The sign of a place on large pixels.
-const ROOFS: [u8; 3] = [146, 72, 50];
-const RUIN: [u8; 3] = [150, 154, 108];
+pub const ROOFS: [u8; 3] = [146, 72, 50];
+/// The roofs of a village on pixels of 6 m and more.
+const DARK_ROOFS: [u8; 3] = [128, 54, 36];
+/// The thin line around a village.
+const EDGE: [u8; 3] = [104, 82, 58];
+pub const RUIN: [u8; 3] = [150, 154, 108];
 const STONE: [u8; 3] = [206, 200, 184];
 
 /// Houses are seen up to about this pixel size (m); then the place is one sign.
 const DETAIL_PX: f64 = 40.0;
+/// Partners of a place that can have a street.
+const MOST_LINKS: usize = 10;
+/// Points of a street are so far apart.
+const STREET_STEP_M: f64 = 26.0;
+/// The direction of a street is measured here.
+const OUT_M: f64 = 300.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
@@ -126,6 +139,9 @@ pub struct Look {
     size: f64,
     /// Lines from the middle to the outside and the width (m); the first `n` points are inside.
     streets: Vec<(Vec<DVec2>, f32, u32)>,
+    /// Parts of streets over a river that the plan knows, and the width (m). A build can have
+    /// a lake that the ground of the plan does not have; no bridge goes over it.
+    bridges: Vec<(Vec<DVec2>, f32)>,
     /// Middle, half sides and direction of the ground of a house; true = with a garden.
     yards: Vec<(DVec2, [f32; 2], [f32; 2], bool)>,
     greens: Vec<Poly>,
@@ -195,6 +211,7 @@ impl Look {
                 b.village();
             }
         }
+        b.bridges();
         let mut look = b.look;
         let (min, max) = look.reach();
         let ways = look.streets.iter().flat_map(|s| s.0.iter());
@@ -208,6 +225,7 @@ impl Look {
 
     pub fn bytes(&self) -> u64 {
         let points = self.streets.iter().map(|s| s.0.len()).sum::<usize>()
+            + self.bridges.iter().map(|s| s.0.len()).sum::<usize>()
             + self.greens.iter().map(Vec::len).sum::<usize>()
             + self.square.len()
             + self.wall.len()
@@ -301,10 +319,30 @@ impl Builder<'_> {
             2 + (2.6 * extra) as usize + usize::from(s.people > 500.0)
         };
         let most = if s.walled { 7 } else { 5 };
+        let radius = self.look.radius;
+        // the roads to the partners; one that begins as another one is the same street
+        let ways = route::ways(self.g, s.pos, &links[..links.len().min(MOST_LINKS)], radius);
         let mut to: Vec<DVec2> = Vec::new();
-        for d in links {
-            if to.len() < most && to.iter().all(|t| t.dot(*d) < 0.82) {
-                to.push(*d);
+        let mut roads: Vec<Vec<DVec2>> = Vec::new();
+        for (k, q) in links.iter().take(MOST_LINKS).enumerate() {
+            let way = ways.as_ref().map_or(&[][..], |w| &w[k]);
+            let way = route::stepped(way, STREET_STEP_M, f64::MAX);
+            // where the road leaves a place of the usual size; not the size of this place, so that
+            // a place that grows keeps its streets
+            let out = way.iter().find(|p| p.distance(s.pos) > OUT_M * s.size);
+            let aim = out.unwrap_or(q);
+            let d = (*aim - s.pos).normalize_or(s.along);
+            if to.len() < most && to.iter().all(|t| t.dot(d) < 0.82) {
+                to.push(d);
+                // a road can cross narrow water, but a street ends at the shore; if that is near,
+                // a street around the water in this direction is better
+                let dry = self.dry_points(&way);
+                let long = dry as f64 * STREET_STEP_M > OUT_M * s.size;
+                roads.push(if long {
+                    way[..dry].to_vec()
+                } else {
+                    Vec::new()
+                });
             }
         }
         if to.is_empty() {
@@ -322,19 +360,66 @@ impl Builder<'_> {
             }
             to.push(turned(best, dice.range(-0.25, 0.25)));
         }
-        let radius = self.look.radius;
         let length = (1.7 * radius).max(s.field_reach);
-        // one step for all sizes: a place that grows keeps its streets
-        let step = 26.0;
         let width = if s.walled { 10.5 } else { 11.0 } * self.unit;
-        for d in to {
-            let line = path(self.g, s.pos, d, length, step, 6.0 * dice.next());
-            let line: Vec<DVec2> = line.into_iter().map(|p| p - s.pos).collect();
+        for (k, d) in to.into_iter().enumerate() {
+            let bend = 6.0 * dice.next();
+            let line = match roads.get(k).filter(|r| !r.is_empty()) {
+                Some(road) => route::stepped(road, STREET_STEP_M, length),
+                // one step for all sizes, for the same reason
+                None => path(self.g, s.pos, d, length, STREET_STEP_M, bend),
+            };
+            let dry = self.dry_points(&line).max(1);
+            let line: Vec<DVec2> = line[..dry].iter().map(|p| *p - s.pos).collect();
             let n = line.iter().take_while(|p| p.length() < radius).count();
             self.look
                 .streets
                 .push((line, width as f32, n.max(1) as u32));
         }
+    }
+
+    fn bridges(&mut self) {
+        let mut out = Vec::new();
+        for (line, width, inside) in &self.look.streets {
+            let last = *inside as usize + (0.4 * line.len() as f64) as usize;
+            let over = |k: usize| self.g.stream(self.s.pos + line[k], 12.0);
+            let mut part: Vec<DVec2> = Vec::new();
+            for k in 1..line.len().min(last) {
+                if over(k - 1) || over(k) {
+                    if part.is_empty() {
+                        part.push(line[k - 1]);
+                    }
+                    part.push(line[k]);
+                } else if !part.is_empty() {
+                    out.push((std::mem::take(&mut part), *width));
+                }
+            }
+            if !part.is_empty() {
+                out.push((part, *width));
+            }
+        }
+        // a longer part is a street along a river
+        let most = (WIDE_RIVER_M / STREET_STEP_M) as usize + 2;
+        out.retain(|b: &(Vec<DVec2>, f32)| b.0.len() <= most);
+        self.look.bridges = out;
+    }
+
+    /// Points of a way before open water, also before a river that is too wide for a bridge.
+    fn dry_points(&self, way: &[DVec2]) -> usize {
+        // on a coarse grid each river looks wide
+        let coarse = self.g.cell() > 0.5 * WIDE_RIVER_M;
+        let mut shore = 0;
+        for (k, p) in way.iter().enumerate() {
+            if self.g.water(*p) {
+                return shore;
+            }
+            if coarse || !self.g.stream(*p, 0.0) {
+                shore = k + 1;
+            } else if (k + 1 - shore) as f64 * STREET_STEP_M > WIDE_RIVER_M {
+                return shore;
+            }
+        }
+        way.len()
     }
 
     /// The nearest piece of a street: distance, a point of it, its direction, half its width.
@@ -792,16 +877,15 @@ impl Builder<'_> {
     /// open water: a town stands on both its banks.
     fn coast(&self, d: DVec2, length: f64) -> Option<f64> {
         const STEP: f64 = 10.0;
-        const RIVER_M: f64 = 130.0;
         let mut from: Option<f64> = None;
-        for k in 1..=((length + RIVER_M) / STEP) as usize {
+        for k in 1..=((length + WIDE_RIVER_M) / STEP) as usize {
             let at = STEP * k as f64;
             if self.g.water(self.s.pos + d * at) {
                 let start = *from.get_or_insert(at);
                 if start > length {
                     return None;
                 }
-                if at - start >= RIVER_M {
+                if at - start >= WIDE_RIVER_M {
                     return Some(start);
                 }
             } else {
@@ -1095,15 +1179,12 @@ impl Look {
         if self.ruin || c.region.px > BRIDGE_PX || self.is_away(c.region) {
             return;
         }
-        for (line, width, inside) in &self.streets {
-            let line = self.at_world(line);
-            let inside = *inside as f32;
-            let n = line.len() as f32;
+        for (line, width) in &self.bridges {
             c.line_where(
-                &line,
+                &self.at_world(line),
                 f64::from(*width) + 2.0,
                 rgb(BRIDGE),
-                |k| (1.0 - (k as f32 - inside).max(0.0) / (0.4 * n)).clamp(0.0, 1.0),
+                |_| 1.0,
                 |x, y| match water.at(x, y) {
                     Water::Stream(v) => v,
                     _ => 0.0,
@@ -1173,12 +1254,40 @@ impl Look {
         let px = c.region.px;
         let s = self.size;
         let wall = self.at_world(&self.wall);
-        // a light rim, so that a person finds the place between dark fields
-        for y in &self.yards {
-            self.yard(c, y, 29.0 * s, 26.0 * s, rgb(RIM), 0.45 * full);
+        // on pixels of about 4 to 25 m a place needs more contrast: a quiet ring of grass on the
+        // fields, a thin dark line around it, and lighter ground
+        let bold = up(px, 3.0, 7.0) as f32;
+        let more = 24.0 * s + 0.35 * px * f64::from(bold);
+        if bold > 0.0 {
+            for (wide, share) in [(34.0, 0.35), (22.0, 0.5)] {
+                let wide = more + wide * s + 0.6 * px;
+                let (min, max) = self.reach();
+                let out = DVec2::splat(wide + 2.0 * px);
+                let mut on = Canvas::blank(c.region, min - out, max + out);
+                for y in &self.yards {
+                    self.yard(&mut on, y, wide, wide, [1.0; 3], 1.0);
+                }
+                c.over(&on, rgb(CUT_FOREST), share * bold * full);
+            }
+            for y in &self.yards {
+                let line = more + (0.55 * px).clamp(3.0, 9.0);
+                self.yard(c, y, line, 0.9 * line, rgb(EDGE), 0.9 * bold * full);
+            }
         }
+        // near: a light rim, so that a person finds the place between dark fields
         for y in &self.yards {
-            self.yard(c, y, 24.0 * s, 22.0 * s, rgb(EARTH), full);
+            self.yard(
+                c,
+                y,
+                29.0 * s,
+                26.0 * s,
+                rgb(RIM),
+                0.45 * full * (1.0 - bold),
+            );
+        }
+        let earth = mix(rgb(EARTH), rgb(RIM), 0.6 * bold);
+        for y in &self.yards {
+            self.yard(c, y, more, 0.92 * more, earth, full);
         }
         c.area(&wall, rgb(EARTH), full);
         // on large pixels light ground and dark roofs are easier to read than gardens
@@ -1245,7 +1354,7 @@ impl Look {
             } else {
                 0.0
             };
-            let color = mix(x.color, rgb(ROOFS), 0.4 * dark);
+            let color = mix(x.color, rgb(DARK_ROOFS), 0.75 * dark);
             each_in(c, self.pos, p, |q, t, o| {
                 let d = q - m;
                 // the side of the roof to the light is lighter

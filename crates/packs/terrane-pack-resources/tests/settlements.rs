@@ -1424,6 +1424,46 @@ fn a_world_without_people_gives_empty_outputs_and_one_notice() {
     nobody(worlds::good_plain(), GOOD, Some(0.0));
 }
 
+/// A camp has no fields and no stone, so these are never the need that is missing.
+#[test]
+fn the_notice_names_what_a_camp_needs() {
+    let bad = |v: Values| Values {
+        needs: [0.8, 0.0, 0.9, 0.0, 1.0],
+        fields: 0.0,
+        ..v
+    };
+    let dry = Values {
+        drink: 0.0,
+        needs: [0.0, 0.0, 0.9, 0.0, 1.0],
+        ..GOOD
+    };
+    let bare = Values {
+        wood: 0.0,
+        needs: [0.8, 0.0, 0.0, 0.0, 1.0],
+        ..GOOD
+    };
+    let empty = bad(Values { wild: 0.0, ..GOOD });
+    let steep = bad(Values {
+        building_ground: 0.0,
+        ..GOOD
+    });
+    let cases = [
+        (dry, "Water"),
+        (bare, "Firewood"),
+        (empty, "Food"),
+        (steep, "Good land"),
+    ];
+    for (values, need) in cases {
+        let w = worlds::good_plain();
+        let site = hand_made(w.land(), |_, _| values);
+        let start = ParamValue::Enum("gatherers".into());
+        let mut b = node(&w, &site, &[("start_level", start)]);
+        let places = run(&mut b, |s| s.places.len());
+        let text = format!("No place is good enough. {need} is missing.");
+        assert_eq!((places, &b.warnings()[0]), (0, &text));
+    }
+}
+
 #[test]
 fn grass_feeds_only_hamlets() {
     let grass = Values {

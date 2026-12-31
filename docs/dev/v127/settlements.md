@@ -462,6 +462,19 @@ The picture is an **air photo of old land**, not a board game. No icons of house
 7. **Mine.** Bare grey-brown patch with 1 to 3 small heaps at an ore place in use.
 8. **Ruin.** Low grass-covered outlines, 6 % lighter than the grass. No fields. After 100 years: only the outline.
 
+**New look (the user chose it from pictures, 31 December 2026).** It replaces the points 4 to 6 and 8 above,
+and the table below, for the picture only. The outputs Buildings and Fields keep the true outline (point 4).
+
+- A place is drawn with the radius 75 m x people^0.22, never smaller than its true radius. Near neighbors
+  become smaller together, so they do not overlap. A ruin takes no room.
+- Hamlet: houses at a path. Village: rows of houses, gardens, a church from 150 people. Town: blocks, a square,
+  a church green, and from the level Bronze and 1,000 people a wall with towers and gates. City (5,000 people):
+  also a keep. Level Gatherers: tents around a fire.
+- Growth adds houses or blocks outside; the inner ones stay.
+- Houses are visible up to 40 m for each pixel. From 20 to 40 m they fade into a small sign with a light edge.
+- Town Layer has the places alone. Map with Draw towns off and Town Layer over it give the full Map
+  (test `the_town_layer_over_the_plain_map_is_the_map`).
+
 **When a pixel is large**
 
 | Pixel | Draw |

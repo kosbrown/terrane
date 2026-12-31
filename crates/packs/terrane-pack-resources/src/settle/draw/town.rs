@@ -55,24 +55,23 @@ pub struct Town {
     pub look: Look,
 }
 
-/// The directions of the trade links of each place, the strongest first.
-pub fn directions(h: &History) -> Vec<Vec<DVec2>> {
+/// The places that each place trades with on land, the strongest trade first.
+pub fn partners(h: &History) -> Vec<Vec<DVec2>> {
     let mut all: Vec<Vec<(f32, u32, DVec2)>> = vec![Vec::new(); h.places.len()];
     for l in h.links.iter().filter(|l| !l.by_boat) {
         let (a, b) = (l.a as usize, l.b as usize);
         let (Some(pa), Some(pb)) = (h.places.get(a), h.places.get(b)) else {
             continue;
         };
-        let d = (pb.pos - pa.pos).normalize_or_zero();
-        if d != DVec2::ZERO {
-            all[a].push((l.trade, l.b, d));
-            all[b].push((l.trade, l.a, -d));
+        if pa.pos != pb.pos {
+            all[a].push((l.trade, l.b, pb.pos));
+            all[b].push((l.trade, l.a, pa.pos));
         }
     }
     all.into_iter()
         .map(|mut v| {
             v.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
-            v.into_iter().map(|(_, _, d)| d).collect()
+            v.into_iter().map(|(_, _, p)| p).collect()
         })
         .collect()
 }
@@ -143,6 +142,18 @@ impl<'a> Ground<'a> {
         Self { land, water }
     }
 
+    /// The first corner of the world and its sides.
+    pub(super) fn world(&self) -> (DVec2, DVec2) {
+        let r = &self.land.region;
+        let side = DVec2::new(f64::from(r.w), f64::from(r.h)) * r.px;
+        (r.origin, side)
+    }
+
+    /// The size of a cell of the grid (m).
+    pub(super) fn cell(&self) -> f64 {
+        self.land.px
+    }
+
     pub(super) fn height(&self, p: DVec2) -> f64 {
         let r = &self.land.region;
         let q = (p - r.origin) / r.px - 0.5;
@@ -157,6 +168,11 @@ impl<'a> Ground<'a> {
         let z = |x: usize, y: usize| f64::from(self.land.h[y * w + x]);
         let row = |y: usize| z(x0, y) + (z(x1, y) - z(x0, y)) * tx;
         row(y0) + (row(y1) - row(y0)) * ty
+    }
+
+    /// Sea or lake, without the shore.
+    pub(super) fn deep(&self, p: DVec2) -> bool {
+        self.land.cell_of(p).is_none_or(|i| !self.land.land[i])
     }
 
     /// Sea, lake or a narrow shore, or outside the world.
@@ -410,9 +426,10 @@ impl Town {
         let along = DVec2::new(cos, sin);
         let mut to = vec![along, -along];
         let free = |to: &[DVec2], d: DVec2| to.iter().all(|t| t.dot(d) < 0.78);
-        for d in links {
-            if to.len() < 6 && free(&to, *d) {
-                to.push(*d);
+        for q in links {
+            let d = (*q - p.pos).normalize_or(along);
+            if to.len() < 6 && free(&to, d) {
+                to.push(d);
             }
         }
         let want = 3 + (u(0) * 3.0) as usize;

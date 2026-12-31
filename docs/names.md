@@ -823,6 +823,7 @@ with each number and each text is `docs/dev/v127/approve.md`; the owner approved
 | "This rock node gives simple towns: the map uses only its points.", "For towns where people can live, see the template First Village." | Lesson Make a life and civilization map, step Where are the towns | approved |
 | "A simple way to place towns: each of its points is a town. Settlements places them where people can live." | Nodes in this graph, Life and civilization map | approved |
 | Small tracks | Setting of Road Network | approved |
+| Boat Routes | Output of Road Network | PROPOSED |
 
 ### Resource Map
 
@@ -863,9 +864,9 @@ with each number and each text is `docs/dev/v127/approve.md`; the owner approved
 |---|---|---|
 | Height, Masks, Mineral Places, Area | Inputs | approved |
 | Map, Masks | Outputs | approved |
-| Places, Buildings, Fields, Forest Left, Trade Links, People per km2 | Outputs | approved |
+| Places, Buildings, Fields, Forest Left, Trade Links, People per km2, Town Layer | Outputs | approved |
 | Years, Seed | Settings | approved |
-| First places, Growth, Smallest distance, Start level, Trade, Outside trade, Places come from, My places, Show, Draw as | Settings | approved |
+| First places, Growth, Smallest distance, Start level, Trade, Outside trade, Places come from, My places, Show, Draw as, Draw towns | Settings | approved |
 | First farmers, Bronze, Iron | Choices of Start level | approved |
 | Gatherers, Early machines | Choices of Start level | PROPOSED |
 | Settlements, Scarcest need | Choices of Show | approved |

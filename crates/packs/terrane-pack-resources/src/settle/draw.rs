@@ -11,7 +11,8 @@
 
 pub mod fields;
 mod paint;
-mod place;
+pub mod place;
+mod route;
 mod shape;
 pub mod town;
 
@@ -79,7 +80,7 @@ pub fn plan(
     /// Places between two questions if the run is cancelled.
     const STEP: usize = 32;
     cancel()?;
-    let links = town::directions(h);
+    let links = town::partners(h);
     let sizes = town::sizes(h);
     let water = LandWater::of(land);
     let mut towns = Vec::with_capacity(h.places.len());
@@ -165,6 +166,9 @@ const FAR_PLACE: [u8; 3] = [92, 80, 70];
 const FAR_FIELD: [u8; 3] = [152, 146, 106];
 const PATH: [u8; 3] = [186, 170, 140];
 const BRIDGE: [u8; 3] = [166, 148, 118];
+const PIT_EDGE: [u8; 3] = [112, 100, 88];
+const PIT: [u8; 3] = [72, 64, 58];
+const SHED: [u8; 3] = [124, 88, 62];
 const MINE: [u8; 3] = [134, 124, 112];
 const HEAP: [u8; 3] = [112, 104, 96];
 
@@ -458,42 +462,68 @@ fn settled_ground(s: &Scene, r: Region) -> Result<Vec<Rgb>, NodeError> {
     Ok(on.map(|(g, c)| paint::over(*g, c)).collect())
 }
 
-/// Bare ground with one to three small heaps.
+/// Bare ground with a dark pit, a few heaps and a shed; larger than true size, as the places.
 fn paint_mine(c: &mut Canvas, at: DVec2, seed: u64) {
+    use terrane_core::ops::fmath::{atan2_64, sin_cos64, sin64};
     use terrane_core::ops::hash::hash_unit;
-    let u = |k: u32| {
-        let cell = at.floor();
-        f64::from(hash_unit(
-            seed,
-            0x4D49_4E45,
-            cell.x as i64,
-            cell.y as i64,
-            k,
-        ))
-    };
-    let radius = 28.0 + 14.0 * u(0);
-    let bumpy = move |d: DVec2| {
-        let a = terrane_core::ops::fmath::atan2_64(d.y, d.x);
-        1.0 + 0.16 * terrane_core::ops::fmath::sin64(3.0 * a + 6.0 * u(1))
-            + 0.1 * terrane_core::ops::fmath::sin64(5.0 * a + 6.0 * u(2))
+    let (x, y) = (at.x.floor() as i64, at.y.floor() as i64);
+    let u = |k: u32| f64::from(hash_unit(seed, 0x4D49_4E45, x, y, k));
+    let to = |turn: f64, far: f64| {
+        let (sin, cos) = sin_cos64(turn);
+        at + DVec2::new(cos, sin) * far
     };
     let px = c.region.px;
-    c.fill(at, 1.4 * radius, rgb(MINE), |p| {
-        let d = p - at;
-        ((radius * bumpy(d) - d.length()) / px.max(9.0) + 0.5) as f32 * 0.9
+    let radius = 62.0 + 26.0 * u(0);
+    let bumpy = |d: DVec2| {
+        let a = atan2_64(d.y, d.x);
+        1.0 + 0.16 * sin64(3.0 * a + 6.0 * u(1)) + 0.1 * sin64(5.0 * a + 6.0 * u(2))
+    };
+    // how much of a pixel is in a round, uneven shape
+    let round = |p: DVec2, middle: DVec2, size: f64, soft: f64| {
+        let d = p - middle;
+        (((size * bumpy(d) - d.length()) / px.max(soft) + 0.5) as f32).clamp(0.0, 1.0)
+    };
+    c.fill(at, 1.4 * radius + px, rgb(MINE), |p| {
+        0.9 * round(p, at, radius, 14.0)
     });
-    if px > 8.0 {
+    if px > 24.0 {
         return;
     }
-    for k in 0..1 + (u(3) * 3.0) as u32 {
-        let turn = 2.1 * f64::from(k) + 6.0 * u(4);
-        let (sin, cos) = terrane_core::ops::fmath::sin_cos64(turn);
-        let middle = at + DVec2::new(cos, sin) * 0.55 * radius;
-        let size = 5.0 + 5.0 * u(5 + k);
-        c.fill(middle, 2.0 * size, rgb(HEAP), |p| {
-            ((size - p.distance(middle)) / px.max(3.0) + 0.5) as f32
+    let sun = DVec2::new(-0.707, 0.707);
+    let turn = 6.3 * u(3);
+    // the pit: the wall on the side of the sun is in the shadow
+    let (pit, deep) = (to(turn, 0.3 * radius), 0.42 * radius);
+    c.fill(pit, 1.4 * deep + px, rgb(PIT_EDGE), |p| {
+        round(p, pit, deep, 3.0)
+    });
+    let low = pit - 0.14 * deep * sun;
+    c.fill(low, 1.4 * deep + px, rgb(PIT), |p| {
+        round(p, low, 0.74 * deep, 3.0)
+    });
+    for k in 0..3 + (u(4) * 3.0) as u32 {
+        let middle = to(
+            turn + 1.5 + 0.8 * f64::from(k) + 0.4 * u(10 + k),
+            (0.45 + 0.35 * u(20 + k)) * radius,
+        );
+        let size = (0.13 + 0.09 * u(30 + k)) * radius;
+        let shadow = middle - 0.35 * size * sun;
+        c.fill(shadow, 1.4 * size + px, [0.0; 3], |p| {
+            0.3 * round(p, shadow, size, 4.0)
+        });
+        let reach = DVec2::splat(1.4 * size + px);
+        c.each(middle - reach, middle + reach, |p, o| {
+            let light = 1.0 + 0.16 * ((p - middle).dot(sun) / size).clamp(-1.0, 1.0) as f32;
+            let color = rgb(HEAP).map(|v| (v * light).min(1.0));
+            paint::lay(o, color, round(p, middle, size, 2.0));
         });
     }
+    // the shed of the miners
+    let shed = to(turn - 1.3, 0.62 * radius);
+    let half = DVec2::new(9.0, 0.0);
+    let line = [shed - half, shed + half];
+    let below = line.map(|p| p - 2.5 * sun);
+    c.line(&below, 11.0, [0.0; 3], |_| 0.3);
+    c.line(&line, 11.0, rgb(SHED), |_| 1.0);
 }
 
 /// Ground with houses on `r`, 0 to 1. A ruin has none.
