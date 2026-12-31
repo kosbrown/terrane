@@ -9,9 +9,10 @@
 //!   the sea. Less is a river when the water is 2 m wide or more: a new road pays for the bridge,
 //!   and a road that is there has its bridge.
 //! - **Traffic.** A link adds `size a x size b / length of its way` to each step of the way, also
-//!   where it reuses a road. The traffic sets the width of a road.
+//!   where it reuses a road. At the end the largest towns trade with each other over all roads, so
+//!   that long main roads appear. The traffic sets the width of a road.
 
-use crate::network::{Town, order_links};
+use crate::network::{MIN_TOWN_SIZE, Town, order_links};
 use glam::DVec2;
 use std::collections::BTreeMap;
 use terrane_core::paths::{Knot, PathSet};
@@ -40,6 +41,16 @@ const RIVER_WIDTH_M: f64 = 2.0;
 pub const BRIDGE_M: f64 = 200.0;
 /// A road in a river costs this many times its length more.
 pub const RIVER_BED_WEIGHT: f64 = 2.0;
+
+/// A new road this many times longer than the straight way is a track with many bends. It is
+/// built last, and not at all when the roads give a way round up to so many times its length.
+pub const LONG_TRACK: f64 = 3.0;
+pub const ROUND_A_TRACK: f64 = 2.0;
+
+/// The largest towns also trade with each other over all roads: one town of so many, and at most
+/// so many towns.
+const LARGE_ONE_OF: usize = 10;
+const MOST_LARGE: usize = 100;
 
 /// Roads with less than this part of the most traffic are tracks, or no main roads.
 const TRACK_BELOW: f64 = 0.05;
@@ -134,7 +145,7 @@ pub fn by_age(towns: &[Town], links: &[Link]) -> Vec<Link> {
 }
 
 /// The water of a cell of the search grid.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Water {
     #[default]
     Dry,
@@ -157,6 +168,19 @@ impl Water {
     }
 }
 
+/// The traffic of a link: a way of `length` m between two towns.
+pub fn amount(a: &Town, b: &Town, length: f64) -> f64 {
+    a.size.max(MIN_TOWN_SIZE) * b.size.max(MIN_TOWN_SIZE) / length
+}
+
+/// The largest towns, the largest first; of equal towns the first one.
+pub fn largest_towns(towns: &[Town]) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..towns.len()).collect();
+    order.sort_by(|&a, &b| towns[b].size.total_cmp(&towns[a].size).then(a.cmp(&b)));
+    order.truncate((towns.len() / LARGE_ONE_OF).min(MOST_LARGE));
+    order
+}
+
 /// Traffic and first year of each road step (two cells, the lower one first).
 #[derive(Clone, Debug, Default)]
 pub struct Traffic {
@@ -164,8 +188,10 @@ pub struct Traffic {
 }
 
 impl Traffic {
-    /// Adds the traffic of a link along the cells of its way.
-    pub fn add(&mut self, cells: &[usize], amount: f64, year: f32) {
+    /// Adds the traffic of a link along the cells of its way. Trade without a year of its own
+    /// leaves the year of the road.
+    pub fn add(&mut self, cells: &[usize], amount: f64, year: Option<f32>) {
+        let year = year.unwrap_or(f32::INFINITY);
         for s in cells.windows(2) {
             let step = self
                 .steps
@@ -283,8 +309,8 @@ mod tests {
     #[test]
     fn traffic_adds_up_and_the_first_year_stays() {
         let mut t = Traffic::default();
-        t.add(&[1, 2, 3], 10.0, 100.0);
-        t.add(&[3, 2], 90.0, 150.0);
+        t.add(&[1, 2, 3], 10.0, Some(100.0));
+        t.add(&[3, 2], 90.0, Some(150.0));
         let mut roads = [vec![Knot::at(DVec2::ZERO)], vec![Knot::at(DVec2::ZERO)]];
         let cells: [&[usize]; 2] = [&[1, 2], &[2, 3]];
         t.mark(roads.iter_mut().zip(cells));
