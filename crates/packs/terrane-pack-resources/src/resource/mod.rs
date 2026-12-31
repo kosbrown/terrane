@@ -199,6 +199,8 @@ const WOOD_PEOPLE: f64 = 300.0;
 const LOOSE_WELLS: f32 = 0.95;
 /// Salt from the sea counts from this value of the salt map.
 const SEA_SALT_MIN: f32 = 0.2;
+/// The level of the ground water is a mean over a circle of this radius (m).
+const GROUND_WATER_M: f64 = 100.0;
 /// Salt of the hash for equal springs.
 const SPRING_SALT: u32 = 0x5350_4e47;
 
@@ -390,7 +392,51 @@ struct WaterMaps {
     springs: Vec<usize>,
 }
 
-fn water(land: &Land, m: &MineralView, k: f64, cancel: Cancel) -> Result<WaterMaps, NodeError> {
+/// The height of the ground above the ground water (m).
+///
+/// The height above the first water downstream jumps where two valleys meet, but ground water
+/// has no steps. So the level of the water is a mean over a small circle. Where the water leaves
+/// the map before it meets a stream, the height above the map edge says nothing (0 at the edge
+/// itself): there the ground is at least as high above water as the land around it.
+fn above_ground_water(land: &Land, reach: f64, cancel: Cancel) -> Result<Vec<f32>, NodeError> {
+    let circle = |v: &[f32], metres: f64| circle_mean(v, size(land), metres / land.px, cancel);
+    let share = |sum: f32, of: f32| (of > 1e-4).then(|| f64::from(sum) / f64::from(of));
+    let known = |i: usize| land.land[i] && land.reaches_water[i];
+    let mut above = land.above_water.clone();
+    if (0..land.len()).any(|i| land.land[i] && !known(i)) {
+        let of = on_land(land, cancel, |i| f64::from(u8::from(known(i))))?;
+        let sum = on_land(land, cancel, |i| f64::from(above[i]) * f64::from(of[i]))?;
+        let total = |v: &[f32]| v.iter().map(|v| f64::from(*v)).sum::<f64>();
+        let everywhere = total(&sum) / total(&of).max(1.0);
+        let (near, near_of) = (circle(&sum, 0.5 * reach)?, circle(&of, 0.5 * reach)?);
+        above = on_land(land, cancel, |i| {
+            let own = f64::from(above[i]);
+            if known(i) {
+                own
+            } else {
+                own.max(share(near[i], near_of[i]).unwrap_or(everywhere))
+            }
+        })?;
+    }
+    let of = on_land(land, cancel, |_| 1.0)?;
+    let level = on_land(land, cancel, |i| f64::from(land.h[i]) - f64::from(above[i]))?;
+    let (level, of) = (
+        circle(&level, GROUND_WATER_M)?,
+        circle(&of, GROUND_WATER_M)?,
+    );
+    on_land(land, cancel, |i| {
+        let level = share(level[i], of[i]).unwrap_or(0.0);
+        (f64::from(land.h[i]) - level).max(0.0)
+    })
+}
+
+fn water(
+    land: &Land,
+    m: &MineralView,
+    above: &[f32],
+    k: f64,
+    cancel: Cancel,
+) -> Result<WaterMaps, NodeError> {
     let stream = stream_people(land, cancel)?;
     let lakes = lake_people(land, cancel)?;
     let size = size(land);
@@ -412,7 +458,7 @@ fn water(land: &Land, m: &MineralView, k: f64, cancel: Cancel) -> Result<WaterMa
     let near_spring = Nearest::new(|i| is_spring[i], size, land.px, cancel)?;
     let well = on_land(land, cancel, |i| {
         let dry = f64::from(land.aridity[i]);
-        let above = f64::from(land.above_water[i]);
+        let above = f64::from(above[i]);
         // the ground water lies deeper under dry land
         let deeper = 2.0 - up(dry, 0.3, 0.65) - 0.3 * up(dry, 0.65, 1.0);
         let depth = 1.0 + 0.4 * above * deeper;
@@ -528,7 +574,8 @@ pub fn resources(
     let above_sea = |i: usize| f64::from(land.h[i]) - f64::from(land.world.sea_level);
     let trees = |i: usize| f64::from(land.trees.as_ref().map_or(TREES, |t| t[i]));
 
-    let w = water(land, m, k, cancel)?;
+    let above = above_ground_water(land, r, cancel)?;
+    let w = water(land, m, &above, k, cancel)?;
 
     // the ground itself
     let marsh = on_land(land, cancel, |i| {
@@ -553,7 +600,7 @@ pub fn resources(
         }
         let beside_stream = 0.9
             * down(w.field_stream.distance(i), 400.0 * q, 1000.0 * q)
-            * down(f64s(&land.above_water, i), 6.0, 15.0);
+            * down(f64s(&above, i), 6.0, 15.0);
         let rain = up(dry(i), 0.2, 0.65).max(beside_stream);
         down(slope, (0.2 * farm).min(5.0), farm)
             * soil
