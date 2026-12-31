@@ -1,0 +1,40 @@
+## wet farmers land 211 km2; min/median/max of 20 seeds
+0 people 80/80/80 places 2/2/2 largest 40/40/40 ruins 0/0/0 /km2 0.4 scarce [0, 0, 0, 0, 0]
+100 people 165.9/185.2/209 places 2/2/2 largest 87.59/97.79/108.1 ruins 0/0/0 /km2 0.9 scarce [0, 40, 0, 0, 0]
+200 people 229/303.4/392.9 places 2/4/5 largest 92.11/112.7/136.9 ruins 0/0/0 /km2 1.4 scarce [0, 70, 0, 0, 0]
+400 people 528.8/976/1557 places 6/11/17 largest 108.9/119.5/163.4 ruins 0/0/0 /km2 4.6 scarce [0, 196, 0, 0, 0]
+600 people 1252/2694/3540 places 13/23/26 largest 119.5/196.1/254.4 ruins 0/0/0 /km2 12.8 scarce [0, 431, 0, 0, 0]
+800 people 3051/3743/3953 places 23/25/27 largest 213.3/253.1/284.8 ruins 0/0/0 /km2 17.7 scarce [0, 502, 0, 0, 0]
+1000 people 3749/3916/4061 places 23/25/27 largest 233.6/259.2/285.9 ruins 0/0/0 /km2 18.5 scarce [0, 503, 0, 0, 0]
+2000 people 3728/3893/4069 places 23/25/27 largest 228.1/261.8/282.7 ruins 0/0/0 /km2 18.4 scarce [0, 503, 0, 0, 0]
+growth200 %/a 0.5259/0.6665/0.7957 dist 2419/2442/2506
+## wet iron land 211 km2; min/median/max of 20 seeds
+0 people 80/80/80 places 2/2/2 largest 40/40/40 ruins 0/0/0 /km2 0.4 scarce [0, 0, 0, 0, 0]
+100 people 244.6/266.7/287.2 places 2/2/2 largest 129.6/138.6/146 ruins 0/0/0 /km2 1.3 scarce [0, 40, 0, 0, 0]
+200 people 483.1/567.8/670.2 places 2/3/4 largest 220.6/306.9/347.7 ruins 0/0/0 /km2 2.7 scarce [0, 49, 0, 0, 0]
+400 people 2388/2687/2880 places 16/19/22 largest 201.9/287.9/384.5 ruins 0/0/0 /km2 12.7 scarce [0, 360, 0, 0, 0]
+600 people 7991/8563/8923 places 25/27.5/30 largest 549.1/628/729.7 ruins 0/0/0 /km2 40.5 scarce [0, 549, 2, 0, 0]
+800 people 9865/1.026e+04/1.047e+04 places 26/28/30 largest 649.5/729.7/825.3 ruins 0/0/0 /km2 48.6 scarce [0, 375, 185, 0, 0]
+1000 people 1.009e+04/1.032e+04/1.051e+04 places 26/28/30 largest 646.3/710.4/826.7 ruins 0/0/0 /km2 48.8 scarce [0, 303, 258, 0, 0]
+2000 people 1.013e+04/1.039e+04/1.054e+04 places 26/28/30 largest 640.7/714.7/828.9 ruins 0/0/0 /km2 49.2 scarce [0, 295, 268, 0, 0]
+growth200 %/a 0.8991/0.9798/1.063 dist 2424/2441/2501
+## dry farmers land 211 km2; min/median/max of 20 seeds
+0 people 80/80/80 places 2/2/2 largest 40/40/40 ruins 0/0/0 /km2 0.4 scarce [0, 0, 0, 0, 0]
+100 people 130.2/165.3/183.4 places 2/2/2 largest 72.18/91.34/93.58 ruins 0/0/0 /km2 0.8 scarce [0, 40, 0, 0, 0]
+200 people 153.1/241.8/303.4 places 2/3/4 largest 85.51/97.92/118.4 ruins 0/0/0 /km2 1.1 scarce [0, 62, 0, 0, 0]
+400 people 159.6/535.4/860.6 places 2/6/10 largest 93.27/113.1/119.8 ruins 0/0/0 /km2 2.5 scarce [0, 126, 0, 0, 0]
+600 people 157.6/1123/1566 places 2/13/17 largest 91.95/117.2/140.7 ruins 0/0/0 /km2 5.3 scarce [0, 232, 0, 0, 0]
+800 people 159/1618/1738 places 2/17/19 largest 92.9/131.1/147.1 ruins 0/0/0 /km2 7.7 scarce [3, 291, 0, 0, 0]
+1000 people 159.7/1724/1894 places 2/17.5/20 largest 93.36/136.9/147.6 ruins 0/0/0 /km2 8.2 scarce [3, 304, 0, 0, 0]
+2000 people 158.2/1743/1911 places 2/18/21 largest 92.34/136.3/146.9 ruins 0/0/0 /km2 8.2 scarce [3, 306, 3, 0, 0]
+growth200 %/a 0.3246/0.5529/0.6665 dist 2457/2530/6502
+## dry iron land 211 km2; min/median/max of 20 seeds
+0 people 80/80/80 places 2/2/2 largest 40/40/40 ruins 0/0/0 /km2 0.4 scarce [0, 0, 0, 0, 0]
+100 people 184.9/230.5/250 places 2/2/2 largest 103.5/124.8/125.9 ruins 0/0/0 /km2 1.1 scarce [6, 34, 0, 0, 0]
+200 people 321.9/444/489.4 places 3/4/5 largest 119.7/197.8/206.3 ruins 0/0/0 /km2 2.1 scarce [9, 62, 0, 0, 0]
+400 people 1080/1798/1985 places 11/20.5/22 largest 145.2/170.1/204.9 ruins 0/0/0 /km2 8.5 scarce [14, 292, 50, 0, 0]
+600 people 2756/2881/2964 places 22/25/27 largest 150.8/182.1/249 ruins 0/0/0 /km2 13.6 scarce [6, 174, 316, 0, 0]
+800 people 2691/2801/2887 places 22/25/27 largest 151.1/170.8/213.2 ruins 0/0/0 /km2 13.3 scarce [4, 146, 348, 0, 0]
+1000 people 2674/2780/2855 places 22/25/27 largest 147.6/165.8/210.6 ruins 0/0/0 /km2 13.2 scarce [4, 136, 358, 0, 0]
+2000 people 2670/2785/2851 places 22/25/27 largest 147.6/165.5/211 ruins 0/0/0 /km2 13.2 scarce [4, 132, 363, 0, 0]
+growth200 %/a 0.6961/0.8569/0.9056 dist 2423/2456/2489
