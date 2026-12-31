@@ -73,7 +73,7 @@ pub fn rank(finder: &Finder<'_>, spec: &NodeSpec) -> Option<Reverse<u32>> {
 }
 
 /// The text of a row: the name of the node, and the port when the search found that.
-// PROPOSED word: docs/dev/v127/words.md
+// Words: docs/dev/v127/approve.md
 pub fn row_text(finder: &Finder<'_>, spec: &NodeSpec) -> String {
     match finder.port(spec) {
         Some(port) => format!("{}: {port}", spec.label),

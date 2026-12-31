@@ -34,7 +34,7 @@ use terrane_core::region::Region;
 use terrane_core::spec::{ActionNeeds, ActionSpec, InputSpec, NodeCost, NodeSpec, OutputSpec};
 use terrane_core::world::WorldInfo;
 
-// PROPOSED word: docs/dev/v127/words.md (this whole block, without Years and Seed)
+// Words: docs/dev/v127/approve.md (this whole block, without Years and Seed)
 static LEVELS: &[(&str, &str)] = &[
     ("farmers", "First farmers"),
     ("bronze", "Bronze"),
@@ -43,10 +43,10 @@ static LEVELS: &[(&str, &str)] = &[
 
 static SHOW: &[(&str, &str)] = &[("settlements", "Settlements"), ("need", "Scarcest need")];
 
-// PROPOSED word: docs/dev/v127/P6.md
+// Words: docs/dev/v127/approve.md
 static COME_FROM: &[(&str, &str)] = &[("history", "History"), ("mine", "My places only")];
 
-// PROPOSED word: docs/dev/v127/P6.md
+// Words: docs/dev/v127/approve.md
 static DRAW_AS: &[(&str, &str)] = &[("houses", "Houses and fields"), ("dots", "Dots")];
 
 static PARAMS: &[ParamSpec] = &[
@@ -155,7 +155,7 @@ pub const KEEP_PLACES: &str = "keep_places";
 
 /// Settlements.
 pub static SPEC: NodeSpec = NodeSpec {
-    // PROPOSED word: docs/dev/v127/words.md (help, action, all outputs but Map and Masks)
+    // Words: docs/dev/v127/approve.md (help, action, all outputs but Map and Masks)
     help: "Lets villages and towns begin, grow and trade over the years. Water, food, firewood, \
            building material and land set the limit. Metals, salt and trade help them grow. \
            History here is much faster than real history.",
@@ -515,7 +515,7 @@ const MANY_VILLAGES: f64 = 1.5;
 
 /// The need that is the smallest one on most of the land, in the words of N11.
 fn most_scarce(h: &History) -> &'static str {
-    // PROPOSED word: docs/dev/v127/words.md
+    // Words: docs/dev/v127/approve.md
     const NEEDS: [&str; 5] = [
         "Water",
         "Food",

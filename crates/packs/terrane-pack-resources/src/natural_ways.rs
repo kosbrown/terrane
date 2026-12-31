@@ -25,7 +25,7 @@ use terrane_core::region::Region;
 use terrane_core::spec::{InputSpec, NodeCost, NodeSpec, OutputSpec};
 use terrane_core::world::WorldInfo;
 
-// PROPOSED word: docs/dev/v127/words.md (all help texts)
+// Words: docs/dev/v127/approve.md (all help texts)
 static PARAMS: &[ParamSpec] = &[
     number(
         "harbours_amount",
@@ -60,7 +60,7 @@ static PARAMS: &[ParamSpec] = &[
 
 /// Natural Ways.
 pub static SPEC: NodeSpec = NodeSpec {
-    // PROPOSED word: docs/dev/v127/words.md (help, Natural Ways, Snowfall, Temperature, Easy
+    // Words: docs/dev/v127/approve.md (help, Natural Ways, Snowfall, Temperature, Easy
     // Walking)
     help: "Finds where the land lets people and boats pass easily: easy ground, passes, calm \
            harbours and rivers for boats. It makes no roads. Road Network makes roads after the \

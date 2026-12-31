@@ -44,7 +44,7 @@ pub const LESSON_FILES: [(&str, &str); 13] = [
         "how-nodes-work",
         include_str!("../../../../assets/tutorials/how-nodes-work.json"),
     ),
-    // PROPOSED word: docs/dev/v127/words.md
+    // Words: docs/dev/v127/approve.md
     (
         "village-place",
         include_str!("../../../../assets/tutorials/village-place.json"),

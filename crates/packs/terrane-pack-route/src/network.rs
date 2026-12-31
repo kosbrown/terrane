@@ -129,7 +129,7 @@ static PARAMS: &[ParamSpec] = &[
     )
     .group("Network")
     .help(
-        // PROPOSED word: docs/dev/v127/words.md (the last sentence)
+        // Words: docs/dev/v127/approve.md (the last sentence)
         "Each town tries to link to this many nearest towns. Links that keep all towns \
          connected are always tried. It has no effect when Trade Links has a wire.",
     )
@@ -188,7 +188,7 @@ static PARAMS: &[ParamSpec] = &[
          follow the terrain more closely and are slower.",
     )
     .mutation(0.0),
-    // PROPOSED word: docs/dev/v127/words.md (label and help)
+    // Words: docs/dev/v127/approve.md (label and help)
     ParamSpec::new(
         "small_tracks",
         "Small tracks",
@@ -203,7 +203,7 @@ static PARAMS: &[ParamSpec] = &[
 ];
 
 /// Road Network.
-// PROPOSED word: docs/dev/v127/words.md (the last sentence of the help, and the tags)
+// Words: docs/dev/v127/approve.md (the last sentence of the help, and the tags)
 pub static SPEC: NodeSpec = NodeSpec {
     help: "Grows a road network that links towns. Big towns are linked first; a new road is not \
            built when the roads already give a short enough way, and new roads join and follow \
@@ -217,7 +217,7 @@ pub static SPEC: NodeSpec = NodeSpec {
         InputSpec::new("height", "Height", PortKind::Height)
             .optional()
             .combine(Combine::Ground),
-        // PROPOSED word: docs/dev/v127/words.md (both labels)
+        // Words: docs/dev/v127/approve.md (both labels)
         InputSpec::new("trade_links", "Trade Links", PortKind::Path).optional(),
         InputSpec::new("lakes_and_rivers", "Lakes and Rivers", PortKind::Mask).optional(),
     ],
@@ -1460,7 +1460,7 @@ impl Node for RoadNetwork {
             ));
         }
         if list.not_towns > 0 {
-            // PROPOSED word: docs/dev/v127/words.md (N18)
+            // Words: docs/dev/v127/approve.md (N18)
             ctx.warn(format!(
                 "{} points are not towns, so they get no road.",
                 list.not_towns

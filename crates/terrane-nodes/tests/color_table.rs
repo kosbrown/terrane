@@ -65,7 +65,7 @@ fn the_named_colors_are_the_colors_of_the_pictures() {
     }
 
     let places = colors(&table, "resources.settlements", Some("settlements"));
-    // PROPOSED word: docs/dev/v127/words.md (Place)
+    // Words: docs/dev/v127/approve.md (Place)
     let want = named(&[("Place", ROOFS), ("Fields", COLORS[0]), ("Ruin", RUIN)]);
     assert_eq!(places, want);
     let need = colors(&table, "resources.settlements", Some("need"));

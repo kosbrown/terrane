@@ -51,7 +51,7 @@ pub mod kind {
     pub const DELETED: &str = "deleted";
 }
 
-// PROPOSED word: docs/dev/v127/P6.md (this whole block)
+// Words: docs/dev/v127/approve.md (this whole block)
 static KINDS: &[(&str, &str)] = &[
     (kind::BY_ITSELF, "By itself"),
     (kind::HAMLET, "Hamlet"),

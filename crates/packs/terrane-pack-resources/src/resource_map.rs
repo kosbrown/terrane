@@ -39,13 +39,13 @@ pub static SHOW: &[(&str, &str)] = &[
     ("building", "Building Material"),
     ("land", "Land"),
     ("metals", "Metals and Salt"),
-    // PROPOSED word: docs/dev/v127/words.md
+    // Words: docs/dev/v127/approve.md
     ("ways", "Natural Ways"),
 ];
 
 static VALUES: &[(&str, &str)] = &[("reach", "Within reach"), ("place", "At the place")];
 
-// PROPOSED word: docs/dev/v127/words.md (all help texts)
+// Words: docs/dev/v127/approve.md (all help texts)
 static PARAMS: &[ParamSpec] = &[
     ParamSpec::new(
         "show",
@@ -159,7 +159,7 @@ static PARAMS: &[ParamSpec] = &[
 
 /// Resource Map.
 pub static SPEC: NodeSpec = NodeSpec {
-    // PROPOSED word: docs/dev/v127/words.md (help, Snowfall, Harbours and Passes, Natural Ways)
+    // Words: docs/dev/v127/approve.md (help, Snowfall, Harbours and Passes, Natural Ways)
     help: "Shows how well people can live at each place. It counts water, food, firewood, \
            building material and land. The weakest of these five sets the total. Metals, salt \
            and easy ways only add to it.",

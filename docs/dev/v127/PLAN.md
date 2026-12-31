@@ -161,7 +161,7 @@ Path knots of Trade Links and roads: `attrs[1]` boat or traffic, `attrs[2]` firs
 
 **Order of joining:** P1 step minerals, P4 step ways, P2, P3, P1 step picture, P4 step roads, P4 step points, P2 step search, P5. After each join: `terrane-pack-resources`, `terrane-nodes` tests. Conflicts are small, because each package has its own files.
 
-**Before the start, the coordinator puts into the base branch** (helpers cannot read this folder): `docs/dev/v127/PLAN.md`, `P0.md` to `P5.md`, `words.md`; and in `docs/dev/v127/trial/`: `resources.py`, `draw.py`, `results.txt` (from `res/proto`), `ore.py` (from `s127/calc`), the graph specs `main`, `dry`, `small` (`.tspec`) and the `.webp` pictures of `res/pics`. Check first that these files name no user, no secret and no other terrain product.
+**Before the start, the coordinator puts into the base branch** (helpers cannot read this folder): `docs/dev/v127/PLAN.md`, `P0.md` to `P5.md`, `words.md`; and in `docs/dev/v127/trial/`: `resources.py`, `draw.py`, `results.txt` (from `res/proto`), `ore.py` (from `s127/calc`), the graph specs `main`, `dry`, `small` (`.tspec`) and the pictures of `res/pics` (removed before the release). Check first that these files name no user, no secret and no other terrain product.
 
 ## 6. What the version must prove
 

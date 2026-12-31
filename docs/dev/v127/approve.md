@@ -3,25 +3,9 @@
 This page has all new words and texts of 1.2.7, First Settlers, in the form that the app shows. Each row
 is here one time. The page replaces the older list in `words.md`.
 
-**State:** on 2026-12-31 the owner approved the list of 299 rows, and the texts of the map tool Places
-(`words.md`, W1 to W14). A few texts are newer than that approval. They are in the next part. The numbers of
-the rows after the tool moved up, because the tool has more rows now.
-
-## Texts that wait for your answer
-
-They are newer than your approval. The build has the new text.
-
-| Where | Approved text | New text | Why |
-|---|---|---|---|
-| Lesson Find a place for a village, step 9, last line | On the small card, choose Village. | A village with 250 people stands there now. | A click on the map makes a village already. The choice Village changes nothing, so the lesson cannot see it. |
-| The same lesson, new step 10, Choose its size | (none) | A small card is beside your village. In the card, click Hamlet. The hamlet always has 40 people. For another number, type it in the field People. | The user learns the card with a choice that changes the village. |
-| The same lesson, Make it difficult (step 11, before 10), first line | Press Esc to end the tool. | On the map, click Done to end the tool. | The first Esc only closes the card. The second Esc ends the tool. |
-| Tour of all nodes, note on Noise | (none) | Makes a land with a coast, hills and lakes. | The tour has a new land for this chapter, because nobody could live on the steep island. |
-| Tour of all nodes, note on Mineral Deposits | (none) | Gives the land rock, clay and ore. | The note was not in the list. |
-| Tour of all nodes, note on Natural Ways | (none) | Finds where people and boats pass easily. | The note was not in the list. |
-| Tour of all nodes, note on Resource Map | (none) | Shows how well people can live at each place. | The note was not in the list. |
-| Tour of all nodes, note on Settlements | (none) | Lets villages grow over the years. | The note was not in the list. |
-| Welcome sheet, below the lessons | Five lessons, about n min. | Nine lessons, about n min. | There are nine basic lessons now. This line was not in the list. |
+**State:** the owner approved all rows on 2026-12-31: first a list of 299 rows and the texts of the map tool
+Places (`words.md`, W1 to W14), then the new texts of the lesson Find a place for a village (steps 9 to 12)
+and the five notes in the tour.
 
 A name in **bold** is a new word, or a known word in a new place. A name that is not bold is approved or
 exists already; then only the text is new. Part 1 is the most important part, because new names stay in
@@ -496,7 +480,7 @@ the picture.
 
 ## Not in this list
 
-- **Colors.** You see them in the pictures, for example in `trial/p2-inspector-colors.webp`.
+- **Colors.** You see them in the app and in the pictures of `docs/nodes/examples`.
 - **The texts of the release.** They are in `CHANGELOG.md` and in the first part of `README.md`.
 - **The long help pages** in `docs/nodes`. They explain the same words and bring no new names.
 - **Words of Terrane 1.1.6** (Volcano, Lava Flow, Lava Tint, Show relief, Show waves). The owner approved

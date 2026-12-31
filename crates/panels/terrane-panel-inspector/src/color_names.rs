@@ -13,7 +13,7 @@ use terrane_ui_kit::tokens::metrics;
 use terrane_ui_kit::widgets::disclosure::Disclosure;
 
 /// Heading of the list.
-// PROPOSED word: docs/dev/v127/words.md
+// Words: docs/dev/v127/approve.md
 pub const TITLE: &str = "Colors";
 /// Side of a color square, and its distance to the name.
 const SQUARE: f32 = 12.0;

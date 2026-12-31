@@ -196,7 +196,7 @@ pub mod rock {
     pub const LOOSE: u8 = 6;
 }
 
-/// Colors as sRGB bytes. PROPOSED look: docs/dev/v127/PLAN.md, "Colors".
+/// Colors as sRGB bytes. The look: docs/dev/v127/PLAN.md, "Colors".
 pub mod color {
     use super::{class, rock};
 
@@ -256,7 +256,7 @@ pub mod color {
 
 /// Notice texts. A node gives one at a time. `{..}` is filled in by the node.
 ///
-/// PROPOSED word: docs/dev/v127/words.md (N5 to N20; N1 to N4 are approved).
+/// Words: docs/dev/v127/approve.md.
 pub mod notice {
     pub const N1_RAIN: &str = "Rain: one value everywhere. Connect Climate for a better map.";
     pub const N2_TREES: &str = "Trees: one value everywhere. Connect Plant Cover for a better map.";
@@ -294,10 +294,10 @@ pub mod notice {
     pub fn n14_limit(places: usize) -> String {
         format!("The limit of {places} places is reached.")
     }
-    // PROPOSED word: docs/dev/v127/P6.md
+    // Words: docs/dev/v127/approve.md
     pub const N21_NO_ROWS: &str = "My places is empty. Put a place on the map, or set Places \
          come from to History.";
-    // PROPOSED word: docs/dev/v127/P6.md
+    // Words: docs/dev/v127/approve.md
     pub fn n22_too_many_people(n: usize) -> String {
         format!("{n} of My places have more people than their land can feed.")
     }

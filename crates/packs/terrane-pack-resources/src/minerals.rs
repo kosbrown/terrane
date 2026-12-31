@@ -32,7 +32,7 @@ use terrane_core::region::Region;
 use terrane_core::spec::{InputSpec, NodeCost, NodeSpec, OutputSpec, Upsample};
 use terrane_core::world::WorldInfo;
 
-// PROPOSED word: docs/dev/v127/words.md (all help texts)
+// Words: docs/dev/v127/approve.md (all help texts)
 static PARAMS: &[ParamSpec] = &[
     ParamSpec::new("seed", "Seed", ParamKind::Seed)
         .help("Another seed gives other rocks and other places."),
@@ -106,7 +106,7 @@ static PARAMS: &[ParamSpec] = &[
 
 /// Mineral Deposits.
 pub static SPEC: NodeSpec = NodeSpec {
-    // PROPOSED word: docs/dev/v127/words.md (help, Snowfall, Volcanic Rock)
+    // Words: docs/dev/v127/approve.md (help, Snowfall, Volcanic Rock)
     help: "Makes rock kinds and ore places. Rock and ore are invented from the shape of your \
            land. They are not a map of real ore. The Deposit output of erosion nodes is \
            something else: loose sand and soil.",

@@ -580,7 +580,7 @@ impl Category {
             Category::RoutePath => "Route and path",
             Category::Color => "Color",
             Category::Life => "Life",
-            // PROPOSED word: docs/dev/v127/words.md
+            // Words: docs/dev/v127/approve.md
             Category::Resources => "Resources",
             Category::Mask => "Mask",
             Category::Output => "Output",

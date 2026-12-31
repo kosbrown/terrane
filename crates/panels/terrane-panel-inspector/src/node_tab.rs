@@ -1084,7 +1084,7 @@ fn edit_places_ui(ui: &mut Ui, cx: &mut AppCtx<'_>, spec: &NodeSpec, id: NodeId)
         return;
     }
     let on = cx.app.ui.tool == Tool::Places;
-    // PROPOSED word: docs/dev/v127/words.md
+    // Words: docs/dev/v127/approve.md
     let button = Button::new("Edit places").icon(Icon::Pencil).selected(on);
     if ui.add(button).clicked() {
         cx.app.queue(Action::Select(vec![id]));

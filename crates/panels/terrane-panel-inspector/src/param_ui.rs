@@ -837,7 +837,7 @@ fn table_ui(
 ) -> Out {
     let t = tokens(ui.ctx());
     if let Some(ParamValue::List(rows)) = env.long_table(spec) {
-        // PROPOSED word: docs/dev/v127/words.md
+        // Words: docs/dev/v127/approve.md
         let text = format!(
             "{} rows. The list shows at most {MOST_ROWS_SHOWN}.",
             rows.len()
@@ -846,7 +846,7 @@ fn table_ui(
         return plain(None, controls::label(ui, text));
     }
     if is_places_table(&spec.kind) {
-        // PROPOSED word: docs/dev/v127/words.md
+        // Words: docs/dev/v127/approve.md
         let text = "A change in this list can also move other places. Edit places keeps them.";
         controls::label(ui, TextRole::Caption.rich(text).color(t.text_secondary));
     }

@@ -926,4 +926,4 @@ with each number and each text is `docs/dev/v127/approve.md`; the owner approved
 | Volcano Island | Template; its Output file name is `color` | approved |
 | Make a volcano | Lesson (`volcano`); its texts are in `docs/dev/v127/approve.md`, part 10 | approved |
 | Make a color map | Lesson (`color-map`); its texts are in `docs/dev/v127/approve.md`, part 10 | approved |
-| "Nine lessons, about n min." | Caption on the Welcome sheet (before: "Five lessons, about n min.") | proposed |
+| "Nine lessons, about n min." | Caption on the Welcome sheet (before: "Five lessons, about n min.") | approved |

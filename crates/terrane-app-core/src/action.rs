@@ -622,7 +622,7 @@ impl Tool {
             Tool::Path => "Path",
             Tool::Paint => "Paint",
             Tool::Region => "Region",
-            // PROPOSED word: docs/dev/v127/words.md
+            // Words: docs/dev/v127/approve.md
             Tool::Places => "Places",
         }
     }
