@@ -25,7 +25,7 @@ use terrane_core::region::Region;
 use terrane_core::registry::Registry;
 use terrane_core::spec::{InputSpec, Locality, NodeSpec, OutputSpec};
 use terrane_core::world::WorldInfo;
-use terrane_pack_resources::land::{self, Land, NONE, WorkGrid, places_from_keys, reach_m};
+use terrane_pack_resources::land::{self, Land, NONE, WorkGrid, places_from_keys, reach_m, water};
 use terrane_pack_resources::look::{HALO_PX, LandWater, Water, WaterView, relief};
 use terrane_pack_resources::names::{class, key};
 use terrane_pack_resources::{minerals, natural_ways, resource_map, settlements};
@@ -439,30 +439,47 @@ fn a_river_has_one_color_and_only_wide_water_is_a_lake() {
     let w = worlds::good_plain();
     let r = w.info.grid_region(64);
     // rivers of 1, 2, 3 and 6 cells from west to east, with hollows in their beds; the last one
-    // runs through a lake, and a pond stands alone
+    // runs through a lake, and a pond stands alone; a shallow lake has only spots of hollows
     let rivers = [(4, 1), (10, 2), (17, 3), (40, 6)];
     let in_lake = |x: i32, y: i32| (x - 32).pow(2) + (y - 43).pow(2) < 14 * 14;
     let in_edge_lake = |x: i32, y: i32| (6..17).contains(&x) && y > 52;
     let in_pond = |x: i32, y: i32| (58..60).contains(&x) && (24..26).contains(&y);
+    let in_shallow_lake = |x: i32, y: i32| (50..62).contains(&x) && y > 51;
     let mut land = w.land_at(64);
     assert!(land.given.water);
-    for i in 0..land.len() {
+    let n = land.len();
+    let (mut wet, mut hollow) = (vec![false; n], vec![false; n]);
+    let mut area = vec![1.0; n];
+    for i in 0..n {
         let (x, y) = (i as i32 % 64, i as i32 / 64);
         let river = rivers.iter().any(|(a, n)| (*a..a + n).contains(&y));
-        let hollow = x % 9 < 5 && !(y == 41 && x % 2 == 0);
-        land.sea[i] = false;
-        land.salt_lake[i] = false;
-        land.lake[i] = in_lake(x, y) || in_pond(x, y) || (river && hollow);
-        land.stream[i] = river && !land.lake[i];
-        // the lake has a wide shallow shore in the south, which the reader calls a stream
-        let shallow = in_lake(x, y) && y < 34;
-        land.lake[i] &= !shallow;
-        land.stream[i] |= shallow || in_edge_lake(x, y);
-        land.land[i] = !land.lake[i];
+        let bed = river && x % 9 < 5 && !(y == 41 && x % 2 == 0);
+        // the lake has a wide shallow shore in the south
+        let deep = in_lake(x, y) && y >= 34;
+        let spot = in_shallow_lake(x, y) && (x / 2 + y / 3) % 2 == 0;
+        hollow[i] = deep || in_pond(x, y) || bed || spot;
+        wet[i] = hollow[i] || river || in_lake(x, y) || in_edge_lake(x, y) || in_shallow_lake(x, y);
         // the water flows to the east, most of it in the middle of the rivers
         land.recv[i] = if x == 63 { NONE } else { i as u32 + 1 };
-        let middle = [4, 10, 18, 42].contains(&y);
-        land.discharge[i] = if middle { 2.0 } else { 1.0 };
+        if [4, 10, 18, 42].contains(&y) {
+            area[i] = 2.0;
+        }
+    }
+    let lakes = water::lakes(&water::Waters {
+        w: 64,
+        h: 64,
+        wet: &wet,
+        hollow: &hollow,
+        other: &vec![false; n],
+        recv: &land.recv,
+        area: &area,
+    });
+    for i in 0..n {
+        land.sea[i] = false;
+        land.salt_lake[i] = false;
+        land.lake[i] = lakes[i];
+        land.stream[i] = wet[i] && !lakes[i];
+        land.land[i] = !lakes[i];
     }
     let coarse = LandWater::of(&land);
     // the pixels are the cells, and all of them have water
@@ -492,6 +509,10 @@ fn a_river_has_one_color_and_only_wide_water_is_a_lake() {
     assert!((8..15).all(|x| is_lake(x, 60)));
     assert!((30..56).all(|y| is_lake(32, y)));
     assert!(is_lake(58, 24) && is_lake(59, 25));
+    for (i, lake) in lakes.iter().enumerate() {
+        let (x, y) = (i as i32 % 64, i as i32 / 64);
+        assert!(!in_shallow_lake(x, y) || *lake, "shallow at {x} {y}");
+    }
 }
 
 #[test]
