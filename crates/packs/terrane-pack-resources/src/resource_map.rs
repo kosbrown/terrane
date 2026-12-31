@@ -411,11 +411,7 @@ fn tint(picture: &mut [Rgb], value: &[f32], hue: Rgb, water: impl Fn(usize) -> W
     let light = mix(WHITE, hue, 0.35);
     for (i, (p, v)) in picture.iter_mut().zip(value).enumerate() {
         let v = v.clamp(0.0, 1.0);
-        let dry = match water(i) {
-            Water::None => 1.0,
-            Water::Stream(share) => 1.0 - share,
-            Water::Sea | Water::Lake | Water::SaltLake => 0.0,
-        };
+        let dry = 1.0 - water(i).share();
         *p = mix(*p, mix(light, hue, v), (2.2 * v).min(0.88) * dry);
     }
 }
