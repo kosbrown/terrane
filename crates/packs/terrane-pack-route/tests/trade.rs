@@ -423,10 +423,30 @@ fn only_a_few_main_routes_are_there_at_first() {
     assert!(length(&main) < 0.35 * length(&all));
 }
 
-/// From each hub a way leads to each other one.
+/// Places set by hand: all of them are on the main routes, also the two that are side by side.
 #[test]
-fn the_main_routes_are_one_net() {
-    let (roads, _) = villages().go();
+fn a_few_places_all_get_a_main_route() {
+    let all = [
+        (4000.0, 4000.0, 2000.0, 303),
+        (12_000.0, 5000.0, 250.0, 302),
+        (11_000.0, 4400.0, 40.0, 301),
+        (8000.0, 12_000.0, 10_000.0, 304),
+        (2500.0, 13_000.0, 250.0, 302),
+    ];
+    for n in [2, 3, 5] {
+        let towns = places(&all[..n]);
+        let mut run = Run::new(towns.clone());
+        let pairs = (0..n).flat_map(|a| (a + 1..n).map(move |b| (a, b)));
+        run.links = Some(pairs.map(|(a, b)| link(&towns, a, b, false, 0.0)).collect());
+        run.small_tracks = false;
+        let (roads, notices) = run.go();
+        assert_eq!(hubs(&run, &roads).len(), n);
+        assert!(is_one_net(&roads), "{n} places");
+        assert!(notices.is_empty(), "{notices:?}");
+    }
+}
+
+fn is_one_net(roads: &PathSet) -> bool {
     let ends = |c: &PathCurve| [c.knots[0].pos, c.knots[c.knots.len() - 1].pos];
     let mut seen = ends(&roads.paths[0]).to_vec();
     for _ in 0..roads.paths.len() {
@@ -436,7 +456,13 @@ fn the_main_routes_are_one_net() {
             }
         }
     }
-    assert!(roads.paths.iter().all(|c| seen.contains(&ends(c)[0])));
+    roads.paths.iter().all(|c| seen.contains(&ends(c)[0]))
+}
+
+/// From each hub a way leads to each other one.
+#[test]
+fn the_main_routes_are_one_net() {
+    assert!(is_one_net(&villages().go().0));
 }
 
 #[test]
