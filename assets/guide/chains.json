@@ -139,6 +139,7 @@
     {"from": {"type": "datamaps.soil_cover", "port": "mask"}, "to": {"type": "resources.resource_map", "port": "soil"}, "why": "Deep soil gives good fields."},
     {"from": {"type": "datamaps.coastal_fetch", "port": "exposure"}, "to": {"type": "resources.natural_ways", "port": "exposure"}, "why": "Calm shore makes a good harbour."},
     {"from": {"type": "resources.settlements", "port": "places"}, "to": {"type": "route.road_network", "port": "towns"}, "why": "Roads connect the places."},
+    {"from": {"type": "resources.settlements", "port": "houses"}, "to": {"type": "basic.output", "port": "points"}, "why": "Output writes the houses when you build."},
     {"from": {"type": "resources.settlements", "port": "trade_links"}, "to": {"type": "route.road_network", "port": "trade_links"}, "why": "Roads connect the places."},
     {"from": {"type": "water.water_bodies", "port": "water"}, "to": {"type": "route.road_network", "port": "lakes_and_rivers"}, "why": "Roads go around lakes."}
   ],

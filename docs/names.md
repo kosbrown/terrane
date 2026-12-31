@@ -864,6 +864,8 @@ with each number and each text is `docs/dev/v127/approve.md`; the owner approved
 | Height, Masks, Mineral Places, Area | Inputs | approved |
 | Map, Masks | Outputs | approved |
 | Places, Buildings, Fields, Forest Left, Trade Links, People per km2 | Outputs | approved |
+| Houses | Output | PROPOSED |
+| Small house, House, Large house | Classes 311 to 313 of Houses (guide text only) | PROPOSED |
 | Years, Seed | Settings | approved |
 | First places, Growth, Smallest distance, Start level, Trade, Outside trade, Places come from, My places, Show, Draw as | Settings | approved |
 | First farmers, Bronze, Iron | Choices of Start level | approved |
@@ -899,6 +901,7 @@ with each number and each text is `docs/dev/v127/approve.md`; the owner approved
 | "{n} of My places are in water or outside the world. They are not used." | Settlements | approved |
 | "My places is empty. Put a place on the map, or set Places come from to History." | Settlements | approved |
 | "{n} of My places have more people than their land can feed." | Settlements | approved |
+| "Houses has {200,000} of {n} houses. Each place keeps the houses near its middle." | Settlements | PROPOSED |
 | "{n} points are not towns, so they get no road." | Road Network | approved |
 | "Rock and ore do not fit together. Connect Masks of Mineral Deposits too." | Resource Map | approved |
 | "No ore places. Connect Resource Places of Resource Map to Mineral Places." | Settlements | approved |
@@ -917,6 +920,7 @@ with each number and each text is `docs/dev/v127/approve.md`; the owner approved
 | "Deep soil gives good fields." | Soil Cover to Resource Map | approved |
 | "Calm shore makes a good harbour." | Coastal Fetch to Natural Ways | approved |
 | "Roads connect the places." | Settlements to Road Network | approved |
+| "Output writes the houses when you build." | Settlements to Output | PROPOSED |
 | "Roads go around lakes." | Water Bodies to Road Network | approved |
 
 ### Template and lessons

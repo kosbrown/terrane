@@ -19,6 +19,9 @@ The name of this update is **First Settlers**. Villages now begin, grow and trad
 - **Settlements without a history.** Set Places come from to My places only: then you see just the places
   that you put on the map. Set Draw as to Dots to show one round mark for each place. Keep places writes the
   places of this year to your list, so that they stay when the ground changes.
+- **Put a model on each house.** The output Houses of Settlements has one point for each house of the
+  picture, with its direction, its size and its place. Connect it to Points of Output and use it in your
+  engine.
 - **Resource Map**, a new node, shows where people find what they need. Choose one need, or see how good
   each place is in total.
 - **Mineral Deposits**, a new node, gives your land rock kinds and rare places with ore, coal and salt.

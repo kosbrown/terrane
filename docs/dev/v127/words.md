@@ -293,6 +293,17 @@ The user approved the design of the tool. The words are PROPOSED.
 | W14 | Inspector, above the list My places | A change in this list can also move other places. Edit places keeps them. |
 | W15 | Lesson, step 10 | A small card is beside your village. In the card, click Hamlet. The hamlet always has 40 people. For another number, type it in the field People. |
 
+### Houses as points (output of Settlements)
+
+| No. | Where | Text |
+|---|---|---|
+| H1 | Settlements, output | Houses |
+| H2 | Settlements, notice above 200,000 houses | Houses has 200,000 of 312,000 houses. Each place keeps the houses near its middle. |
+| H3 | Reason beside a suggested wire, Houses to Points of Output | Output writes the houses when you build. |
+| H4 | Node Guide, output Houses | One point for each house, with its direction and size. Connect it to Points of Output, and put a model on each point. |
+| H5 | Node Guide, tip | Connect Houses to Points of Output to put a model on each house in your engine. |
+| H6 | Guide text, classes 311 to 313 | small house, house, long house of the first farmers |
+
 ## 6. Colors
 
 The colors of places and ore are in the table "Colors" of PLAN.md. You see them in pictures; you do not need to read numbers. Resource Map uses the eight colors that you saw in the trial pictures.

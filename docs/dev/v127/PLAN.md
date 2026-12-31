@@ -109,9 +109,9 @@ Fixed key, new: `salt_water` (18th).
 | 103 | peat (reserved) | 203 | pass | 303 | Town, 1,000 to 4,999 |
 | 104 | coal | 204 | crossing (reserved) | 304 | City, 5,000 or more |
 | 105 | copper | | | 305 | Ruin, nobody lives here now |
-| 106 | tin | | | 311 | long house (reserved) |
-| 107 | iron | | | 312 | house (reserved) |
-| 108 | salt (spring or salt lake) | | | 313 | town house (reserved) |
+| 106 | tin | | | 311 | small house, 8 x 5 m |
+| 107 | iron | | | 312 | house, 10 x 6 m |
+| 108 | salt (spring or salt lake) | | | 313 | large house, 20 x 6 m |
 | 109 | spring (fresh water) | | | | |
 
 Rock ids: 0 water, 1 granite, 2 old folded rock, 3 volcanic, 4 limestone, 5 layered rock, 6 loose ground.

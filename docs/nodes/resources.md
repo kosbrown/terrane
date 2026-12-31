@@ -358,6 +358,8 @@ Places has all villages, towns and ruins as points, in the order of their beginn
 place where nobody lives now. Trade Links says who trades with whom. These lines are not roads:
 connect Places and Trade Links to Road Network to get roads.
 
+Houses has one point for each house of the picture, to put a model on it. See "Houses as points" below.
+
 Settings:
 
 - **Years**: the year of the map. Year 0 shows the first settlers.
@@ -392,7 +394,24 @@ ground. Pale brown and green ground is cut forest. A ruin is darker green ground
 of its houses; after 100 years only the outline of the place is left. A mine is bare ground with small
 heaps. Rivers are darker blue than lakes.
 
-The houses are only a picture. There is about one house for 5 people and at most 6,000 for one place.
+There is about one house for 5 people and at most 6,000 for one place.
+
+**Houses as points.** The output Houses has the same houses as the picture, also with *Dots* and with
+*My places only*. No house stands in water or in a ruin. Make one model for each class, with its long
+side to the east. Put it on each point, turn it by `yaw` and multiply its size by `scale`. Then it
+covers the house of the picture.
+
+| Class | House | Size of the model |
+|---|---|---|
+| 311 | small house of the first farmers | 8 x 5 m |
+| 312 | house | 10 x 6 m |
+| 313 | long house of the first farmers | 20 x 6 m |
+
+`scale` is from 0.85 to 1.2. `yaw` is in degrees, from east to north. About two in three
+houses stand along the street, the others across it. `length` and `width` are in meters. `place` is the number of the
+village in Places, from 0. `z` is the height of the ground, from the grid of the simulation. In an
+engine, put the models on the ground of the engine. Houses has at most 200,000 points. When there are
+more houses, each place keeps those near its middle, and a notice tells you.
 
 With *Scarcest need* the ground has the color of the need that is weakest there. The color is paler
 where no village uses the ground.
@@ -455,6 +474,7 @@ Tips:
 - Connect Masks and Resource Places of Resource Map.
 - Move Years to see how the villages grow.
 - Connect Places and Trade Links to Road Network to get roads.
+- Connect Houses to Points of Output to put a model on each house in your engine.
 <!-- /guide-tips -->
 
 <!-- guide-page -->
@@ -477,6 +497,7 @@ port mineral_places: Ore places for mines. Connect Resource Places of Resource M
 port area: Where people can live. White is yes and black is no.
 port map: A picture of the villages, the fields and the forest.
 port places: Villages, towns and ruins as points, with the number of people. Connect them to Towns of Road Network.
+port houses: One point for each house, with its direction and size. Connect it to Points of Output, and put a model on each point.
 port buildings: Ground with houses.
 port fields: Ground with fields.
 port forest_left: Share of the forest that is still there.
