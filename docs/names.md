@@ -278,6 +278,7 @@ The **label** is what you see in the app. The **type id** is the fixed internal 
 | 3D Picture | approved |
 | Weather Map | approved |
 | Life and Civilization | approved |
+| First Village | proposed |
 | Volcano Island | proposed |
 
 ## Tools, views and panels
@@ -820,6 +821,10 @@ wait for approval too. The colors are in `docs/dev/v127/PLAN.md`.
 | Resources | Name of the category color, a berry pink | proposed |
 | Resources and settlements | Chapter of the Tour of all nodes | proposed |
 | Trade Links, Lakes and Rivers | Inputs of Road Network | proposed |
+| First Village | Template, file `assets/templates/first-village.terrane`; its frames Land, Water and plants, Resources, People, Map, Outputs; its notes | proposed |
+| Find a place for a village (`village-place`), "See what people need, where they settle and how villages grow." | Lesson, with its summary and its texts | proposed |
+| "This rock node gives simple towns: the map uses only its points.", "For towns where people can live, see the template First Village." | Lesson Make a life and civilization map, step Where are the towns | proposed |
+| "A simple way to place towns: each of its points is a town. Settlements places them where people can live." | Nodes in this graph, Life and civilization map | proposed |
 
 ### Resource Map
 
@@ -915,4 +920,4 @@ wait for approval too. The colors are in `docs/dev/v127/PLAN.md`.
 | Volcano Island | Template; its Output file name is `color` | proposed |
 | Make a volcano | Lesson (`volcano`); its texts are in `docs/dev/v127/words.md`, part 5 | proposed |
 | Make a color map | Lesson (`color-map`); its texts are in `docs/dev/v127/words.md`, part 5 | proposed |
-| "Seven lessons, about n min." | Caption on the Welcome sheet (before: "Five lessons, about n min.") | proposed |
+| "Eight lessons, about n min." | Caption on the Welcome sheet (before: "Five lessons, about n min.") | proposed |

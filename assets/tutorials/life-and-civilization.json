@@ -85,8 +85,8 @@
       "title": "Where are the towns",
       "body": [
         "In the frame Towns and roads, click the Fragment Scatter node.",
-        "Terrane has no town node yet, so this rock node is a stand-in.",
-        "The map uses only its points: each point is a town.",
+        "This rock node gives simple towns: the map uses only its points.",
+        "For towns where people can live, see the template First Village.",
         "Band Select keeps the towns on low ground."
       ],
       "target": {"node_type": "life.fragment_scatter", "key": "towns"},

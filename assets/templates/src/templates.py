@@ -822,10 +822,121 @@ PLANET_MATERIAL_TILE = {
     "flat_thumbnail": "colour",
 }
 
+# The world of the trials of 1.2.7 (docs/dev/v127/trial/main.tspec): a range in the north, a plain
+# with rivers and a coast in the south. No Climate node: it warns under 200 km, and one value of
+# rain and of temperature is right for 16 km.
+FIRST_VILLAGE = {
+    "name": "First Village",
+    # the first view of the app: from the south, with the coast in front of the mountains
+    "settings": {"viewport.camera": {
+        "pivot": [8192.0, 8192.0, 200.0], "azimuth_deg": 0.0, "elevation_deg": 62.0,
+        "distance": 24000.0, "projection": "orthographic", "fov_y_deg": 45.0,
+        "ortho_height": 16200.0}},
+    "world": {"rect": (0, 0, 16384, 16384), "height": (-600, 2600), "sea": 0},
+    "steps": [
+        ("Land", [
+            node("slope", "landform.plane",
+                 "The land falls to the south, so the sea is there.",
+                 level=75.0, tilt=1.05, direction=0.0),
+            node("hills", "basic.noise",
+                 "Low hills, bays and islands. Change Seed for another coast.",
+                 seed=21, period=6500.0, octaves=7, amplitude=460.0, base=-215.0),
+            node("sum", "basic.field_math", "Puts the hills on the slope."),
+            node("range", "landform.landform",
+                 "Mountains in the north. People find little good land there.",
+                 kind="range", size=6800.0, height=1300.0, irregularity=0.6,
+                 irregularity_scale=2048.0, warp_amount=819.2, warp_scale=3276.8,
+                 detail_scale=1489.5, skirt=1024.0, seed=4,
+                 placement=transform(rotate=12.0, scale=(1.0, 0.62), translate=(1800.0, 4600.0))),
+            node("erosion", "erosion.hydraulic_erosion",
+                 "Rivers cut valleys and leave flat ground for fields.",
+                 iterations=24, seed=2, channel_area=0.5, sim_res=1024),
+        ]),
+        ("Water and plants", [
+            node("water", "water.water_bodies",
+                 "The sea, the lakes and the rivers. People need fresh water.",
+                 min_depth=1.0, stream_area=2.0, stream_width=10.0, sim_res=1024),
+            node("soil", "datamaps.soil_cover", "Deep soil is good for fields."),
+            node("waves", "datamaps.coastal_fetch",
+                 "Shows where the sea is calm enough for a harbour."),
+            node("plants", "life.plant_cover",
+                 "The forest gives firewood and wood for houses.",
+                 biome="temperate", spacing=40.0),
+        ]),
+        ("Resources", [
+            node("minerals", "resources.mineral_deposits",
+                 "This seed has ore. About half of such maps have none.", seed=34),
+            node("ways", "resources.natural_ways",
+                 "Easy ground, passes and harbours. These are not roads."),
+            node("resources", "resources.resource_map",
+                 "On a map of 200 km or more, connect Climate here."),
+        ]),
+        ("People", [
+            node("people", "resources.settlements",
+                 "A coast with a plain and mountains. Move Years to see people settle.",
+                 years=800.0, seed=1),
+            node("roads", "route.road_network",
+                 "Roads between places that trade. They go around lakes and steep ground."),
+        ]),
+        ("Map", [
+            node("road_line", "path.distance_field",
+                 "Makes the roads wide enough to see on the map.", max_distance=30.0),
+            node("road_color", "color.palette_map", "One color for the roads.",
+                 colors=stops((0.0, (0.30, 0.17, 0.08)), (1.0, (0.30, 0.17, 0.08)))),
+            node("map", "color.color_layers", "Puts the roads on the map of the settlements.",
+                 layers=[{"visible": {"t": "Bool", "v": True}, "solo": {"t": "Bool", "v": False},
+                          "opacity": {"t": "Float", "v": 0.8},
+                          "blend": {"t": "Enum", "v": "normal"}}]),
+        ]),
+        ("Outputs", colour_outputs()),
+    ],
+    "links": [
+        "slope.height -> sum.a",
+        "hills.height -> sum.b",
+        "sum.height -> range.base",
+        "range.height -> erosion.height",
+        "erosion.height -> water.height",
+        "water.height -> soil.height",
+        "water.height -> waves.height",
+        "water.sea -> waves.water",
+        "water.height -> plants.height",
+        "water.fresh_water -> plants.water",
+        "water.masks -> plants.masks",
+        "water.height -> minerals.height",
+        "plants.masks -> minerals.masks",
+        "water.height -> ways.height",
+        "minerals.masks -> ways.masks",
+        "waves.exposure -> ways.exposure",
+        "water.height -> resources.height",
+        "ways.masks -> resources.masks",
+        "soil.mask -> resources.soil",
+        "minerals.places -> resources.mineral_places",
+        "ways.places -> resources.harbours_and_passes",
+        "ways.ways -> resources.natural_ways",
+        "water.height -> people.height",
+        "resources.masks -> people.masks",
+        "resources.places -> people.mineral_places",
+        "people.places -> roads.towns",
+        "water.height -> roads.height",
+        "people.trade_links -> roads.trade_links",
+        "water.water -> roads.lakes_and_rivers",
+        "roads.roads -> road_line.path",
+        "water.height -> road_color.value",
+        "people.map -> map.base",
+        "road_color.color -> map.layers",
+        "road_line.falloff -> map.layer_masks",
+        "water.height -> height_out.height",
+        "map.color -> colour_out.color",
+    ],
+    "render": ("water.height", "map.color"),
+    "camera": {"view_azimuth": 180.0, "view_elevation": 52.0, "distance": 1.05},
+}
+
 TEMPLATES_LIST = [
     MOUNTAIN_RANGE, CANYON, DUNE_FIELD, RIVER_VALLEY, ISLAND_AND_COAST, GLACIAL_VALLEY,
     IMPORTED_HEIGHTMAP, ROCK_OUTCROP, CLIFF_FACE, LAYERED_CONSTRUCTION, LAYERED_EROSION,
-    PLANET_MATERIAL_TILE, *MAPS, ISLAND_WITH_CLIMATE, VOLCANO_ISLAND,
+    PLANET_MATERIAL_TILE, *MAPS, ISLAND_WITH_CLIMATE, FIRST_VILLAGE,
+    VOLCANO_ISLAND,
 ]
 
 
@@ -935,6 +1046,7 @@ def spec_text(template, reg, extra_nodes=(), extra_links=(), sim_res=None):
     settings = {"graph.frames": frames}
     if "map" in template:
         settings["guide.graph"] = map_keys(template)
+    settings.update(template.get("settings", {}))
     lines = [
         "# Terrane graph spec (docs/dev/graph-spec.md). Written by assets/templates/src/"
         "templates.py; edit that file, not this one.",

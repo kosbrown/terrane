@@ -142,6 +142,7 @@ mod tests {
                 "color-and-render",
                 "from-scratch",
                 "how-nodes-work",
+                "village-place",
                 "color-map",
                 "volcano",
                 "topographic-map",

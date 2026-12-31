@@ -23,7 +23,7 @@ pub use lesson::{Known, Lesson, LessonTarget, Step, validate};
 pub use progress::{Progress, Status};
 
 /// The lessons in the order of the Tutorials window: (file stem, file content).
-pub const LESSON_FILES: [(&str, &str); 11] = [
+pub const LESSON_FILES: [(&str, &str); 12] = [
     (
         "first-terrain",
         include_str!("../../../../assets/tutorials/first-terrain.json"),
@@ -44,7 +44,11 @@ pub const LESSON_FILES: [(&str, &str); 11] = [
         "how-nodes-work",
         include_str!("../../../../assets/tutorials/how-nodes-work.json"),
     ),
-    // PROPOSED words: docs/dev/v127/words.md
+    // PROPOSED word: docs/dev/v127/words.md
+    (
+        "village-place",
+        include_str!("../../../../assets/tutorials/village-place.json"),
+    ),
     (
         "color-map",
         include_str!("../../../../assets/tutorials/color-map.json"),
@@ -132,6 +136,7 @@ mod tests {
                 "color-and-render",
                 "from-scratch",
                 "how-nodes-work",
+                "village-place",
                 "color-map",
                 "volcano",
                 "topographic-map",
@@ -142,9 +147,9 @@ mod tests {
         );
         let (maps, basic): (Vec<_>, Vec<_>) = l.lessons.iter().partition(|l| l.is_map());
         let minutes = |l: &[&Arc<Lesson>]| l.iter().map(|l| l.minutes).sum::<u32>();
-        assert_eq!((basic.len(), maps.len()), (7, 4));
+        assert_eq!((basic.len(), maps.len()), (8, 4));
         let (basic, maps) = (minutes(&basic), minutes(&maps));
-        assert!((55..=70).contains(&basic), "about 65 minutes: {basic}");
+        assert!((65..=80).contains(&basic), "about 75 minutes: {basic}");
         assert!((40..=55).contains(&maps), "about 47 minutes: {maps}");
         assert!(l.get("color-and-render").is_some() && l.get("nope").is_none());
     }
