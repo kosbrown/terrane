@@ -225,7 +225,7 @@ Main routes (Trade Links has a wire, and Small tracks is off):
 1. The node first builds all roads as above. So it knows how much trade each place has.
 2. It selects the most important places by people and trade, also trade by boat: about 8 on a world
    of 16 km and about 22 on 200 km. No two of them are side by side, and each part of the land gets
-   one.
+   one. When there are not more places than that, all of them get a road.
 3. The shortest net joins these places. A few more roads come where the way round is too long: 1.6
    times with the first value of Detour.
 4. A new road near a main route joins it. Main routes can be two times as steep as Max grade, as

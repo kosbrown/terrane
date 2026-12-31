@@ -174,7 +174,8 @@ fn hub_count(grid: &SearchGrid) -> usize {
 }
 
 /// The towns that are hubs, the most important first. People and trade count the same. Each hub
-/// has a way to another one: a place alone on an island is none.
+/// has a way to another one: a place alone on an island is none. When there are only a few places
+/// with a road, all of them are hubs.
 fn hubs(
     full: &Network,
     towns: &[Town],
@@ -200,6 +201,10 @@ fn hubs(
         .filter(|&t| group_of(t).is_some())
         .collect();
     order.sort_by(|&a, &b| score(b).total_cmp(&score(a)).then(a.cmp(&b)));
+    // few places, for example set by hand: each one counts, also side by side
+    if order.len() <= count {
+        return order;
+    }
     loop {
         let picked = spread(&order, count, apart, &score, &|a, b| {
             towns[a].pos.distance(towns[b].pos)
