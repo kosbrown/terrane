@@ -445,15 +445,10 @@ fn a_saved_copy_keeps_the_strokes() {
     assert_eq!(copy.project.graph, p.graph);
 }
 
-/// Nodes of 1.2.7 without results yet: their steps run, but a try value changes nothing. Take a
-/// node off this list as soon as it has results. The list must be empty before the release.
-const UNFINISHED: [&str; 1] = ["resources.natural_ways:"];
-
 #[test]
 fn every_node_runs_and_every_try_value_changes_it() {
     let t0 = Instant::now();
-    let mut errors = Runner::new(256).all();
-    errors.retain(|e| !(e.contains(": try ") && UNFINISHED.iter().any(|t| e.starts_with(t))));
+    let errors = Runner::new(256).all();
     let s = t0.elapsed().as_secs_f64();
     eprintln!("all steps: {s:.0} s");
     assert!(errors.is_empty(), "{}", errors.join("\n"));

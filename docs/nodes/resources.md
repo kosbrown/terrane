@@ -147,8 +147,7 @@ not: Do not use it to draw roads. Road Network makes roads, because it knows whe
 similar route.road_network: Makes roads between towns.
 similar resources.resource_map: Shows the easy ways together with all other needs.
 look: The easy ground follows the valleys. The passes are between the mountains, and the harbours are in the bays.
-try boat_river: 0.5
-try harbours_amount: 3
+try harbours_amount: 0
 <!-- /guide-page -->
 
 ## Resource Map
