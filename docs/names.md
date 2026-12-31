@@ -867,7 +867,7 @@ with each number and each text is `docs/dev/v127/approve.md`; the owner approved
 | Years, Seed | Settings | approved |
 | First places, Growth, Smallest distance, Start level, Trade, Outside trade, Places come from, My places, Show, Draw as | Settings | approved |
 | First farmers, Bronze, Iron | Choices of Start level | approved |
-| Gatherers, Early machines | Choices of Start level | PROPOSED |
+| Gatherers, Early machines | Choices of Start level | approved |
 | Settlements, Scarcest need | Choices of Show | approved |
 | History, My places only | Choices of Places come from | approved |
 | Houses and fields, Dots | Choices of Draw as | approved |
@@ -897,8 +897,8 @@ with each number and each text is `docs/dev/v127/approve.md`; the owner approved
 | "Each place stands for about {n} villages, because the world is large." | Settlements | approved |
 | "The limit of {2000} places is reached." | Settlements | approved |
 | "No metal here, so people stay at First farmers. Raise Outside trade, or raise Ore amount in Mineral Deposits." | Settlements | approved |
-| "No good ground for fields here, so people stay at Gatherers." | Settlements | PROPOSED |
-| "No coal here, so people lose their machines. Raise Ore amount in Mineral Deposits, or start at Iron." | Settlements | PROPOSED |
+| "No good ground for fields here, so people stay at Gatherers." | Settlements | proposed |
+| "No coal here, so people lose their machines. Raise Ore amount in Mineral Deposits, or start at Iron." | Settlements | proposed |
 | "{n} of My places are in water or outside the world. They are not used." | Settlements | approved |
 | "My places is empty. Put a place on the map, or set Places come from to History." | Settlements | approved |
 | "{n} of My places have more people than their land can feed." | Settlements | approved |
