@@ -868,13 +868,17 @@ pub fn cell_value(spec: &ParamSpec, c: &Cell) -> Option<ParamValue> {
     spec.check(&v).ok()
 }
 
-/// Rows of a table value as cells.
+/// The columns that a person sees; a node fills the hidden ones.
+pub fn shown_columns(columns: &[ParamSpec]) -> impl Iterator<Item = &ParamSpec> {
+    columns.iter().filter(|c| c.ui != UiHint::Hidden)
+}
+
+/// Rows of a table value as cells, without the hidden columns.
 pub fn table_cells(columns: &[ParamSpec], rows: &[Params]) -> Vec<Vec<Cell>> {
     rows.iter()
         .map(|r| {
             let p = effective_params(columns, r);
-            columns
-                .iter()
+            shown_columns(columns)
                 .map(|c| {
                     let v = p.get(c.id).cloned().unwrap_or_else(|| c.default_value());
                     table_cell(c, &v)
@@ -886,13 +890,13 @@ pub fn table_cells(columns: &[ParamSpec], rows: &[Params]) -> Vec<Vec<Cell>> {
 
 /// The cells of a new row: every column's declared default.
 pub fn default_cells(columns: &[ParamSpec]) -> Vec<Cell> {
-    columns
-        .iter()
+    shown_columns(columns)
         .map(|c| table_cell(c, &c.default_value()))
         .collect()
 }
 
-/// Cells back to rows; values of cells that do not fit keep the old row's value.
+/// Cells back to rows. Hidden columns, and values of cells that do not fit, keep the value of the
+/// old row at the same index.
 pub fn table_rows(columns: &[ParamSpec], cells: &[Vec<Cell>], old: &[Params]) -> Vec<Params> {
     cells
         .iter()
@@ -902,7 +906,7 @@ pub fn table_rows(columns: &[ParamSpec], cells: &[Vec<Cell>], old: &[Params]) ->
                 .get(i)
                 .map(|o| effective_params(columns, o))
                 .unwrap_or_else(|| Params::defaults(columns));
-            for (c, cell) in columns.iter().zip(row) {
+            for (c, cell) in shown_columns(columns).zip(row) {
                 if let Some(v) = cell_value(c, cell) {
                     p.set(c.id, v);
                 }

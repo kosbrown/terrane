@@ -613,6 +613,38 @@ fn tables_map_to_cells_and_back() {
     );
 }
 
+/// A person does not see the hidden columns, and an edit keeps their values.
+#[test]
+fn hidden_columns_stay_with_their_row() {
+    const fn whole(id: &'static str) -> ParamSpec {
+        ParamSpec::new(
+            id,
+            id,
+            ParamKind::Int {
+                min: 0,
+                max: 9,
+                default: 0,
+            },
+        )
+    }
+    static COLS: &[ParamSpec] = &[whole("a"), whole("h").ui(UiHint::Hidden), whole("b")];
+    assert_eq!(shown_columns(COLS).count(), 2);
+    let row = |a, h, b| {
+        Params::new()
+            .with("a", ParamValue::Int(a))
+            .with("h", ParamValue::Int(h))
+            .with("b", ParamValue::Int(b))
+    };
+    let rows = [row(1, 2, 3), row(4, 5, 6)];
+    let mut cells = table_cells(COLS, &rows);
+    assert_eq!(cells[1], [Cell::Int(4), Cell::Int(6)]);
+    cells[1][1] = Cell::Int(7);
+    assert_eq!(
+        table_rows(COLS, &cells, &rows),
+        [row(1, 2, 3), row(4, 5, 7)]
+    );
+}
+
 #[test]
 fn knot_tables_edit_paths() {
     let mut p = PathSet::default();
