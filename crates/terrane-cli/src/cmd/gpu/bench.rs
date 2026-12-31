@@ -28,7 +28,7 @@ use super::report::{
     SelftestRow, SizeTiming, Stored, TiledBuild, Transfers, notice,
 };
 use crate::{CliError, Setup, registry};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use terrane_core::build::driver::{BuildOptions, BuildReport, run_build};
@@ -663,13 +663,25 @@ fn assemble(gpu: &OpenedGpu, quick: bool, started: SystemTime, m: Measurements) 
     }
 }
 
+/// A path for the report. People send the report to others, so the home folder, which has the
+/// name of the user, is `~`.
+fn without_home(path: &Path, home: Option<PathBuf>) -> String {
+    let short = home
+        .filter(|h| h.components().count() > 1)
+        .and_then(|h| path.strip_prefix(h).ok());
+    short.map_or_else(
+        || path.display().to_string(),
+        |rest| Path::new("~").join(rest).display().to_string(),
+    )
+}
+
 /// What will be stored: nothing on a software adapter, without a store folder, or without a
 /// calibration; else the calibration and the benchmark mark.
 fn planned_storage(gpu: &OpenedGpu, r: &Report) -> Stored {
     let file = gpu
         .store
         .as_ref()
-        .map(|s| s.path(&AdapterKey::of(&r.caps)).display().to_string());
+        .map(|s| without_home(&s.path(&AdapterKey::of(&r.caps)), std::env::home_dir()));
     let (store, reason) = match (&gpu.store, r.adapter.software, r.transfers.is_some()) {
         (_, true, _) => (
             false,
@@ -737,6 +749,15 @@ mod tests {
     use terrane_core::gpu::cost::KernelCost;
     use terrane_core::gpu::types::{AdapterKind, GpuKernelSpec};
     use terrane_gpu::calibrate::{GpuTimer, KernelTiming};
+
+    #[test]
+    fn the_report_does_not_show_the_home_folder() {
+        let at = |p: &str, home: &str| without_home(Path::new(p), Some(PathBuf::from(home)));
+        assert_eq!(at("/home/x/.cache/a.json", "/home/x"), "~/.cache/a.json");
+        assert_eq!(at("/data/a.json", "/home/x"), "/data/a.json");
+        assert_eq!(at("/data/a.json", "/"), "/data/a.json");
+        assert_eq!(without_home(Path::new("/a"), None), "/a");
+    }
 
     #[test]
     fn host_work_and_cpu_timing_use_the_same_thread_count() {
