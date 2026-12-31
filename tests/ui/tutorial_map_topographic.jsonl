@@ -63,10 +63,6 @@
 {"wait": {"until": {"state": "/panels/viewport/target/node", "eq": 3}}, "timeout": 10}
 {"wait": {"frames": 5}}
 {"assert": {"state": "/panels/tutorial/step", "eq": 6}}
-{"click": {"label": "Layers", "role": "button", "pane": "viewport"}}
-{"wait": {"until": {"label": "Water", "role": "toggle"}}, "timeout": 10}
-{"click": {"label": "Water", "role": "toggle"}}
-{"key": "Escape"}
 {"wait": {"until": {"state": "/panels/tutorial/step", "eq": 7}}, "timeout": 900}
 {"wait": {"frames": 10}}
 {"wait": {"idle": true}, "timeout": 900}

@@ -109,7 +109,7 @@
         "The first people now have iron tools.",
         "Some villages now stand in other places."
       ],
-      "target": {"label": "Iron", "pane": "inspector"},
+      "target": {"label": "Start level", "pane": "inspector"},
       "look_for": "Start level, in the group Level of the inspector.",
       "done_when": {"kind": "param_is", "type": "resources.settlements", "param": "start_level", "value": "iron"}
     },

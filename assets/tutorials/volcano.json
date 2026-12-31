@@ -104,7 +104,7 @@
       "title": "Put water around it",
       "body": [
         "Double-click the Water Bodies node.",
-        "Click Layers above the 3D view, and turn Water on.",
+        "Make sure that Water is on in Layers, above the 3D view.",
         "The sea lies around the island.",
         "The crater stays dry, because Lava of Lava Flow goes to this node."
       ],
