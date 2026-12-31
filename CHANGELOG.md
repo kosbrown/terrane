@@ -29,6 +29,10 @@ The name of this update is **First Settlers**.
 - **Road Network makes roads for trade.** Connect Trade Links of Settlements, and Water of Water
   Bodies to Lakes and Rivers. Without these wires the roads are as before.
 - **The template First Village** and the lesson **Find a place for a village** show these nodes.
+- **A new template, Volcano Island**, and the lesson **Make a volcano**: the crater, the lava streams,
+  the lava lake, the sea around the island, and the glow of the lava.
+- **A new lesson, Make a color map**: color the land by its height and the water by its depth, and save
+  the map with Export color image.
 
 ### Changed
 

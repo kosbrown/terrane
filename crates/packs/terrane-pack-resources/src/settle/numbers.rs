@@ -167,6 +167,10 @@ pub const SITES_COMPARED: usize = 64;
 /// building material need the first one too.
 pub const FREE_FOOD_MIN: f64 = 1.5;
 pub const FREE_FOOD_PLENTY: f64 = 4.0;
+/// The share of the food in the circle around a site that people can walk to: 0.6 to 0.9 on usual
+/// ground. From the second value on the site is good; at the first one and below, as on a ledge in
+/// steep mountains, nobody settles (A).
+pub const FOOD_ON_FOOT: (f64, f64) = (0.4, 0.6);
 /// A new place this near to a ruin (in reaches) stands on the ruin (A).
 pub const RUIN_REACHES: f64 = 0.3;
 /// First places: one for this many villages of ground (A), and the most of them.

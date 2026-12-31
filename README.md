@@ -217,6 +217,7 @@ git push origin v1.1.0
 2. Close **About Terrane**. The **Templates** tab at the left shows the templates (**Help > Welcome**
    shows them too). Double-click one, for example **Dune Field**.
    Four map templates have a lesson of their own: **Help > Tutorials...**, group **Maps**.
+   **Volcano Island** has the lesson **Make a volcano**.
 3. The graph is in the middle, the 3D view on the right. Click a node to see its parameters in the
    inspector; drag a slider and the view updates.
 4. Open the **Build** tab in the inspector and choose a profile (Draft 1K, Preview 4K, Final 8K,

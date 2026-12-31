@@ -13,7 +13,7 @@
 {"wait": {"until": {"state": "/panels/tutorial/window", "eq": true}}, "timeout": 5}
 {"wait": {"frames": 5}}
 {"screenshot": "tutorials_dark.png"}
-{"click": {"label": "Start", "role": "button", "index": 5}}
+{"click": {"label": "Start", "role": "button", "index": 8}}
 {"wait": {"until": {"state": "/panels/tutorial/lesson", "eq": "topographic-map"}}, "timeout": 5}
 {"caption": "1. Open Topographic Map from the Templates tab", "seconds": 2}
 {"click": {"label": "Templates", "role": "tab"}}

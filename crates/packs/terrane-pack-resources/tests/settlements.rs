@@ -25,7 +25,7 @@ use terrane_pack_resources::settle::model::{
 };
 use terrane_pack_resources::settle::numbers::{DIRECTIONS_16, WOOD_REACHES, built_ha};
 use terrane_pack_resources::settle::walk::{Walks, cost_of, metres_of};
-use terrane_pack_resources::settlements::{SPEC, SettleState, Settlements};
+use terrane_pack_resources::settlements::{SPEC, SettleState, Settlements, kept_places};
 
 /// Without trade and without bad years, so that the arithmetic can be checked.
 fn quiet(years: f64) -> SettleSettings {
@@ -640,6 +640,39 @@ fn no_group_goes_where_one_need_is_missing() {
 }
 
 /// The same state with and without trade: nobody gets a lower limit.
+/// A small ledge in steep mountains: a straight circle around it has food for some groups, but
+/// people cannot walk that far. No group goes there, to leave again after some decades.
+#[test]
+fn nobody_settles_on_a_ledge_in_steep_mountains() {
+    let ledge = DVec2::new(8100.0, 8000.0);
+    // valleys of 400 m with sides of `up` metres
+    let places = |up: f64| {
+        let mut w = worlds::good_plain();
+        w.height = std::sync::Arc::new(move |x, y| {
+            let side = ((x / 400.0).rem_euclid(1.0) - 0.5).abs();
+            30.0 + 0.005 * x + 0.01 * y + 2.0 * up * side
+        });
+        let grass = Values {
+            fields: 0.0,
+            wild: 0.8,
+            ..GOOD
+        };
+        let mut site = hand_made(w.land(), |_, _| grass);
+        let near = |i| site.land.center(i).distance(ledge) < 60.0;
+        let area = (0..site.land.len()).map(|i| f32::from(u8::from(near(i))));
+        site.area = Some(area.collect());
+        site.run(&quiet(800.0), 1).places
+    };
+    // the same ledge in low hills has people
+    let hills = places(5.0);
+    assert_eq!(hills.len(), 1);
+    assert_eq!(hills[0].ended, None);
+    let mountains: Vec<_> = (places(140.0).iter())
+        .map(|p| (p.founded, p.ended, p.people))
+        .collect();
+    assert!(mountains.is_empty(), "{mountains:?}");
+}
+
 #[test]
 fn trade_never_makes_a_place_smaller() {
     let mut start = drawn(&[]);
@@ -713,25 +746,7 @@ fn kept_places_repeat_the_history() {
 fn kept_places_repeat(settings: fn(f64) -> SettleSettings) {
     let site = valued(natural(2).land());
     let first = site.run(&settings(400.0), 6);
-    let knots = first
-        .places
-        .iter()
-        .map(|p| Knot {
-            attrs: [
-                0.0,
-                p.founded,
-                400.0,
-                p.mother.map_or(0.0, |m| m as f32 + 1.0),
-            ],
-            ..Knot::at(p.pos)
-        })
-        .collect();
-    let kept = PathSet {
-        paths: vec![PathCurve {
-            knots,
-            ..PathCurve::default()
-        }],
-    };
+    let kept = kept_places(&first);
     for years in [0.0, 200.0, 400.0, 800.0] {
         let free = site.run(&settings(years), 6);
         let s = SettleSettings {
@@ -746,6 +761,43 @@ fn kept_places_repeat(settings: fn(f64) -> SettleSettings) {
                 .collect()
         };
         assert_eq!(key(&again), key(&free), "{years}");
+    }
+}
+
+/// The path tool gives a new knot the numbers of the last one, and a person can delete a kept place.
+#[test]
+fn kept_places_can_be_deleted_and_new_ones_drawn() {
+    let site = valued(natural(2).land());
+    let first = site.run(&quiet(400.0), 6);
+    let mut kept = kept_places(&first);
+    let mother = |h: &History, i: usize| h.places[i].mother.map(|m| h.places[m as usize].pos);
+    // a place that is nobody's mother
+    let gone = (2..first.places.len())
+        .find(|i| !first.places.iter().any(|p| p.mother == Some(*i as u32)))
+        .unwrap();
+    assert!(gone + 1 < first.places.len());
+    let removed = kept.paths.remove(gone).knots[0];
+    // a click on free ground, with the last kept place selected
+    let last = kept.paths.last_mut().unwrap();
+    let new = Knot {
+        pos: removed.pos + DVec2::new(200.0, 0.0),
+        ..last.knots[0]
+    };
+    last.knots.push(new);
+    let s = SettleSettings {
+        drawn_places: kept,
+        ..quiet(400.0)
+    };
+    let again = site.run(&s, 6);
+    assert_eq!(again.places.len(), first.places.len());
+    for (i, p) in again.places.iter().enumerate() {
+        if p.pos == new.pos {
+            assert_eq!((p.founded, p.mother), (0.0, None), "the new place");
+            continue;
+        }
+        let old = (first.places.iter()).position(|q| q.pos == p.pos).unwrap();
+        assert_eq!(p.founded, first.places[old].founded);
+        assert_eq!(mother(&again, i), mother(&first, old), "place {old}");
     }
 }
 

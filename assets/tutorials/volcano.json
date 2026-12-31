@@ -1,0 +1,160 @@
+{
+  "id": "volcano",
+  "version": 1,
+  "title": "Make a volcano",
+  "minutes": 10,
+  "summary": [
+    "Make an island with a crater, lava streams and the sea."
+  ],
+  "steps": [
+    {
+      "id": "open",
+      "title": "Open the island",
+      "body": [
+        "Click Templates in the sidebar.",
+        "Double-click Volcano Island.",
+        "You see a volcano in the sea, with hot lava on its sides."
+      ],
+      "target": {"label": "Templates", "role": "tab"},
+      "look_for": "Templates, at the top of the sidebar.",
+      "done_when": {"kind": "document_opened", "template": "Volcano Island"},
+      "checkpoint": true
+    },
+    {
+      "id": "shape",
+      "title": "See the volcano alone",
+      "body": [
+        "Double-click the Volcano node in the graph.",
+        "You see the cone before the rain and the lava.",
+        "It stands on the sea floor that the Noise node makes."
+      ],
+      "target": {"node_type": "landform.volcano"},
+      "look_for": "The Volcano node, in the frame Shape.",
+      "done_when": {"kind": "node_viewed", "type": "landform.volcano"}
+    },
+    {
+      "id": "crater",
+      "title": "Make the crater wider",
+      "body": [
+        "Set Crater width to 1.5 in the inspector.",
+        "The hole at the top becomes wider.",
+        "The lava will come out of this crater."
+      ],
+      "target": {"label": "Crater width", "pane": "inspector"},
+      "look_for": "Crater width, in the inspector on the right.",
+      "done_when": {"kind": "param_changed", "type": "landform.volcano", "param": "crater_width"}
+    },
+    {
+      "id": "valleys",
+      "title": "See what the rain does",
+      "body": [
+        "Double-click the Hydraulic Erosion node.",
+        "Rain made deeper valleys in the sides.",
+        "Erosion comes before the lava, because fresh lava has no valleys yet."
+      ],
+      "target": {"node_type": "erosion.hydraulic_erosion"},
+      "look_for": "The Hydraulic Erosion node, in the frame Erosion.",
+      "done_when": {"kind": "node_viewed", "type": "erosion.hydraulic_erosion"}
+    },
+    {
+      "id": "lava",
+      "title": "See the lava",
+      "body": [
+        "Double-click the Lava Tint node.",
+        "Streams of hot lava lie on the sides, and lava fills the crater.",
+        "They start at the crater, because Crater of Volcano goes to Vents of Lava Flow."
+      ],
+      "target": {"node_type": "color.lava_tint"},
+      "look_for": "The Lava Tint node, in the frame Color.",
+      "done_when": {"kind": "node_viewed", "type": "color.lava_tint"}
+    },
+    {
+      "id": "runny",
+      "title": "Change the streams",
+      "body": [
+        "Click the Lava Flow node one time, so that you still see the colors.",
+        "Set Runny to 1.",
+        "The lava is thin now and runs farther.",
+        "Set Length to 9000 m, and the streams reach the sea."
+      ],
+      "target": {"node_type": "landform.lava_flow"},
+      "look_for": "The Lava Flow node, in the frame Lava.",
+      "done_when": {
+        "kind": "all",
+        "of": [
+          {"kind": "param_changed", "type": "landform.lava_flow", "param": "runny"},
+          {"kind": "param_changed", "type": "landform.lava_flow", "param": "length"}
+        ]
+      }
+    },
+    {
+      "id": "lake",
+      "title": "Fill the crater",
+      "body": [
+        "Set Crater lake to 1.",
+        "The lava in the crater rises to the lowest gap of the rim.",
+        "With 0 the crater has no lava lake."
+      ],
+      "target": {"label": "Crater lake", "pane": "inspector"},
+      "look_for": "Crater lake, in the inspector on the right.",
+      "done_when": {"kind": "param_changed", "type": "landform.lava_flow", "param": "crater_lake"}
+    },
+    {
+      "id": "sea",
+      "title": "Put water around it",
+      "body": [
+        "Double-click the Water Bodies node.",
+        "Click Layers above the 3D view, and turn Water on.",
+        "The sea lies around the island.",
+        "The crater stays dry, because Lava of Lava Flow goes to this node."
+      ],
+      "target": {"node_type": "water.water_bodies"},
+      "look_for": "The Water Bodies node, in the frame Water.",
+      "done_when": {
+        "kind": "all",
+        "of": [
+          {"kind": "node_viewed", "type": "water.water_bodies"},
+          {"kind": "layer_is", "layer": "water", "on": true}
+        ]
+      }
+    },
+    {
+      "id": "glow",
+      "title": "Make the lava glow",
+      "body": [
+        "Click the Lava Tint node.",
+        "Set Glow to 0.6.",
+        "More of the lava is bright and hot now.",
+        "The lava is always brightest near the crater."
+      ],
+      "target": {"node_type": "color.lava_tint"},
+      "look_for": "The Lava Tint node, in the frame Color.",
+      "done_when": {"kind": "param_changed", "type": "color.lava_tint", "param": "glow"}
+    },
+    {
+      "id": "crust",
+      "title": "Change the crust",
+      "body": [
+        "Set Crust Scale to 400 m.",
+        "The dark plates on the lava are larger, with wider cracks.",
+        "Set Cracks to 0 when you want lava without a crust."
+      ],
+      "target": {"label": "Crust Scale", "pane": "inspector"},
+      "look_for": "Crust Scale, in the inspector on the right.",
+      "done_when": {"kind": "param_changed", "type": "color.lava_tint", "param": "crust_scale"}
+    },
+    {
+      "id": "build",
+      "title": "Build the island",
+      "body": [
+        "The 3D view shows a fast, coarse preview.",
+        "Click Build in the toolbar, and wait until the build is complete.",
+        "It writes the ground as height.png and the colors as color.png.",
+        "Click Finish to end the lesson."
+      ],
+      "target": {"label": "Build", "role": "button", "pane": "toolbar"},
+      "look_for": "Build, at the right end of the toolbar.",
+      "done_when": {"kind": "build_finished"}
+    }
+  ]
+}

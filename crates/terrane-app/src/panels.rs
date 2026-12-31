@@ -143,6 +143,8 @@ mod tests {
                 "from-scratch",
                 "how-nodes-work",
                 "village-place",
+                "color-map",
+                "volcano",
                 "topographic-map",
                 "3d-picture",
                 "weather-map",

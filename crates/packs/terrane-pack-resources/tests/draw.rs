@@ -52,6 +52,7 @@ fn history(land: &Land, seats: &[Seat]) -> History {
             built_ha: hectares(*people),
             yaw_deg: 40.0 * k as f32,
             drawn: false,
+            width: 1.0,
         });
     }
     for i in 0..grid.len() {
