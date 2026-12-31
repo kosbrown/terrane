@@ -11,11 +11,13 @@
 //! Resource Map and Settlements call [`ways`] with the first settings when Natural Ways is not
 //! connected. It has no seed. All numbers are first values that can be tuned.
 
+pub mod lines;
 pub mod pick;
 pub mod river;
 pub mod shore;
 pub mod walk;
 
+use self::lines::WayLine;
 use crate::land::{Cancel, Land, WorkGrid, down, field, reach_m};
 use glam::DVec2;
 use terrane_core::error::NodeError;
@@ -92,6 +94,8 @@ pub struct Ways {
     pub places: Vec<WayPlace>,
     /// The largest flow of a stream (m3 per second).
     pub largest_river: f64,
+    /// The lines of the picture.
+    pub lines: Vec<WayLine>,
 }
 
 /// How much sizes in metres shrink on a small world, up to 1.
@@ -150,6 +154,7 @@ pub fn ways(land: &Land, s: &WaySettings, cancel: Cancel) -> Result<Ways, NodeEr
         boat,
         places: [harbours, landings, walks.passes].concat(),
         largest_river: flow.largest(),
+        lines: lines::lines(&g, &walks.half_uses),
     })
 }
 

@@ -240,7 +240,7 @@ EXAMPLES = {
          n("ways", "resources.natural_ways")],
         PEOPLE_ISLAND + ["ground.height -> water.height", "water.height -> ways.height",
          "water.masks -> ways.masks"],
-        ("ways", "ways"), world=WORLD_PEOPLE),
+        ("ways", "map"), world=WORLD_PEOPLE),
     "resources.resource_map": ex(
         "The total of all needs on an island. Dark places are good for people.",
         people_island() + [

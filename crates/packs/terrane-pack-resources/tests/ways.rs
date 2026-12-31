@@ -24,6 +24,7 @@ use terrane_core::params::{ParamValue, Params};
 use terrane_core::points::PointSet;
 use terrane_core::region::Region;
 use terrane_pack_resources::land::{Land, WorkGrid, reach_m};
+use terrane_pack_resources::look::{HALO_PX, SEA, rgb, to_color};
 use terrane_pack_resources::names::{class, color, notice};
 use terrane_pack_resources::natural_ways::NaturalWays;
 use terrane_pack_resources::ways::river::StreamFlow;
@@ -303,6 +304,10 @@ fn eval(w: &TestWorld, st: &GlobalState, r: Region) -> MemBackend {
     let mut b = MemBackend::new(NaturalWays.spec(), r)
         .with_world(w.info.clone())
         .global(st.clone())
+        .input(
+            "height",
+            w.field(FieldKind::Height, r.expand_px(HALO_PX), &w.height),
+        )
         .input("masks", w.masks(r));
     b.run(&NaturalWays).unwrap();
     b.validate_outputs().unwrap();
@@ -343,6 +348,7 @@ fn sizes_tiles_and_threads_give_the_same_result() {
         for (id, _) in MAPS {
             assert!(b.output_field(id) == one.output_field(id), "{id}");
         }
+        assert!(b.output_field("map") == one.output_field("map"));
     }
     for res in [512, 1024, 4096] {
         let whole = w.info.grid_region(res);
@@ -356,6 +362,8 @@ fn sizes_tiles_and_threads_give_the_same_result() {
             let part = b.output_field(id).unwrap().crop(&tile).unwrap();
             assert!(part == **c.output_field(id).unwrap(), "{id} at {res}");
         }
+        let part = b.output_field("map").unwrap().crop(&tile).unwrap();
+        assert!(part == **c.output_field("map").unwrap(), "map at {res}");
     }
 }
 
@@ -374,6 +382,44 @@ fn an_output_and_its_mask_are_one_map_and_the_other_masks_stay() {
         }
         assert!(m.get("sea").is_some() && m.get("trees").is_some());
     }
+}
+
+/// The strongest line is dark, and the sea and the lakes have no line on them.
+#[test]
+fn the_map_shows_the_ways_on_land_only() {
+    let w = natural(16.0);
+    let st = prepare(&w, &Params::default());
+    let r = w.info.grid_region(1024);
+    let b = eval(&w, &st, r);
+    let (map, l) = (b.output_field("map").unwrap(), w.land_at(1024));
+    let ways = run(&l);
+    let last = ways.lines.last().expect("lines");
+    assert_eq!(last.strength, 1.0);
+    let far = |p: DVec2| ways.places.iter().all(|q| q.pos.distance(p) > 12.0 * r.px);
+    let at = |p: DVec2| {
+        let c = ((p - r.origin) / r.px).floor();
+        [0, 1, 2].map(|k| map.get_clamped(c.x as i64, c.y as i64, k))
+    };
+    let dark = ways.lines.iter().rev().take(50).map(|l| (l.a + l.b) / 2.0);
+    let dark = dark.filter(|p| far(*p) && at(*p)[0] < 0.02).count();
+    assert!(dark > 10, "{dark}");
+    let sea = to_color(Region::on_grid(1.0, 0, 0, 1, 1), &[rgb(SEA)]).unwrap();
+    let mut seen = 0;
+    // not the cells at the coast: they are only partly sea
+    let all_sea = |i: usize| {
+        let (x, y) = (i % 1024, i / 1024);
+        let near = |v: usize| v.saturating_sub(1)..=(v + 1).min(1023);
+        near(y).all(|y| near(x).all(|x| l.sea[y * 1024 + x]))
+    };
+    for i in (0..l.len()).filter(|i| all_sea(*i)) {
+        let p = l.region.pixel_center((i % 1024) as i64, (i / 1024) as i64);
+        let here = at(p);
+        // no line of the picture is nearly this blue
+        if far(p) && here[2] < 0.9 * sea.data()[2] {
+            seen += 1;
+        }
+    }
+    assert_eq!(seen, 0);
 }
 
 #[test]
@@ -442,6 +488,12 @@ fn time_at_1024() {
                 l.side / 1000.0,
                 start.elapsed()
             );
+            let st = pool.install(|| prepare(&w, &Params::default()));
+            let r = w.info.grid_region(1024);
+            let mut b = eval(&w, &st, r);
+            let start = std::time::Instant::now();
+            pool.install(|| b.run(&NaturalWays)).unwrap();
+            println!("  all outputs at 1024: {:?}", start.elapsed());
         }
     }
 }

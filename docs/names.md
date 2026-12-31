@@ -854,7 +854,7 @@ wait for approval too. The colors are in `docs/dev/v127/PLAN.md`.
 |---|---|---|
 | Height, Masks, Rainfall, Exposure | Inputs | approved |
 | Snowfall, Temperature | Inputs | proposed |
-| Harbours, Passes, Boat Rivers, Resource Places, Masks | Outputs | approved |
+| Map, Harbours, Passes, Boat Rivers, Resource Places, Masks | Outputs | approved |
 | Natural Ways, Easy Walking | Outputs | proposed |
 | Harbours, Passes, Boat river | Settings | approved |
 
