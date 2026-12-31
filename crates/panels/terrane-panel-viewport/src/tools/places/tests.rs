@@ -150,8 +150,20 @@ fn the_tool_keeps_what_the_action_keeps() {
     check(&with(0.0, &[]), &[]);
     let mut rows = check(&with(300.0, &[]), &[]);
     assert!(rows.len() > 3, "{}", rows.len());
+    // a copy of a kept place does not count, a deleted place does
+    let one = |kept: i64| {
+        let p = Params::new()
+            .with("number", ParamValue::Int(1))
+            .with("kept", ParamValue::Int(kept));
+        rows::read(&ParamValue::List(vec![p])).remove(0)
+    };
+    let mut two = [one(300), one(700)];
+    assert_eq!(rows::kept_year(&two, 100.0, true), 300.0);
+    two[1].what = What::Deleted;
+    assert_eq!(rows::kept_year(&two, 100.0, true), 700.0);
+    assert_eq!(rows::kept_year(&two[..0], 100.0, true), 100.0);
     // with My places only, the kept year stays
-    for years in [200.0, 600.0] {
+    for years in [100.0, 200.0, 600.0] {
         let mine = with(years, &rows).with("come_from", ParamValue::Enum("mine".into()));
         let again = check(&mine, &rows);
         assert_eq!(rows::kept_year(&again, years, true), 300.0);
