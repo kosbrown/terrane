@@ -1,12 +1,10 @@
 //! Settlements (`resources.settlements`): villages and towns over the years. The simulation is in
 //! [`crate::settle::model`] (package P3, docs/dev/v127/P3.md), the pictures are in
 //! [`crate::settle::draw`] (package P1).
-//!
-//! Not here yet (package P3, step 4): the action Keep places.
 
 use crate::common::{
-    self, DEFAULT_RAIN_MM, DEFAULT_TEMPERATURE_C, LOCALITY, height_input, land_input, mask_set,
-    masks_input, node_seed, number, set_empty, stepped, tile_height, tile_water,
+    self, DEFAULT_RAIN_MM, DEFAULT_TEMPERATURE_C, LOCALITY, Wires, height_input, land_input,
+    mask_set, masks_input, node_seed, number, set_empty, stepped, tile_height, tile_water,
 };
 use crate::geology::{MineralSettings, OrePlace, minerals};
 use crate::land::{self, Cancel, Land};
@@ -25,8 +23,10 @@ use terrane_core::ctx::{ActionCtx, EvalCtx, PrepareCtx};
 use terrane_core::data::PortKind;
 use terrane_core::error::NodeError;
 use terrane_core::field::{Field, FieldKind, Unit};
-use terrane_core::node::{ActionResult, ConformanceCfg, GlobalState, InputPlan, Node, SimState};
-use terrane_core::params::{ParamKind, ParamSpec, Params};
+use terrane_core::node::{
+    ActionResult, ConformanceCfg, GlobalState, InputPlan, Node, ParamEdit, SimState,
+};
+use terrane_core::params::{ParamKind, ParamSpec, ParamValue, Params};
 use terrane_core::paths::{CurveKind, Knot, PathCurve, PathSet};
 use terrane_core::points::{NOT_KNOWN, Point, PointSet};
 use terrane_core::region::Region;
@@ -210,18 +210,14 @@ impl Node for Settlements {
     }
 
     fn prepare(&self, ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError> {
-        let s = SettleSettings::from_params(ctx.p())?;
-        let seed = node_seed(ctx, ctx.p().seed("seed")?);
-        let read = ReadGround::from_wires(ctx)?;
-        ctx.progress(0.2);
+        let Run {
+            settings: s,
+            seed,
+            read,
+            history,
+        } = Run::of(ctx)?;
         let farm_slope = ResourceSettings::default().farm_slope as f32;
-        let (history, plan) = {
-            let cancel = || ctx.cancelled();
-            let progress = |f: f32| ctx.progress(0.2 + 0.7 * f);
-            let history = simulate(&read.ground(), &s, seed, &cancel, &progress)?;
-            let plan = draw::plan(&history, &read.land, farm_slope, seed, &cancel)?;
-            (history, plan)
-        };
+        let plan = draw::plan(&history, &read.land, farm_slope, seed, &|| ctx.cancelled())?;
         if let Some(text) = notice_of(&read, &history, &s) {
             ctx.warn(text);
         }
@@ -292,14 +288,71 @@ impl Node for Settlements {
         Ok(())
     }
 
-    /// Keep places comes with step 4 of P3; until then it changes nothing.
-    fn run_action(&self, id: &str, _ctx: &mut ActionCtx) -> Result<ActionResult, NodeError> {
+    fn run_action(&self, id: &str, ctx: &mut ActionCtx) -> Result<ActionResult, NodeError> {
         match id {
-            KEEP_PLACES => Ok(ActionResult::ParamEdits(Vec::new())),
+            KEEP_PLACES => {
+                let kept = kept_places(&Run::of(ctx)?.history);
+                Ok(ActionResult::ParamEdits(vec![ParamEdit {
+                    param: "drawn_places".into(),
+                    value: ParamValue::Paths(kept),
+                }]))
+            }
             _ => Err(NodeError::Contract(format!(
                 "Settlements: no action `{id}`"
             ))),
         }
+    }
+}
+
+/// The simulation, for `prepare` and for the action: both give the same history.
+struct Run {
+    settings: SettleSettings,
+    seed: u64,
+    read: ReadGround,
+    history: History,
+}
+
+impl Run {
+    fn of(ctx: &impl Wires) -> Result<Self, NodeError> {
+        let settings = SettleSettings::from_params(ctx.params())?;
+        let seed = node_seed(ctx, ctx.params().seed("seed")?);
+        let read = ReadGround::from_wires(ctx)?;
+        ctx.progress(0.2);
+        let history = simulate(
+            &read.ground(),
+            &settings,
+            seed,
+            &|| ctx.cancelled(),
+            &|f: f32| ctx.progress(0.2 + 0.7 * f),
+        )?;
+        Ok(Self {
+            settings,
+            seed,
+            read,
+            history,
+        })
+    }
+}
+
+/// Drawn places with all places of a history, also ruins, in the order in which they began. The
+/// numbers of a knot are read by the simulation: its own number from 1 on, the founding year, the
+/// year of the action, and the number of its mother (0 = none). One curve for each place, so that a person can move one alone.
+pub fn kept_places(h: &History) -> PathSet {
+    let curve = |(i, p): (usize, &Place)| PathCurve {
+        knots: vec![Knot {
+            width: p.width,
+            attrs: [
+                i as f32 + 1.0,
+                p.founded,
+                h.year,
+                p.mother.map_or(0.0, |m| m as f32 + 1.0),
+            ],
+            ..Knot::at(p.pos)
+        }],
+        ..PathCurve::default()
+    };
+    PathSet {
+        paths: h.places.iter().enumerate().map(curve).collect(),
     }
 }
 
@@ -317,7 +370,7 @@ struct ReadGround {
 }
 
 impl ReadGround {
-    fn from_wires(ctx: &PrepareCtx) -> Result<Self, NodeError> {
+    fn from_wires(ctx: &impl Wires) -> Result<Self, NodeError> {
         let input = land_input(ctx, DEFAULT_RAIN_MM, DEFAULT_TEMPERATURE_C)?;
         let cancel = || ctx.cancelled();
         let land = land::read(&input, ctx.world(), &cancel)?;

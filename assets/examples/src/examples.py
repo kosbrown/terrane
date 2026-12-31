@@ -251,12 +251,12 @@ EXAMPLES = {
          "plants.masks -> resources.masks"],
         ("resources", "map"), world=WORLD_PEOPLE),
     "resources.settlements": ex(
-        "Villages, fields and forest on an island after 400 years.",
+        "Villages, fields and forest on an island after 800 years.",
         people_island() + [
          n("water", "water.water_bodies"), n("plants", "life.plant_cover", spacing=40.0),
          n("minerals", "resources.mineral_deposits", seed=7),
          n("resources", "resources.resource_map"),
-         n("people", "resources.settlements", years=400.0),
+         n("people", "resources.settlements", years=800.0),
          # not in the picture: the trade routes of docs/nodes/route.md
          n("roads", "route.road_network")],
         PEOPLE_ISLAND + ["ground.height -> water.height", "water.height -> plants.height",

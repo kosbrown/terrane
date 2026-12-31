@@ -167,7 +167,7 @@ With Settlements it makes trade routes.
 ![Trade routes on an island](examples/trade_routes.png)
 
 *The example of Settlements (`assets/examples/resources.settlements.terrane`) also has a Road
-Network. Set Years of Settlements to 800 to see these roads.*
+Network. It makes these roads.*
 
 Inputs, all optional:
 
