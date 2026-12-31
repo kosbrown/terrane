@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Meet Terrane</title>
+<meta name="description" content="Terrane is a native Linux app that builds terrain from nodes. Try it live, see its history, and look at the plan.">
+<meta property="og:title" content="Meet Terrane"><meta property="og:description" content="Build terrain from nodes, on Linux."><meta property="og:type" content="website"><meta property="og:url" content="https://kosbrown.github.io/terrane/"><meta property="og:image" content="https://kosbrown.github.io/terrane/w/look.webp">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..800&display=swap">
+<style>
+:root{color-scheme:dark;--rock:#0f1215;--card:#171b20;--line:#2b323a;--ink:#eef1f4;--soft:#a3adb8;--lava:#ff7a3d;--sea:#48b9d2;--moss:#7cc66a;--sand:#e2b65c;--blue:#4c8dff;--fill:#2f6fe4}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth;scroll-padding-top:70px}
+body{margin:0;background:var(--rock);color:var(--ink);font:17px/1.55 Inter,"Helvetica Neue",Arial,sans-serif;overflow-x:clip}
+h1,h2,h3{line-height:1.05;margin:0;text-wrap:balance}
+h1,h2{letter-spacing:-.025em}h1{font-size:clamp(36px,5.6vw,64px);font-weight:680}h2{font-size:clamp(30px,4.2vw,50px);font-weight:660}h3{font-size:21px;font-weight:700;line-height:1.2}
+p{margin:0;max-width:64ch}img{display:block;max-width:100%}a{color:inherit}
+button,input{font:inherit;color:inherit}button{cursor:pointer}
+:focus-visible{outline:3px solid var(--sand);outline-offset:3px}
+.w{max-width:1240px;margin-inline:auto;padding-inline:max(5vw,16px)}
+.band{padding-block:clamp(56px,8vw,112px)}.lead{color:var(--soft);margin-top:16px;font-size:19px}
+nav{position:sticky;top:0;z-index:9;background:#0f1215f2;border-bottom:1px solid var(--line)}
+nav .w{display:flex;gap:4px;overflow-x:auto;align-items:center;scrollbar-width:none}
+nav a{flex:none;text-decoration:none;padding:12px 12px;min-height:44px;font-size:15px;color:var(--soft)}nav a:hover{color:var(--ink)}
+nav a:first-child{color:var(--ink);font-weight:750;font-size:17px;padding-left:0;margin-right:auto}
+/* hero */
+#top{position:relative;background:linear-gradient(#2f4459,#4b5b67 52%,#77766b 86%,#6b6a60);overflow:clip}
+#gl{position:absolute;inset:0;width:100%;height:100%;touch-action:pan-y;cursor:grab}
+#top .w{position:relative;pointer-events:none;display:flex;flex-direction:column;min-height:max(720px,calc(100svh - 49px));padding-block:clamp(28px,4.4vw,56px) 20px}
+#top .w>*{pointer-events:auto}#top h1{max-width:15ch}#top .lead{color:#eef3ea;max-width:42ch}
+.note{font-size:14.5px;color:#eef3ea;max-width:none}
+.graph{margin-top:auto;overflow-x:auto;margin-inline:calc(-1*max(5vw,16px));padding-inline:max(5vw,16px);scrollbar-width:none}
+.in{position:relative;display:flex;gap:34px;width:max-content;min-width:100%;justify-content:space-between;padding-block:34px 14px;align-items:flex-start}
+.wires{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
+.wires path{fill:none;stroke:#eef1f4;stroke-width:3;stroke-linecap:round}.wires .p{stroke:var(--lava);stroke-width:5;opacity:0}
+.wires .off{stroke-dasharray:3 9;opacity:.6}
+.node{position:relative;box-shadow:0 10px 26px #0006;flex:1 0 176px;max-width:216px;background:#15191e;border:1px solid #39424d;border-radius:10px;padding:10px 12px 12px;transition:opacity .2s}
+.node:nth-of-type(even){margin-top:-18px;margin-bottom:18px}
+.node header{display:flex;justify-content:space-between;align-items:center;gap:6px;touch-action:none}
+.node b{font-size:15.5px}.node::before,.node:not(:last-of-type)::after{content:"";position:absolute;top:30px;width:12px;height:12px;border-radius:50%;background:var(--c,#eef1f4);border:2px solid #0f1215}
+.node::before{left:-7px}.node::after{right:-7px}.node:first-of-type::before{display:none}
+.node.no{background:#15191ea8}.node.no label,.node.no .pick{opacity:.45}
+.sw{border:0;background:none;padding:0;width:52px;height:44px;margin:-6px -4px -6px 0;display:grid;place-items:center}
+.sw i{width:40px;height:24px;border-radius:12px;background:#3d4650;position:relative;transition:background .2s}.sw i::after{content:"";position:absolute;left:3px;top:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:transform .2s}
+.sw[aria-checked=true] i{background:#2f6fe4}.sw[aria-checked=true] i::after{transform:translateX(16px)}
+.node label{display:block;font-size:14px;color:var(--soft)}
+input[type=range]{width:100%;height:30px;accent-color:var(--blue);margin:0}
+.pick{display:flex;gap:6px;margin-top:4px}.pick button{flex:1;height:44px;border:2px solid transparent;border-radius:8px;padding:0;background-clip:padding-box}
+.pick button[aria-pressed=true]{border-color:#fff}
+.btn{min-height:44px;padding:8px 16px;border-radius:9px;border:1px solid #434d58;background:#20262d;font-weight:600}.btn:hover{background:#2b333c}
+#seed{width:100%;margin-top:4px}
+.node{border-top:3px solid var(--k,#7cc66a)}
+/* what */
+.chain{list-style:none;margin:36px 0 0;padding:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:0 26px;position:relative}
+.chain::before{content:"";position:absolute;left:0;right:0;top:8px;height:3px;background:var(--line)}
+.chain li{position:relative;padding-top:32px;color:var(--soft);font-size:16px}.chain li::before{content:"";position:absolute;top:0;left:0;width:18px;height:18px;border-radius:50%;background:var(--c);border:3px solid var(--rock);box-shadow:0 0 0 2px var(--c)}
+.chain h3{color:var(--ink);margin-bottom:8px}
+.facts{display:flex;flex-wrap:wrap;gap:20px 56px;margin:48px 0 0}.facts div{flex:1 1 150px}.facts dt{color:var(--soft);font-size:15px}.facts dd{margin:0;font-size:clamp(30px,4vw,44px);font-weight:750;line-height:1.1}
+/* styles */
+.sty{background:#13202e}.duo{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:28px 64px;align-items:center}
+.stack3{position:relative;aspect-ratio:1;max-width:600px;width:100%;justify-self:end;overflow:hidden;border-radius:12px}.stack3 img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.stack3 img{clip-path:circle(0 at 50% 50%)}.stack3 img.was{clip-path:none}.stack3 img.on{clip-path:circle(75% at 50% 50%);transition:clip-path .9s cubic-bezier(.3,.7,.3,1);z-index:2}
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin-top:24px}.tabs button{min-height:44px;padding:8px 16px;border-radius:9px;border:1px solid #ffffff3d;background:#ffffff12;font-weight:600}
+.tabs button[aria-pressed=true]{background:var(--ink);color:#0f1215;border-color:var(--ink)}
+/* rewind */
+#start{height:460vh;background:#0a0c0e}.stick{position:sticky;top:0;height:100vh;height:100svh;padding-top:64px;overflow:hidden;display:flex;flex-direction:column;justify-content:center}
+.stick .w{width:100%}.rw{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.75fr);gap:20px 48px;align-items:center;margin-top:clamp(18px,3vh,34px)}
+.day{font-size:clamp(46px,8vw,104px);font-weight:780;line-height:.95;font-variant-numeric:tabular-nums}.day small{display:block;font-size:20px;font-weight:600;color:var(--soft);margin-bottom:8px}
+#rt{margin-top:18px;min-height:8.5em;color:var(--soft)}#rt b{display:block;color:var(--ink);font-size:21px;margin-bottom:6px}
+.scr{position:relative;aspect-ratio:1.6;border-radius:10px;overflow:hidden;border:1px solid var(--line);background:#101418}.scr img,.scr .empty{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.empty{display:grid;place-items:center;background:radial-gradient(#2b323a 1.5px,transparent 1.6px) 0 0/26px 26px #0c0f12}.empty span{border:1px solid #39424d;background:#15191e;border-radius:10px;padding:14px 20px;font-size:18px}
+.bar{height:4px;background:var(--line);margin-top:26px;position:relative}.bar i{position:absolute;right:0;top:0;height:4px;background:var(--lava);width:100%;transform-origin:right;transform:scaleX(0)}
+/* versions */
+.ver{background:#e9ecef;color:#14181c;--soft:#4a5561;--line:#b3bcc6}.vs{position:relative;margin-top:56px;display:grid;gap:44px}
+.vs .wires path{stroke:#b3bcc6}.vs .wires .g{stroke:#2f6fe4;stroke-width:4}
+.v{position:relative;width:min(100%,560px);background:#ffffff;border:1px solid #c9d0d8;border-radius:12px;padding:20px 24px 22px}
+.v:nth-of-type(even){justify-self:end}.v::before,.v::after{content:"";position:absolute;left:50%;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:#14181c;border:3px solid #e9ecef}.v::before{top:-8px}.v::after{bottom:-8px}
+.v h3{font-size:34px;font-weight:780}.v header{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:4px 14px}.v time{color:var(--soft);font-size:15px}.v strong{display:block;margin-top:6px;font-size:18px}.v ul{margin:10px 0 0;padding-left:20px}.v li{margin-block:5px}
+.v.big{background:#1d3f7d;color:#eef1f4;border-color:#1d3f7d;width:min(100%,680px)}.v.big time{color:#c7d7f2}
+/* compare */
+.cmpw{background:#171b20}.cg{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:28px 52px;align-items:center;margin-top:34px}
+.cmp{position:relative;margin:0;overflow:hidden;border-radius:12px;background:#111;aspect-ratio:var(--r,1);max-height:max(360px,62vh);width:100%;--x:50%}
+.cmp img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.cmp img+img{clip-path:inset(0 0 0 var(--x))}
+.cmp input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:ew-resize;touch-action:pan-y;z-index:3}
+.cmp i{position:absolute;top:0;bottom:0;left:var(--x);width:3px;margin-left:-1px;background:#fff;pointer-events:none;z-index:2}.cmp i::after{content:"";position:absolute;top:50%;left:50%;width:44px;height:44px;margin:-22px;border-radius:50%;background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 44 44'%3E%3Cpath d='M17 14l-8 8 8 8M27 14l8 8-8 8' fill='none' stroke='%2317211f' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")}
+.cmp:focus-within i::after{box-shadow:0 0 0 4px var(--lava)}.cmp span{position:absolute;bottom:12px;padding:3px 10px;border-radius:7px;background:#101817d9;font-size:15px;font-weight:600;z-index:2;pointer-events:none}.cmp span:nth-of-type(1){left:12px}.cmp span:nth-of-type(2){right:12px}
+.cg .tabs{margin-top:0}.ct{margin-top:26px;min-height:11em}.ct h3{font-size:26px}.ct p{margin-top:10px;color:var(--soft)}.ct small{display:block;margin-top:12px;font-size:14px;color:var(--sand)}
+/* roadmap: a Terrane window */
+#roadmap{background:#0a0c0e;position:relative}.rt{padding-top:clamp(56px,8vw,112px);padding-bottom:28px}
+#run{height:760vh;position:relative}.pin{position:sticky;top:49px;height:calc(100vh - 49px);height:calc(100svh - 49px);padding:0 clamp(0px,1.4vw,22px) clamp(0px,1.4vw,22px)}
+.app{height:100%;max-width:1680px;margin-inline:auto;display:grid;grid-template:"bar bar bar" 44px "list view side" minmax(0,1fr) "list graph side" 178px "foot foot foot" 34px/228px minmax(0,1fr) 312px;background:var(--rock);border:1px solid var(--line);border-radius:12px;overflow:hidden;font-size:14px;line-height:1.4}
+.abar{grid-area:bar;display:flex;align-items:center;gap:20px;padding-inline:14px;border-bottom:1px solid var(--line);color:var(--soft)}.abar i{width:11px;height:11px;border-radius:50%;background:#3d4650;margin-right:-12px}.abar b{color:var(--ink);margin-left:14px;font-weight:600}.abar em{margin-left:auto;font-style:normal}
+#ups{grid-area:list;list-style:none;margin:0;padding:10px;border-right:1px solid var(--line);display:flex;flex-direction:column;gap:4px;overflow:auto;scrollbar-width:none}
+#ups li{flex:1 1 0;display:flex;max-height:92px}#ups button{width:100%;border:1px solid transparent;background:none;border-radius:8px;text-align:start;padding:8px 10px 8px 14px;display:flex;flex-direction:column;justify-content:center;position:relative;min-height:54px;color:var(--soft);transition:background .2s}
+#ups button::before{content:"";position:absolute;left:0;top:10px;bottom:10px;width:3px;border-radius:2px;background:var(--k);opacity:.35}#ups button:hover{background:#1b2026}
+#ups b{font-size:15px;font-weight:620;color:var(--ink)}#ups [aria-current=true]{background:#1c2a42;border-color:#34609f}#ups [aria-current=true]::before{opacity:1}
+.view{grid-area:view;position:relative;overflow:hidden;background:#10151b}#land{width:100%;height:100%;display:block;touch-action:pan-y;cursor:grab}#land.hold{cursor:grabbing}.view>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}#po{pointer-events:none;transition:opacity .5s}#po.off{opacity:0}
+.chip{position:absolute;background:#0f1215d9;border:1px solid var(--line);border-radius:8px;padding:5px 11px;color:var(--ink);font-size:13px}.chip.a{left:12px;top:12px}.chip.b{left:12px;bottom:10px;color:var(--soft);font-variant-numeric:tabular-nums}
+#home{position:absolute;right:12px;top:12px;min-height:36px;padding:4px 14px;border-radius:8px;border:1px solid var(--line);background:#0f1215d9;font-size:13.5px;font-weight:600}#home:hover{background:#20262d}
+#big{position:absolute;left:clamp(16px,3vw,40px);bottom:clamp(40px,7vh,72px);pointer-events:none;text-shadow:0 2px 22px #000a}#big small{display:block;font-size:17px;font-weight:600;color:#fff}#big strong{display:block;font-size:clamp(34px,4.6vw,70px);line-height:1;letter-spacing:-.035em;font-weight:700;color:#fff}
+.swap{animation:swap .55s cubic-bezier(.2,.7,.2,1)}@keyframes swap{from{transform:translateY(26px);opacity:0}}
+.gr{grid-area:graph;border-top:1px solid var(--line);background:radial-gradient(#232a31 1px,transparent 1.2px) 0 0/20px 20px #0b0e10;position:relative;overflow:hidden}#gg{position:absolute;inset:0;width:100%;height:100%}
+#gg rect{fill:#171b20;stroke:#39424d}#gg text{fill:var(--ink);font-size:12.5px;font-weight:600}#gg .s{fill:var(--soft);font-weight:450;font-size:11.5px}#gg g{transition:opacity .5s,transform .7s cubic-bezier(.2,.8,.2,1)}#gg g.no{opacity:0;transform:translateY(24px)}#gg g.sel rect{stroke:var(--blue);stroke-width:2}
+#gg path{fill:none;stroke-width:2;transition:stroke-dashoffset .9s ease .15s;stroke-dasharray:1;stroke-dashoffset:0}#gg path.no{stroke-dashoffset:1;opacity:0}#gg circle{stroke:#0b0e10;stroke-width:2}
+.side{grid-area:side;border-left:1px solid var(--line);padding:18px 18px 14px;overflow:auto;scrollbar-width:thin;display:flex;flex-direction:column;gap:14px}.side header{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}.side h3{font-size:21px;letter-spacing:-.01em}
+.side header span{flex:none;border:1px solid #34609f;background:#1c2a42;color:#a9c8ff;border-radius:6px;padding:2px 8px;font-size:13px}.side p{font-size:15px;color:#c6ced7}
+.ctl{display:grid;gap:12px;border-top:1px solid var(--line);padding-top:14px}.ctl label{display:grid;grid-template-columns:1fr auto;gap:2px 8px;font-size:14px;color:var(--soft)}.ctl output{color:var(--ink);font-variant-numeric:tabular-nums}.ctl input{grid-column:1/-1;accent-color:var(--blue);height:32px}
+.seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}.seg button{flex:1;min-height:40px;border:0;background:none;color:var(--soft);font-weight:550;font-size:14px}.seg button[aria-pressed=true]{background:var(--fill);color:#fff}
+.mb{display:grid;gap:8px;font-size:14px;color:var(--soft)}.mb div{display:grid;grid-template-columns:40px 1fr 74px;gap:8px;align-items:center}.mb i{height:14px;border-radius:3px;background:#56606b;width:calc(var(--v)*100%);min-width:3px;transition:width .6s cubic-bezier(.2,.8,.2,1)}.mb div:nth-child(2) i{background:var(--blue)}.mb output{text-align:end;color:var(--ink);font-variant-numeric:tabular-nums}
+.foot{grid-area:foot;border-top:1px solid var(--line);display:flex;align-items:center;gap:14px;padding-inline:14px;color:var(--soft);font-size:13px;white-space:nowrap;overflow:hidden}.sq{display:flex;gap:4px}.sq i{width:13px;height:13px;border:1px solid #6d7884;background:#20262d;transition:background .4s}.sq i.on{background:linear-gradient(135deg,color-mix(in srgb,var(--k) 78%,#fff),var(--k))}
+.foot>span:last-child{margin-left:auto;overflow:hidden;text-overflow:ellipsis}
+#side small{font-size:13px;color:var(--soft)}.mb output{white-space:nowrap}
+.chip.b{display:flex;gap:10px;align-items:center}#sb{height:7px;border:1.5px solid var(--ink);border-top:0;display:block;transition:width .4s}@media(max-width:900px){#sb{display:none}}
+/* the app picture */
+.real{background:#0f1215;padding-top:0}.real figure{margin:44px 0 0;perspective:1600px}.shot img{display:block;width:100%;height:auto}.shot{position:relative;border:1px solid var(--line);border-radius:12px;overflow:hidden;box-shadow:0 40px 90px #000a;transform-origin:50% 100%}
+.keys{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px 28px;margin-top:28px;color:var(--soft);font-size:16px;list-style:none;padding:0}.keys b{display:block;color:var(--ink)}
+@supports(animation-timeline:view()){.shot{animation:flat linear both;animation-timeline:view();animation-range:entry 0% cover 48%}@keyframes flat{from{transform:rotateX(24deg) scale(.9)}}
+.up{animation:rise linear both;animation-timeline:view();animation-range:entry 0% entry 90%}@keyframes rise{from{transform:translateY(64px)}}}
+.prog{position:absolute;left:0;bottom:-1px;height:2px;width:100%;background:var(--blue);transform-origin:0 0;transform:scaleX(0)}
+@supports(animation-timeline:scroll()){.prog{animation:pr linear both;animation-timeline:scroll()}@keyframes pr{to{transform:scaleX(1)}}}
+footer{background:#1d57c4;color:#fff}footer .w{padding-block:44px;display:flex;flex-wrap:wrap;gap:20px 48px;justify-content:space-between;align-items:center}footer p{font-weight:550}footer .btn{background:#fff;color:#10315f;border:0;text-decoration:none;display:inline-flex;align-items:center;padding-inline:22px}
+@media(max-width:900px){.duo,.cg,.rw{grid-template-columns:minmax(0,1fr)}.stack3{justify-self:start}.chain{grid-template-columns:minmax(0,1fr);gap:22px}.chain::before{left:8px;right:auto;top:0;bottom:30px;width:3px;height:auto}.chain li{padding:0 0 0 38px}.chain li::before{top:3px}
+#top .w{min-height:760px}#rt{margin-top:10px;min-height:7em}.scr{order:-1}.rw{gap:16px}.keys{grid-template-columns:repeat(2,minmax(0,1fr))}.pin{padding:0}.app{border-inline:0;border-radius:0;grid-template:"list" auto "view" minmax(0,1fr) "side" auto "foot" 32px/minmax(0,1fr)}.abar,.gr{display:none}#ups{flex-direction:row;overflow-x:auto;border:0;border-bottom:1px solid var(--line);padding:6px 10px;position:relative}#ups li{flex:0 0 auto}#ups button{min-height:48px;padding:6px 14px;white-space:nowrap}.side{border:0;border-top:1px solid var(--line);padding:12px 16px;gap:10px;height:clamp(236px,37svh,320px)}.side p{font-size:14.5px;line-height:1.45}.ctl{padding-top:8px;gap:4px}#big{bottom:44px}#home{min-height:44px}.lg{display:none}.ct{min-height:0}.day{font-size:52px}.day small{font-size:16px;margin-bottom:2px}}
+@media(max-width:600px){.lead{font-size:17px}.v{padding:18px}.vs{gap:36px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+</style></head><body>
+<nav aria-label="Page"><div class="w"><a href="#top">Terrane</a><a href="#what">What it does</a><a href="#start">The start</a><a href="#versions">Versions</a><a href="#compare">Before and after</a><a href="#roadmap">Roadmap</a></div><span class="prog"></span></nav>
+<header id="top"><canvas id="gl" aria-label="A 3D island that changes with the five nodes below. Drag to turn it." role="img"></canvas>
+<div class="w"><h1>Connect nodes. Get a world.</h1>
+<p class="lead">Terrane is a desktop app for Linux. You build terrain from small blocks, called nodes. Each node does one job.</p>
+<div class="graph">
+<div class="in" id="g"><svg class="wires" aria-hidden="true"></svg>
+<section class="node" data-n="noise" style="--k:#8e99a5"><header><b>Noise</b></header><label for="n0">Scale</label><input id="n0" type="range" min="1.6" max="5.5" step=".1" value="2.8"><button class="btn" id="seed">New island</button></section>
+<section class="node no" data-n="volc" style="--k:#c9834a"><header><b>Volcano</b><button class="sw" role="switch" aria-checked="false" aria-label="Volcano on"><i></i></button></header><label for="n1">Height</label><input id="n1" type="range" min=".35" max="1" step=".01" value=".78"></section>
+<section class="node" data-n="ero" style="--k:#c9834a"><header><b>Erosion</b><button class="sw" role="switch" aria-checked="true" aria-label="Erosion on"><i></i></button></header><label for="n2">Rain</label><input id="n2" type="range" min=".05" max="1" step=".01" value=".6"></section>
+<section class="node" data-n="sea" style="--k:#48a9d2;--c:var(--sea)"><header><b>Water</b><button class="sw" role="switch" aria-checked="true" aria-label="Water on"><i></i></button></header><label for="n3">Sea level</label><input id="n3" type="range" min=".02" max=".5" step=".005" value=".15"></section>
+<section class="node" data-n="col" style="--k:#b46ad0;--c:var(--lava)"><header><b>Color</b></header><label id="cl">Natural</label><div class="pick" role="group" aria-label="Map style"><button data-c="0" aria-pressed="true" aria-label="Natural" style="background:linear-gradient(90deg,#123f6b 0 33%,#5d8a3a 0 66%,#f2f2ee 0)"></button><button data-c="1" aria-pressed="false" aria-label="Old map" style="background:linear-gradient(90deg,#d8cfae 0 33%,#d9b678 0 66%,#8a5f33 0)"></button><button data-c="2" aria-pressed="false" aria-label="Inverse grey" style="background:linear-gradient(90deg,#e4e4e4 0 33%,#2a2a2a 0 66%,#666 0)"></button></div></section>
+</div></div><p class="note"><b>Try it.</b> Change a node and the island follows. Drag the island to turn it. This is a small model for your browser; the real nodes do much more.</p></div></header>
+
+<main>
+<section class="band" id="what"><div class="w"><h2>From an empty map to a finished land</h2>
+<p class="lead">Start with a height image, or let Terrane make one. Then add nodes. Terrane shows the result of each step in 3D.</p>
+<ol class="chain"><li style="--c:#eef1f4"><h3>Ground</h3>Mountains, hills, islands, or your own image.</li><li style="--c:var(--moss)"><h3>Erosion</h3>Rain cuts valleys. Rocks fall and make slopes.</li><li style="--c:var(--sea)"><h3>Water and weather</h3>Rivers, lakes, sea, snow, ice, sand and climate.</li><li style="--c:var(--lava)"><h3>Color and light</h3>Palettes, map styles, shadows and 3D pictures.</li><li style="--c:var(--sand)"><h3>Export</h3>Height maps, color images, 3D models and a live link to Blender.</li></ol>
+<dl class="facts"><div><dd>107</dd><dt>node types in version 1.1.6</dt></div><div><dd>17</dd><dt>templates to start from</dt></div><div><dd>262,144</dd><dt>pixels, the longest side of a build</dt></div><div><dd>2</dd><dt>ways to work: node graph or layer stack</dt></div></dl></div></section>
+
+<section class="band real"><div class="w"><h2>This is the real app</h2><p class="lead">The volcano is ten nodes. Change one setting, and the 3D view follows.</p></div><div class="w"><figure><div class="shot"><img src="img/app.webp" width="1920" height="1200" alt="Terrane with a volcano project: the 3D view on top, the node graph below, and the settings of Lava Flow on the right" loading="lazy"></div></figure>
+<ul class="keys"><li><b>Left: all nodes</b>Search one, or read what it does.</li><li><b>Middle: your land in 3D</b>Turn it, move the sun, look at one layer.</li><li><b>Below: the graph</b>Each card shows its result and its time.</li><li><b>Right: the settings</b>Of the node that you select.</li></ul></div></section>
+<section class="band sty"><div class="w duo"><div><h2>One land, three maps</h2><p class="lead">A map style colors the whole map in one step. The land stays the same. These three styles came with version 1.0.0.</p><div class="tabs" id="st"><button aria-pressed="true">Natural</button><button aria-pressed="false">Old map</button><button aria-pressed="false">Inverse grey</button></div></div>
+<div class="stack3" id="s3"><img class="on" src="img/s1.webp" alt="The map in the style Natural: green land in a dark blue sea"><img src="img/s2.webp" alt="The same map in the style Old map: brown land on paper"><img src="img/s3.webp" alt="The same map in the style Inverse grey: dark land in light water"></div></div></section>
+
+<section id="start"><div class="stick"><div class="w"><h2>Now scroll back to the first day</h2>
+<div class="rw"><div><div class="day"><small id="ry">December 2026</small><span id="rd">30</span></div><p id="rt"></p></div><div class="scr" id="rs"></div></div><div class="bar"><i id="rb"></i></div></div></div></section>
+
+<section class="band ver" id="versions"><div class="w"><h2>Nine days later, version 1.0.0 was out</h2><p class="lead">Then the updates came quickly. Here is each release, in order.</p><div class="vs" id="vs"><svg class="wires" aria-hidden="true"></svg></div></div></section>
+
+<section class="band cmpw" id="compare"><div class="w"><h2>Before and after</h2><p class="lead">Drag the line across the picture.</p>
+<div class="cg"><figure class="cmp" id="cmp"><img alt=""><img alt=""><i></i><span>Before</span><span>After</span><input id="cx" type="range" min="0" max="100" step=".5" value="50" aria-label="Move the line between before and after"></figure><div><div class="tabs" id="ctabs"></div><div class="ct" id="ct" aria-live="polite"></div></div></div></div></section>
+
+<section id="roadmap"><div class="w rt"><h2>Seven updates, one growing world</h2><p class="lead">Ember Tide is out now, and six more updates follow. Scroll to let the land grow, or choose an update. The drawing is live: drag it, and use the settings. There are no dates, because the plan can still change.</p></div>
+<div id="run"><div class="pin"><div class="app"><div class="abar"><i></i><i></i><i></i><b>One growing world</b><span>File</span><span>View</span><span>Graph</span><span>Terrain</span><em>Preview 1024</em></div>
+<ol id="ups"></ol>
+<div class="view"><img id="po" src="w/look.webp" alt="" loading="lazy"><canvas id="land" tabindex="0" role="img" aria-label="A side drawing of a land: sea, a volcano, a valley and snow mountains, with the layers of the ground below. It changes with each update. Drag to look left and right."></canvas><span class="chip a" id="vw"></span><button id="home" aria-pressed="false">Pause</button><div id="big"></div><span class="chip b"><i id="sb"></i><span id="cam">Side view</span></span></div>
+<div class="gr"><svg id="gg" aria-hidden="true"></svg></div>
+<section class="side" id="side" aria-live="polite"></section>
+<div class="foot"><span class="sq" id="sq"></span><span id="cnt"></span><span>Concept drawing<span class="lg">. The finished app can look different.</span></span></div></div></div></div></section>
+</main>
+<footer><div class="w"><p>Terrane runs on Linux, 64-bit, glibc 2.39 or newer.<br>You can read the code on GitHub. All rights reserved; only the Blender add-on is free software.</p><a class="btn" href="https://github.com/kosbrown/terrane/releases">Get Terrane 1.1.6</a></div></footer>
+<script src="scene.js"></script><script src="page.js"></script></body></html>
