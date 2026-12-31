@@ -1,9 +1,11 @@
 //! The trade of all places in one step: links, centers, income, ore, goods; and what people learn.
 
-use super::model::{LEVEL_BRONZE, LEVEL_FIRST_FARMERS, LEVEL_IRON, NEED_BUILDING, NEED_FOOD};
+use super::model::{
+    LEVEL_BRONZE, LEVEL_FIRST_FARMERS, LEVEL_IRON, LEVEL_MACHINES, NEED_BUILDING, NEED_FOOD,
+};
 use super::model::{NEED_LAND, NEED_WATER, NEED_WOOD};
 use super::numbers as n;
-use super::step::{Needs, Sim};
+use super::step::{Needs, Sim, Town};
 use super::trade::{self, GOODS, Stall, arrives};
 use super::walk::{NO_WAY, cost_of, metres_of};
 use terrane_core::error::NodeError;
@@ -30,6 +32,22 @@ pub struct Work {
     pub supply: [f64; KINDS],
 }
 
+/// The way (m) after which 1/e of a mineral is left on its way to `t`.
+fn goes(t: &Town, kind: usize) -> f64 {
+    match kind == n::COAL && t.lives() && t.level == LEVEL_MACHINES {
+        true => n::COAL_REACH_MACHINES_M,
+        false => n::MINERALS[kind].reach_m,
+    }
+}
+
+/// What one miner of `t` makes of a mineral in a year (kg).
+fn miner_kg(t: &Town, kind: usize) -> f64 {
+    match kind == n::COAL && t.level == LEVEL_MACHINES {
+        true => n::COAL_MINER_MACHINES_KG,
+        false => n::MINERALS[kind].miner_kg,
+    }
+}
+
 impl Sim<'_> {
     /// How strongly the map outside trades with each place, 0 to 1.
     fn doors(&self) -> Vec<f64> {
@@ -48,7 +66,7 @@ impl Sim<'_> {
         };
         self.towns
             .iter()
-            .map(|t| if t.lives() { door(t.block) } else { 0.0 })
+            .map(|t| if t.trades() { door(t.block) } else { 0.0 })
             .collect()
     }
 
@@ -72,7 +90,7 @@ impl Sim<'_> {
                     true => n::LINK_PEOPLE_MIN,
                     false => usual,
                 };
-                t.lives() && t.people >= least
+                t.trades() && t.people >= least
             })
             .collect();
         let people: Vec<f64> = self.towns.iter().map(|t| t.people).collect();
@@ -90,7 +108,7 @@ impl Sim<'_> {
     /// square of the way, and it goes over all links between them.
     pub(super) fn link_my_places(&mut self) -> Result<(), NodeError> {
         let people: Vec<f64> = self.towns.iter().map(|t| t.people).collect();
-        let ready: Vec<bool> = self.towns.iter().map(|t| t.lives()).collect();
+        let ready: Vec<bool> = self.towns.iter().map(|t| t.trades()).collect();
         // a road goes only along a link on land, so these come first; a boat helps where the way on
         // land is long, or where there is none
         let on_land = self.walks.without_boats();
@@ -161,7 +179,7 @@ impl Sim<'_> {
             income -= self.buy_outside(i, p, door[i], income, &mut work[i]);
             let salt = self.sea_salt[t.block] || work[i].supply[n::SALT] >= n::METAL_ENOUGH;
             let each = &mut needs[i].each;
-            if salt {
+            if salt && t.trades() {
                 each[usize::from(NEED_FOOD)] *= n::SALT_FOOD;
             }
             let own = BOUGHT.map(|need| each[usize::from(need)]);
@@ -262,7 +280,7 @@ impl Sim<'_> {
     fn demand_kg(&self, i: usize, kind: usize, people: f64) -> f64 {
         let t = &self.towns[i];
         match kind {
-            _ if !t.lives() => 0.0,
+            _ if !t.trades() => 0.0,
             n::COAL if t.level < LEVEL_IRON => 0.0,
             n::COAL => people * self.wood_need(t.block) / n::COAL_M3_KG,
             n::SALT if self.sea_salt[t.block] => 0.0,
@@ -294,7 +312,8 @@ impl Sim<'_> {
         // the most that each place can make of each kind in a year (kg)
         let mut most = vec![[0.0f64; KINDS]; count];
         for l in &self.lodes {
-            let Some(o) = l.owner.filter(|_| l.known && !l.is_empty()) else {
+            let works = |o: &usize| self.towns[*o].trades() && l.known && !l.is_empty();
+            let Some(o) = l.owner.filter(works) else {
                 continue;
             };
             let size = if l.large {
@@ -303,9 +322,10 @@ impl Sim<'_> {
                 n::MINERS_SMALL
             };
             let miners = (n::MINERS_SHARE * people[o]).min(size);
-            let kg = miners * l.mineral().miner_kg * l.richness();
+            let one = miner_kg(&self.towns[o], l.kind);
+            let kg = miners * one * l.richness();
             let kg = kg.min(l.left_kg / n::STEP_YEARS);
-            let all = n::MINERS_SHARE * people[o] * l.mineral().miner_kg;
+            let all = n::MINERS_SHARE * people[o] * one;
             most[o][l.kind] = (most[o][l.kind] + kg).min(all);
         }
         // who buys from whom
@@ -319,7 +339,12 @@ impl Sim<'_> {
                 buyers.push(vec![None; count]);
                 continue;
             }
-            let from = self.net.nearest_seller(&sellers, n::MINERALS[kind].reach_m);
+            let any = self.towns.iter().map(|t| goes(t, kind)).fold(0.0, f64::max);
+            let mut from = self.net.nearest_seller(&sellers, any);
+            for (seller, t) in from.iter_mut().zip(&self.towns) {
+                let far = |(_, cost): &(usize, u32)| arrives(metres_of(*cost), goes(t, kind)) > 0.0;
+                *seller = seller.filter(far);
+            }
             for (i, seller) in from.iter().enumerate() {
                 if let Some((s, _)) = seller {
                     asked[*s][kind] += self.demand_kg(i, kind, people[i]);
@@ -341,7 +366,9 @@ impl Sim<'_> {
         // one place has only so many miners and so much wood
         for i in 0..count {
             let miners = |sold: &[f64; KINDS]| -> f64 {
-                (0..KINDS).map(|k| sold[k] / n::MINERALS[k].miner_kg).sum()
+                (0..KINDS)
+                    .map(|k| sold[k] / miner_kg(&self.towns[i], k))
+                    .sum()
             };
             let wanted = miners(&sold[i]);
             if wanted <= 0.0 {
@@ -369,7 +396,7 @@ impl Sim<'_> {
             income[i] = (0..KINDS)
                 .map(|k| {
                     let m = &n::MINERALS[k];
-                    sold[i][k] / m.miner_kg * m.feeds * to_others[i][k]
+                    sold[i][k] / miner_kg(&self.towns[i], k) * m.feeds * to_others[i][k]
                 })
                 .sum();
         }
@@ -378,7 +405,7 @@ impl Sim<'_> {
                 let Some((s, cost)) = *seller else { continue };
                 if asked[s][kind] > 0.0 {
                     let share = sold[s][kind] / asked[s][kind];
-                    let way = arrives(metres_of(cost), n::MINERALS[kind].reach_m);
+                    let way = arrives(metres_of(cost), goes(&self.towns[i], kind));
                     let supply = &mut work[i].supply[kind];
                     *supply = (*supply + share * way).min(1.0);
                 }
@@ -417,7 +444,12 @@ impl Sim<'_> {
     pub(super) fn learn(&mut self, people: &[f64], work: &[Work]) {
         let known: Vec<f64> = self.towns.iter().map(|t| t.knowledge).collect();
         let lasts = fmath::exp64(-n::STEP_YEARS / n::METAL_YEARS);
-        for (i, t) in self.towns.iter_mut().enumerate().filter(|(_, t)| t.lives()) {
+        for (i, t) in self
+            .towns
+            .iter_mut()
+            .enumerate()
+            .filter(|(_, t)| t.trades())
+        {
             let links = self.net.links_of(i) as f64;
             let large = (people[i] / t.villages / n::LEARN_LARGE_PEOPLE).min(1.0);
             let linked = (links / n::LEARN_LINKS_FULL).min(1.0);
@@ -432,7 +464,13 @@ impl Sim<'_> {
 
             // enough new metal, or old metal that is melted again
             let supply = &work[i].supply;
-            let new = [supply[n::COPPER].min(supply[n::TIN]), supply[n::IRON]];
+            // machines need coal, many hands, and a way for their goods
+            let easy = links > 0.0 || self.ground.ways[t.block] >= n::MACHINES_WAYS;
+            let coal = match easy && people[i] >= n::MACHINES_PEOPLE {
+                true => supply[n::COAL],
+                false => 0.0,
+            };
+            let new = [supply[n::COPPER].min(supply[n::TIN]), supply[n::IRON], coal];
             for (tools, new) in t.tools.iter_mut().zip(new) {
                 *tools *= lasts;
                 if new >= n::METAL_ENOUGH {
@@ -447,6 +485,11 @@ impl Sim<'_> {
             for (level, least, tools) in [
                 (LEVEL_BRONZE, n::KNOWLEDGE_BRONZE, t.tools[0]),
                 (LEVEL_IRON, n::KNOWLEDGE_IRON, t.tools[1]),
+                (
+                    LEVEL_MACHINES,
+                    n::KNOWLEDGE_MACHINES,
+                    t.tools[1].min(t.tools[2]),
+                ),
             ] {
                 let enough = match t.level == level {
                     true => n::METAL_LEAST,

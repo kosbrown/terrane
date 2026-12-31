@@ -1,7 +1,7 @@
 //! Every fixed number of the simulation. "(A)" = a first value that can be tuned; the sources are
 //! in docs/dev/v127/P3.md.
 
-use super::model::{LEVEL_BRONZE, LEVEL_IRON};
+use super::model::{LEVEL_BRONZE, LEVEL_GATHERERS, LEVEL_IRON, LEVEL_MACHINES};
 use crate::names::class;
 
 /// Years in one step.
@@ -69,6 +69,8 @@ pub const HARVEST_VERY_BAD_LOSS: f64 = 0.4;
 /// People that one km2 of the best fields feeds at a level (A).
 pub fn field_people_km2(level: u8) -> f64 {
     match level {
+        LEVEL_GATHERERS => 0.0,
+        LEVEL_MACHINES => 250.0,
         LEVEL_IRON => 90.0,
         LEVEL_BRONZE => 60.0,
         _ => 30.0,
@@ -113,6 +115,25 @@ pub const GROUP: f64 = 40.0;
 pub const GROUP_MIN: f64 = 5.0;
 /// A place ends below this share of a group.
 pub const END_GROUPS: f64 = 0.5;
+
+// ---- Gatherers -------------------------------------------------------------------------------
+
+/// People that one km2 of good ground without fields feeds: the middle one of 312 groups of
+/// gatherers (Marlowe 2005; their range is 0.01 to 11). Fish counts as for villages, so a coast
+/// has about 1 person for each km2.
+pub const GATHER_PEOPLE_KM2: f64 = 0.12;
+/// A camp uses the ground up to a walk of two hours, about 10 km (Vita-Finzi and Higgs 1970). On a
+/// small world the walk is this many reaches of a village (A).
+pub const CAMP_REACH_M: f64 = 10_000.0;
+pub const CAMP_REACHES: f64 = 5.0;
+/// People in a small camp: groups of gatherers have about 25.
+pub const CAMP_GROUP: f64 = 25.0;
+/// A new camp needs food for this many groups (A).
+pub const CAMP_FOOD_MIN: f64 = 1.0;
+/// Years until gatherers know how to farm. A game speed (A).
+pub const GATHER_YEARS: f64 = 150.0;
+/// Gatherers begin to farm when a field of this value is within the reach of a village (A).
+pub const FIRST_FIELD: f32 = 0.1;
 
 // ---- Wood ------------------------------------------------------------------------------------
 
@@ -312,6 +333,10 @@ pub const MINERALS: [Mineral; 5] = [
 pub const COAL_M3_KG: f64 = 0.0025;
 /// Coal lets a place grow to this many times its people (A).
 pub const COAL_ROOM: f64 = 2.0;
+/// Coal goes this far (m) to a place with machines: canals and first railways (A).
+pub const COAL_REACH_MACHINES_M: f64 = 60_000.0;
+/// Coal that one miner makes in a year (kg) with pumps and engines (A).
+pub const COAL_MINER_MACHINES_KG: f64 = 200_000.0;
 /// Miners: the most of them as a share of the people, and for a small and a large place (A).
 pub const MINERS_SHARE: f64 = 0.25;
 pub const MINERS_SMALL: f64 = 100.0;
@@ -331,6 +356,13 @@ pub const SALT_FOOD: f64 = 1.05;
 /// thousands of years (A).
 pub const KNOWLEDGE_BRONZE: f64 = 300.0;
 pub const KNOWLEDGE_IRON: f64 = 600.0;
+/// And for early machines. The best place learns 1.5 years in a year, so a history that starts at
+/// Iron has no machines before year 1,070 (A).
+pub const KNOWLEDGE_MACHINES: f64 = 2200.0;
+/// Machines need a place with this many people (A).
+pub const MACHINES_PEOPLE: f64 = 250.0;
+/// They also need a link, or natural ways of this value (A).
+pub const MACHINES_WAYS: f32 = 0.5;
 /// Years of learning in one year: alone, more in a large place, more with links (A).
 pub const LEARN_ALONE: f64 = 0.5;
 pub const LEARN_LARGE: f64 = 0.5;

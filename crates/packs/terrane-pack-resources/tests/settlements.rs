@@ -17,12 +17,13 @@ use terrane_core::eval::threads::EvalPool;
 use terrane_core::field::{Field, FieldKind};
 use terrane_core::ops::fmath;
 use terrane_core::params::{ParamValue, Params};
+use terrane_core::points::PointSet;
 use terrane_pack_resources::land::WorkGrid;
 use terrane_pack_resources::names::{class, column};
 use terrane_pack_resources::settle::ground::WorkGround;
 use terrane_pack_resources::settle::model::{
-    History, LEVEL_BRONZE, LEVEL_FIRST_FARMERS, LEVEL_IRON, NEED_FOOD, NEED_WATER, NEED_WOOD,
-    Place, SettleSettings,
+    History, LEVEL_BRONZE, LEVEL_FIRST_FARMERS, LEVEL_GATHERERS, LEVEL_IRON, LEVEL_MACHINES,
+    NEED_FOOD, NEED_WATER, NEED_WOOD, Place, SettleSettings,
 };
 use terrane_pack_resources::settle::numbers::{DIRECTIONS_16, WOOD_REACHES, built_ha};
 use terrane_pack_resources::settle::own::{self, Kind, OwnPlace};
@@ -325,6 +326,108 @@ fn people_leave_a_mine_on_very_poor_ground() {
     assert!(h.links.iter().all(|l| l.a != 0 && l.b != 0));
 }
 
+/// World 8e: a camp needs much ground, and a coast feeds more people than the inland.
+#[test]
+fn gatherers_live_in_a_few_camps() {
+    let s = SettleSettings {
+        start_level: LEVEL_GATHERERS,
+        ..quiet(140.0)
+    };
+    for (fish, least, most) in [(0.0, 13.0, 31.0), (1.0, 60.0, 290.0)] {
+        let site = hand_made(worlds::good_plain().land(), |_, _| Values { fish, ..GOOD });
+        let h = site.run(&s, 1);
+        assert!(
+            (least..=most).contains(&h.stats.people_total),
+            "{:?}",
+            h.stats
+        );
+        assert!(h.places.iter().all(|p| p.level == LEVEL_GATHERERS));
+        assert!(h.field_share.iter().all(|f| *f == 0.0));
+        assert!(h.links.is_empty() && h.mines.is_empty());
+    }
+}
+
+#[test]
+fn gatherers_learn_to_farm_where_the_ground_allows_it() {
+    let run = |fields: f32, years: f64| {
+        let s = SettleSettings {
+            start_level: LEVEL_GATHERERS,
+            ..quiet(years)
+        };
+        let values = Values { fields, ..GOOD };
+        hand_made(worlds::good_plain().land(), |_, _| values).run(&s, 1)
+    };
+    let levels = |h: &History| h.places.iter().map(|p| p.level).collect::<Vec<_>>();
+    assert_eq!(levels(&run(0.7, 140.0)), [LEVEL_GATHERERS]);
+    assert_eq!(levels(&run(0.7, 150.0)), [LEVEL_FIRST_FARMERS]);
+    let later = run(0.7, 800.0);
+    assert!(later.places.len() > 15 && later.stats.people_total > 3000.0);
+    assert!(levels(&later).iter().all(|l| *l == LEVEL_FIRST_FARMERS));
+    let poor = run(0.05, 800.0);
+    assert!(levels(&poor).iter().all(|l| *l == LEVEL_GATHERERS));
+    assert!(poor.stats.people_total < 40.0);
+}
+
+/// Machines stay while there is coal and iron, and feed more people. Without coal they are lost.
+#[test]
+fn machines_need_coal() {
+    let run = |coal: bool, start_level: u8, years: f64| {
+        let site = hand_made(worlds::good_plain().land(), |_, _| Values {
+            wood: 1.0,
+            ..GOOD
+        });
+        let mut site = site.with_ore(6000.0, 6000.0, class::IRON, true, 1e9);
+        if coal {
+            site = site.with_ore(9000.0, 9000.0, class::COAL, true, 1e9);
+        }
+        site.run(
+            &SettleSettings {
+                start_level,
+                ..trade(years)
+            },
+            1,
+        )
+    };
+    let machines = |h: &History| {
+        h.places
+            .iter()
+            .filter(|p| p.level == LEVEL_MACHINES)
+            .count()
+    };
+    let [with, without] = [true, false].map(|coal| run(coal, LEVEL_MACHINES, 1000.0));
+    assert!(
+        machines(&with) * 2 > with.places.len(),
+        "{}",
+        machines(&with)
+    );
+    assert_eq!(machines(&without), 0);
+    assert!(without.places.iter().any(|p| p.level == LEVEL_IRON));
+    assert!(with.stats.people_total > 1.3 * without.stats.people_total);
+    // people at Iron learn it, but not in the first 1,000 years
+    assert_eq!(machines(&run(true, LEVEL_IRON, 1000.0)), 0);
+    assert!(machines(&run(true, LEVEL_IRON, 2000.0)) > 0);
+    assert_eq!(machines(&run(false, LEVEL_IRON, 2000.0)), 0);
+}
+
+/// The level Early machines changes nothing in the first 1,000 years of the older levels.
+#[test]
+fn machines_do_not_change_the_first_1000_years() {
+    let site = valued(natural_km(2, 200.0).land());
+    assert!(site.ore.iter().any(|o| o.class == class::COAL));
+    for start_level in [LEVEL_FIRST_FARMERS, LEVEL_BRONZE, LEVEL_IRON] {
+        let [a, b] = [LEVEL_IRON, LEVEL_MACHINES].map(|highest_level| {
+            let s = SettleSettings {
+                years: 1000.0,
+                start_level,
+                highest_level,
+                ..SettleSettings::default()
+            };
+            site.run(&s, 1)
+        });
+        assert_eq!(a, b);
+    }
+}
+
 /// Tin is very rare in nature, so most worlds go from First farmers to Iron. With copper and a
 /// small tin place there is Bronze.
 #[test]
@@ -505,14 +608,23 @@ fn curve_limit(after: &f64, before: &f64) -> f64 {
     (1.0 - e) / (1.0 / after - e / before)
 }
 
-/// Histories without trade, and with all that trade brings: ore, links, levels and ruins.
-fn quiet_and_busy() -> [fn(f64) -> SettleSettings; 2] {
-    [quiet, |years| SettleSettings {
-        years,
-        start_level: LEVEL_IRON,
-        outside: 1.0,
-        ..SettleSettings::default()
-    }]
+/// Histories without trade, and with all that trade brings: ore, links, levels and ruins. And the
+/// histories from the first and from the last level.
+fn quiet_and_busy() -> [fn(f64) -> SettleSettings; 4] {
+    fn from(start_level: u8, years: f64) -> SettleSettings {
+        SettleSettings {
+            years,
+            start_level,
+            outside: 1.0,
+            ..SettleSettings::default()
+        }
+    }
+    [
+        quiet,
+        |years| from(LEVEL_IRON, years),
+        |years| from(LEVEL_GATHERERS, years),
+        |years| from(LEVEL_MACHINES, years),
+    ]
 }
 
 #[test]
@@ -1083,6 +1195,29 @@ fn my_places_have_their_notices() {
     }
     assert!(notice(&[], "mine").starts_with("My places is empty."));
     assert_eq!(notice(&[OwnPlace::at(land)], "mine"), "");
+}
+
+/// People stay gatherers without fields, and lose their machines without coal.
+#[test]
+fn the_first_and_the_last_level_have_their_notices() {
+    let w = natural(2);
+    let site = valued(w.land());
+    assert!(!site.ore.iter().any(|o| o.class == class::COAL));
+    let mut no_fields = valued(w.land());
+    no_fields.resources.fields.fill(0.0);
+    let notice = |site: &Site, level: &str, years: f64| {
+        let params = [
+            ("start_level", ParamValue::Enum(level.into())),
+            ("years", ParamValue::Float(years)),
+        ];
+        let mut b = node(&w, site, &params).input("mineral_places", PointSet::default());
+        run(&mut b, |_| ());
+        b.warnings().first().cloned().unwrap_or_default()
+    };
+    assert!(notice(&no_fields, "gatherers", 300.0).starts_with("No good ground for fields"));
+    assert!(!notice(&site, "gatherers", 100.0).contains("fields"));
+    assert!(notice(&site, "machines", 800.0).starts_with("No coal here"));
+    assert!(!notice(&site, "machines", 50.0).contains("coal"));
 }
 
 // ---- Walks -----------------------------------------------------------------------------------

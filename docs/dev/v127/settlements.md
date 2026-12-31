@@ -282,7 +282,7 @@ Best growth is 3 m³ per hectare and year, the upper end of the plan's source [A
 | 2 | First farmers | 30 | 0 after a Gatherers time of 150 | fields quality 0.1 in reach |
 | 3 | Bronze | 60 | 300 | copper and tin |
 | 4 | Iron | 90 | 600 | iron |
-| 5 | Early machines | 250 | 1,200 | coal, iron, and way value 0.5 or a link |
+| 5 | Early machines | 250 | 2,200 (see P3.md) | coal, iron, 250 people, and way value 0.5 or a link |
 
 Food numbers are from the plan, section 7 (A). Knowledge is a **game speed (A)**. Real times were thousands of years. The help must say so.
 

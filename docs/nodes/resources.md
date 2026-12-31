@@ -367,7 +367,8 @@ Settings:
 - **Growth** (Growth): how fast people increase. 1 is at most 1.5 percent in a year.
 - **Smallest distance** (Growth): no new place is nearer than this. 0 sets it from the size of the
   world.
-- **Start level** (Level): what people know in year 0: *First farmers*, *Bronze* or *Iron*.
+- **Start level** (Level): what people know in year 0: *Gatherers*, *First farmers*, *Bronze*, *Iron*
+  or *Early machines*. See the table below.
 - **Trade** (Trade): places send food, wood, metals and salt to each other.
 - **Outside trade** (Trade): metals and salt that come from beyond the map. 0 brings nothing.
 - **Places come from** (Places): *History* or *My places only*. With *My places only* no place begins
@@ -377,6 +378,20 @@ Settings:
   *Deleted* no place begins there.
 - **Show** (Map): what the Map output shows.
 - **Draw as** (Map): *Houses and fields*, or *Dots* with one round mark for each place.
+
+| Level | What people need for it | What it gives |
+|---|---|---|
+| Gatherers | nothing | camps of about 25 people, no fields; each camp uses the ground up to 10 km away |
+| First farmers | 150 years as gatherers, and ground for fields | villages with fields |
+| Bronze | 300 years of learning, copper and tin | two times the food from the same fields |
+| Iron | 600 years of learning, and iron | three times the food |
+| Early machines | 2,200 years of learning, iron, coal, 250 people, and a trade link or an easy way | eight times the food; coal comes from far away |
+
+A large place with many links learns up to 1.5 years in one year. So people who start at Iron have
+machines after about 1,100 years at the earliest. These times are the speed of a game, not real
+history. The number of gatherers comes from real groups: half of 312 groups had less than 0.12 people
+on each square kilometer. On a coast more people can live. A small map has only one to three camps.
+Without new metal or coal a level is lost after some hundred years.
 
 **The Map output.** With *Settlements* it is a picture of an old land from the air. What you see
 depends on the size of the pixels:
@@ -464,7 +479,7 @@ effect first_places: A high value starts with more villages. My places count too
 effect seed: Another seed changes the choice between places that are nearly equal. Very good places stay in use.
 effect growth: A high value fills the land sooner. A low value keeps the villages small for a longer time. With 0 no village grows.
 effect distance: A high value gives fewer places that are far from each other. A low value allows many places. 0 sets it from the size of the world.
-effect start_level: With Bronze or Iron people know more in year 0. They get more food from the same fields.
+effect start_level: Gatherers live in a few camps without fields. Each higher level gets more food from the same fields. Early machines need coal and iron.
 effect trade: Without trade each place lives only from its own ground. Fewer places become towns.
 effect outside: A high value brings more metals and salt from beyond the map. With 0 people have only the ore of this map.
 effect come_from: With History places begin, grow and end by themselves. With My places only you see just the places that you put on the map.

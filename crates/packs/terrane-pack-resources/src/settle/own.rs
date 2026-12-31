@@ -31,7 +31,7 @@ pub mod col {
     /// The own number of the place that the first people came from; 0 = none.
     pub const MOTHER: &str = "mother";
     /// The rest is the state in the year of Keep places, for a map without a history.
-    /// 2 to 4; 0 = not known.
+    /// 1 to 5; 0 = not known.
     pub const LEVEL: &str = "level";
     /// People in the country around the place.
     pub const AROUND: &str = "around";

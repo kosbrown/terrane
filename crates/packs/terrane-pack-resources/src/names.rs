@@ -170,7 +170,7 @@ pub mod column {
     pub const PEOPLE: &str = "people";
     pub const FOUNDED: &str = "founded";
     pub const ENDED: &str = "ended";
-    /// 2 First farmers, 3 Bronze, 4 Iron (1 and 5 are reserved).
+    /// 1 Gatherers, 2 First farmers, 3 Bronze, 4 Iron, 5 Early machines.
     pub const LEVEL: &str = "level";
     pub const AROUND: &str = "around";
     /// People that live from the fields of the place, also those who buy from it.
@@ -271,6 +271,11 @@ pub mod notice {
         "Resources: estimated from the height. Connect Resource Map for a better result.";
     pub const N15_NO_METAL: &str = "No metal here, so people stay at First farmers. Raise \
          Outside trade, or raise Ore amount in Mineral Deposits.";
+    // PROPOSED word: docs/dev/v127/words.md
+    pub const N23_NO_FIELDS: &str = "No good ground for fields here, so people stay at Gatherers.";
+    // PROPOSED word: docs/dev/v127/words.md
+    pub const N24_NO_COAL: &str = "No coal here, so people lose their machines. Raise Ore amount \
+         in Mineral Deposits, or start at Iron.";
     pub const N19_ROCK_AND_ORE: &str =
         "Rock and ore do not fit together. Connect Masks of Mineral Deposits too.";
     pub const N20_NO_ORE_PLACES: &str =
