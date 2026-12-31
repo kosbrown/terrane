@@ -152,6 +152,15 @@ pub fn live(p: &PointSet) -> Vec<Live> {
     (0..p.len()).filter_map(one).collect()
 }
 
+/// The year that Keep places writes, when the setting is `year`: with My places only, kept rows
+/// stay those of their year, or the history fills the years after `year` again.
+pub fn kept_year(rows: &[Row], year: f64, only_mine: bool) -> f64 {
+    let kept = rows.iter().filter(|r| only_mine && r.number() > 0);
+    kept.map(|r| number_in(&r.all, "kept"))
+        .reduce(f64::max)
+        .unwrap_or(year)
+}
+
 /// The rows after Keep places in `year`: one row for each point, ruins included, then the rows
 /// without a point. The second value has the new index of each old row.
 pub fn keep(rows: &[Row], live: &[Live], year: f64) -> (Vec<Row>, Vec<usize>) {

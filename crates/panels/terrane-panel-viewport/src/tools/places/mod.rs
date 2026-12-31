@@ -44,6 +44,9 @@ const SAME_M: f64 = 1.0;
 /// The setting with the years of the history, and the years of one step.
 const YEARS: &str = "years";
 const STEP_YEARS: f64 = 10.0;
+/// The setting that says where the places come from, and its value My places only.
+const COME_FROM: &str = "come_from";
+const ONLY_MINE: &str = "mine";
 
 /// One place on the screen.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -78,6 +81,8 @@ struct Table {
     rows: Vec<Row>,
     /// The present year of the history.
     year: f64,
+    /// The year that an edit writes in the rows ([`rows::kept_year`]).
+    kept_year: f64,
     /// See [`node_signature`].
     signature: u64,
 }
@@ -282,7 +287,7 @@ impl PlacesTool {
     fn kept(&self, app: &mut AppState, m: Option<&Mark>) -> Option<(Vec<Row>, Option<usize>)> {
         let t = self.table.as_ref()?;
         if let Some(result) = self.result.as_ref().filter(|_| self.fresh()) {
-            let (rows, new_index) = rows::keep(&t.rows, &result.points, t.year);
+            let (rows, new_index) = rows::keep(&t.rows, &result.points, t.kept_year);
             let row = m.and_then(|m| m.point.or_else(|| Some(new_index[m.row?])));
             return Some((rows, row));
         }
@@ -371,13 +376,17 @@ impl PlacesTool {
             self.reset();
         }
         let years = t.params.float(YEARS).unwrap_or(0.0);
+        let year = (years / STEP_YEARS).floor() * STEP_YEARS;
+        let only_mine = t.params.choice(COME_FROM).is_ok_and(|v| v == ONLY_MINE);
+        let rows = rows::read(&t.value);
         let table = Table {
             node: t.node,
             label: t.label,
             param: t.spec.id,
             max_rows: rows::max_rows(&t.spec.kind),
-            rows: rows::read(&t.value),
-            year: (years / STEP_YEARS).floor() * STEP_YEARS,
+            kept_year: rows::kept_year(&rows, year, only_mine),
+            rows,
+            year,
             signature: node_signature(&app.doc.project.graph, t.node),
         };
         let port = PortRef::new(t.node, PLACES_PORT);

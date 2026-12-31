@@ -133,7 +133,8 @@ fn the_tool_keeps_what_the_action_keeps() {
     };
     let check = |params: &Params, before: &[Row]| {
         let (points, action) = run(params);
-        let years = params.float("years").unwrap();
+        let only_mine = params.choice("come_from").is_ok_and(|v| v == "mine");
+        let years = rows::kept_year(before, params.float("years").unwrap(), only_mine);
         let tool = rows::keep(before, &points, years).0;
         assert_eq!(tool.len(), action.len());
         for (i, (a, b)) in tool.iter().zip(&action).enumerate() {
@@ -149,6 +150,14 @@ fn the_tool_keeps_what_the_action_keeps() {
     check(&with(0.0, &[]), &[]);
     let mut rows = check(&with(300.0, &[]), &[]);
     assert!(rows.len() > 3, "{}", rows.len());
+    // with My places only, the kept year stays
+    for years in [200.0, 600.0] {
+        let mine = with(years, &rows).with("come_from", ParamValue::Enum("mine".into()));
+        let again = check(&mine, &rows);
+        assert_eq!(rows::kept_year(&again, years, true), 300.0);
+        assert_eq!(rows::kept_year(&again, years, false), years);
+        assert!(again.iter().zip(&rows).all(|(a, b)| a.is_like(b)));
+    }
     // a moved, a deleted and a fixed place, a new one, and one in the sea; then more years
     rows[0].pos.y += 300.0;
     rows[1].what = What::Deleted;
