@@ -24,3 +24,5 @@ image.workspace = true
 terrane-pack-trial.workspace = true
 # Water Bodies: its flood point is a world point of the Move tool (tools::transform tests).
 terrane-pack-water.workspace = true
+# Settlements: the tool Places keeps the same rows as the action Keep places.
+terrane-pack-resources.workspace = true

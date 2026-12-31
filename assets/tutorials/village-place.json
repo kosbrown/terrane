@@ -108,9 +108,9 @@
       "title": "Put your village on the map",
       "body": [
         "Double-click Settlements, and set Years to 0.",
-        "In the inspector, scroll down to the group Places.",
-        "Below My places, click Edit in viewport.",
-        "Click your place on the map."
+        "In the inspector, click Edit places.",
+        "Click your place on the map.",
+        "In the card beside it, set the number of people."
       ],
       "target": {"node_type": "resources.settlements"},
       "look_for": "The Settlements node, in the frame People.",

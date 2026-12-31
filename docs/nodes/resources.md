@@ -275,8 +275,8 @@ and land. The weakest of these five sets the total. Metals, salt and easy ways o
 Settings:
 
 - **Show**: what the Map output shows.
-- **Values**: *Within reach* counts the ground around each place. *At the place* shows only the
-  ground itself.
+- **Values**: *Within reach* counts the ground around each place. *At the place* shows the
+  ground itself. Fish and coal always count within reach.
 - **Reach**: how far people walk for food and wood. 0 sets it from the size of the world.
 - **Farm slope** (Rules): steeper ground has no fields, in percent.
 - **Building slope** (Rules): steeper ground has no houses, in degrees.
@@ -298,7 +298,7 @@ Tips:
 <!-- guide-page -->
 how: The node gives each place a value for each need, from 0 to 1. The smallest of water, food, firewood, building material and land sets the total. Good land without water stays weak. Metals, salt and easy ways can only help.
 effect show: Chooses the picture of the Map output. The other outputs do not change. Look at one need after the other to find the weakest one.
-effect values: Within reach counts the ground around each place, so the picture is smooth. At the place shows only the ground itself, with sharp borders. The outputs use Within reach.
+effect values: Within reach counts the ground around each place, so the picture is smooth. At the place shows the ground itself, with sharp borders. Fish and coal always count within reach. The outputs use Within reach.
 effect reach: A high value lets people use ground that is far away. A low value makes the ground near the place more important. 0 sets it from the size of the world.
 effect farm_slope: A high value allows fields on steep ground, so there is more food. A low value keeps the fields on flat ground.
 effect building_slope: A high value allows houses on steep ground. A low value keeps them on flat ground.
@@ -405,6 +405,22 @@ where no village uses the ground.
 | Building Material | red-brown |
 | Land | gray |
 
+The button **Edit places** starts a tool in the view, also in the view from the top. The key T
+starts it too. The tool shows all places of this year.
+
+- Click free ground to add a place. The bar at the bottom says what a click adds.
+- Click a place to see its card. Drag a place to move it.
+- In the card, choose *Hamlet* (40 people), *Village* (250), *Town* (2,000) or *City* (10,000), or
+  type a number of people. The place always has this number, and its mark has a ring.
+- *By itself* lets the place grow and shrink. The card also shows how many people the land and the
+  trade can feed.
+- The arrow keys select the next place in their direction.
+- Press Delete to delete the place. A red cross shows that no place begins there. Click the cross,
+  and then *Allow places here*, to end this.
+
+All other places stay where they are. The tool writes them to My places when you change something.
+Each change is one step for Undo.
+
 The button **Keep places** writes all places of this year to My places, also ruins. After this,
 a change of the ground moves none of them.
 You can then change single places. After the kept year, new places come by themselves again.
@@ -468,7 +484,7 @@ port trade_links: Lines between places that trade. They are not roads. Connect t
 port people_per_km2: People on each square kilometer.
 port masks: All masks from before, and the new ones.
 when: Use it after Resource Map to fill your map with villages and towns.
-not: Do not use it to place one village by hand only. Path can draw a place without a history.
+not: Do not use it for real history. The years here go much faster than in real history.
 similar resources.resource_map: Shows where people can live, but places no village.
 similar route.road_network: Makes the roads between the places.
 look: The villages are on good ground near fresh water. Large places are far from each other, with small ones between them.
