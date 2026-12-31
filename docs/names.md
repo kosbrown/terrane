@@ -822,6 +822,7 @@ wait for approval too. The colors are in `docs/dev/v127/PLAN.md`.
 | Trade Links, Lakes and Rivers | Inputs of Road Network | proposed |
 | First Village | Template, file `assets/templates/first-village.terrane`; its frames Land, Water and plants, Resources, People, Map, Outputs; its notes | proposed |
 | Find a place for a village (`village-place`), "See what people need, where they settle and how villages grow." | Lesson, with its summary and its texts | proposed |
+| From ore to trade routes (`ore-to-trade`), "See where ore can be, how trade helps villages and where roads go." | Lesson, with its summary and its texts | proposed |
 | "This rock node gives simple towns: the map uses only its points.", "For towns where people can live, see the template First Village." | Lesson Make a life and civilization map, step Where are the towns | proposed |
 | "A simple way to place towns: each of its points is a town. Settlements places them where people can live." | Nodes in this graph, Life and civilization map | proposed |
 

@@ -28,7 +28,8 @@ The name of this update is **First Settlers**.
   invented from the shape of the land. They are not a map of real ore.
 - **Road Network makes roads for trade.** Connect Trade Links of Settlements, and Water of Water
   Bodies to Lakes and Rivers. Without these wires the roads are as before.
-- **The template First Village** and the lesson **Find a place for a village** show these nodes.
+- **The template First Village** and the lessons **Find a place for a village** and **From ore to
+  trade routes** show these nodes.
 
 ### Changed
 
