@@ -864,9 +864,9 @@ with each number and each text is `docs/dev/v127/approve.md`; the owner approved
 |---|---|---|
 | Height, Masks, Mineral Places, Area | Inputs | approved |
 | Map, Masks | Outputs | approved |
-| Places, Buildings, Fields, Forest Left, Trade Links, People per km2 | Outputs | approved |
+| Places, Buildings, Fields, Forest Left, Trade Links, People per km2, Town Layer | Outputs | approved |
 | Years, Seed | Settings | approved |
-| First places, Growth, Smallest distance, Start level, Trade, Outside trade, Places come from, My places, Show, Draw as | Settings | approved |
+| First places, Growth, Smallest distance, Start level, Trade, Outside trade, Places come from, My places, Show, Draw as, Draw towns | Settings | approved |
 | First farmers, Bronze, Iron | Choices of Start level | approved |
 | Gatherers, Early machines | Choices of Start level | PROPOSED |
 | Settlements, Scarcest need | Choices of Show | approved |
