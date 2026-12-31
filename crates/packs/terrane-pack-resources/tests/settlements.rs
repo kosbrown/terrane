@@ -8,7 +8,7 @@ mod settle_worlds;
 
 use common::worlds::{self, TestWorld};
 use glam::DVec2;
-use settle_worlds::{GOOD, Site, Values, estimate, hand_made, natural, natural_dry, ore_of};
+use settle_worlds::{GOOD, Site, Values, hand_made, natural, natural_dry, ore_of, valued};
 use terrane_core::ctx::MemBackend;
 use terrane_core::eval::global::prepare_region;
 use terrane_core::eval::threads::EvalPool;
@@ -463,7 +463,7 @@ fn quiet_and_busy() -> [fn(f64) -> SettleSettings; 2] {
 
 #[test]
 fn a_shorter_history_is_the_start_of_a_longer_one() {
-    let mut site = estimate(natural(3).land());
+    let mut site = valued(natural(3).land());
     site.ore = ore_of(&site.land, 5);
     for s in quiet_and_busy() {
         let (short, a) = site.watch(&s(300.0), 5);
@@ -484,7 +484,7 @@ fn the_history_is_equal_with_any_number_of_threads() {
     for s in quiet_and_busy() {
         let run = |threads| {
             let pool = EvalPool::new("settle", threads, 0).unwrap();
-            pool.install(|| estimate(w.land()).run(&s(500.0), 2))
+            pool.install(|| valued(w.land()).run(&s(500.0), 2))
         };
         let one = run(1);
         for threads in [2, 4, 7] {
@@ -496,7 +496,7 @@ fn the_history_is_equal_with_any_number_of_threads() {
 #[test]
 fn places_stand_on_building_ground_and_far_enough_from_each_other() {
     for w in [natural(1), natural_dry(2)] {
-        let site = estimate(w.land());
+        let site = valued(w.land());
         let h = site.run(&quiet(800.0), 3);
         let ground = WorkGround::new(&site.ground(), &|| Ok(())).unwrap();
         assert!(h.places.len() > 3);
@@ -592,7 +592,7 @@ fn trade_never_makes_a_place_smaller() {
         }
     }
     for w in [natural(1), natural_dry(1)] {
-        let site = estimate(w.land());
+        let site = valued(w.land());
         let run = |trade: bool| {
             let s = SettleSettings {
                 trade,
@@ -618,7 +618,7 @@ fn trade_never_makes_a_place_smaller() {
 #[test]
 fn the_links_and_the_people_are_sound() {
     for w in [natural(1), natural_dry(2)] {
-        let site = estimate(w.land());
+        let site = valued(w.land());
         for start_level in [LEVEL_FIRST_FARMERS, LEVEL_IRON] {
             let s = SettleSettings {
                 start_level,
@@ -651,7 +651,7 @@ fn kept_places_repeat_the_history() {
 }
 
 fn kept_places_repeat(settings: fn(f64) -> SettleSettings) {
-    let site = estimate(natural(2).land());
+    let site = valued(natural(2).land());
     let first = site.run(&settings(400.0), 6);
     let knots = first
         .places
@@ -716,7 +716,7 @@ fn a_walk_on_level_ground_reaches_a_circle() {
 
 #[test]
 fn owners_do_not_depend_on_the_order_and_are_the_nearest_place() {
-    let site = estimate(natural(5).land());
+    let site = valued(natural(5).land());
     let (g, walks) = walks_of(&site);
     let land: Vec<usize> = (0..g.len()).filter(|b| g.land[*b]).collect();
     let places: Vec<(u16, usize)> = (0..9u16)
@@ -817,14 +817,14 @@ fn run<T>(b: &mut MemBackend, f: impl Fn(&SettleState) -> T) -> T {
 #[test]
 fn the_node_reads_the_keys_of_resource_map() {
     let w = natural(1);
-    let site = estimate(w.land());
+    let site = valued(w.land());
     let mut b = node(&w, &site, &[("trade", ParamValue::Bool(false))]);
     let (history, places) = run(&mut b, |s| (s.history.clone(), s.places.clone()));
     let s = SettleSettings {
         trade: false,
         ..SettleSettings::default()
     };
-    let mut same = estimate(w.land());
+    let mut same = valued(w.land());
     // no wire on Mineral Places
     same.ore.clear();
     terrane_pack_resources::settle::ground::through_the_codes(&mut same.resources);
@@ -910,7 +910,7 @@ fn grass_feeds_only_hamlets() {
 
 #[test]
 fn the_maps_of_the_history_add_up() {
-    let site = estimate(natural(1).land());
+    let site = valued(natural(1).land());
     let h = site.run(&quiet(600.0), 1);
     let block_km2 = h.grid.region.px * h.grid.region.px * 1e-6;
     let sum: f64 = h.people_per_km2().iter().map(|d| f64::from(*d)).sum();
@@ -1003,7 +1003,7 @@ fn twenty_seeds() {
         "world,level,seed,land_km2,living,ruins,people,largest,towns,town_people,bronze,iron,links,link_m,mines\n",
     );
     for (name, w) in [("wet", natural(1)), ("dry", natural_dry(1))] {
-        let mut site = estimate(w.land_at(1024));
+        let mut site = valued(w.land_at(1024));
         let land_km2 = site.land.land.iter().filter(|l| **l).count() as f64
             * (site.land.px * site.land.px * 1e-6);
         let water: Vec<bool> = (0..site.land.len())

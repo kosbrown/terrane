@@ -1,4 +1,4 @@
-P3 step 3: numbers of the 20 seeds, 16 km, with the Resource Map of P2 step 1 (joined only for this test).
+P3 step 3: numbers of the 20 seeds, 16 km, with the real Resource Map (P2).
 
 == Trade off
 world level | places@400 places@2000 people@800 largest@800 ruins@800 | median_m spread near_land near_people size_ratio
