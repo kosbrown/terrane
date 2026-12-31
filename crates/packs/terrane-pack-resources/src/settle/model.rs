@@ -124,6 +124,8 @@ pub struct Place {
     /// Direction of the main street.
     pub yaw_deg: f32,
     pub drawn: bool,
+    /// The width of its knot in Drawn places; 1 is a usual group.
+    pub width: f32,
 }
 
 /// Two places that trade.
@@ -381,6 +383,7 @@ fn place_of(sim: &Sim, t: &Town) -> Place {
         built_ha: built_ha(people),
         yaw_deg: street_direction(sim, t.block),
         drawn: t.drawn,
+        width: t.width,
     }
 }
 

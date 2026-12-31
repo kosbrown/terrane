@@ -17,6 +17,7 @@ use super::walk::{Neighbours, Owners, Walks, cost_of, metres_of};
 use crate::geology::rocks::wpos;
 use crate::land::{Cancel, reach_m};
 use glam::DVec2;
+use std::collections::{BTreeMap, BTreeSet};
 use terrane_core::error::NodeError;
 use terrane_core::noise::simplex::simplex2_h;
 use terrane_core::noise::value::{Freq, KeyHash, NoiseKey, lattice2};
@@ -41,6 +42,8 @@ pub struct Town {
     pub ended: Option<f64>,
     pub mother: Option<u32>,
     pub drawn: bool,
+    /// The width of its knot; 1 is a usual group.
+    pub width: f32,
     /// All people: in the place and in the country around it.
     pub people: f64,
     pub level: u8,
@@ -98,9 +101,12 @@ struct Drawn {
     pos: DVec2,
     block: usize,
     people: f64,
+    width: f32,
     year: f64,
-    /// Number of the knot that the first people come from.
+    /// The kept place that the first people come from, by its own number.
     mother: Option<usize>,
+    /// The own number of a kept place.
+    number: Option<usize>,
     knot: usize,
 }
 
@@ -139,8 +145,8 @@ pub struct Sim<'a> {
     /// Blocks that are too near to a living place.
     too_near: Vec<bool>,
     drawn: Vec<Drawn>,
-    /// The place of each knot.
-    town_of_knot: Vec<Option<u32>>,
+    /// The place of each kept knot, by its own number.
+    town_of_kept: BTreeMap<usize, u32>,
     /// Up to this year only drawn places begin.
     kept_until: f64,
     /// Drawn places that are not on land.
@@ -208,7 +214,7 @@ impl<'a> Sim<'a> {
             open_to_wood: vec![1.0; blocks],
             too_near: vec![false; blocks],
             drawn: Vec::new(),
-            town_of_knot: Vec::new(),
+            town_of_kept: BTreeMap::new(),
             kept_until: 0.0,
             drawn_in_water: 0,
             limit_reached: false,
@@ -699,6 +705,7 @@ impl<'a> Sim<'a> {
             ended: None,
             mother: None,
             drawn: false,
+            width: 1.0,
             people,
             level,
             limit: -1.0,
@@ -719,19 +726,23 @@ impl<'a> Sim<'a> {
         }
     }
 
-    /// Reads the knots of Drawn places: the width is the number of people (1 = a usual group),
-    /// `attrs[1]` the founding year, `attrs[2]` the year of Keep places, `attrs[3]` the number of
-    /// the mother + 1.
+    /// Reads the knots of Drawn places: the width is the number of people (1 = a usual group). Keep
+    /// places writes `attrs`: the own number of a place from 1 on, its founding year, the year of
+    /// the action, and the number of its mother. All of them are 0 in a knot that a person drew.
     fn read_drawn(&mut self, g: &Ground) {
         let knots = self.s.drawn_places.paths.iter().flat_map(|c| &c.knots);
+        let mut numbers = BTreeSet::new();
         for (knot, k) in knots.enumerate() {
-            self.town_of_knot.push(None);
+            let number = (k.attrs[0] >= 1.0).then_some(k.attrs[0] as usize);
+            // the path tool gives a new knot the numbers of the last one
+            let is_copy = number.is_some_and(|n| !numbers.insert(n));
+            let [_, founded, kept, mother] = if is_copy { [0.0; 4] } else { k.attrs };
             let on_land = g.land.cell_of(k.pos).filter(|&c| g.land.land[c]);
             let Some(cell) = on_land else {
                 self.drawn_in_water += 1;
                 continue;
             };
-            self.kept_until = self.kept_until.max(f64::from(k.attrs[2]));
+            self.kept_until = self.kept_until.max(f64::from(kept));
             self.drawn.push(Drawn {
                 pos: k.pos,
                 block: self.ground.grid.block_of(cell),
@@ -740,8 +751,10 @@ impl<'a> Sim<'a> {
                 } else {
                     self.group
                 },
-                year: f64::from(k.attrs[1]).max(0.0),
-                mother: (k.attrs[3] >= 1.0).then(|| k.attrs[3] as usize - 1),
+                width: k.width,
+                year: f64::from(founded).max(0.0),
+                mother: (mother >= 1.0).then_some(mother as usize),
+                number: number.filter(|_| !is_copy),
                 knot,
             });
         }
@@ -759,7 +772,8 @@ impl<'a> Sim<'a> {
             }
             let mut t = self.town(d.pos, d.block, d.people);
             t.drawn = true;
-            let mother = d.mother.and_then(|k| *self.town_of_knot.get(k)?);
+            t.width = d.width;
+            let mother = d.mother.and_then(|m| self.town_of_kept.get(&m).copied());
             if let Some(m) = mother {
                 t.mother = Some(m);
                 let m = &mut self.towns[m as usize];
@@ -768,7 +782,9 @@ impl<'a> Sim<'a> {
                     t.learn_from(m);
                 }
             }
-            self.town_of_knot[d.knot] = Some(self.towns.len() as u32);
+            if let Some(number) = d.number {
+                self.town_of_kept.insert(number, self.towns.len() as u32);
+            }
             self.found(t)?;
         }
         Ok(())

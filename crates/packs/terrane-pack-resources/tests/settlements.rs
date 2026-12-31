@@ -25,7 +25,7 @@ use terrane_pack_resources::settle::model::{
 };
 use terrane_pack_resources::settle::numbers::{DIRECTIONS_16, WOOD_REACHES, built_ha};
 use terrane_pack_resources::settle::walk::{Walks, cost_of, metres_of};
-use terrane_pack_resources::settlements::{SPEC, SettleState, Settlements};
+use terrane_pack_resources::settlements::{SPEC, SettleState, Settlements, kept_places};
 
 /// Without trade and without bad years, so that the arithmetic can be checked.
 fn quiet(years: f64) -> SettleSettings {
@@ -713,25 +713,7 @@ fn kept_places_repeat_the_history() {
 fn kept_places_repeat(settings: fn(f64) -> SettleSettings) {
     let site = valued(natural(2).land());
     let first = site.run(&settings(400.0), 6);
-    let knots = first
-        .places
-        .iter()
-        .map(|p| Knot {
-            attrs: [
-                0.0,
-                p.founded,
-                400.0,
-                p.mother.map_or(0.0, |m| m as f32 + 1.0),
-            ],
-            ..Knot::at(p.pos)
-        })
-        .collect();
-    let kept = PathSet {
-        paths: vec![PathCurve {
-            knots,
-            ..PathCurve::default()
-        }],
-    };
+    let kept = kept_places(&first);
     for years in [0.0, 200.0, 400.0, 800.0] {
         let free = site.run(&settings(years), 6);
         let s = SettleSettings {
@@ -746,6 +728,43 @@ fn kept_places_repeat(settings: fn(f64) -> SettleSettings) {
                 .collect()
         };
         assert_eq!(key(&again), key(&free), "{years}");
+    }
+}
+
+/// The path tool gives a new knot the numbers of the last one, and a person can delete a kept place.
+#[test]
+fn kept_places_can_be_deleted_and_new_ones_drawn() {
+    let site = valued(natural(2).land());
+    let first = site.run(&quiet(400.0), 6);
+    let mut kept = kept_places(&first);
+    let mother = |h: &History, i: usize| h.places[i].mother.map(|m| h.places[m as usize].pos);
+    // a place that is nobody's mother
+    let gone = (2..first.places.len())
+        .find(|i| !first.places.iter().any(|p| p.mother == Some(*i as u32)))
+        .unwrap();
+    assert!(gone + 1 < first.places.len());
+    let removed = kept.paths.remove(gone).knots[0];
+    // a click on free ground, with the last kept place selected
+    let last = kept.paths.last_mut().unwrap();
+    let new = Knot {
+        pos: removed.pos + DVec2::new(200.0, 0.0),
+        ..last.knots[0]
+    };
+    last.knots.push(new);
+    let s = SettleSettings {
+        drawn_places: kept,
+        ..quiet(400.0)
+    };
+    let again = site.run(&s, 6);
+    assert_eq!(again.places.len(), first.places.len());
+    for (i, p) in again.places.iter().enumerate() {
+        if p.pos == new.pos {
+            assert_eq!((p.founded, p.mother), (0.0, None), "the new place");
+            continue;
+        }
+        let old = (first.places.iter()).position(|q| q.pos == p.pos).unwrap();
+        assert_eq!(p.founded, first.places[old].founded);
+        assert_eq!(mother(&again, i), mother(&first, old), "place {old}");
     }
 }
 
