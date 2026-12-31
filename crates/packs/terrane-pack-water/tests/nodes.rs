@@ -14,7 +14,8 @@
 //!
 //! - the Lava input: a crater with lava holds no water and sends no stream over its pass, an
 //!   ordinary lake keeps its water beside a flow, streams end at the lava, the sea covers the
-//!   lava below its level, and an input without lava keeps the old bits;
+//!   lava below its level, and an input without lava keeps the old bits; a dry climate makes the
+//!   lake beside the lava salt and gives the crater no water;
 //!
 //! - HL3 Coastline Shaper: Smooth shore through the conformance harness (Shore profile, the
 //!   default, runs in the pack's unit tests); a coast shaped in four tiles equals the whole,
@@ -1137,6 +1138,7 @@ fn wet_px(e: &MemBackend, at: impl Fn(f64, f64) -> bool) -> usize {
     let (water, depth, kind) = (of("water"), of("water_depth"), of("water_type"));
     let (lakes, sea, streams) = (of("lakes"), of("sea"), of("streams"));
     let (fresh, id, shore) = (of("fresh_water"), of("lake_id"), of("shore_distance"));
+    let salt = of("salt_water");
     let mut n = 0;
     for i in 0..water.len() {
         let p = r.pixel_center((i % r.w as usize) as i64, (i / r.w as usize) as i64);
@@ -1146,13 +1148,14 @@ fn wet_px(e: &MemBackend, at: impl Fn(f64, f64) -> bool) -> usize {
         if water[i] == 0.0 {
             assert_eq!(z[i], h[i], "a dry pixel has its ground as surface");
             assert!(shore[i] > 0.0, "a dry pixel is on land");
-            for v in [depth, kind, lakes, sea, streams, fresh, id] {
+            for v in [depth, kind, lakes, sea, streams, fresh, salt, id] {
                 assert_eq!(v[i], 0.0, "all outputs agree at {p:?}");
             }
         } else {
             n += 1;
             assert_eq!(id[i] != 0.0, lakes[i] != 0.0);
             assert_eq!(water[i], lakes[i].max(sea[i]).max(streams[i]));
+            assert_eq!(water[i], fresh[i].max(salt[i]), "salt or fresh");
         }
     }
     n
@@ -1505,6 +1508,66 @@ fn a_lake_shape_does_not_flood_lava() {
             assert!(!on(p.x, p.y) || *h == valley(p.x, p.y) as f32);
         }
         assert_tiles_equal_whole(&run, &g, whole_map());
+    }
+}
+
+/// Lava and a dry climate in one map: a volcano with a lava lake, and a flow that ends in a lake
+/// on the plain. The crater stays without water, the lava stays dry, and the lake is salt.
+#[test]
+fn a_salt_lake_lies_beside_lava_and_the_lava_crater_stays_dry() {
+    const VOLCANO_X: f64 = 4500.0;
+    const LAKE_X: f64 = 12_000.0;
+    let cone = volcano(700.0);
+    // the volcano at half its size on a plain that falls to the west, with a round hollow
+    let from = |cx: f64, x: f64, y: f64| ((x - cx) * (x - cx) + (y - MID) * (y - MID)).sqrt();
+    let ground = move |x: f64, y: f64| {
+        let r = from(LAKE_X, x, y) / 1500.0;
+        let hollow = 80.0 * (1.0 - r * r).max(0.0);
+        let plain = 100.0 + 0.002 * x - hollow;
+        cone(MID + 2.0 * (x - VOLCANO_X), MID + 2.0 * (y - MID)).max(plain)
+    };
+    let crater = move |x: f64, y: f64| from(VOLCANO_X, x, y) < 1000.0;
+    let lava_lake = move |x: f64, y: f64| crater(x, y) && ground(x, y) < 500.0;
+    let flow = |x: f64, y: f64| (8000.0..11_400.0).contains(&x) && (y - MID).abs() < 250.0;
+    for s in [128, 256] {
+        let mut run = Run::new(s, move |x, y| {
+            if lava_lake(x, y) {
+                500.0
+            } else {
+                ground(x, y) + if flow(x, y) { 15.0 } else { 0.0 }
+            }
+        });
+        run.lava = Some(Arc::new(move |x, y| {
+            (lava_lake(x, y) || flow(x, y)) as u8 as f64
+        }));
+        let with_climate = |run: &mut Run, climate| {
+            run.climate = climate;
+            run.eval(&run.prepare(), whole_map())
+        };
+        let none = with_climate(&mut run, None);
+        let wet = with_climate(&mut run, Some((1500.0, 8.0)));
+        let dry = with_climate(&mut run, Some((150.0, 22.0)));
+        let near_crater = |x: f64, y: f64| from(VOLCANO_X, x, y) < 1500.0;
+        let of_lake = |x: f64, y: f64| from(LAKE_X, x, y) < 1500.0;
+        let on_lava = |x: f64, y: f64| lava_lake(x, y) || flow(x, y);
+        let lake = lake_px(&none, of_lake);
+        assert!(lake > 500, "S {s}: a lake of {lake} pixels");
+        for (what, e, salt) in [("none", &none, 0), ("wet", &wet, 0), ("dry", &dry, lake)] {
+            assert_eq!(
+                wet_px(e, near_crater),
+                0,
+                "S {s}, {what}: water in the crater"
+            );
+            assert_eq!(wet_px(e, on_lava), 0, "S {s}, {what}: water on the lava");
+            assert_eq!(lake_px(e, of_lake), lake, "S {s}, {what}: the lake stays");
+            let kind = out(e, "water_type").data();
+            let salt_px = kind.iter().filter(|v| **v == 4.0).count();
+            assert_eq!(salt_px, salt, "S {s}, {what}: salt lakes");
+            wet_px(e, |_, _| true);
+        }
+        assert_eq!(out(&none, "height").data(), out(&dry, "height").data());
+        run.climate = Some((150.0, 22.0));
+        assert_tiles_equal_whole(&run, &run.prepare(), whole_map());
     }
 }
 
