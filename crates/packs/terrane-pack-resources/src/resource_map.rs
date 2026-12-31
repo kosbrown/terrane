@@ -481,6 +481,13 @@ impl Node for ResourceMap {
             Ok::<_, NodeError>(out)
         };
         let shown = bring(&st.shown)?;
+        tint(&mut picture, shown.data(), st.hue, |i| {
+            water.at(i as u32 % r.w, i as u32 / r.w)
+        });
+        draw_discs(&mut picture, r, &st.discs);
+        let map = to_color(r, &picture)?;
+        // the picture has 192 MB at 4096 pixels, and all maps come after it
+        drop(picture);
         let mut maps = Vec::with_capacity(st.outputs.len());
         for (port, f) in &st.outputs {
             maps.push((*port, bring(f)?));
@@ -490,11 +497,6 @@ impl Node for ResourceMap {
             own.push((*k, bring(f)?));
         }
         let people = bring(&st.people)?;
-        tint(&mut picture, shown.data(), st.hue, |i| {
-            water.at(i as u32 % r.w, i as u32 / r.w)
-        });
-        draw_discs(&mut picture, r, &st.discs);
-        let map = to_color(r, &picture)?;
         let masks = mask_set(ctx.masks(port::MASKS), Some(PASSED_ON), own)?;
         let places = st.places.clone();
         for (port, f) in maps {

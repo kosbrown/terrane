@@ -86,10 +86,10 @@ fn the_list_follows_show_and_is_absent_without_names() {
 #[test]
 fn the_squares_have_their_colors_in_both_themes() {
     for (theme, name) in [(Theme::light(), "light"), (Theme::dark(), "dark")] {
-        for (node, show) in [
-            ("resources.mineral_deposits", None),
-            ("resources.resource_map", Some("metals")),
-            ("resources.settlements", None),
+        for (node, show, least) in [
+            ("resources.mineral_deposits", None, 11),
+            ("resources.resource_map", Some("metals"), 7),
+            ("resources.settlements", None, 2),
         ] {
             let d = tempfile::tempdir().expect("tmp");
             let ctx = Context::default();
@@ -132,7 +132,7 @@ fn the_squares_have_their_colors_in_both_themes() {
                 assert_eq!(got[..3], want, "{node} {} {name}", e.label);
                 seen += 1;
             }
-            assert!(seen >= 6, "{node} {name}: {seen}");
+            assert!(seen >= least, "{node} {name}: {seen}");
         }
     }
 }

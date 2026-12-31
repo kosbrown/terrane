@@ -428,14 +428,12 @@ impl Node for MineralDeposits {
             .as_ref()
             .and_then(|s| s.get::<MineralState>())
             .ok_or_else(|| NodeError::Contract("Mineral Deposits: no state".into()))?;
-        let map = picture(
-            st,
-            tile_height(ctx)?,
-            &tile_water(ctx, &st.water),
-            r,
-            ctx.world(),
-        );
-        let map = to_color(r, &map)?;
+        // the picture has 192 MB at 4096 pixels: it ends before the ten maps come
+        let map = {
+            let height = tile_height(ctx)?;
+            let water = tile_water(ctx, &st.water);
+            to_color(r, &picture(st, height, &water, r, ctx.world()))?
+        };
         ctx.cancelled()?;
 
         let rock = on_request(&st.rock, r, Filter::Nearest);
