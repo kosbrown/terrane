@@ -2,7 +2,7 @@
   "id": "ore-to-trade",
   "version": 1,
   "title": "From ore to trade routes",
-  "minutes": 8,
+  "minutes": 10,
   "summary": [
     "See where ore can be, how trade helps villages and where roads go."
   ],
@@ -77,7 +77,8 @@
       "id": "alone",
       "title": "Stop the trade",
       "body": [
-        "In the frame People, double-click Settlements.",
+        "In the frame Map, double-click Color Layers.",
+        "In the frame People, click Settlements one time.",
         "In the group Trade, turn Trade off.",
         "Now each village lives alone, and the villages are smaller."
       ],
@@ -109,7 +110,7 @@
         "The first people now have iron tools.",
         "Some villages now stand in other places."
       ],
-      "target": {"label": "Iron", "pane": "inspector"},
+      "target": {"label": "Start level", "pane": "inspector"},
       "look_for": "Start level, in the group Level of the inspector.",
       "done_when": {"kind": "param_is", "type": "resources.settlements", "param": "start_level", "value": "iron"}
     },
@@ -117,7 +118,7 @@
       "id": "roads",
       "title": "See the trade routes",
       "body": [
-        "In the frame People, double-click Road Network.",
+        "In the frame People, click Road Network one time.",
         "The main routes connect the important villages.",
         "They avoid steep ground.",
         "Turn Small tracks on to see the roads to all villages."
@@ -125,6 +126,38 @@
       "target": {"node_type": "route.road_network"},
       "look_for": "The Road Network node, in the frame People.",
       "done_when": {"kind": "param_is", "type": "route.road_network", "param": "small_tracks", "value": true}
+    },
+    {
+      "id": "boats",
+      "title": "See the boat routes",
+      "body": [
+        "In the viewport toolbar, click Layers, and turn Water off.",
+        "The blue lines on the sea are boat routes.",
+        "Boats carry goods from place to place."
+      ],
+      "target": {"label": "Layers", "pane": "viewport"},
+      "look_for": "Layers, at the top of the 3D view.",
+      "done_when": {"kind": "layer_is", "layer": "water", "on": false}
+    },
+    {
+      "id": "layers",
+      "title": "Hide and show the layers",
+      "body": [
+        "In the frame Map, click Color Layers.",
+        "In the inspector, find the layers Towns, Boats and Roads.",
+        "Click the eye of each layer two times.",
+        "Each eye hides or shows one layer of the map."
+      ],
+      "target": {"node_type": "color.color_layers"},
+      "look_for": "The Color Layers node, in the frame Map.",
+      "done_when": {"kind": "sequence", "of": [
+        {"kind": "param_changed", "type": "color.color_layers", "param": "layers"},
+        {"kind": "param_changed", "type": "color.color_layers", "param": "layers"},
+        {"kind": "param_changed", "type": "color.color_layers", "param": "layers"},
+        {"kind": "param_changed", "type": "color.color_layers", "param": "layers"},
+        {"kind": "param_changed", "type": "color.color_layers", "param": "layers"},
+        {"kind": "param_changed", "type": "color.color_layers", "param": "layers"}
+      ]}
     },
     {
       "id": "learned",

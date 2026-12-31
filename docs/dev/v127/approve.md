@@ -223,7 +223,7 @@ The rows of the parts below explain each name. This part has no numbers of its o
 | No. | Where | Words |
 |---|---|---|
 | 139 | Titles of the folded groups | **Growth, Level, Trade, Places, Map** |
-| 140 | Choices of Start level | **First farmers, Bronze, Iron**. PROPOSED: **Gatherers, Early machines** |
+| 140 | Choices of Start level | **First farmers, Bronze, Iron** |
 | 141 | Choices of Show | **Settlements, Scarcest need** |
 | 142 | Choices of Places come from | **History, My places only** |
 | 143 | Choices of Draw as | **Houses and fields, Dots** |
@@ -485,3 +485,34 @@ the picture.
 - **The long help pages** in `docs/nodes`. They explain the same words and bring no new names.
 - **Words of Terrane 1.1.6** (Volcano, Lava Flow, Lava Tint, Show relief, Show waves). The owner approved
   them before 1.1.6. `docs/names.md` says so now.
+
+## New after the approval
+
+The owner approved these names: Gatherers, Early machines, Boat Routes, Town Layer, Draw towns, Name, Roads and
+Towns. The texts of this part wait for an answer. The build has the new text.
+
+| No. | Where | Old text | New text |
+|---|---|---|---|
+| N1 | Settlements, help of Start level | What people know in year 0. | What people know in year 0. Gatherers have no fields for 150 years. Machines need coal. |
+| N2 | Settlements, effect of Start level | With Bronze or Iron people know more in year 0. They get more food from the same fields. | Gatherers live in a few camps without fields. Each higher level gets more food from the same fields. Early machines need coal and iron. |
+| N3 | Settlements, notice | (none) | No good ground for fields here, so people stay at Gatherers. |
+| N4 | Settlements, notice | (none) | No coal here, so people lose their machines. Raise Ore amount in Mineral Deposits, or start at Iron. |
+| N5 | Settlements, help of Draw towns | (none) | Off: Map shows the land and the fields without places. Put Town Layer over it in Color Layers. |
+| N6 | Settlements, effect of Draw towns | (none) | Off shows the land and the fields without places. Town Layer always has the places. |
+| N7 | Settlements, output Town Layer | (none) | Only the villages and towns. The rest is transparent. Connect it to Layers of Color Layers. |
+| N8 | Settlements, output Buildings | Ground with houses. | Ground with houses, in true size. |
+| N9 | Road Network, output Boat Routes | (none) | The ways of boats between places, on the sea, on lakes and on wide rivers. They need Trade Links. Do not connect them to Route Grade. |
+| N10 | Color Layers, help of Name | (none) | The name of the layer in the list. Without a name it is Layer 1, Layer 2 and so on. |
+| N11 | Color Layers, first words added to the effect of Layers | (none) | Name changes only the name in the list. |
+| N12 | First Village, name of a layer | (none) | **Boats** |
+| N13 | First Village, note on Palette Map of the roads | One color for the roads. | Light roads with a thin dark edge. |
+| N14 | First Village, note on Distance Field of the boats | (none) | Makes the boat routes wide enough to see on the map. |
+| N15 | First Village, note on Palette Map of the boats | (none) | One dark blue for the boat routes. |
+| N16 | First Village, note on Color Layers | Puts the roads on the map of the settlements. | Puts roads, boat routes and towns on the map. The eye of a layer turns it on or off. |
+| N17 | Lesson Find a place for a village, step 6, first line | In the frame People, double-click Settlements. | In the frame Map, double-click Color Layers. In the frame People, click Settlements one time. |
+| N18 | The same lesson, step 8, last line | To see the roads, double-click Color Layers in the frame Map. | Roads connect the important villages. |
+| N19 | The same lesson, step 9, first line | Double-click Settlements, and set Years to 0. | Set Years to 0. |
+| N20 | Lesson From ore to trade routes, step 6, first line | In the frame People, double-click Settlements. | In the frame Map, double-click Color Layers. In the frame People, click Settlements one time. |
+| N21 | The same lesson, step 9, first line | In the frame People, double-click Road Network. | In the frame People, click Road Network one time. |
+| N22 | The same lesson, new step 10, See the boat routes | (none) | In the viewport toolbar, click Layers, and turn Water off. The blue lines on the sea are boat routes. Boats carry goods from place to place. |
+| N23 | The same lesson, new step 11, Hide and show the layers | (none) | In the frame Map, click Color Layers. In the inspector, find the layers Towns, Boats and Roads. Click the eye of each layer two times. Each eye hides or shows one layer of the map. |

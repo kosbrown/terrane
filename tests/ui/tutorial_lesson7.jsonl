@@ -1,6 +1,6 @@
 # The lesson "From ore to trade routes" on the template First Village (1.2.7), through the real
 # UI. Node ids of the template: Mineral Deposits 9, Natural Ways 10, Settlements 12, Road
-# Network 13. Runs in tier A and tier B through tests/ui/_harness/run.sh.
+# Network 13, Color Layers 18. Runs in tier A and tier B through tests/ui/_harness/run.sh.
 {"caption": "Start the lesson", "seconds": 2}
 {"wait": {"until": {"label": "About Terrane", "role": "popover"}}, "timeout": 10}
 {"key": "Escape"}
@@ -8,7 +8,7 @@
 {"click": {"label": "Not now", "role": "button"}}
 {"action": "help.start_lesson", "args": {"lesson": "ore-to-trade"}}
 {"wait": {"until": {"state": "/panels/tutorial/lesson", "eq": "ore-to-trade"}}, "timeout": 5}
-{"assert": {"all": [{"state": "/panels/tutorial/step", "eq": 1}, {"state": "/panels/tutorial/of", "eq": 10}]}}
+{"assert": {"all": [{"state": "/panels/tutorial/step", "eq": 1}, {"state": "/panels/tutorial/of", "eq": 12}]}}
 {"caption": "1. Open First Village", "seconds": 2}
 {"click": {"label": "Templates", "role": "tab"}}
 {"wait": {"until": {"target": {"label": "First Village", "role": "thumbnail"}, "enabled": true}}, "timeout": 300}
@@ -53,8 +53,11 @@
 {"wait": {"seconds": 3}}
 {"screenshot": "step06.png"}
 {"caption": "6. No trade", "seconds": 2}
-{"click": {"node": 12, "uv": [0.5, 0.06]}, "count": 2}
-{"wait": {"until": {"state": "/panels/viewport/target/node", "eq": 12}}, "timeout": 10}
+{"click": {"node": 18, "uv": [0.5, 0.06]}, "count": 2}
+{"wait": {"until": {"state": "/panels/viewport/target/node", "eq": 18}}, "timeout": 10}
+{"wait": {"seconds": 1}}
+{"click": {"node": 12, "uv": [0.5, 0.06]}}
+{"wait": {"until": {"label": "Edit places", "role": "button"}}, "timeout": 10}
 {"wait": {"idle": true}, "timeout": 900}
 {"click": {"label": "Trade", "role": "toggle"}}
 {"wait": {"until": {"state": "/panels/tutorial/step", "eq": 7}}, "timeout": 60}
@@ -73,14 +76,17 @@
 {"wait": {"seconds": 3}}
 {"screenshot": "step08.png"}
 {"caption": "8. Iron tools", "seconds": 2}
+{"click": {"label": "Start level", "role": "menu_button"}}
+{"wait": {"until": {"label": "Iron"}}, "timeout": 10}
 {"click": {"label": "Iron"}}
 {"wait": {"until": {"state": "/panels/tutorial/step", "eq": 9}}, "timeout": 60}
 {"wait": {"idle": true}, "timeout": 900}
 {"wait": {"seconds": 3}}
 {"screenshot": "step09.png"}
 {"caption": "9. The routes", "seconds": 2}
-{"click": {"node": 13, "uv": [0.5, 0.06]}, "count": 2}
-{"wait": {"until": {"state": "/panels/viewport/target/node", "eq": 13}}, "timeout": 10}
+{"click": {"node": 13, "uv": [0.5, 0.06]}}
+{"wait": {"until": {"label": "Small tracks", "role": "toggle"}}, "timeout": 10}
+{"assert": {"state": "/panels/viewport/target/node", "eq": 18}}
 {"wait": {"idle": true}, "timeout": 900}
 {"wait": {"seconds": 3}}
 {"screenshot": "step09b.png"}
@@ -89,5 +95,38 @@
 {"wait": {"idle": true}, "timeout": 900}
 {"wait": {"seconds": 3}}
 {"screenshot": "step10.png"}
+{"caption": "10. Boat routes", "seconds": 2}
+{"click": {"label": "Layers", "role": "button"}}
+{"wait": {"until": {"label": "Water", "role": "toggle"}}, "timeout": 10}
+{"click": {"label": "Water", "role": "toggle"}}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 11}}, "timeout": 60}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"seconds": 3}}
+{"key": "Escape"}
+{"wait": {"seconds": 1}}
+{"screenshot": "step11.png"}
+{"caption": "11. The layers", "seconds": 2}
+{"click": {"node": 18, "uv": [0.5, 0.06]}}
+{"wait": {"until": {"label": "Towns visible"}}, "timeout": 10}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"seconds": 1}}
+{"click": {"label": "Towns visible"}}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"seconds": 2}}
+{"screenshot": "step11b.png"}
+{"assert": {"state": "/panels/tutorial/step", "eq": 11}}
+{"click": {"label": "Towns visible"}}
+{"wait": {"seconds": 1}}
+{"click": {"label": "Boats visible"}}
+{"wait": {"seconds": 1}}
+{"click": {"label": "Boats visible"}}
+{"wait": {"seconds": 1}}
+{"click": {"label": "Roads visible"}}
+{"wait": {"seconds": 1}}
+{"click": {"label": "Roads visible"}}
+{"wait": {"until": {"state": "/panels/tutorial/step", "eq": 12}}, "timeout": 60}
+{"wait": {"idle": true}, "timeout": 900}
+{"wait": {"seconds": 3}}
+{"screenshot": "step12.png"}
 {"assert": {"all": [{"state": "/panels/tutorial/waiting", "eq": false}, {"label": "Finish", "role": "button"}]}}
 {"click": {"label": "Finish", "role": "button"}}

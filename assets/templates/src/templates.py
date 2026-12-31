@@ -827,6 +827,7 @@ PLANET_MATERIAL_TILE = {
 # rain and of temperature is right for 16 km.
 FIRST_VILLAGE = {
     "name": "First Village",
+    "new_column": ("map",),  # so that Color Layers is on the screen when the graph opens
     # the first view of the app: from the south, with the coast in front of the mountains
     "settings": {"viewport.camera": {
         "pivot": [8192.0, 8192.0, 200.0], "azimuth_deg": 0.0, "elevation_deg": 62.0,
@@ -992,7 +993,14 @@ def card_height(spec):
 
 def columns(template, nodes):
     """The nodes of a frame in columns: one column, or in a map template a node stands one column
-    to the right of the nodes of the frame that feed it."""
+    to the right of the nodes of the frame that feed it. A node in `new_column` starts a column."""
+    if "new_column" in template:
+        found = [[]]
+        for n in nodes:
+            if n["name"] in template["new_column"]:
+                found.append([])
+            found[-1].append(n)
+        return found
     if "map" not in template:
         return [nodes]
     depth = {n["name"]: 0 for n in nodes}
