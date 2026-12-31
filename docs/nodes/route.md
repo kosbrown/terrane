@@ -249,6 +249,8 @@ Boat routes (Trade Links has a wire with links by boat):
 4. The rest is as for the roads: routes share their ways, Small tracks shows all of them, and the
    traffic sets the width of the line. The statistics of the roads do not count them.
 
+In the 3D view, the Water layer covers lines on the water. Turn Water off to see them.
+
 Settings:
 
 - **Drawn towns**: towns drawn in the viewport (see above).
