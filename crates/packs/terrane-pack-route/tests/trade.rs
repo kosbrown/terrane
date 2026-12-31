@@ -43,6 +43,7 @@ fn link(set: &PointSet, a: usize, b: usize, boat: bool, year: f32) -> PathCurve 
 }
 
 struct Run {
+    world: WorldInfo,
     towns: PointSet,
     links: Option<Vec<PathCurve>>,
     water: Option<fn(DVec2) -> bool>,
@@ -55,6 +56,7 @@ struct Run {
 impl Run {
     fn new(towns: PointSet) -> Self {
         Self {
+            world: WorldInfo::default(),
             towns,
             links: None,
             water: None,
@@ -65,7 +67,7 @@ impl Run {
     }
 
     fn go(&self) -> (PathSet, Vec<String>) {
-        let w = WorldInfo::default();
+        let w = self.world.clone();
         let r = w.grid_region(self.res);
         let p = Params::new()
             .with("grid_res", ParamValue::Int(self.grid))
@@ -476,6 +478,34 @@ fn two_places_with_a_link_always_get_a_road() {
     run.links = Some(vec![link(&towns, 0, 1, true, 30.0)]);
     let (roads, notices) = run.go();
     assert!(roads.paths.is_empty() && notices.is_empty(), "{notices:?}");
+}
+
+/// A cell of the search grid is 1,000 m here, and the world is only 200 m high.
+#[test]
+fn no_road_leaves_a_very_flat_world() {
+    let list: Vec<(f64, f64, f32, u16)> = (0..6)
+        .map(|i| {
+            (
+                3000.0 + 11_000.0 * f64::from(i),
+                40.0 + 20.0 * f64::from(i),
+                500.0,
+                302,
+            )
+        })
+        .collect();
+    let towns = places(&list);
+    let mut run = Run::new(towns.clone());
+    run.world.rect = DRect::new(DVec2::ZERO, DVec2::new(64_000.0, 200.0));
+    run.grid = 64;
+    run.links = Some((0..5).map(|i| link(&towns, i, i + 1, false, 0.0)).collect());
+    for small_tracks in [false, true] {
+        run.small_tracks = small_tracks;
+        let (roads, _) = run.go();
+        assert!(!roads.paths.is_empty());
+        for k in roads.paths.iter().flat_map(|c| &c.knots) {
+            assert!((0.0..=200.0).contains(&k.pos.y), "{}", k.pos);
+        }
+    }
 }
 
 /// The check box is for trade routes only.

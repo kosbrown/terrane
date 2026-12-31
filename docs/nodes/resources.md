@@ -215,7 +215,8 @@ the landings on rivers and lakes, and the passes as points.
 Settings:
 
 - **Harbours**: more or fewer natural harbours. 0 gives none.
-- **Passes**: more or fewer passes. 0 gives none.
+- **Passes**: more or fewer passes. 0 gives none. A value above 1 also takes lower saddles, and passes
+  that are nearer to each other.
 - **Boat river**: smaller rivers carry no boats, in cubic meters of water per second.
 
 Limits:

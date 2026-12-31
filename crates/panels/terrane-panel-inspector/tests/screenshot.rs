@@ -100,6 +100,17 @@ fn the_palette_list_shows_the_colours_and_stays_in_the_window() {
     });
     frame(&ctx, &mut c, window());
     c.app_mut().queue(Action::Select(vec![id]));
+    // The node has no input, so its first result is an error, and the line with the error moves
+    // the palette button down. Wait for it: else the click can go to the old place.
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    loop {
+        frame(&ctx, &mut c, window());
+        if entry(&ctx, "Error").is_some() {
+            break;
+        }
+        assert!(std::time::Instant::now() < end, "the node has a result");
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
     for _ in 0..6 {
         frame(&ctx, &mut c, window());
     }
