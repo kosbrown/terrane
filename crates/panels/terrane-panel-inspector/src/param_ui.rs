@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use egui::{Align, CornerRadius, DragValue, Layout, Rect, Response, Sense, Stroke, Ui, vec2};
-use terrane_app_core::action::Tool;
+use terrane_app_core::action::{Tool, is_places_table};
 use terrane_app_core::edits::Edit;
 use terrane_core::data::ResourceId;
 use terrane_core::field::Unit;
@@ -43,9 +43,9 @@ use crate::convert::{
 };
 use crate::input_histogram::RangeNode;
 use crate::model::{
-    LayerMap, ListOp, WidgetKind, apply_knot_cells, default_cells, effective_params, is_visible,
-    knot_cells, knot_columns, paths_summary, remap_slots, shown_columns, table_cells, table_column,
-    table_rows, widget_for, wired_items,
+    LayerMap, ListOp, MOST_ROWS_SHOWN, WidgetKind, apply_knot_cells, default_cells,
+    effective_params, is_visible, knot_cells, knot_columns, long_table, paths_summary, remap_slots,
+    shown_columns, table_cells, table_column, table_rows, widget_for, wired_items,
 };
 
 /// A change of one parameter, returned by a row.
@@ -122,7 +122,12 @@ pub struct Env<'a> {
     pub histogram: Option<HistogramStrip>,
 }
 
-impl Env<'_> {
+impl<'a> Env<'a> {
+    /// The stored value of a table that is too long for the list. The panel has only its first row.
+    fn long_table(&self, spec: &ParamSpec) -> Option<&'a ParamValue> {
+        long_table(spec, &self.graph.nodes.get(&self.node)?.params)
+    }
+
     fn key(&self, param: &str, what: &str) -> String {
         format!("{}/{param}/{what}", self.node.0)
     }
@@ -256,7 +261,10 @@ pub fn param_row(
                     drag: false,
                 });
             }
-            Some("Copy value") => env.requests.push(Request::Copy(copy_value(value))),
+            Some("Copy value") => {
+                let text = copy_value(env.long_table(spec).unwrap_or(value));
+                env.requests.push(Request::Copy(text));
+            }
             Some("Paste value") => {
                 if let Some(Ok(v)) = env.clipboard.map(|t| paste_value(spec, t)) {
                     out = Some(Change {
@@ -405,7 +413,7 @@ fn widget_ui(
             layer_list_ui(ui, spec, item, inputs, items, env)
         }
         (ParamKind::Table { columns, max_rows }, ParamValue::List(rows)) => {
-            table_ui(ui, spec, columns, *max_rows, rows, value)
+            table_ui(ui, spec, columns, *max_rows, rows, value, env)
         }
         _ => invalid(ui, spec),
     }
@@ -817,9 +825,6 @@ fn palette_ref_ui(ui: &mut Ui, label: &str, cur: &Option<String>, env: &Env) -> 
     plain(r.1.map(ParamValue::PaletteRef), r.0)
 }
 
-/// A table with more rows is not shown as a list: every row is drawn in every frame.
-const MOST_ROWS_SHOWN: usize = 200;
-
 /// A Table: the table editor in a sideways scroll area.
 fn table_ui(
     ui: &mut Ui,
@@ -828,9 +833,10 @@ fn table_ui(
     max_rows: u32,
     rows: &[Params],
     value: &ParamValue,
+    env: &Env,
 ) -> Out {
-    if rows.len() > MOST_ROWS_SHOWN {
-        let t = tokens(ui.ctx());
+    let t = tokens(ui.ctx());
+    if let Some(ParamValue::List(rows)) = env.long_table(spec) {
         // PROPOSED word: docs/dev/v127/words.md
         let text = format!(
             "{} rows. The list shows at most {MOST_ROWS_SHOWN}.",
@@ -838,6 +844,11 @@ fn table_ui(
         );
         let text = TextRole::Caption.rich(&text).color(t.text_secondary);
         return plain(None, controls::label(ui, text));
+    }
+    if is_places_table(&spec.kind) {
+        // PROPOSED word: docs/dev/v127/words.md
+        let text = "A change in this list can also move other places. Edit places keeps them.";
+        controls::label(ui, TextRole::Caption.rich(text).color(t.text_secondary));
     }
     let cols: Vec<_> = shown_columns(columns).map(table_column).collect();
     let mut cells = table_cells(columns, rows);

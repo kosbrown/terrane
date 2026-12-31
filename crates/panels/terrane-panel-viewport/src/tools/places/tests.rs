@@ -59,6 +59,27 @@ fn the_marks_do_not_wait_for_the_next_result() {
 }
 
 #[test]
+fn an_arrow_key_goes_to_the_next_place_in_its_direction() {
+    let far = Vec2::splat(f32::NAN);
+    let p = [vec2(0.0, 0.0), vec2(50.0, 5.0), vec2(20.0, 60.0), far];
+    assert_eq!(next_in(&p, p[0], vec2(1.0, 0.0)), Some(1));
+    assert_eq!(next_in(&p, p[0], vec2(0.0, 1.0)), Some(2));
+    assert_eq!(next_in(&p, p[1], vec2(-1.0, 0.0)), Some(0));
+    assert_eq!(next_in(&p, p[0], vec2(-1.0, 0.0)), None);
+    assert_eq!(nearest(&p, vec2(45.0, 0.0)), Some(1));
+}
+
+#[test]
+fn many_marks_are_smaller() {
+    let view = 1024.0 * 496.0;
+    assert_eq!(size_for(view, 0), 1.0);
+    assert_eq!(size_for(view, 300), 1.0);
+    let many = size_for(view, 2000);
+    assert!((0.4..0.6).contains(&many), "{many}");
+    assert_eq!(size_for(view, 20_000), 0.4);
+}
+
+#[test]
 fn keep_twice_changes_nothing() {
     let points = [point(10.0, 300.0, None), point(90.0, 0.0, None)];
     let before = [Row::new(at(50.0), What::Deleted)];

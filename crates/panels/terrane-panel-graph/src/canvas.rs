@@ -300,6 +300,17 @@ impl Default for GraphPanel {
     }
 }
 
+/// The settings of a node for scripts. Of a long list only its length: this runs in every frame.
+fn params_probe(p: &terrane_core::params::Params) -> serde_json::Value {
+    use terrane_core::params::ParamValue;
+    const MOST_ITEMS: usize = 100;
+    let of = |v: &ParamValue| match v {
+        ParamValue::List(items) if items.len() > MOST_ITEMS => json!({"items": items.len()}),
+        _ => serde_json::to_value(v).unwrap_or_default(),
+    };
+    p.iter().map(|(id, v)| (id.to_string(), of(v))).collect()
+}
+
 impl GraphPanel {
     pub fn new() -> Self {
         Self {
@@ -2748,7 +2759,7 @@ impl GraphPanel {
             .selection
             .primary()
             .and_then(|id| g.nodes.get(&id))
-            .map(|n| serde_json::to_value(&n.params).unwrap_or_default());
+            .map(|n| params_probe(&n.params));
         let v = json!({
             "zoom": self.view.percent(),
             "pan": [self.view.pan.x, self.view.pan.y],

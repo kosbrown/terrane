@@ -288,7 +288,8 @@ The user approved the design of the tool. The words are PROPOSED.
 | W9 | Card of a deleted place | Deleted place. No place starts here by itself. Button: Allow places here |
 | W10 | Undo menu | Add place, Move place, Change place, Set people, Delete place, Allow places here |
 | W11 | Messages | The places are not ready. Try again in a moment. / My places can have 20,000 rows. Delete one first. |
-| W12 | Inspector, long table | 1,240 rows. The list shows at most 200. |
+| W12 | Inspector, long table | 1,240 rows. The list shows at most 100. |
+| W14 | Inspector, above the list My places | A change in this list can also move other places. Edit places keeps them. |
 | W13 | Lesson, step 9 | Double-click Settlements, and set Years to 0. In the inspector, click Edit places. Click your place on the map. In the card beside it, set the number of people. |
 
 ## 6. Colors
