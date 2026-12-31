@@ -4,15 +4,18 @@
 //!
 //! 1. **Water for boats** ([`water_for_boats`]) is the sea, a lake, or a river that is wide
 //!    enough. Without Lakes and Rivers it is the ground below the sea level.
+//!    A boat does not cross a strip of land that is thinner than a cell ([`FineWater`]).
 //! 2. Near the shore a way costs more, so a route keeps away from it.
 //! 3. Each link by boat gets a **landing** at both ends: the nearest cell of the same water. A
 //!    link without such a water has no route.
 //! 4. [`build_links`] makes the net of all links, [`main_routes`] the main routes.
 
+use super::fine_water::FineWater;
 use super::{MIN_CELLS_TO_SHORE, Network, NetworkSettings, SearchGrid, Town, build_links};
 use super::{main_routes, network_paths};
 use crate::trade::{self, Link, Traffic, Water};
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use terrane_core::error::NodeError;
 use terrane_core::field::{Field, FieldKind};
 use terrane_core::ops::distance::edt_banded;
@@ -36,6 +39,14 @@ const LANDING_REACH: f64 = 0.05;
 const ACROSS: [(i64, i64); 4] = [(1, 0), (0, 1), (1, 1), (1, -1)];
 const NO_WATER: u32 = u32::MAX;
 
+/// What the grid of the boats has more than the grid of the roads.
+#[derive(Debug)]
+pub(super) struct BoatWater {
+    /// The cost of each cell: 1 on open water, more near the shore, without end on land.
+    pub cost: Vec<f32>,
+    pub fine: FineWater,
+}
+
 /// The routes, and what the statistics say.
 pub(super) struct BoatRoutes {
     pub paths: PathSet,
@@ -45,12 +56,13 @@ pub(super) struct BoatRoutes {
     pub left_out: usize,
 }
 
-/// The routes of the links by boat `links` between `towns`. `mask`: the input Lakes and Rivers.
+/// The routes of the links by boat `links` between `towns`. `water`: the input Lakes and Rivers;
+/// without it the ground of `height` below the sea level is water.
 pub(super) fn boat_routes(
     towns: &[Town],
     links: &[Link],
     land: &SearchGrid,
-    mask: Option<&Field>,
+    (water, height): (Option<&Field>, Option<&Field>),
     s: &NetworkSettings,
     cancel: &dyn Fn() -> Result<(), NodeError>,
 ) -> Result<BoatRoutes, NodeError> {
@@ -62,10 +74,25 @@ pub(super) fn boat_routes(
     if links.is_empty() {
         return Ok(out);
     }
-    let open = water_for_boats(land, mask);
+    let below_sea = |h: &Field| {
+        let sea = land.sea;
+        Field::from_fn(FieldKind::Mask, h.region, |x, y, _| {
+            f32::from(f64::from(h.data()[(y * h.region.w + x) as usize]) < sea)
+        })
+    };
+    let from_height = match water {
+        Some(_) => None,
+        None => height.map(below_sea),
+    };
+    let Some(mask) = water.or(from_height.as_ref()) else {
+        return Ok(out);
+    };
+    let (open, narrow) = water_for_boats(land, mask);
     cancel()?;
-    let grid = boat_grid(land, &open)?;
-    let (landings, links) = landings(towns, links, land, &waters(land, &open));
+    let fine = FineWater::new(land, mask, &open, narrow);
+    cancel()?;
+    let grid = boat_grid(land, &open, fine)?;
+    let (landings, links) = landings(towns, links, &grid, &waters(&grid, &open));
     out.left_out -= links.len();
     out.links = links.len();
     if links.is_empty() {
@@ -94,15 +121,17 @@ pub(super) fn boat_routes(
     Ok(out)
 }
 
-/// The cells that a boat can be on.
-fn water_for_boats(grid: &SearchGrid, mask: Option<&Field>) -> Vec<bool> {
-    let Some(mask) = mask else {
-        return grid.heights.iter().map(|h| *h < grid.sea).collect();
-    };
+/// The longer side of the map in m: the same when the map is turned.
+pub(super) fn side(grid: &SearchGrid) -> f64 {
+    grid.region.px * grid.w.max(grid.h) as f64
+}
+
+/// The cells that a boat can be on, and those of them that are a river.
+fn water_for_boats(grid: &SearchGrid, mask: &Field) -> (Vec<bool>, Vec<bool>) {
     let share = resample(mask, grid.region, Filter::Area);
     let share = share.data();
     let px = grid.region.px;
-    let least = (RIVER_SHARE * px * grid.w as f64).max(RIVER_LEAST_M);
+    let least = (RIVER_SHARE * side(grid)).max(RIVER_LEAST_M);
     let most = least.max(NARROW_CELLS * px);
     // the water goes on outside the map
     let at = |x: i64, y: i64| {
@@ -159,20 +188,29 @@ fn water_for_boats(grid: &SearchGrid, mask: Option<&Field>) -> Vec<bool> {
             };
             let river = open[cell] && open[next] && (narrow[cell] || narrow[next]);
             if river && !open[a] && !open[b] {
-                open[if share[b] > share[a] { b } else { a }] = true;
+                let wetter = if share[b] > share[a] { b } else { a };
+                (open[wetter], narrow[wetter]) = (true, true);
             }
         }
     }
-    open
+    (open, narrow)
 }
 
 /// The grid of the boats: flat, the land is shut, and the shore costs more.
-fn boat_grid(land: &SearchGrid, open: &[bool]) -> Result<SearchGrid, NodeError> {
+fn boat_grid(land: &SearchGrid, open: &[bool], fine: FineWater) -> Result<SearchGrid, NodeError> {
     let r = land.region;
-    let band = (SHORE_BAND * r.px * f64::from(r.w)).max(MIN_CELLS_TO_SHORE * r.px);
+    let band = (SHORE_BAND * side(land)).max(MIN_CELLS_TO_SHORE * r.px);
     let mut shut = Field::new(FieldKind::Mask, r);
-    for (v, open) in shut.data_mut().iter_mut().zip(open) {
-        *v = f32::from(!open);
+    let strip = |cell: usize| {
+        let (x, y) = land.xy(cell);
+        [(1, 0), (0, 1)].iter().any(|&(dx, dy)| {
+            let next = land.cell_at(x + dx, y + dy);
+            next.is_some_and(|n| open[n]) && !fine.is_joined(land, cell, (dx, dy))
+        })
+    };
+    // a thin strip of land is a shore too
+    for (cell, v) in shut.data_mut().iter_mut().enumerate() {
+        *v = f32::from(!open[cell] || strip(cell));
     }
     let far = edt_banded(&shut, r, 0.5, band)?;
     let cost = |(open, far): (&bool, &f32)| {
@@ -188,14 +226,17 @@ fn boat_grid(land: &SearchGrid, open: &[bool]) -> Result<SearchGrid, NodeError> 
     Ok(SearchGrid {
         heights: vec![land.sea; land.len()],
         water: Some(open.iter().map(ground).collect()),
-        ground: Some(open.iter().zip(far.data()).map(cost).collect()),
+        boats: Some(Arc::new(BoatWater {
+            cost: open.iter().zip(far.data()).map(cost).collect(),
+            fine,
+        })),
         ..land.clone()
     })
 }
 
 /// The cost of a step of a boat on open water, `turn` for its turn: calm water, so only the
 /// length counts. The cells give the direction. Wind and currents would come in here. The shore is
-/// in [`SearchGrid::ground`].
+/// in [`BoatWater::cost`].
 pub(super) fn step_cost(
     _grid: &SearchGrid,
     _from: usize,
@@ -206,7 +247,7 @@ pub(super) fn step_cost(
     length + turn
 }
 
-/// The number of the water of each cell; two cells side by side have the same water.
+/// The number of the water of each cell; two joined cells have the same water.
 fn waters(grid: &SearchGrid, open: &[bool]) -> Vec<u32> {
     let mut water = vec![NO_WATER; open.len()];
     let mut stack = Vec::new();
@@ -222,6 +263,7 @@ fn waters(grid: &SearchGrid, open: &[bool]) -> Vec<u32> {
                 if let Some(next) = grid.cell_at(x + dx, y + dy)
                     && open[next]
                     && water[next] == NO_WATER
+                    && !grid.is_shut(x, y, (dx, dy))
                 {
                     water[next] = start as u32;
                     stack.push(next);
@@ -262,7 +304,7 @@ fn landings(
         let mut landing = |town: usize, cell: usize| {
             *at.entry((town, w)).or_insert_with(|| {
                 list.push(Town {
-                    pos: grid.center(cell),
+                    pos: grid.spot(cell),
                     size: towns[town].size,
                 });
                 list.len() - 1
@@ -281,13 +323,13 @@ fn landings(
 /// The waters near a town: how far each one is, and its nearest cell.
 fn near_waters(town: &Town, grid: &SearchGrid, water: &[u32]) -> BTreeMap<u32, (f64, usize)> {
     let px = grid.region.px;
-    let reach = (LANDING_REACH * px * grid.w as f64).max(2.0 * px);
+    let reach = (LANDING_REACH * side(grid)).max(2.0 * px);
     let r = (reach / px).ceil() as i64;
     let (x, y) = grid.xy(grid.cell_of(town.pos));
     let mut near: BTreeMap<u32, (f64, usize)> = BTreeMap::new();
     for cell in (-r..=r).flat_map(|dy| (-r..=r).filter_map(move |dx| grid.cell_at(x + dx, y + dy)))
     {
-        let far = grid.center(cell).distance(town.pos);
+        let far = grid.spot(cell).distance(town.pos);
         if water[cell] == NO_WATER || far > reach {
             continue;
         }
