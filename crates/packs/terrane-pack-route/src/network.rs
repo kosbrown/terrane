@@ -1784,13 +1784,15 @@ mod tests {
             .with("detour", ParamValue::Float(50.0))
             .with("reuse", ParamValue::Float(0.0))
             .with("max_grade", ParamValue::Float(10.0))
-            .with("grid_res", ParamValue::Int(9000));
+            .with("grid_res", ParamValue::Int(9000))
+            .with("small_tracks", ParamValue::Bool(true));
         let s = NetworkSettings::from_params(&p).unwrap();
         assert_eq!(s.neighbours, 8);
         assert!((s.detour - 0.5).abs() < 1e-12);
         assert_eq!(s.reuse, 0.05);
         assert!((s.max_grade - 0.1).abs() < 1e-12);
         assert_eq!(s.grid_res, 1024);
+        assert!(s.small_tracks && !NetworkSettings::default().small_tracks);
     }
 
     #[test]
