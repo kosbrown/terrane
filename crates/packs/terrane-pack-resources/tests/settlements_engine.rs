@@ -318,6 +318,33 @@ fn a_fixed_number_of_people_stays() {
     assert_eq!(after.extra.column("people"), before.extra.column("people"));
 }
 
+/// Dots change only the picture, and tiles agree.
+#[test]
+fn dots_change_only_the_picture() {
+    let mut rig = Rig::new(true);
+    rig.set("years", ParamValue::Float(400.0));
+    let whole = Region::on_grid(32.0, 0, 0, 500, 500);
+    let read = |rig: &Rig| {
+        ["map", "buildings", "fields", "forest_left"].map(|port| rig.field(port, whole))
+    };
+    let houses = read(&rig);
+    rig.set("draw_as", ParamValue::Enum("dots".into()));
+    let dots = read(&rig);
+    assert!(houses[0].data() != dots[0].data());
+    for k in 1..4 {
+        assert!(houses[k].data() == dots[k].data(), "{k}");
+    }
+    for t in 0..4u32 {
+        let (x0, y0) = (250 * (t % 2), 250 * (t / 2));
+        let part = rig.field("map", Region::on_grid(32.0, x0.into(), y0.into(), 250, 250));
+        for (x, y) in (0..250).flat_map(|y| (0..250).map(move |x| (x, y))) {
+            for c in 0..part.channels {
+                assert_eq!(part.get(x, y, c), dots[0].get(x0 + x, y0 + y, c));
+            }
+        }
+    }
+}
+
 fn rows(v: &ParamValue) -> usize {
     match v {
         ParamValue::List(rows) => rows.len(),

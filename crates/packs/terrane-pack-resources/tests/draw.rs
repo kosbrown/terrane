@@ -53,6 +53,7 @@ fn history(land: &Land, seats: &[Seat]) -> History {
             yaw_deg: 40.0 * k as f32,
             can_feed: 0.0,
             row: None,
+            fixed: false,
         });
     }
     for i in 0..grid.len() {

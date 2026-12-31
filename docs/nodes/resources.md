@@ -403,8 +403,24 @@ where no village uses the ground.
 
 The button **Keep places** writes all places of this year to My places, also ruins. After this,
 a change of the ground moves none of them.
-You can then move, delete or add single places. After the kept year, new places come by themselves
-again.
+You can then change single places. After the kept year, new places come by themselves again.
+
+**My places.** Each row is one place:
+
+| Kind and People | What the place does |
+|---|---|
+| *By itself*, no number | begins in year 0, then grows and shrinks |
+| *Hamlet*, *Village*, *Town* or *City*, no number | always has 40, 250, 2,000 or 10,000 people |
+| any kind, with a number | always has this many people |
+| *Deleted* | no place begins here by itself, up to half of the smallest distance |
+
+A place with a fixed number never ends. It trades, and it can send people to new places. A notice
+says when places have many more people than their land can feed. The picture is correct in this case
+too.
+
+With *My places only* there is no history. Years then changes nothing but the age of ruins. A place
+*By itself* has the people of the kept year, or 250. Trade Links join all places that people can
+reach, first on land, so that Road Network can make roads.
 
 On the same ground, a preview and a build give the same places. But an erosion node can give other
 ground in the build than in a small preview. Then places move, and their number can change much.
