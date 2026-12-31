@@ -829,7 +829,8 @@ impl<'a> Sim<'a> {
         }
     }
 
-    /// No new place, or no new camp, in the blocks that are nearer to `p` than `least`, which is `far` at most.
+    /// No new place, or no new camp, in the blocks that are nearer to `p` than `least`, which is
+    /// `far` at most.
     fn mark_near(&mut self, camps: bool, p: DVec2, far: f64, least: impl Fn(&Self, usize) -> f64) {
         let grid = &self.ground.grid;
         let (w, h) = (i64::from(grid.w), i64::from(grid.h));
