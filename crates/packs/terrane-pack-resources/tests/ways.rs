@@ -215,6 +215,41 @@ fn every_place_is_on_dry_land_and_every_value_is_from_0_to_1() {
     }
 }
 
+/// On these worlds the middle of the work block of a pass is water.
+#[test]
+fn a_pass_is_never_in_water() {
+    for (km, passes) in [(400.0, 1.0), (400.0, 3.0), (800.0, 1.0)] {
+        let l = natural(km).climate(1500.0, 12.0).land_at(512);
+        let s = WaySettings {
+            passes,
+            ..WaySettings::default()
+        };
+        let found = of_class(&ways(&l, &s, &go()).unwrap(), class::PASS);
+        assert!(found.len() > 20);
+        for p in found {
+            assert!(l.land[l.cell_of(p.pos).unwrap()], "{km} km: {p:?}");
+        }
+    }
+}
+
+/// Each part of the range of Passes does something.
+#[test]
+fn a_higher_setting_gives_more_passes() {
+    for (km, res) in [(16.0, 256), (200.0, 512)] {
+        let l = natural(km).climate(1500.0, 12.0).land_at(res);
+        let count = |passes: f64| {
+            let s = WaySettings {
+                passes,
+                ..WaySettings::default()
+            };
+            of_class(&ways(&l, &s, &go()).unwrap(), class::PASS).len()
+        };
+        let n = [0.0, 0.2, 1.0, 1.5, 3.0].map(count);
+        assert!(n.is_sorted(), "{km} km: {n:?}");
+        assert!(n[0] == 0 && n[2] > 0 && n[2] < n[3] && n[3] < n[4], "{n:?}");
+    }
+}
+
 /// The land outside is not known, but level ground at the edge is as good as in the middle.
 #[test]
 fn easy_ground_does_not_fade_at_the_map_edge() {
