@@ -7,7 +7,7 @@
 [![Latest release](https://img.shields.io/github/v/release/kosbrown/terrane?label=release&color=2f6fe4)](https://github.com/kosbrown/terrane/releases/latest)
 ![System: Linux x86-64](https://img.shields.io/badge/system-Linux%20x86--64-171b20)
 ![Written in Rust](https://img.shields.io/badge/written%20in-Rust-c9834a)
-![107 nodes](https://img.shields.io/badge/nodes-107-7cc66a)
+![111 nodes](https://img.shields.io/badge/nodes-111-7cc66a)
 
 [**Download**](https://github.com/kosbrown/terrane/releases/latest) · [**Open the live website**](https://kosbrown.github.io/terrane/) · [Quick start](#quick-start) · [Changes](CHANGELOG.md)
 
@@ -33,6 +33,19 @@ Connect nodes, and see the land change in 3D. Then build it to files, from 1K up
 | Natural | Old map | Inverse grey |
 |:-:|:-:|:-:|
 | <img src="https://raw.githubusercontent.com/kosbrown/terrane/gh-pages/readme/natural.webp" width="280" alt="Green land in a dark blue sea"> | <img src="https://raw.githubusercontent.com/kosbrown/terrane/gh-pages/readme/oldmap.webp" width="280" alt="The same land in brown ink on paper"> | <img src="https://raw.githubusercontent.com/kosbrown/terrane/gh-pages/readme/inverse.webp" width="280" alt="The same land in dark grey with light rivers"> |
+
+## New in 1.2.7: First Settlers
+
+**Villages that grow where people can live.** Four new nodes: Mineral Deposits, Natural Ways, Resource
+Map and Settlements. People need water, food, firewood, building material and good land. Trade joins
+the villages, and Road Network makes the roads.
+
+<img src="docs/dev/v127/trial/p5-first-village-years.webp" width="100%" alt="The same coast four times: two villages at the start, then more villages, fields and roads after 200, 400 and 800 years">
+
+<sub>The template **First Village** at the start, and after 200, 400 and 800 years.</sub>
+
+**Learn it in the app.** Two of the 13 lessons use this template: **Find a place for a village** and **From
+ore to trade routes**. You find them in **Help > Tutorials...**.
 
 ## New in 1.1.6: Ember Tide
 
@@ -217,7 +230,7 @@ git push origin v1.1.0
 2. Close **About Terrane**. The **Templates** tab at the left shows the templates (**Help > Welcome**
    shows them too). Double-click one, for example **Dune Field**.
    Four map templates have a lesson of their own: **Help > Tutorials...**, group **Maps**.
-   **Volcano Island** has the lesson **Make a volcano**.
+   **Volcano Island** has the lesson **Make a volcano**, and **First Village** has two lessons.
 3. The graph is in the middle, the 3D view on the right. Click a node to see its parameters in the
    inspector; drag a slider and the view updates.
 4. Open the **Build** tab in the inspector and choose a profile (Draft 1K, Preview 4K, Final 8K,
@@ -442,8 +455,8 @@ matrix. Each one is built, has tests and is merged.
 | Neutral grey base | With the Color layer off, the terrain is a neutral grey. | Built |
 | No skirt walls | The terrain mesh in the 3D view has no vertical walls at its edges. | Built |
 | Contour casing | The contour overlay draws a light casing on both sides of each dark line, so the line reads on dark colours of the drape. The casing shows only when you zoom in. | Built |
-| Guided tutorial | Help > Tutorials... and the Welcome card "Take the tutorial": three short lessons (First terrain, Import a heightmap, Refine) with coach marks. | Built |
-| Tour of all nodes | Help > Tutorials...: one graph with an example of each node type, in 13 chapters. A card explains each node, and shows the ground before and after it. | Built |
+| Guided tutorial | Help > Tutorials... and the Welcome card "Take the tutorial": 13 short lessons with coach marks, nine about the basics and four about maps. | Built |
+| Tour of all nodes | Help > Tutorials...: one graph with an example of each node type, in 14 chapters. A card explains each node, and shows the ground before and after it. | Built |
 | Import heightmap | File > Import heightmap... (Ctrl+Shift+I), a Welcome button or a file drop. On an empty document Terrane makes a starter graph. | Built |
 | Refine | Chips in the inspector of the Import node add Blur, Surface Style, Hydraulic Erosion, Thermal Erosion or Palette Map, one undo step each. | Built |
 | Generate heightmap | File > Generate heightmap... (also on the Welcome sheet and in an empty Import node) makes a terrain from a seed and a size, with no image. Eleven kinds: Hills, Mountains, Ridged range, Dunes, Island, Uniform, Continent, Archipelago, Atoll, World map, Equirectangular (a planet map that wraps east-west). | Built |

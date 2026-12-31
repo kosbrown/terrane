@@ -890,7 +890,10 @@ FIRST_VILLAGE = {
                           "opacity": {"t": "Float", "v": 0.8},
                           "blend": {"t": "Enum", "v": "normal"}}]),
         ]),
-        ("Outputs", colour_outputs()),
+        ("Outputs", [
+            output("height_out", "height", "height", "Writes the height map when you build."),
+            output("colour_out", "color", "colour", "Writes the color map when you build."),
+        ]),
     ],
     "links": [
         "slope.height -> sum.a",
