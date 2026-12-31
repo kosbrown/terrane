@@ -38,7 +38,7 @@ The name of this update is **First Settlers**.
 - The header of a PLY point file said that `yaw` is in radians. The values are in degrees, and the
   header says so now.
 
-## 1.1.7 - unreleased
+## 1.1.7 - 2026-12-31
 
 The name of this update is **Swift Current**. It makes Terrane faster and steadier, and it needs less
 memory. Your terrain does not change.
