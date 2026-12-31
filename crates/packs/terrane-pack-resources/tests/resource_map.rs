@@ -20,7 +20,7 @@ use terrane_core::node::Node;
 use terrane_core::ops::fmath;
 use terrane_core::params::{ParamValue, Params};
 use terrane_core::points::{Point, PointSet};
-use terrane_core::region::Region;
+use terrane_core::region::{DRect, Region};
 use terrane_core::registry::Registry;
 use terrane_core::world::WorldInfo;
 use terrane_pack_resources::geology::OrePlace;
@@ -32,6 +32,7 @@ use terrane_pack_resources::resource::{
     MineralView, ResourceSettings, Resources, WayView, resources, stream_people,
 };
 use terrane_pack_resources::resource_map::ResourceMap;
+use terrane_testkit::golden::Golden;
 
 /// Common rock with a little clay and stone, and no ore.
 fn rock(l: &Land) -> MineralView {
@@ -654,6 +655,82 @@ fn the_nodes_before_it_change_nothing_at_their_first_settings() {
     }
 }
 
+/// Only Masks comes from Mineral Deposits, and its Seed is 5: the ore is the ore of the keys and
+/// not the ore that Resource Map makes on its own with seed 0.
+#[test]
+fn ore_from_the_keys_has_the_seed_of_the_node_before() {
+    let mut g = GraphDoc::new();
+    let noise = g.add_node(NodeDoc::new("basic.noise"));
+    let mut deposits = |seed: u64| {
+        let mut n = NodeDoc::new("resources.mineral_deposits");
+        n.params.set("seed", ParamValue::Seed(seed));
+        n.params.set("ore_amount", ParamValue::Float(100.0));
+        let n = g.add_node(n);
+        wire(&mut g, (noise, "height"), (n, "height"));
+        n
+    };
+    let (five, zero) = (deposits(5), deposits(0));
+    let map = g.add_node(NodeDoc::new("resources.resource_map"));
+    wire(&mut g, (noise, "height"), (map, "height"));
+    wire(&mut g, (five, "masks"), (map, "masks"));
+    let world = WorldInfo::default();
+    let (e, r) = (engine(), world.grid_region(1024));
+    let ore = |n: NodeId| {
+        let d = e.evaluate(
+            &GraphSnapshot::new(g.clone(), 0),
+            &PortRef::new(n, "places"),
+            r,
+            &EvalOpts {
+                world: world.clone(),
+                ..EvalOpts::build(1024)
+            },
+            &CancelToken::new(),
+        );
+        let Data::Points(p) = d.unwrap() else {
+            panic!("no places")
+        };
+        let all = p
+            .pos
+            .iter()
+            .zip(&p.class)
+            .map(|(p, c)| (*c, DVec2::from(*p)));
+        all.filter(|(c, _)| (class::COAL..=class::SALT).contains(c))
+            .collect::<Vec<_>>()
+    };
+    let (got, five, zero) = (ore(map), ore(five), ore(zero));
+    // a flat spot of the keys gives its south edge, up to 125 m from the middle
+    let found_in = |list: &[(u16, DVec2)]| {
+        let near = |a: &(u16, DVec2)| list.iter().any(|b| a.0 == b.0 && a.1.distance(b.1) < 200.0);
+        got.iter().filter(|p| near(p)).count()
+    };
+    assert!(got.len() > 5, "{} ore places", got.len());
+    assert_eq!(found_in(&five), got.len());
+    assert!(found_in(&zero) * 4 < got.len(), "{}", found_in(&zero));
+}
+
+/// The numbers of the node on the coast world. After a wanted change:
+/// `TERRANE_BLESS=1 cargo test -p terrane-pack-resources --test resource_map golden`.
+#[test]
+fn the_coast_world_has_its_golden_values() {
+    let w = worlds::coast();
+    let b = eval(&w, w.info.grid_region(128), &[]);
+    let goldens = Golden::for_crate(env!("CARGO_MANIFEST_DIR"));
+    for port in [
+        "total",
+        "water",
+        "food",
+        "metals_and_salt",
+        "people_possible",
+    ] {
+        let Some(Data::Field(f)) = b.output(port) else {
+            panic!("no {port}")
+        };
+        goldens
+            .check_field(&format!("resource_map_{port}"), f, 0.0)
+            .unwrap_or_else(|e| panic!("{e}"));
+    }
+}
+
 /// The places and the values at the middle of a cell of S do not depend on the request.
 #[test]
 fn a_preview_and_a_build_have_the_same_places() {
@@ -688,4 +765,70 @@ fn time_at_1024() {
             println!("{} with {threads} threads: {:?}", w.name, start.elapsed());
         }
     }
+}
+
+/// A ridge along y at `ridge` between two valleys; the water of each valley stands at the height
+/// that `height` gives there. A stream is at each x of `streams`.
+fn ridge(size: f64, height: fn(f64) -> f64, streams: &'static [f64]) -> Land {
+    let river = move |x: f64, px: f64| streams.iter().any(|s| (x - s).abs() < px);
+    let world = TestWorld {
+        name: "ridge",
+        info: WorldInfo {
+            rect: DRect::new(DVec2::ZERO, DVec2::splat(size)),
+            ..WorldInfo::default()
+        },
+        height: Arc::new(move |x, y| height(x) + 0.0005 * y),
+        water: Some(Arc::new(move |x, _, px| {
+            if river(x, px) {
+                worlds::Kind::Fresh
+            } else {
+                worlds::Kind::Dry
+            }
+        })),
+        trees: None,
+        ..worlds::good_plain()
+    };
+    world.land()
+}
+
+/// The water of the west side leaves the map without meeting a stream. The height above the map
+/// edge is 0 m at the edge, and that made the best wells of the map there.
+#[test]
+fn a_well_is_not_better_because_the_map_ends_there() {
+    let l = ridge(16_000.0, |x| 500.0 - 0.01 * (x - 5000.0).abs(), &[11_000.0]);
+    let r = plain_run(&l);
+    let w = l.region.w as usize;
+    let row = 128 * w;
+    assert!(!l.reaches_water[row], "the water leaves the map");
+    assert!(l.above_water[row] < 0.5, "{} m", l.above_water[row]);
+    let (edge, inside) = (r.water[row], r.water[row + 30]);
+    assert!((edge - inside).abs() < 0.03, "edge {edge}, inside {inside}");
+    // the best well of this rock gives 0.7 x 0.7 = 0.49
+    assert!(edge < 0.4, "{edge}");
+}
+
+/// Where two valleys meet, the first water downstream changes from one cell to the next, but
+/// the ground water does not jump.
+#[test]
+fn a_well_has_no_hard_edge_between_two_valleys() {
+    // 10 m above the west stream and 20 m above the east one
+    let height = |x: f64| {
+        if x < 1000.0 {
+            300.0 - 0.0125 * (1000.0 - x)
+        } else {
+            300.0 - 0.025 * (x - 1000.0)
+        }
+    };
+    let l = ridge(2000.0, height, &[200.0, 1800.0]);
+    let r = plain_run(&l);
+    let w = l.region.w as usize;
+    let row = 128 * w;
+    let jump = |v: &[f32], from: usize, to: usize| {
+        (from..to)
+            .map(|x| (v[row + x + 1] - v[row + x]).abs())
+            .fold(0.0, f32::max)
+    };
+    assert!(jump(&l.above_water, 115, 140) > 8.0, "the two valleys meet");
+    let most = jump(&r.water, 115, 140);
+    assert!(most < 0.03, "{most} from one cell to the next");
 }

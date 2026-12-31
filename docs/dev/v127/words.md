@@ -186,6 +186,7 @@ Already approved, not asked again: Resource Map, Mineral Deposits, Settlements, 
 | 142 | Settlements | The limit of {2000} places is reached. (N14) | 2,000 places |
 | 143 | Settlements | No metal here, so people stay at First farmers. Raise Outside trade, or raise Ore amount in Mineral Deposits. (N15) | Years is 300 or more, no place is above First farmers, and no copper, tin or iron is on the map |
 | 144 | Settlements | {n} drawn places are in water or outside the world. They are not used. (N16) | steep or poor ground is allowed and gives no notice |
+| 144a | Road Network | **Small tracks** | Setting, off at first: "Also shows the roads to all villages. Off: only the main routes between important places. It works when Trade Links has a wire." |
 | 145 | Road Network | {n} points are not towns, so they get no road. (N18) | mines, springs, harbours and so on are connected to Towns. Ruins give no notice |
 | 146 | Resource Map | Rock and ore do not fit together. Connect Masks of Mineral Deposits too. (N19) | Mineral Places has a wire, but not Masks of Mineral Deposits |
 | 147 | Settlements | No ore places. Connect Resource Places of Resource Map to Mineral Places. (N20) | Masks comes from Resource Map, but Mineral Places has no wire |
@@ -226,6 +227,45 @@ The approved notice N1 "Rain: one value everywhere. ..." now comes only on maps 
 | 169 | Lesson, step 9 | Put your village on the map | Set Years to 0. Open the group Places. Click Drawn places. Click your place on the map. |
 | 170 | Lesson, step 10 | Make it difficult | Set Show to Scarcest need. Look at the high mountains. The color says what is missing there. |
 | 171 | Lesson, step 11 | What you learned | Look for the weakest need, not for the best one. Trade can bring food and wood. It cannot bring water. |
+
+### Volcano Island, and the lessons Make a volcano and Make a color map
+
+All PROPOSED. The names of nodes, settings and buttons in these texts are approved words or exist
+already.
+
+| No. | Where | Title | Text |
+|---|---|---|---|
+| V1 | Template, name | Volcano Island | A volcano in the sea, with lava. Frames: Shape, Erosion, Lava, Water, Color, Outputs |
+| V2 | Volcano Island | Note on Noise | The sea floor. The volcano stands on it. |
+| V3 | Volcano Island | Note on Volcano | The volcano. Change Shape for another kind, and Seed for other valleys. |
+| V4 | Volcano Island | Note on Hydraulic Erosion | Rain cuts valleys into the sides. The lava comes later, so it stays fresh. |
+| V5 | Volcano Island | Note on Lava Flow | Lava runs out of the crater. Runny and Length change its streams. |
+| V6 | Volcano Island | Note on Water Bodies | The sea around the island. The Lava wire keeps water out of the crater. |
+| V7 | Volcano Island | Note on Palette Map | Natural colors of the ground, from the sea to the top. |
+| V8 | Volcano Island | Note on Water Tint | Colors the sea by its depth. |
+| V9 | Volcano Island | Note on Lava Tint | Colors the lava. Glow makes more of it hot. |
+| V10 | Volcano Island | Notes on Output | Writes the color map when you build. (The note on the height is an approved one.) |
+| V11 | Lesson `volcano` | Make a volcano | Make an island with a crater, lava streams and the sea. |
+| V12 | `volcano`, step 1 | Open the island | Click Templates in the sidebar. Double-click Volcano Island. You see a volcano in the sea, with hot lava on its sides. |
+| V13 | `volcano`, step 2 | See the volcano alone | Double-click the Volcano node in the graph. You see the cone before the rain and the lava. It stands on the sea floor that the Noise node makes. |
+| V14 | `volcano`, step 3 | Make the crater wider | Set Crater width to 1.5 in the inspector. The hole at the top becomes wider. The lava will come out of this crater. |
+| V15 | `volcano`, step 4 | See what the rain does | Double-click the Hydraulic Erosion node. Rain made deeper valleys in the sides. Erosion comes before the lava, because fresh lava has no valleys yet. |
+| V16 | `volcano`, step 5 | See the lava | Double-click the Lava Tint node. Streams of hot lava lie on the sides, and lava fills the crater. They start at the crater, because Crater of Volcano goes to Vents of Lava Flow. |
+| V17 | `volcano`, step 6 | Change the streams | Click the Lava Flow node one time, so that you still see the colors. Set Runny to 1. The lava is thin now and runs farther. Set Length to 9000 m, and the streams reach the sea. |
+| V18 | `volcano`, step 7 | Fill the crater | Set Crater lake to 1. The lava in the crater rises to the lowest gap of the rim. With 0 the crater has no lava lake. |
+| V19 | `volcano`, step 8 | Put water around it | Double-click the Water Bodies node. Click Layers above the 3D view, and turn Water on. The sea lies around the island. The crater stays dry, because Lava of Lava Flow goes to this node. |
+| V20 | `volcano`, step 9 | Make the lava glow | Click the Lava Tint node. Set Glow to 0.6. More of the lava is bright and hot now. The lava is always brightest near the crater. |
+| V21 | `volcano`, step 10 | Change the crust | Set Crust Scale to 400 m. The dark plates on the lava are larger, with wider cracks. Set Cracks to 0 when you want lava without a crust. |
+| V22 | `volcano`, step 11 | Build the island | The 3D view shows a fast, coarse preview. Click Build in the toolbar, and wait until the build is complete. It writes the ground as height.png and the colors as color.png. Click Finish to end the lesson. |
+| V23 | Lesson `color-map` | Make a color map | Color land and water by height and depth, and save one image. |
+| V24 | `color-map`, step 1 | Open an island | Click Templates in the sidebar. Double-click Island and Coast. You see an island with the colors of nature. |
+| V25 | `color-map`, step 2 | Color by height | Click the Palette Map node in the graph. Set Mode to Gradient in the inspector. Each height now has one color. |
+| V26 | `color-map`, step 3 | Choose the colors | Click Palette in the inspector. Select a palette from the list. Low land gets its first color, and high land gets its last color. |
+| V27 | `color-map`, step 4 | Use all colors on land | Set Range to Auto. The sea floor takes the first colors now, so the coast starts with a later color. Set Range to Land heights again. The first color is at the sea level, so the land has all colors. |
+| V28 | `color-map`, step 5 | Show how deep the water is | Click the Water Tint node, and set Depth Shading to 0. The sea does not get lighter near the coast now. Set Depth Shading to 1 again. Shallow water is light, and deep water is dark. |
+| V29 | `color-map`, step 6 | Save the image | Click File, and then Export color image. Keep Show relief on for light and shade on the mountains. Keep Show waves on for waves and foam on the water. Click Export, choose a folder, and click Export again. |
+| V30 | `color-map`, step 7 | Look at your map | A message shows the name of the image file. Open the file to see your map from above. For a game engine, turn Show relief and Show waves off. Click Finish to end the lesson. |
+| V31 | Welcome sheet | Caption | Eight lessons, about n min. (before: Five lessons) |
 
 ## 6. Colors
 

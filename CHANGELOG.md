@@ -22,6 +22,17 @@ The name of this update is **First Settlers**.
   Map and Photo Gradient have the input Water depth and the setting Full depth. Water Tint has Depth
   Shading and Full Depth.
 - Water Tint has the setting Salt lakes.
+- **Four nodes for people and resources.** Mineral Deposits shows rock kinds and ore places. Natural
+  Ways shows easy ground, passes, harbours and rivers for boats. Resource Map shows where people find
+  what they need. Settlements lets villages begin, grow and trade over the years. Rock and ore are
+  invented from the shape of the land. They are not a map of real ore.
+- **Road Network makes roads for trade.** Connect Trade Links of Settlements, and Water of Water
+  Bodies to Lakes and Rivers. Without these wires the roads are as before.
+- **The template First Village** and the lesson **Find a place for a village** show these nodes.
+- **A new template, Volcano Island**, and the lesson **Make a volcano**: the crater, the lava streams,
+  the lava lake, the sea around the island, and the glow of the lava.
+- **A new lesson, Make a color map**: color the land by its height and the water by its depth, and save
+  the map with Export color image.
 
 ### Changed
 
@@ -31,6 +42,8 @@ The name of this update is **First Settlers**.
   do not change. To get the new look, reset the settings Rivers, Lakes and Depth Shading.
 - In a color image with Show waves, a salt lake has the color of the sea, but no waves of the open
   sea and no foam.
+- When you add Plant Cover after Water Bodies, Terrane connects Masks too. The nodes after it then
+  know the water. Your projects do not change.
 - **Terrane plans missing nodes faster** in a large graph.
 
 ### Fixed

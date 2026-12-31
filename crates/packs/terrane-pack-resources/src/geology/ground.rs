@@ -4,7 +4,7 @@
 use super::numbers::STONE_OF_ROCK;
 use super::rocks::wpos;
 use super::{MineralSettings, Minerals};
-use crate::land::{Cancel, Land, down, reach_m, up};
+use crate::land::{Cancel, Land, down, potential_evaporation, reach_m, up};
 use crate::names::rock;
 use terrane_core::error::NodeError;
 use terrane_core::field::{Field, FieldKind};
@@ -24,11 +24,6 @@ const SEA_SALT_BELOW_M: f32 = 6.0;
 const SEA_SALT_SLOPE_DEG: f32 = 2.5;
 const SEA_SALT_CELLS: f64 = 3.0;
 const SEA_SALT_NEAR_M: f64 = 100.0;
-
-/// The most evaporation in a year (mm) at a mean temperature: PET of [`crate::land`].
-fn pet(t: f32) -> f64 {
-    58.93 * f64::from(t).clamp(0.0, 30.0)
-}
 
 /// Distance (m) to the nearest cell of `on`, at most `band`.
 fn distance_to(land: &Land, on: impl Fn(usize) -> bool, band: f64) -> Result<Field, NodeError> {
@@ -68,7 +63,7 @@ pub(super) fn fill(
             let deg = f64::from(land.slope_deg[i]);
             let above = f64::from(land.above_water[i]);
             let rain = f64::from(land.rain[i]);
-            let pet = pet(land.temp[i]);
+            let pet = potential_evaporation(f64::from(land.temp[i]));
 
             let at_water = 0.5 + 0.5 * down(f64::from(to_water[i]), 0.75 * near, 1.25 * near);
             let flat = down(deg, 1.0, 4.0) * down(above, 3.0, 10.0) * at_water;
