@@ -1,11 +1,17 @@
-//! The history of the settlements. Filled by package P3 (docs/dev/v127/P3.md); until then nobody
-//! lives on the map. The public fields of [`History`] keep their names: `draw` reads them.
+//! The history of the settlements: villages begin, grow, use up their ground and end, in steps
+//! of ten years. The public fields of [`History`] keep their names: `draw` reads them.
+//!
+//! Trade, mines and levels are not here yet (docs/dev/v127/P3.md, step 3).
 
+use super::numbers::{STEP_YEARS, built_ha};
+use super::step::{Sim, Town};
 use crate::geology::OrePlace;
 use crate::land::{Cancel, Land, WorkGrid};
+use crate::names::class;
 use crate::resource::{Resources, WayView};
 use glam::DVec2;
 use terrane_core::error::NodeError;
+use terrane_core::ops::fmath;
 use terrane_core::params::Params;
 use terrane_core::paths::PathSet;
 
@@ -173,6 +179,12 @@ pub struct History {
     /// Share of the forest that is still there.
     pub forest_left: Vec<f32>,
     pub stats: Stats,
+    /// People for each km2.
+    density: Vec<f32>,
+    /// Villages that a place stands for, the mean of all places.
+    villages: f64,
+    drawn_in_water: usize,
+    limit_reached: bool,
 }
 
 impl History {
@@ -191,11 +203,47 @@ impl History {
             field_share: vec![0.0; n],
             forest_left: vec![0.0; n],
             stats: Stats::default(),
+            density: vec![0.0; n],
+            villages: 1.0,
+            drawn_in_water: 0,
+            limit_reached: false,
         }
     }
 
+    /// People for each km2 of each cell.
+    pub fn people_per_km2(&self) -> &[f32] {
+        &self.density
+    }
+
+    /// Villages that one place stands for, the mean of all living places; 1 on a small world.
+    pub fn villages_for_each_place(&self) -> f64 {
+        self.villages
+    }
+
+    /// Drawn places that are in water or outside the world.
+    pub fn drawn_in_water(&self) -> usize {
+        self.drawn_in_water
+    }
+
+    /// A place could not begin, because the map has the most places.
+    pub fn limit_reached(&self) -> bool {
+        self.limit_reached
+    }
+
+    /// The value of a map of this history at `p`, smooth between the middles of the cells.
+    pub fn sample(&self, map: &[f32], p: DVec2) -> f32 {
+        let (w, h) = (self.grid.w as usize, self.grid.h as usize);
+        let q = (p - self.grid.region.origin) / self.grid.region.px - 0.5;
+        let q = q.clamp(DVec2::ZERO, DVec2::new((w - 1) as f64, (h - 1) as f64));
+        let (x, y) = (q.x as usize, q.y as usize);
+        let t = q - q.floor();
+        let at = |x: usize, y: usize| f64::from(map[y.min(h - 1) * w + x.min(w - 1)]);
+        let row = |y: usize| at(x, y) + (at(x + 1, y) - at(x, y)) * t.x;
+        (row(y) + (row(y + 1) - row(y)) * t.y) as f32
+    }
+
     pub fn bytes(&self) -> u64 {
-        let maps = self.grid.len() * (1 + 2 + 3 * 4);
+        let maps = self.grid.len() * (1 + 2 + 4 * 4);
         let lists = self.places.len() * size_of::<Place>()
             + self.links.len() * size_of::<Link>()
             + self.mines.len() * size_of::<Mine>();
@@ -203,15 +251,140 @@ impl History {
     }
 }
 
+/// The whole map in one year, for curves.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct YearView {
+    pub year: f64,
+    pub people: f64,
+    pub places: usize,
+    pub ruins: usize,
+    /// People in the largest place.
+    pub largest: f64,
+    /// Places by their scarcest need, in the order of the needs.
+    pub scarce: [usize; 5],
+}
+
 /// Runs the history from year 0 to `s.years`. `progress` gets 0 to 1.
 pub fn simulate(
     g: &Ground,
     s: &SettleSettings,
-    _seed: u64,
+    seed: u64,
     cancel: Cancel,
     progress: &dyn Fn(f32),
 ) -> Result<History, NodeError> {
-    cancel()?;
+    simulate_and_watch(g, s, seed, cancel, progress, &mut |_| ())
+}
+
+/// [`simulate`] that calls `watch` in year 0 and after each step.
+pub fn simulate_and_watch(
+    g: &Ground,
+    s: &SettleSettings,
+    seed: u64,
+    cancel: Cancel,
+    progress: &dyn Fn(f32),
+    watch: &mut dyn FnMut(&YearView),
+) -> Result<History, NodeError> {
+    let mut sim = Sim::new(g, s, seed, cancel)?;
+    let steps = (s.years / STEP_YEARS).max(0.0).floor() as u32;
+    watch(&sim.view());
+    for step in 0..steps {
+        progress(step as f32 / steps as f32);
+        sim.step()?;
+        watch(&sim.view());
+    }
+    sim.refresh()?;
     progress(1.0);
-    Ok(History::empty(WorkGrid::new(g.land.region), s.years as f32))
+    Ok(history_of(&sim, steps))
+}
+
+/// The present state of the simulation as a history.
+fn history_of(sim: &Sim, steps: u32) -> History {
+    let mut out = History::empty(sim.ground.grid, sim.year as f32);
+    out.places = sim.towns.iter().map(|t| place_of(sim, t)).collect();
+    for (cell, place, walk_m) in sim.owned() {
+        out.owner[cell] = place as u16;
+        out.walk_m[cell] = walk_m as f32;
+    }
+    out.need = needs_of_the_ground(sim, &out.owner);
+    out.field_share.clone_from(&sim.field_share);
+    out.forest_left = sim.forest_left();
+    out.density = sim.density();
+    out.drawn_in_water = sim.drawn_in_water;
+    out.limit_reached = sim.limit_reached;
+    let living = || sim.towns.iter().filter(|t| t.lives());
+    let count = living().count();
+    if count > 0 {
+        out.villages = living().map(|t| t.villages).sum::<f64>() / count as f64;
+    }
+    let central = || {
+        out.places
+            .iter()
+            .filter(|p| p.ended.is_none())
+            .map(|p| p.people)
+    };
+    out.stats = Stats {
+        people_total: living().map(|t| t.people).sum(),
+        largest: central().fold(0.0, f64::max),
+        towns: central()
+            .filter(|p| class::of_people(*p) >= class::TOWN)
+            .count() as u32,
+        ruins: (out.places.len() - count) as u32,
+        steps,
+    };
+    out
+}
+
+fn place_of(sim: &Sim, t: &Town) -> Place {
+    // a place that stands for many villages: the people of one, and the country around it
+    let people = t.people / t.villages;
+    Place {
+        pos: t.pos,
+        founded: t.founded as f32,
+        ended: t.ended.map(|y| y as f32),
+        mother: t.mother,
+        people,
+        around: t.people - people,
+        level: t.level,
+        scarce: t.scarce,
+        built_ha: built_ha(people),
+        yaw_deg: street_direction(sim, t.block),
+        drawn: t.drawn,
+    }
+}
+
+/// The main street runs along the slope, so that it is level.
+fn street_direction(sim: &Sim, cell: usize) -> f32 {
+    let (w, h) = (sim.ground.grid.w as usize, sim.ground.grid.h as usize);
+    let (x, y) = (cell % w, cell / w);
+    let height = |x: usize, y: usize| f64::from(sim.ground.height[y * w + x]);
+    let gx = height((x + 1).min(w - 1), y) - height(x.saturating_sub(1), y);
+    let gy = height(x, (y + 1).min(h - 1)) - height(x, y.saturating_sub(1));
+    fmath::atan2_64(gx, -gy).to_degrees() as f32
+}
+
+/// The scarcest need of each cell: that of its owner, or the smallest value of the ground.
+fn needs_of_the_ground(sim: &Sim, owner: &[u16]) -> Vec<u8> {
+    let g = &sim.ground;
+    let values = [
+        &g.water_value,
+        &g.food_value,
+        &g.wood_value,
+        &g.building_value,
+        &g.land_value,
+    ];
+    (0..g.len())
+        .map(|c| match owner[c] {
+            _ if !g.land[c] => NEED_NONE,
+            NO_OWNER => {
+                let mut least = NEED_WATER;
+                for need in NEED_FOOD..=NEED_LAND {
+                    if values[usize::from(need)][c] < values[usize::from(least)][c] {
+                        least = need;
+                    }
+                }
+                least
+            }
+            place => sim.towns[usize::from(place)].scarce,
+        })
+        .collect()
 }
