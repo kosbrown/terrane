@@ -1285,7 +1285,8 @@ Writes one `.usda` file (USD text, written from the OpenUSD specification; no US
 - `/World/Points/<label>`: the points wired into **Points** (plants, fragments) as a `Points`
   prim named after the source node: `ids` (index in the point set), `widths` and
   `primvars:terrane:scale` (the scale), `primvars:terrane:yaw`, `primvars:terrane:class`, and
-  `primvars:displayColor`.
+  `primvars:displayColor`. Extra number columns of a point set (`people` of a village, for
+  example) are not in this file; CSV and PLY points have them after the known columns.
 - `/World/Curves/<label>`: each path wired into **Curves** (roads, rivers; one slot each) as a
   linear `BasisCurves` prim named after the source node, flattened at 0.5 m and laid on the
   terrain (a curve whose knots all carry an elevation keeps it); one width per curve (the mean

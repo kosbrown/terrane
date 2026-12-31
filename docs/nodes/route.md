@@ -163,7 +163,9 @@ avoid steep ground and water. Connect the Roads to Route Grade to build them int
 More towns can give shorter roads, because other links are then built first.
 
 Inputs: **Towns** (points, optional: each point is a town, its scale is the town size) and
-**Height** (optional: the terrain; without it the ground is flat). Output: **Roads** (curves from
+**Height** (optional: the terrain; without it the ground is flat). **Trade Links** (curves, from
+Settlements) and **Lakes and Rivers** (mask, from Water of Water Bodies) are new in 1.2.7 and have
+no effect yet. Output: **Roads** (curves from
 junction to junction, with smooth handles). Towns can also be drawn in the viewport with
 **Drawn towns**: every knot is a town and its width is the town size. Towns outside the world are
 not linked (a warning gives their number); of more than 1000 towns only the 1000 largest are

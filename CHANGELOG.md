@@ -33,6 +33,11 @@ The name of this update is **First Settlers**.
   sea and no foam.
 - **Terrane plans missing nodes faster** in a large graph.
 
+### Fixed
+
+- The header of a PLY point file said that `yaw` is in radians. The values are in degrees, and the
+  header says so now.
+
 ## 1.1.7 - unreleased
 
 The name of this update is **Swift Current**. It makes Terrane faster and steadier, and it needs less

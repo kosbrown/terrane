@@ -9,15 +9,16 @@
 //! | Sea | key `sea` above 0.5; without the key, ground below the sea level that is joined to the map edge |
 //! | Lake | with water keys: fresh or salt water above 0.5, no sea, and the hollow is deeper than 0.5 m there; without them a hollow deeper than 1 m |
 //! | Salt lake | a lake with `salt_water` above 0.5; without the key none |
-//! | Stream | with water keys: fresh water above 0.02 and no lake; without them enough flow for 200 people |
+//! | Stream | with water keys: fresh water above 0.02 and no lake; without them enough flow for 200 people from 0.25 km2 and 100 cells of ground or more (the flow alone makes a stream of nearly every cell of a plain) |
 //! | Rain | Rainfall and Snowfall, 0 to 4000 mm. A small world has one climate: the distance to the mean of the land shrinks with the shorter side (200 km: full, 60 km and less: 30 %) |
 //! | Aridity | rain / max(PET, 60), PET = 58.93 T with T from 0 to 30. Below about 0.5 the land is dry |
 //! | Runoff | the formula of Turc, as in the water pack (`salt.rs`), T from 0 to 40 |
-//! | Flow | priority flood with the map edge and the sea as outlets, D8, then sums down the stream |
-//! | Above water | height above the first water downstream (the surface of a lake, not its bed) |
+//! | Flow | priority flood with the map edge, the sea and the salt lakes as outlets, D8, then sums down the stream |
+//! | Above water | height above the first water downstream (the surface of a fresh lake, the shore of a salt lake) |
 //! | Slope | central differences after a blur of 0.6 pixels; cells above 60 m look too flat, so their tangent grows by `min(3, (px / 60)^0.3)` |
 //!
-//! The water of a salt lake goes no further, as in Water Bodies: nothing flows out of it.
+//! Nothing flows out of a salt lake, as in Water Bodies. So the ground of its bowl drains into the
+//! lake and not over the rim, and the lake needs a second flood of the hollows.
 
 pub mod keys;
 
@@ -49,6 +50,9 @@ const LAKE_DEPTH_WITH_WATER_M: f32 = 0.5;
 const LAKE_DEPTH_M: f32 = 1.0;
 /// Without water keys a stream carries drinking water for this many people.
 pub const STREAM_PEOPLE: f64 = 200.0;
+/// and this much ground drains to it: km2, and cells.
+const STREAM_AREA_KM2: f64 = 0.25;
+const STREAM_AREA_CELLS: f64 = 100.0;
 /// Litres of water for one person and day.
 pub const LITRES_A_DAY: f64 = 50.0;
 /// Cells above this size (m) look too flat.
@@ -123,7 +127,8 @@ pub struct Land {
     pub exposure: Option<Vec<f32>>,
     /// Input Volcanic Rock, 0 to 1.
     pub volcanic: Option<Vec<f32>>,
-    /// The cell that gets the water of each cell; [`NONE`] at the map edge and in the sea.
+    /// The cell that gets the water of each cell; [`NONE`] at the map edge, in the sea and in a
+    /// salt lake.
     pub recv: Vec<u32>,
     /// Every cell after its receiver. Walk it backwards to add up what flows down.
     pub stack: Vec<u32>,
@@ -370,11 +375,6 @@ pub fn read(i: &LandInput, w: &WorldInfo, cancel: Cancel) -> Result<Land, NodeEr
     let outlets = Outlets::edges_and_mask(&sea);
     let filled = priority_flood(&h, grid, &outlets)?.filled;
     cancel()?;
-    let (receivers, _) = route(&filled, grid, &outlets, &Router::D8)?;
-    cancel()?;
-    let stack = receivers.stack()?;
-    let recv = receivers.recv;
-    cancel()?;
 
     let salt = key(key::SALT_WATER);
     // a set without the kinds of water still says where water is
@@ -389,6 +389,19 @@ pub fn read(i: &LandInput, w: &WorldInfo, cancel: Cancel) -> Result<Land, NodeEr
             }
     })?;
     let salt_lake: Vec<bool> = (0..n).map(|c| lake[c] && is_salt(c)).collect();
+    let (receivers, _) = if salt_lake.contains(&true) {
+        let sinks: Vec<bool> = sea.iter().zip(&salt_lake).map(|(a, b)| *a || *b).collect();
+        let outlets = Outlets::edges_and_mask(&sinks);
+        let filled = priority_flood(&h, grid, &outlets)?.filled;
+        cancel()?;
+        route(&filled, grid, &outlets, &Router::D8)?
+    } else {
+        route(&filled, grid, &outlets, &Router::D8)?
+    };
+    cancel()?;
+    let stack = receivers.stack()?;
+    let recv = receivers.recv;
+    cancel()?;
     let inside = |c: usize| {
         let (x, y) = grid.xy(c as u32);
         w.rect.contains(r.pixel_center(i64::from(x), i64::from(y)))
@@ -425,15 +438,14 @@ pub fn read(i: &LandInput, w: &WorldInfo, cancel: Cancel) -> Result<Land, NodeEr
         }
         let to = to as usize;
         area[to] += area[c];
-        if !salt_lake[c] || salt_lake[to] {
-            flow[to] += flow[c];
-        }
+        flow[to] += flow[c];
     }
+    let stream_area = STREAM_AREA_KM2.max(STREAM_AREA_CELLS * cell_km2);
     let stream = map_cells(n, cancel, |c| {
         land[c]
             && match &fresh {
                 Some(f) => f[c] > crate::look::STREAM_MIN,
-                None => drinking_people(flow[c]) >= STREAM_PEOPLE,
+                None => area[c] >= stream_area && drinking_people(flow[c]) >= STREAM_PEOPLE,
             }
     })?;
 
@@ -447,9 +459,9 @@ pub fn read(i: &LandInput, w: &WorldInfo, cancel: Cancel) -> Result<Land, NodeEr
         let (c, to) = (c as usize, recv[c as usize]);
         (base[c], reaches_water[c]) = if sea[c] {
             (h[c].max(w.sea_level), true)
-        } else if lake[c] {
+        } else if lake[c] && !salt_lake[c] {
             (filled[c], true)
-        } else if stream[c] {
+        } else if stream[c] || salt_lake[c] {
             (h[c], true)
         } else if to == NONE {
             (h[c], false)
@@ -563,7 +575,11 @@ impl WorkGrid {
     }
 
     /// `f(sum so far, cell)` over the cells of each block, row by row.
-    fn fold<T: Copy + Send + Sync>(&self, start: T, f: impl Fn(T, usize) -> T + Sync) -> Vec<(T, u32)> {
+    fn fold<T: Copy + Send + Sync>(
+        &self,
+        start: T,
+        f: impl Fn(T, usize) -> T + Sync,
+    ) -> Vec<(T, u32)> {
         let (fw, fh) = (self.fine.0 as usize, self.fine.1 as usize);
         let k = self.k as usize;
         par::map_chunks(self.len(), 256, |r| {

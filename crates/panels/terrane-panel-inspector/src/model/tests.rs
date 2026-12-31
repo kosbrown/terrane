@@ -96,6 +96,9 @@ fn hints_pick_widgets() {
     );
     let names: BTreeSet<&str> = WidgetKind::ALL.iter().map(|w| w.name()).collect();
     assert_eq!(names.len(), WidgetKind::ALL.len());
+    // the slider for values over many powers of ten
+    let log = HINTS[0].ui(UiHint::LogSlider);
+    assert_eq!(widget_for(&log), Some(WidgetKind::LogSlider));
     // segmented by hint even with many options; dropdown never for a 2-option Auto enum
     let seg = ParamSpec::new(
         "s",

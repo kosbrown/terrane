@@ -400,6 +400,13 @@ mod tests {
         assert_eq!(s.positions, vec![[5.0, 10.0, 7.0], [0.0, 0.0, 0.0]]);
         assert_eq!(s.ids, vec![0, 1]);
         assert_eq!(s.scales, vec![2.5, 1.0]);
+        // extra columns are left out: the prim is the same with and without them
+        let mut more = set.clone();
+        more.extra.set("people", vec![120.0, 80.0]);
+        assert_eq!(
+            format!("{:?}", scene_points("trees", &more, [100.0, 200.0])),
+            format!("{s:?}")
+        );
     }
 
     #[test]

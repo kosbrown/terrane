@@ -31,7 +31,9 @@ use terrane_ui_kit::widgets::layer_list::{LayerEvent, LayerList};
 use terrane_ui_kit::widgets::popup_menu::PopupMenu;
 use terrane_ui_kit::widgets::range_histogram::{Band, Histogram, RangeHistogram};
 use terrane_ui_kit::widgets::segmented::Segmented;
-use terrane_ui_kit::widgets::slider_field::{SliderField, track_width, value_field_width};
+use terrane_ui_kit::widgets::slider_field::{
+    LogScale, SliderField, track_width, value_field_width,
+};
 use terrane_ui_kit::widgets::stepper_field::StepperField;
 use terrane_ui_kit::widgets::table_editor::{TableEditor, TableEvent};
 
@@ -462,6 +464,16 @@ fn float_ui(
         ui.add(
             AngleDial::new(label, &mut v)
                 .range(*min..=*max)
+                .show_label(false),
+        )
+    } else if let Some(scale) = (w == WidgetKind::LogSlider)
+        .then(|| LogScale::new(*soft_min, *soft_max, *min == 0.0))
+        .flatten()
+    {
+        ui.add(
+            SliderField::new(label, &mut v, *min..=*max)
+                .log(scale)
+                .suffix(unit_suffix(*unit))
                 .show_label(false),
         )
     } else {

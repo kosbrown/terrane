@@ -166,10 +166,14 @@ pub static SPEC: NodeSpec = NodeSpec {
         InputSpec::new("height", "Height", PortKind::Height)
             .optional()
             .combine(Combine::Ground),
+        // PROPOSED word: docs/dev/v127/words.md (both labels). They have no effect yet: package
+        // P4 of 1.2.7 (docs/dev/v127/P4.md) gives it to them.
+        InputSpec::new("trade_links", "Trade Links", PortKind::Path).optional(),
+        InputSpec::new("lakes_and_rivers", "Lakes and Rivers", PortKind::Mask).optional(),
     ],
     outputs: &[OutputSpec::new("roads", "Roads", PortKind::Path)],
     locality: Locality::Vector,
-    context_inputs: &["height"],
+    context_inputs: &["height", "lakes_and_rivers"],
     cost: NodeCost {
         ns_per_px: 1.0, // the work grows with the towns and the search grid, not the pixels
         mem_layers: 1,

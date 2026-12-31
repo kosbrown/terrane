@@ -26,6 +26,8 @@ use crate::convert::{coerce, decimals_for};
 pub enum WidgetKind {
     /// Float: slider + field.
     Slider,
+    /// Float with `UiHint::LogSlider`: a slider with equal steps for equal factors + field.
+    LogSlider,
     /// Float with `UiHint::Drag`: a drag field.
     Drag,
     /// Int: stepper.
@@ -62,8 +64,9 @@ pub enum WidgetKind {
 
 impl WidgetKind {
     /// Every widget kind.
-    pub const ALL: [WidgetKind; 22] = [
+    pub const ALL: [WidgetKind; 23] = [
         WidgetKind::Slider,
+        WidgetKind::LogSlider,
         WidgetKind::Drag,
         WidgetKind::Stepper,
         WidgetKind::Checkbox,
@@ -91,6 +94,7 @@ impl WidgetKind {
     pub const fn name(self) -> &'static str {
         match self {
             WidgetKind::Slider => "slider",
+            WidgetKind::LogSlider => "log_slider",
             WidgetKind::Drag => "drag",
             WidgetKind::Stepper => "stepper",
             WidgetKind::Checkbox => "checkbox",
@@ -153,6 +157,7 @@ pub fn widget_for(spec: &ParamSpec) -> Option<WidgetKind> {
         ParamKind::Float { .. } => match spec.ui {
             UiHint::Drag => W::Drag,
             UiHint::Dial => W::Dial,
+            UiHint::LogSlider => W::LogSlider,
             _ => W::Slider,
         },
         ParamKind::Int { .. } => match spec.ui {
