@@ -1,62 +1,18 @@
 //! The color of a node card: how much of the color of its category the card shows.
 //!
-//! [`TINT`] picks one of the variants. In each of them the texts keep a contrast of at least 4.5:1
-//! in both themes, the category also stands as a word at the bottom of the card, and a bypassed
-//! card has no tint, so that it looks switched off. For a test of another variant, set the
-//! environment variable `TERRANE_CARD_TINT` to `bar`, `card`, `header` or `edge`.
+//! The header has the color, and the body has a light tint. The texts keep a contrast of at least
+//! 4.5:1 in both themes, the category also stands as a word at the bottom of the card, and a
+//! bypassed card has no tint, so that it looks switched off.
 
 use std::collections::HashMap;
-use std::sync::OnceLock;
 
 use egui::Color32;
 use terrane_ui_kit::tokens::{Status, Tokens, contrast_ratio, metrics, mix};
 
 use crate::model::HEADER_H;
 
-/// How a card shows its category.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Tint {
-    /// A thin bar at the top, and no tint.
-    Bar,
-    /// A strong tint of the whole card under that bar.
-    Card,
-    /// The header in the color, and a light tint.
-    Header,
-    /// A strong left edge and a colored border, and a tint.
-    Edge,
-}
-
-/// The variant of the app.
-pub const TINT: Tint = Tint::Header;
-
-impl Tint {
-    pub const ALL: [Tint; 4] = [Tint::Bar, Tint::Card, Tint::Header, Tint::Edge];
-
-    fn word(self) -> &'static str {
-        match self {
-            Tint::Bar => "bar",
-            Tint::Card => "card",
-            Tint::Header => "header",
-            Tint::Edge => "edge",
-        }
-    }
-
-    /// [`TINT`], or the variant that the environment asks for.
-    pub fn current() -> Tint {
-        static CHOSEN: OnceLock<Tint> = OnceLock::new();
-        *CHOSEN.get_or_init(|| {
-            let word = std::env::var("TERRANE_CARD_TINT").unwrap_or_default();
-            let named = Self::ALL.into_iter().find(|t| t.word() == word);
-            named.unwrap_or(TINT)
-        })
-    }
-}
-
 /// The least contrast of the texts on a card.
 pub const TEXT_CONTRAST: f32 = 4.5;
-/// Width of the left edge of [`Tint::Edge`], canvas units.
-pub const EDGE_W: f32 = 5.0;
-
 /// The colors of one card.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Look {
@@ -65,8 +21,6 @@ pub struct Look {
     /// The color at the top of the card, and its height in canvas units (0: none).
     pub top: Color32,
     pub top_h: f32,
-    /// The color of the left edge.
-    pub edge: Option<Color32>,
     pub border: Color32,
     pub border_w: f32,
     /// The title and the main choice after it.
@@ -80,13 +34,12 @@ pub struct Look {
 
 impl Look {
     /// The look of a card of the category color `cat`; `muted` for a bypassed node.
-    pub fn new(t: &Tokens, cat: Color32, tint: Tint, muted: bool) -> Self {
+    pub fn new(t: &Tokens, cat: Color32, muted: bool) -> Self {
         let s = &t.graph.card;
         let plain = Look {
             tokens: *t,
             top: cat,
             top_h: metrics::CATEGORY_BAR,
-            edge: None,
             border: t.control_border,
             border_w: s.border_w,
             title: t.text,
@@ -98,39 +51,23 @@ impl Look {
             },
             plate: false,
         };
-        let tinted = |most: f32| Tokens {
-            card: tinted(t, cat, most),
-            ..*t
-        };
-        match tint {
-            _ if muted => plain,
-            Tint::Bar => plain,
-            Tint::Card => Look {
-                tokens: tinted(0.34),
-                border: mix(t.control_border, cat, 0.35),
-                ..plain
+        if muted {
+            return plain;
+        }
+        let top = mix(t.card, cat, s.band);
+        let ink = if s.plain_title { t.text } else { ink(top) };
+        Look {
+            tokens: Tokens {
+                card: tinted(t, cat, s.body),
+                ..*t
             },
-            Tint::Header => {
-                let top = mix(t.card, cat, s.band);
-                let ink = if s.plain_title { t.text } else { ink(top) };
-                Look {
-                    tokens: tinted(s.body),
-                    top,
-                    top_h: HEADER_H,
-                    border: mix(t.control_border, cat, s.border),
-                    title: ink,
-                    choice: ink,
-                    plate: true,
-                    ..plain
-                }
-            }
-            Tint::Edge => Look {
-                tokens: tinted(0.18),
-                top_h: 0.0,
-                edge: Some(cat),
-                border: mix(t.control_border, cat, 0.7),
-                ..plain
-            },
+            top,
+            top_h: HEADER_H,
+            border: mix(t.control_border, cat, s.border),
+            title: ink,
+            choice: ink,
+            plate: true,
+            ..plain
         }
     }
 }
@@ -143,13 +80,13 @@ pub struct Looks {
 }
 
 impl Looks {
-    /// [`Look::new`] for the variant of the app.
+    /// [`Look::new`], made once for each category.
     pub fn of(&mut self, t: &Tokens, cat: Color32, muted: bool) -> Look {
         if self.theme != Some(*t) {
             self.theme = Some(*t);
             self.made.clear();
         }
-        let new = || Look::new(t, cat, Tint::current(), muted);
+        let new = || Look::new(t, cat, muted);
         *self.made.entry((cat, muted)).or_insert_with(new)
     }
 }
@@ -224,25 +161,23 @@ mod tests {
     fn every_text_on_a_card_has_contrast() {
         for t in themes() {
             for cat in CATEGORIES {
-                for tint in Tint::ALL {
-                    let what = format!("{cat}, {tint:?}, dark {}", t.dark);
-                    let l = Look::new(&t, category_color(&t, cat), tint, false);
-                    let card = l.tokens.card;
-                    check(&what, t.text, card);
-                    check(&what, t.text_secondary, card);
-                    for s in Status::ALL {
-                        check(&what, t.status_text(s), if l.plate { t.card } else { card });
-                        check(&what, t.status_text(s), card);
-                    }
-                    let head = if l.top_h > metrics::CATEGORY_BAR {
-                        l.top
-                    } else {
-                        card
-                    };
-                    check(&what, l.title, head);
-                    check(&what, l.choice, head);
-                    check(&what, l.ports, card);
+                let what = format!("{cat}, dark {}", t.dark);
+                let l = Look::new(&t, category_color(&t, cat), false);
+                let card = l.tokens.card;
+                check(&what, t.text, card);
+                check(&what, t.text_secondary, card);
+                for s in Status::ALL {
+                    check(&what, t.status_text(s), if l.plate { t.card } else { card });
+                    check(&what, t.status_text(s), card);
                 }
+                let head = if l.top_h > metrics::CATEGORY_BAR {
+                    l.top
+                } else {
+                    card
+                };
+                check(&what, l.title, head);
+                check(&what, l.choice, head);
+                check(&what, l.ports, card);
             }
         }
     }
@@ -263,15 +198,13 @@ mod tests {
                 "color",
             ] {
                 let (c, s) = (category_color(&t, cat), t.graph.card);
-                for tint in [Tint::Card, Tint::Header, Tint::Edge] {
-                    let l = Look::new(&t, c, tint, false);
-                    assert!(
-                        apart(l.tokens.card, t.card) >= if s.body < 0.1 { 6 } else { 15 },
-                        "{cat} {tint:?} {}",
-                        t.dark
-                    );
-                    assert_eq!(Look::new(&t, c, tint, true).tokens.card, t.card);
-                }
+                let l = Look::new(&t, c, false);
+                assert!(
+                    apart(l.tokens.card, t.card) >= if s.body < 0.1 { 6 } else { 15 },
+                    "{cat} {}",
+                    t.dark
+                );
+                assert_eq!(Look::new(&t, c, true).tokens.card, t.card);
                 // the selection ring can be seen on the graph around each card
                 assert!(contrast_ratio(t.accent, t.canvas) >= 3.0);
             }

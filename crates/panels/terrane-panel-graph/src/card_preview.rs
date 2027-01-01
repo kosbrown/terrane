@@ -245,6 +245,8 @@ struct Job {
 #[derive(Default)]
 pub struct CardPreviews {
     modes: PreviewModes,
+    /// The document of all below, counted by [`AppState::document_generation`].
+    document: u64,
     /// Document revision the modes were read at.
     modes_revision: Option<u64>,
     /// Document revision the failures were compared with.
@@ -286,6 +288,14 @@ impl CardPreviews {
     /// runs (`gesture`). Never evaluates and never waits.
     pub fn update(&mut self, ctx: &Context, app: &mut AppState, gesture: bool) {
         let revision = app.doc.revision();
+        if self.document != app.document_generation() {
+            // another document can have the same revision and the same node numbers
+            self.cancel();
+            *self = Self {
+                document: app.document_generation(),
+                ..Self::default()
+            };
+        }
         if self.modes_revision != Some(revision) {
             self.read_modes(app);
         }

@@ -204,6 +204,20 @@ impl Plan {
         step == self.target || self.roots.iter().any(|(r, _)| *r == step)
     }
 
+    /// The steps that the target and the companions read, directly or through other steps. The
+    /// others do not run (levels of a simulation that no companion takes).
+    pub fn needed(&self) -> Vec<bool> {
+        let mut needed = vec![false; self.steps.len()];
+        let mut stack: Vec<StepId> = self.roots.iter().map(|(r, _)| *r).collect();
+        stack.push(self.target);
+        while let Some(i) = stack.pop() {
+            if !std::mem::replace(&mut needed[i], true) {
+                stack.extend(self.steps[i].deps());
+            }
+        }
+        needed
+    }
+
     /// The consumer steps of every step (sorted, without repeats).
     pub fn consumers(&self) -> Vec<Vec<StepId>> {
         let mut c = vec![Vec::new(); self.steps.len()];

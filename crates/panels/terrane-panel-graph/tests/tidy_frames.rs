@@ -14,7 +14,7 @@ use terrane_app_core::state::document::Document;
 use terrane_core::graph::{Edge, GraphDoc, NodeDoc, NodeId, PortRef};
 use terrane_core::project::format::Project;
 use terrane_core::registry::Registry;
-use terrane_panel_graph::card_preview::{PreviewMode, PreviewModes};
+use terrane_panel_graph::card_preview::{CardPreviews, PreviewMode, PreviewModes};
 use terrane_panel_graph::frames;
 use terrane_panel_graph::model::{self, Geometry};
 use terrane_panel_graph::route;
@@ -448,4 +448,29 @@ fn nodes_and_frames_are_one_undo_step() {
         c.app().doc.project.graph.nodes[&NodeId(1)].pos,
         [900.0, 400.0]
     );
+}
+
+/// Two opened documents have the same revision. The cards show the pictures of the second one
+/// without an edit.
+#[test]
+fn an_opened_document_shows_its_card_pictures() {
+    let d = tempfile::tempdir().expect("dir");
+    let ctx = Context::default();
+    let mut c = core(d.path(), registry(true));
+    let mut cards = CardPreviews::default();
+    let mut open = |c: &mut AppCore, modes: &PreviewModes| {
+        let mut p = Project::new("Cards");
+        p.graph = chain();
+        let Edit::SetSetting { key, value } = modes.store() else {
+            panic!("a document setting");
+        };
+        value.map(|v| p.settings.insert(key, v));
+        c.app_mut()
+            .replace_document(Document::from_project(p, None));
+        cards.update(&ctx, c.app_mut(), true);
+        cards.modes().get(NodeId(0))
+    };
+    assert_eq!(open(&mut c, &PreviewModes::default()), None);
+    let grey = PreviewModes::default().with(&[NodeId(0)], Some(PreviewMode::Grey));
+    assert_eq!(open(&mut c, &grey), Some(PreviewMode::Grey));
 }

@@ -91,7 +91,7 @@ use crate::replace::{self, ParamClipboard};
 use crate::route::{Route, Routes};
 use crate::suggest_area::{self, LineAct};
 use crate::tidy;
-use crate::tint::{self, Looks, Tint};
+use crate::tint::Looks;
 use crate::view::{self, Framed, View};
 
 /// The id of the graph panel.
@@ -2304,13 +2304,10 @@ impl GraphPanel {
         let plain_card = t.card;
         let t = &look.tokens;
         painter.rect_filled(r, radius, t.card);
-        // around the card, so that it also shows beside a header or an edge of a like color
+        // around the card, so that it also shows beside a header of a like color
         let (border, kind) = if selected {
-            let around = match Tint::current() {
-                Tint::Bar => StrokeKind::Inside,
-                _ => StrokeKind::Outside,
-            };
-            (Stroke::new(metrics::FOCUS_RING, t.accent), around)
+            let ring = Stroke::new(metrics::FOCUS_RING, t.accent);
+            (ring, StrokeKind::Outside)
         } else {
             (Stroke::new(look.border_w, look.border), StrokeKind::Inside)
         };
@@ -2326,12 +2323,6 @@ impl GraphPanel {
             },
             look.top,
         );
-        if let Some(edge) = look.edge {
-            // a part of the card, so its corners are those of the card
-            let part = Rect::from_min_size(r.min, vec2(tint::EDGE_W * chrome, r.height()));
-            let part = painter.with_clip_rect(part.intersect(painter.clip_rect()));
-            part.rect_filled(r, radius, edge);
-        }
         if n.bypass {
             painter.rect_filled(r, radius, t.canvas.gamma_multiply(0.45));
         }

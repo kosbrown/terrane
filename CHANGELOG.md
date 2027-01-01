@@ -6,10 +6,44 @@ All notable changes to Terrane are in this file. The format follows
 
 ## 1.2.8 - 2027-01-01
 
-A small update: Terrane uses less memory, and strong graphics cards can do more work.
+Terrane uses less memory and works faster, a build does not start when it cannot fit, and Auto connect repairs
+your wires and tells you why.
+
+### Added
+
+- **Auto connect** (`Ctrl+Shift+L`, the Graph menu and the menu of a card) connects open inputs and repairs
+  wrong wires: of the selected nodes, or of all nodes. A card tells you what changed and why. One undo takes
+  all of it back.
+- **MASKS_CHAIN_PLACEHOLDER**
+- **No Output.** A node that does not reach an Output has a dashed line and the label "No Output". The build
+  does not use such a node.
+- **Neon.** Settings > Appearance has the new setting Graph colors. Neon shows the graph and the calculation
+  progress in bright colors on a dark background. Standard is the default.
+- **A build that cannot fit does not start.** The Build tab and the command line say how much memory the build
+  needs, and offer the largest image width and context resolution that fit. On the command line, `--force`
+  starts it anyway. This check works on Linux.
+- **A build stops before the computer runs out of memory.** A clear message comes, and Resume continues it.
+- **Debug mode: performance check.** Five fixed projects show the time of each node, the total and the highest
+  memory at 512, 1024 and 2048 px. The results are in the debug report. `terrane bench --check all` runs the
+  same check.
+- **Debug mode: report after a crash.** If Terrane or a build did not end correctly, Terrane writes a report
+  with the last work, the memory, the likely cause and the last log lines. The report stays on your computer.
 
 ### Changed
 
+- **The Build tab shows the work from the first second:** the step, the node that runs, the finished nodes and
+  the time. Cancel works at once.
+- **A build gets more memory.** The preview and the card pictures stop and give their memory back first. They
+  continue by themselves when the build ends.
+- **A better plan.** The plan of a build gives the needed memory and the time of simulations much better.
+- **The preview keeps the last good size** when the next size does not fit into the memory.
+- **Faster, with the same results:** Thermal Erosion takes about a sixth of the time (with an area or a
+  direction, about half), and Light Bake about half. Hydraulic Erosion and the nodes that find lakes and
+  rivers are a little faster. A build that is finer than its simulations runs each simulation fewer times.
+- **Node cards have a header in the color of their category,** so you see the type of a node quickly.
+- **Clearer texts for connections.** The tooltip of a port says what the port is for and what to connect.
+  Messages about a missing wire, and the notices of Resource Map (Trees) and Plant Cover (Points), say what to
+  do.
 - **Less memory for old results.** Terrane kept the results of old changes until half of the computer's memory
   was full. Now it keeps the results of your present graph and at most 8 GB of older ones (an eighth of the
   memory on smaller computers).
@@ -26,6 +60,13 @@ A small update: Terrane uses less memory, and strong graphics cards can do more 
 - The GPU report does not show the name of your home folder any more.
 - The debug report hid the names of some nodes. Now it shows them.
 - The notice of Settlements about estimated resources now says which output to connect: Masks of Resource Map.
+- Tidy layout moves and resizes the frames together with their nodes, in one undo step. Frames stay apart.
+- Tidy layout does not put cards on top of each other in a project that you just opened.
+- The card pictures of a project that you just opened show at once, and not after the first edit.
+- A water wire that you drop on Plant Cover or Habitat Layers goes to Fresh water, not to Wetness.
+- A build could start and then fail after some minutes, because its memory limit was too small.
+- GPU: a benchmark of an older version is not used any more. A note asks you to run the GPU benchmark again.
+- In a container with a memory limit, Terrane does not count cached files as used memory.
 
 ## 1.2.7 - 2026-12-31
 

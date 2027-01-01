@@ -501,8 +501,8 @@ mod tests {
         let engine = Engine::new(reg.clone(), Budget::new(8 << 30));
         let runs = |plan: &terrane_core::eval::engine::Plan| {
             let mut n: BTreeMap<NodeId, usize> = BTreeMap::new();
-            for st in &plan.steps {
-                if matches!(st.kind, StepKind::Eval | StepKind::Prepare) {
+            for (st, needed) in plan.steps.iter().zip(plan.needed()) {
+                if needed && matches!(st.kind, StepKind::Eval | StepKind::Prepare) {
                     *n.entry(st.node).or_default() += 1;
                 }
             }

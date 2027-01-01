@@ -147,13 +147,14 @@ pub enum StepUse {
 /// its budget has room. So this is what no budget and no number of threads makes smaller.
 pub fn plan_need(reg: &Registry, plan: &Plan, uses: &[StepUse]) -> PlanNeed {
     let mut readers: Vec<usize> = plan.consumers().iter().map(Vec::len).collect();
+    let needed = plan.needed();
     let mut held = vec![0u64; plan.steps.len()];
     let mut live = 0u64;
     let mut need = PlanNeed::default();
     for (i, step) in plan.steps.iter().enumerate() {
         let deps = step.deps();
         let step_use = uses.get(i).copied().unwrap_or(StepUse::Run);
-        if step_use != StepUse::Skip {
+        if step_use != StepUse::Skip && needed[i] {
             let spec = reg.spec(&step.type_id);
             let mut job = job_bytes(spec, step);
             if step_use == StepUse::Read {
