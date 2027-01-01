@@ -651,29 +651,30 @@ pub fn inherit(
         ));
     }
     let pg = parent.grid;
-    let block = |i: u32| -> u32 {
-        let (x, y) = grid.xy(i);
+    // the parent cell of every cell, once: the flood asks for it for each edge
+    let block = par::collect(grid.len(), |i| {
+        let (x, y) = grid.xy(i as u32);
         pg.index(x / f, y / f)
-    };
+    });
     let mut block_has_outlet = vec![false; pg.len()];
     let own: Vec<bool> = (0..grid.len() as u32)
         .map(|i| outlets.is_outlet(grid, i))
         .collect();
     for (i, &o) in own.iter().enumerate() {
         if o {
-            block_has_outlet[block(i as u32) as usize] = true;
+            block_has_outlet[block[i] as usize] = true;
         }
     }
     let outlet: Vec<bool> = (0..grid.len() as u32)
         .map(|i| {
-            let b = block(i) as usize;
+            let b = block[i as usize] as usize;
             own[i as usize] || (parent.recv[b] == NONE && !block_has_outlet[b])
         })
         .collect();
     // `n` may drain to `c` when both lie in one parent cell or `c` lies in the receiver of `n`'s.
     let drains_to = |n: u32, c: u32| -> bool {
-        let bn = block(n);
-        let bc = block(c);
+        let bn = block[n as usize];
+        let bc = block[c as usize];
         bn == bc || parent.recv[bn as usize] == bc
     };
     let flood = flood_core(child_z, grid, outlet, |c, n| drains_to(n, c))?;

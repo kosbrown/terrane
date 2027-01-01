@@ -24,8 +24,7 @@
 //! Shared grid helpers ([`Grid`], [`D8`], [`NONE`], [`Outlets`]) live here and are used by the
 //! other flow modules.
 
-use std::cmp::Reverse;
-use std::collections::{BinaryHeap, VecDeque};
+use std::collections::VecDeque;
 
 use crate::error::NodeError;
 use crate::region::Region;
@@ -299,7 +298,7 @@ impl Flooded {
     }
 }
 
-/// Total-order key of an f32 (for the heap); larger floats give larger keys.
+/// Total-order key of an f32 (for the queue); larger floats give larger keys.
 #[inline]
 fn order_key(v: f32) -> u32 {
     let b = v.to_bits();
@@ -307,6 +306,112 @@ fn order_key(v: f32) -> u32 {
         !b
     } else {
         b | 0x8000_0000
+    }
+}
+
+/// The queue of the flood: cells by height, then by order of insertion. A radix heap (Ahuja,
+/// Mehlhorn, Orlin and Tarjan 1990): the flood never adds a height below the last one it took,
+/// so a cell only has to be sorted by the highest bit in which its key differs from that one.
+/// Equal keys share a bucket and stay in the order of insertion.
+///
+/// **Both zeros.** `-0.0` has a smaller key than `0.0` but is not lower, so at level `0.0` the flood
+/// can add a cell of height `-0.0`. That is the only key below the last one. Such cells
+/// wait in `below` and come first.
+struct FloodQueue {
+    /// Key of the last entry taken from the buckets.
+    last: u32,
+    /// Bucket `b >= 1`: the highest different bit is `b - 1`. Bucket 0 is not used.
+    buckets: [Vec<(u32, u32)>; 33],
+    /// Bit `b` is set if bucket `b` has entries.
+    used: u64,
+    /// Cells with the key `last`.
+    now: VecDeque<u32>,
+    below: VecDeque<u32>,
+}
+
+impl FloodQueue {
+    fn new() -> Self {
+        FloodQueue {
+            last: 0,
+            buckets: std::array::from_fn(|_| Vec::new()),
+            used: 0,
+            now: VecDeque::new(),
+            below: VecDeque::new(),
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.used == 0 && self.now.is_empty() && self.below.is_empty()
+    }
+
+    #[inline]
+    fn push(&mut self, v: f32, i: u32) {
+        let key = order_key(v);
+        if key > self.last {
+            self.sort_in(key, i);
+        } else if key == self.last {
+            self.now.push_back(i);
+        } else {
+            debug_assert!(v == 0.0 && self.last == order_key(0.0));
+            self.below.push_back(i);
+        }
+    }
+
+    /// Puts a key above `last` in its bucket.
+    #[inline]
+    fn sort_in(&mut self, key: u32, i: u32) {
+        let b = 32 - (key ^ self.last).leading_zeros();
+        self.buckets[b as usize].push((key, i));
+        self.used |= 1 << b;
+    }
+
+    #[inline]
+    fn pop(&mut self) -> Option<u32> {
+        if let Some(i) = self.below.pop_front() {
+            return Some(i);
+        }
+        if self.now.is_empty() {
+            self.refill();
+        }
+        self.now.pop_front()
+    }
+
+    /// Spreads the first bucket over the smaller ones, which are all empty.
+    fn refill(&mut self) {
+        if self.used == 0 {
+            return;
+        }
+        let b = self.used.trailing_zeros() as usize;
+        self.used &= !(1 << b);
+        let mut entries = std::mem::take(&mut self.buckets[b]);
+        self.last = entries.iter().map(|e| e.0).min().unwrap_or(self.last);
+        for &(key, i) in &entries {
+            if key == self.last {
+                self.now.push_back(i);
+            } else {
+                self.sort_in(key, i);
+            }
+        }
+        // keep the memory for later entries
+        entries.clear();
+        self.buckets[b] = entries;
+    }
+}
+
+/// Calls `f` for the neighbours of cell `i` in [`D8`] order.
+#[inline]
+fn each_neighbour(grid: Grid, i: u32, mut f: impl FnMut(u32)) {
+    let (x, y) = grid.xy(i);
+    if x > 0 && y > 0 && x + 1 < grid.w && y + 1 < grid.h {
+        for (dx, dy) in D8 {
+            f(i.wrapping_add_signed(dy.wrapping_mul(grid.w as i32).wrapping_add(dx)));
+        }
+    } else {
+        for k in 0..8 {
+            if let Some(nb) = grid.neighbour(i, k) {
+                f(nb);
+            }
+        }
     }
 }
 
@@ -325,35 +430,27 @@ pub(crate) fn flood_core(
     let mut order = Vec::with_capacity(n);
     let mut closed = vec![false; n];
     let mut lakes: Vec<Lake> = Vec::new();
-    let mut heap: BinaryHeap<Reverse<(u64, u32)>> = BinaryHeap::new();
-    let mut seq: u64 = 0;
-    let mut push = |heap: &mut BinaryHeap<Reverse<(u64, u32)>>, v: f32, i: u32| {
-        heap.push(Reverse(((order_key(v) as u64) << 32 | seq, i)));
-        seq += 1;
-    };
+    let mut queue = FloodQueue::new();
     for (i, &o) in outlet.iter().enumerate() {
         if o {
             closed[i] = true;
-            push(&mut heap, z[i], i as u32);
+            queue.push(z[i], i as u32);
         }
     }
-    if heap.is_empty() {
+    if queue.is_empty() {
         return Err(NodeError::bad_param(
             "outlets",
             "the flow grid has no outlet cell",
         ));
     }
     let mut pit: VecDeque<u32> = VecDeque::new();
-    while let Some(Reverse((_, c))) = heap.pop() {
+    while let Some(c) = queue.pop() {
         order.push(c);
         let level = filled[c as usize];
-        for k in 0..8 {
-            let Some(nb) = grid.neighbour(c, k) else {
-                continue;
-            };
+        each_neighbour(grid, c, |nb| {
             let ni = nb as usize;
             if closed[ni] || !allowed(c, nb) {
-                continue;
+                return;
             }
             closed[ni] = true;
             parent[ni] = c;
@@ -384,27 +481,24 @@ pub(crate) fn flood_core(
                         lk.deepest = p;
                     }
                     order.push(p);
-                    for kk in 0..8 {
-                        let Some(q) = grid.neighbour(p, kk) else {
-                            continue;
-                        };
+                    each_neighbour(grid, p, |q| {
                         let qi = q as usize;
                         if closed[qi] || !allowed(p, q) {
-                            continue;
+                            return;
                         }
                         closed[qi] = true;
                         parent[qi] = p;
                         if z[qi] < level {
                             pit.push_back(q);
                         } else {
-                            push(&mut heap, z[qi], q);
+                            queue.push(z[qi], q);
                         }
-                    }
+                    });
                 }
             } else {
-                push(&mut heap, z[ni], nb);
+                queue.push(z[ni], nb);
             }
-        }
+        });
     }
     if order.len() != n {
         let missing = closed.iter().position(|&c| !c).unwrap_or(0) as u32;
@@ -506,6 +600,246 @@ mod tests {
     use super::*;
     use crate::ops::hash::hash_unit;
     use proptest::prelude::*;
+    use std::cmp::Reverse;
+    use std::collections::BinaryHeap;
+
+    /// The flood with a binary heap, as it was before the radix queue: the reference.
+    fn flood_with_heap(
+        z: &[f32],
+        grid: Grid,
+        outlet: Vec<bool>,
+        allowed: impl Fn(u32, u32) -> bool,
+    ) -> Result<Flooded, NodeError> {
+        let n = grid.len();
+        let mut filled = z.to_vec();
+        let mut lake = vec![0u32; n];
+        let mut parent = vec![NONE; n];
+        let mut order = Vec::with_capacity(n);
+        let mut closed = vec![false; n];
+        let mut lakes: Vec<Lake> = Vec::new();
+        let mut heap: BinaryHeap<Reverse<(u64, u32)>> = BinaryHeap::new();
+        let mut seq: u64 = 0;
+        let mut push = |heap: &mut BinaryHeap<Reverse<(u64, u32)>>, v: f32, i: u32| {
+            heap.push(Reverse(((order_key(v) as u64) << 32 | seq, i)));
+            seq += 1;
+        };
+        for (i, &o) in outlet.iter().enumerate() {
+            if o {
+                closed[i] = true;
+                push(&mut heap, z[i], i as u32);
+            }
+        }
+        if heap.is_empty() {
+            return Err(NodeError::bad_param(
+                "outlets",
+                "the flow grid has no outlet cell",
+            ));
+        }
+        let mut pit: VecDeque<u32> = VecDeque::new();
+        while let Some(Reverse((_, c))) = heap.pop() {
+            order.push(c);
+            let level = filled[c as usize];
+            for k in 0..8 {
+                let Some(nb) = grid.neighbour(c, k) else {
+                    continue;
+                };
+                let ni = nb as usize;
+                if closed[ni] || !allowed(c, nb) {
+                    continue;
+                }
+                closed[ni] = true;
+                parent[ni] = c;
+                if z[ni] < level {
+                    // A new lake: fill it completely now, so one connected lake gets one label.
+                    let id = lakes.len() as u32 + 1;
+                    lakes.push(Lake {
+                        id,
+                        level,
+                        cells: 0,
+                        depth_sum: 0.0,
+                        outlet: c,
+                        entry: nb,
+                        deepest: nb,
+                        bottom: z[ni],
+                        into: 0,
+                    });
+                    let lk = &mut lakes[id as usize - 1];
+                    pit.push_back(nb);
+                    while let Some(p) = pit.pop_front() {
+                        let pi = p as usize;
+                        filled[pi] = level;
+                        lake[pi] = id;
+                        lk.cells += 1;
+                        lk.depth_sum += (level - z[pi]) as f64;
+                        if z[pi] < lk.bottom {
+                            lk.bottom = z[pi];
+                            lk.deepest = p;
+                        }
+                        order.push(p);
+                        for kk in 0..8 {
+                            let Some(q) = grid.neighbour(p, kk) else {
+                                continue;
+                            };
+                            let qi = q as usize;
+                            if closed[qi] || !allowed(p, q) {
+                                continue;
+                            }
+                            closed[qi] = true;
+                            parent[qi] = p;
+                            if z[qi] < level {
+                                pit.push_back(q);
+                            } else {
+                                push(&mut heap, z[qi], q);
+                            }
+                        }
+                    }
+                } else {
+                    push(&mut heap, z[ni], nb);
+                }
+            }
+        }
+        if order.len() != n {
+            let missing = closed.iter().position(|&c| !c).unwrap_or(0) as u32;
+            let (x, y) = grid.xy(missing);
+            return Err(NodeError::Failed(format!(
+                "flow: {} cells cannot reach an outlet (first at ({x}, {y}))",
+                n - order.len()
+            )));
+        }
+        // Downstream lake of each cell along flood parents (parents come first in `order`).
+        let mut down = vec![0u32; n];
+        for &c in &order {
+            let p = parent[c as usize];
+            if p != NONE {
+                let pl = lake[p as usize];
+                down[c as usize] = if pl != 0 { pl } else { down[p as usize] };
+            }
+        }
+        for lk in &mut lakes {
+            lk.into = down[lk.outlet as usize];
+        }
+        Ok(Flooded {
+            grid,
+            filled,
+            lake,
+            lakes,
+            parent,
+            order,
+            outlet,
+        })
+    }
+
+    fn bits(v: &[f32]) -> Vec<u32> {
+        v.iter().map(|v| v.to_bits()).collect()
+    }
+
+    /// Compares every result of the two floods by its bits.
+    fn assert_same_flood(a: &Flooded, b: &Flooded, what: &str) {
+        assert!(a.order == b.order, "order: {what}");
+        assert!(a.parent == b.parent, "parent: {what}");
+        assert!(bits(&a.filled) == bits(&b.filled), "filled: {what}");
+        assert!(a.lake == b.lake && a.outlet == b.outlet, "lake: {what}");
+        assert_eq!(a.lakes.len(), b.lakes.len(), "{what}");
+        for (a, b) in a.lakes.iter().zip(&b.lakes) {
+            let key = |l: &Lake| {
+                (
+                    [l.id, l.cells, l.outlet, l.entry, l.deepest, l.into],
+                    [l.level.to_bits(), l.bottom.to_bits()],
+                    l.depth_sum.to_bits(),
+                )
+            };
+            assert_eq!(key(a), key(b), "{what}");
+        }
+    }
+
+    /// The radix queue visits the cells in the order of the binary heap: rough ground, many equal
+    /// heights, both zeros, a flat sea, the largest numbers, and blocked edges.
+    #[test]
+    fn radix_queue_equals_the_heap() {
+        let mut zeros_out_of_order = 0;
+        for case in 0..1500u64 {
+            let u = |k: u32, i: u64| hash_unit(case, k, i as i64, 0, 0);
+            let (w, h) = (1 + (u(0, 0) * 40.0) as u32, 1 + (u(0, 1) * 40.0) as u32);
+            let g = grid(w, h);
+            let n = g.len() as u64;
+            let z: Vec<f32> = (0..n)
+                .map(|i| {
+                    let v = u(1, i);
+                    let sign = if u(2, i) < 0.5 { 1.0f32 } else { -1.0 };
+                    match case % 6 {
+                        0 => v * 1000.0 - 300.0,
+                        1 => (v * 4.0).floor() - 2.0,
+                        2 => 0.0 * sign,
+                        3 => {
+                            if v < 0.6 {
+                                0.0 * sign
+                            } else {
+                                sign * (v * 5.0).floor()
+                            }
+                        }
+                        4 => (v * 50.0 - 25.0).max(0.0),
+                        _ => {
+                            [f32::MAX, f32::MIN, 1e-45, -1e-45, 0.0, -0.0, 1.0][(v * 6.99) as usize]
+                        }
+                    }
+                })
+                .collect();
+            let outlet: Vec<bool> = (0..n)
+                .map(|i| match case % 4 {
+                    0 => u(3, i) < 0.05 || i == 0,
+                    _ => g.is_edge(i as u32),
+                })
+                .collect();
+            let blocked = case % 5 == 0;
+            let allowed =
+                |c: u32, n: u32| !blocked || hash_unit(case, 4, c as i64, n as i64, 0) < 0.9;
+            let a = flood_core(&z, g, outlet.clone(), allowed);
+            let b = flood_with_heap(&z, g, outlet, allowed);
+            match (a, b) {
+                (Ok(a), Ok(b)) => {
+                    assert_same_flood(&a, &b, &format!("case {case}, {w} x {h}"));
+                    let key = |c: u32| order_key(a.filled[c as usize]);
+                    zeros_out_of_order += a.order.windows(2).any(|o| key(o[1]) < key(o[0])) as u32;
+                }
+                (a, b) => assert_eq!(
+                    a.map(|_| ()).unwrap_err().to_string(),
+                    b.map(|_| ()).unwrap_err().to_string()
+                ),
+            }
+        }
+        assert!(zeros_out_of_order > 100, "{zeros_out_of_order}");
+    }
+
+    /// Time of the two queues (run by hand):
+    /// `cargo test --release -p terrane-core flood_speed -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn flood_speed() {
+        for n in [512u32, 1024] {
+            let g = grid(n, n);
+            let z: Vec<f32> = (0..g.len() as u32)
+                .map(|i| {
+                    let (x, y) = g.xy(i);
+                    let (x, y) = (x as f32, y as f32);
+                    let wave =
+                        crate::ops::fmath::sin(x * 0.021) * crate::ops::fmath::cos(y * 0.017);
+                    (800.0 * wave + 0.5 * hash_unit(1, 0, i as i64, 0, 0) * (1.0 + x.min(y) * 0.05))
+                        .max(-100.0)
+                })
+                .collect();
+            let out = outlet_flags(g, &Outlets::EDGES).unwrap();
+            for _ in 0..3 {
+                let t = std::time::Instant::now();
+                let a = flood_with_heap(&z, g, out.clone(), |_, _| true).unwrap();
+                let t1 = t.elapsed();
+                let t = std::time::Instant::now();
+                let b = flood_core(&z, g, out.clone(), |_, _| true).unwrap();
+                let t2 = t.elapsed();
+                assert_same_flood(&a, &b, "speed");
+                println!("{n} px: {t1:?} -> {t2:?}");
+            }
+        }
+    }
 
     fn grid(w: u32, h: u32) -> Grid {
         Grid::new(w, h).expect("grid")
