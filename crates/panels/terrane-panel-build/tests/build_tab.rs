@@ -58,6 +58,16 @@ echo '{"event":"work","node":"Volcano","nodes_done":1,"nodes":4,"tiles":4}'
 echo '{"event":"nodes","nodes":[[1,"done",100],[2,"running",40]]}'
 i=0
 while [ $i -lt "${FAKE_STEPS:-5}" ]; do sleep 0.1; i=$((i+1)); done
+if [ -e "$here/stop-once" ]; then
+  rm "$here/stop-once"
+  echo '{"event":"done","outcome":"stopped","message":"little memory","files":[],"notices":[]}'
+  echo '{"event":"error","message":"the build stopped","exit_code":1}'
+  exit 1
+fi
+if [ -e "$here/die-once" ]; then
+  rm "$here/die-once"
+  kill -9 $$
+fi
 echo '{"event":"tile","layer":"h","tx":0,"ty":0,"state":"done","done":1,"total":4}'
 echo '{"event":"tile","layer":"h","tx":1,"ty":0,"state":"done","done":2,"total":4}'
 echo '{"event":"tile","layer":"h","tx":0,"ty":1,"state":"done","done":3,"total":4}'
@@ -386,6 +396,33 @@ fn a_cancelled_build_resumes_with_its_journal_and_a_new_build_does_not() {
     assert_eq!(builds.len(), 2, "{args}");
     assert!(!builds[0].contains("--resume"), "{}", builds[0]);
     assert!(builds[1].contains("--resume"), "{}", builds[1]);
+}
+
+/// After a stop, and after an end by the system, both resumes are there. Force resume leaves out
+/// the check before the start.
+#[test]
+fn a_stopped_or_killed_build_can_be_resumed_also_by_force() {
+    for (how, outcome) in [("stop-once", "stopped"), ("die-once", "failed")] {
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("out");
+        let ctx = Context::default();
+        let mut core = core_for(&ctx, &out, &write_fake_cli(dir.path(), 1));
+        std::fs::write(dir.path().join(how), "").unwrap();
+        core.app_mut().queue(Action::Build);
+        let p = run_until(&mut core, &ctx, |p| p["state"] == "finished");
+        assert_eq!(p["build"]["outcome"], outcome, "{p:#}");
+        assert_eq!(p["can_resume"], true, "{how}");
+        core.extensions()
+            .get_or_default::<BuildState>()
+            .request_force_resume();
+        let p = run_until(&mut core, &ctx, |p| p["build"]["outcome"] == "complete");
+        assert_eq!(p["can_resume"], false);
+        let args = std::fs::read_to_string(dir.path().join("args.txt")).unwrap();
+        let builds: Vec<&str> = args.lines().filter(|l| l.starts_with("build ")).collect();
+        assert_eq!(builds.len(), 2, "{args}");
+        assert!(!builds[0].contains("--force"), "{}", builds[0]);
+        assert!(builds[1].contains("--resume --force"), "{}", builds[1]);
+    }
 }
 
 #[test]

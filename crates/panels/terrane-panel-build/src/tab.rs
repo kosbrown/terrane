@@ -93,6 +93,7 @@ fn tab_contents(ui: &mut Ui, cx: &mut AppCtx<'_>, st: &mut BuildState) {
     } else if let Some(b) = &st.build {
         match run_section(ui, cx, b, can_resume) {
             Some(RunClick::Resume) => st.request_resume(),
+            Some(RunClick::ForceResume) => st.request_force_resume(),
             Some(RunClick::Smaller(size)) => smaller = Some(size),
             None => {}
         }
@@ -702,6 +703,7 @@ fn build_button(ui: &mut Ui, cx: &mut AppCtx<'_>, st: &BuildState) {
 /// A click in the section of the running or last build.
 enum RunClick {
     Resume,
+    ForceResume,
     Smaller(SmallerSize),
 }
 
@@ -787,9 +789,7 @@ fn run_section(
         caption(ui, text);
     }
     tile_grid(ui, b);
-    if run_buttons(ui, cx, b, can_resume) {
-        click = Some(RunClick::Resume);
-    }
+    click = run_buttons(ui, cx, b, can_resume).or(click);
     log_disclosure(ui, b);
     click
 }
@@ -816,16 +816,32 @@ fn outcome_banner(ui: &mut Ui, b: &BuildRun, o: &Outcome) {
     ui.add_space(4.0);
 }
 
-/// Cancel (while running), Resume (after a cancel or stop) and Open folder. Returns whether
-/// Resume was clicked.
-fn run_buttons(ui: &mut Ui, cx: &mut AppCtx<'_>, b: &BuildRun, can_resume: bool) -> bool {
-    let mut resume = false;
-    ui.horizontal(|ui| {
+/// Cancel (while running), Resume and Force resume (after a cancel or stop) and Open folder.
+/// Returns the resume that was clicked.
+fn run_buttons(
+    ui: &mut Ui,
+    cx: &mut AppCtx<'_>,
+    b: &BuildRun,
+    can_resume: bool,
+) -> Option<RunClick> {
+    let mut resume = None;
+    ui.horizontal_wrapped(|ui| {
         if can_resume {
             let r = ui
                 .add(Button::new("Resume").icon(Icon::Play).dense(true))
                 .on_hover_text("Continue this build; its finished tiles are kept.");
-            resume = r.clicked();
+            if r.clicked() {
+                resume = Some(RunClick::Resume);
+            }
+            let r = ui
+                .add(Button::new("Force resume").icon(Icon::Play).dense(true))
+                .on_hover_text(
+                    "Continue also when the free memory or disk looks too small. The build still \
+                     stops before the computer runs out of memory.",
+                );
+            if r.clicked() {
+                resume = Some(RunClick::ForceResume);
+            }
         }
         if b.running() {
             cancel_button(ui, cx);

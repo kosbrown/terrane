@@ -72,6 +72,8 @@ pub const SNAPSHOT_DIR: &str = "terrane-build";
 
 /// The command's flag that continues a cancelled build from its journal.
 pub const RESUME_FLAG: &str = "--resume";
+/// The command's flag that leaves out the checks of the free memory and disk before the start.
+pub const FORCE_FLAG: &str = "--force";
 /// The Output node's parameter with the base name of its files.
 const OUTPUT_NAME_PARAM: &str = "name";
 
@@ -88,6 +90,24 @@ enum Launch {
     Fresh,
     /// Continue the journal of a cancelled or stopped build.
     Resume,
+    /// The same without the checks of the free memory and disk before the start. The build
+    /// still stops when the computer runs out of memory.
+    ForceResume,
+}
+
+impl Launch {
+    fn resumes(self) -> bool {
+        self != Self::Fresh
+    }
+
+    /// The flags of the command.
+    fn flags(self) -> &'static [&'static str] {
+        match self {
+            Self::Fresh => &[],
+            Self::Resume => &[RESUME_FLAG],
+            Self::ForceResume => &[RESUME_FLAG, FORCE_FLAG],
+        }
+    }
 }
 
 /// A child that can start: only the memory for it is not known yet.
@@ -195,15 +215,16 @@ impl BuildRun {
         }
     }
 
-    /// Whether the run ended early with its journal kept (cancelled or stopped), so a resume
-    /// can continue it (plan 2.5 "Journal and resume"). A resume that the command refused (too
+    /// Whether the run ended early with its journal kept (cancelled, stopped, or ended by an
+    /// error or by the system after the tiles were started), so a resume can continue it (plan
+    /// 2.5 "Journal and resume"). A resume that the command refused (too
     /// little free memory or disk) did not touch the journal: the user can try again.
     pub fn resumable(&self) -> bool {
         let refused = self.resumed && self.exit_code == Some(EXIT_REFUSED);
         !self.running()
             && match self.progress.outcome {
                 Some(Outcome::Cancelled | Outcome::Stopped(_)) => true,
-                Some(Outcome::Failed(_)) => refused,
+                Some(Outcome::Failed(_)) => refused || self.progress.sweeping(),
                 _ => false,
             }
     }
@@ -236,8 +257,8 @@ pub struct BuildState {
     pub(crate) size_drag: bool,
     last_frame: Option<Instant>,
     last_rss: Option<Instant>,
-    /// Resume was asked for (the tab's button); taken by the next tick.
-    resume_requested: bool,
+    /// A resume was asked for (the tab's buttons); taken by the next tick.
+    resume_requested: Option<Launch>,
     /// A build was started: the tab goes to its top, where the progress is.
     pub(crate) show_run: bool,
     /// A message for the tab (a refusal or a start failure).
@@ -346,20 +367,30 @@ impl BuildState {
 
     /// Ask for [`Self::resume_build`] on the next frame (the tab's Resume button).
     pub fn request_resume(&mut self) {
-        self.resume_requested = true;
+        self.resume_requested = Some(Launch::Resume);
+    }
+
+    /// The same for the tab's Force resume button: the command does not check the free memory
+    /// and disk before the start.
+    pub fn request_force_resume(&mut self) {
+        self.resume_requested = Some(Launch::ForceResume);
     }
 
     /// Continue the last cancelled or stopped build (`terrane build --resume`): the finished
     /// tiles in its journal are kept. The command refuses when the document or the profile
     /// changed since (another build key).
     pub fn resume_build(&mut self, cx: &mut AppCtx<'_>) {
+        self.resume(cx, Launch::Resume);
+    }
+
+    fn resume(&mut self, cx: &mut AppCtx<'_>, how: Launch) {
         if !self.can_resume(cx.app) {
             let msg = "There is no cancelled build in this output folder to resume.".to_string();
             cx.app.toast(Status::Warning, msg.clone());
             self.message = Some((Status::Warning, msg));
             return;
         }
-        self.launch(cx, Launch::Resume);
+        self.launch(cx, how);
     }
 
     fn launch(&mut self, cx: &mut AppCtx<'_>, how: Launch) {
@@ -553,8 +584,8 @@ impl BuildState {
     }
 
     fn take_actions(&mut self, cx: &mut AppCtx<'_>) {
-        if std::mem::take(&mut self.resume_requested) {
-            self.resume_build(cx);
+        if let Some(how) = self.resume_requested.take() {
+            self.resume(cx, how);
         }
         for a in cx.app.take_panel_actions(PANEL_ID) {
             let Ok(f) = a.into_any().downcast::<Forwarded>() else {
@@ -633,7 +664,7 @@ impl BuildState {
                     files_found: None,
                     manifest_complete: None,
                     exit_code: None,
-                    resumed: how == Launch::Resume,
+                    resumed: how.resumes(),
                     signal: None,
                     rss: RssPeaks::new(default_limit()),
                     max_frame_gap: Duration::ZERO,
@@ -680,9 +711,7 @@ impl BuildState {
         let mut extra = Vec::new();
         if mode == ChildMode::Build {
             extra.extend(self.variants.args());
-            if how == Launch::Resume {
-                extra.push(RESUME_FLAG.into());
-            }
+            extra.extend(how.flags().iter().map(|f| (*f).into()));
         }
         Ok(Prepared {
             mode,

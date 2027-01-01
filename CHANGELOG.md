@@ -11,6 +11,13 @@ All notable changes to Terrane are in this file. The format follows
 - **The squares of the nodes also show during a build**, in the same place and with the same colors as for a
   preview. Each square fills from the bottom to the top while its node calculates: with the part that the node
   tells, and with its finished tiles. This is also in the preview.
+- **Force resume in the Build tab.** It continues a stopped build also when the free memory or disk looks too
+  small. The build still stops before the computer runs out of memory.
+
+### Fixed
+
+- **Resume was missing after a build stopped.** The app showed "Build failed" and no Resume button. The button is
+  now there after each stop, and also when the system ended the build. The finished tiles are kept.
 
 ## 1.2.8 - 2027-01-01
 
