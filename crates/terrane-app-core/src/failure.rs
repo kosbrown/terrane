@@ -22,8 +22,10 @@ use terrane_core::spec::{NodeSpec, framework};
 use terrane_ui_kit::tokens::Status;
 
 use crate::engine_bridge::{Backend, Issue, NodeState, NodeStatusInfo, node_signature};
+use crate::guide::chains::Chains;
 use crate::guide::pages::kind_word;
 use crate::import::STRETCHED_NOTICE;
+use crate::wiring;
 
 /// The button of [`STRETCHED_NOTICE`]: the choice of Fit that it sets.
 const FIT_INSIDE: &str = "Fit inside world";
@@ -333,7 +335,7 @@ impl Cause {
         let node = g.nodes.get(&id);
         let spec = node.and_then(|n| reg.spec(&n.type_id));
         match error {
-            NodeError::MissingInput(port) => missing_input(g, id, node, spec, port),
+            NodeError::MissingInput(port) => missing_input(g, reg, id, node, spec, port),
             NodeError::BadParam { id: param, msg } => {
                 let reason = trim_stop(&plain(g, reg, msg));
                 match spec.and_then(|s| setting_label(s, param)) {
@@ -394,6 +396,7 @@ impl Cause {
 
 fn missing_input(
     g: &GraphDoc,
+    reg: &Registry,
     id: NodeId,
     node: Option<&NodeDoc>,
     spec: Option<&NodeSpec>,
@@ -420,11 +423,13 @@ fn missing_input(
             ..Cause::other(format!("Missing input `{label}`."))
         };
     }
+    let usual = spec.and_then(|s| wiring::usual_text(reg, Chains::builtin(), s, s.input(port)?));
     Cause {
         short: format!("No {label} input"),
         part: Some(format!("input {label}")),
         why: format!("The input {label} has no wire."),
-        fix: format!("Connect a {} output to {label}.", accepted_kinds(kind)),
+        fix: usual
+            .unwrap_or_else(|| format!("Connect a {} output to {label}.", accepted_kinds(kind))),
         action: None,
     }
 }

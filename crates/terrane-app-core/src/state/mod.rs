@@ -186,8 +186,21 @@ pub struct UiState {
     /// A lesson of the tutorial is running: a new node then gets only its first wire, because
     /// the lesson shows how to connect the others.
     pub lesson_running: bool,
+    /// What the last Auto connect did; the graph shows it until the user closes it.
+    pub wire_report: Option<WireReport>,
     /// The last drop on a wired input, while the user can still change his mind.
     pub combined: Option<Combined>,
+}
+
+/// The result of Auto connect as texts.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WireReport {
+    /// "Connected 4 wires, changed 2."
+    pub title: String,
+    /// Each change with its reason, then what only the user can decide.
+    pub lines: Vec<String>,
+    /// The document revision after the command: another edit closes the report.
+    pub revision: u64,
 }
 
 /// A drop on an input that had a wire: what it did, and what the other choice needs to know
@@ -234,6 +247,7 @@ impl Default for UiState {
             node_captions: BTreeMap::new(),
             card_failures: BTreeMap::new(),
             lesson_running: false,
+            wire_report: None,
             combined: None,
         }
     }

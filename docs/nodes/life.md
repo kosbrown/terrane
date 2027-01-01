@@ -267,8 +267,8 @@ effect shade: A higher value removes small plants under the trees, and the color
 effect spacing: Changes only the plant points and the crowns in a near view. Half the value gives four times more points. The color and the masks stay the same. A small value in a large world gives no points. Then the node shows a notice.
 effect seed: Puts the plant points at other places. The number of points stays about the same. The color and the masks do not change.
 port height: The ground where the plants grow. Use the final height.
-port wetness: White is wet ground. Without a wire, flat ground is wet.
-port water: White where rivers and lakes are. No plants grow in the water. The ground near it becomes wetter.
+port wetness: White is wet ground. Without a wire, flat ground is wet. Do not connect Water of Water Bodies. Use the input Fresh water for that.
+port water: White where rivers and lakes are. No plants grow in the water. The ground near it becomes wetter. Connect Fresh water of Water Bodies.
 port snow: White where snow lies. No plants grow there.
 port sand: White where sand lies. No plants grow there.
 port dead_zone: White where nothing must grow. Connect Paint Mask to draw this area.

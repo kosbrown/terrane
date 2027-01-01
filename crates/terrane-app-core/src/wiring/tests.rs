@@ -471,7 +471,7 @@ fn water_tint_does_not_take_a_height_as_the_water_depth() {
     is(
         g.add(TINT, LANDFORM),
         &[],
-        Some("Not connected: Color, Water Depth."),
+        Some("Not connected: Color, Water Depth. Connect Color of Palette Map to Color."),
     );
 }
 
@@ -591,7 +591,9 @@ fn mask_blend_keeps_b_open() {
         is(
             g.add(blend, LANDFORM),
             &["a <- landform.landform:height"],
-            Some("Connected: A. Not connected: B, Mask."),
+            Some(
+                "Connected: A. Not connected: B, Mask. Connect Height of Landform or Height of Noise to B.",
+            ),
         );
     }
     let slope = g.g.add_node(NodeDoc::new(SLOPE));
@@ -602,7 +604,9 @@ fn mask_blend_keeps_b_open() {
             "mask <- datamaps.slope:mask",
             "a <- erosion.thermal_erosion:height",
         ],
-        Some("Connected: A, Mask. Not connected: B."),
+        Some(
+            "Connected: A, Mask. Not connected: B. Connect Height of Landform or Height of Noise to B.",
+        ),
     );
 }
 
@@ -638,7 +642,9 @@ fn the_first_wire_goes_to_the_primary_input_then_by_the_table() {
     is(
         g.add(HYDRAULIC, "paint.paint_mask:mask"),
         &["area <- paint.paint_mask:mask"],
-        Some("Connected: Area. Not connected: Height."),
+        Some(
+            "Connected: Area. Not connected: Height. Connect Height of Landform or Height of Noise to Height.",
+        ),
     );
     // the table has Noise to input B, but A is the input the node works on
     is(
@@ -650,13 +656,15 @@ fn the_first_wire_goes_to_the_primary_input_then_by_the_table() {
     is(
         g.add("basic.blur", "paint.paint_mask:mask"),
         &["fx.mask <- paint.paint_mask:mask"],
-        Some("Connected: Mask. Not connected: Height."),
+        Some(
+            "Connected: Mask. Not connected: Height. Connect Height of Field Math or Height of Landform to Height.",
+        ),
     );
     // nothing fits
     is(
         g.add("path.region_mask", "basic.noise"),
         &[],
-        Some("Not connected: Path."),
+        Some("Not connected: Path. Connect Path of Path to Path."),
     );
 }
 
@@ -679,10 +687,13 @@ fn a_selected_node_gives_no_wire_to_a_control() {
             &["height <- landform.landform:height"],
             None,
         );
-        is(
-            g.add(new, "paint.paint_mask"),
-            &[],
-            Some("Not connected: Height."),
+        let (wires, text) = g.add(new, "paint.paint_mask");
+        assert_eq!(wires, [""; 0]);
+        let text = text.unwrap_or_default();
+        assert!(
+            text.starts_with("Not connected: Height. Connect Height of ")
+                && text.ends_with(" to Height."),
+            "{text}"
         );
     }
     // a bundle of masks still goes to the node that is made for it
@@ -751,7 +762,9 @@ fn of_two_sources_as_near_the_later_one_is_clear() {
     is(
         beside(&g),
         &[color],
-        Some("Connected: Color. Not connected: Height."),
+        Some(
+            "Connected: Color. Not connected: Height. Connect Height of Landform or Height of Noise to Height.",
+        ),
     );
     // a wire between them makes one the later one
     g.wire((g.id(HYDRAULIC), "wear"), (g.id(THERMAL), "area"));
@@ -781,14 +794,20 @@ fn a_required_input_takes_the_only_node_beside_the_chain() {
     is(
         g.add(TINT, PALETTE),
         &[color],
-        Some("Connected: Color. Not connected: Water Depth."),
+        Some(
+            "Connected: Color. Not connected: Water Depth. Connect Water depth of Water Bodies or \
+             Water depth of River Channel to Water Depth.",
+        ),
     );
     // a node that no wire joins to the chain is not beside it
     let g = Graph::new(&[THERMAL, WATER, PALETTE], &[palette]);
     is(
         g.add(TINT, PALETTE),
         &[color],
-        Some("Connected: Color. Not connected: Water Depth."),
+        Some(
+            "Connected: Color. Not connected: Water Depth. Connect Water depth of Water Bodies or \
+             Water depth of River Channel to Water Depth.",
+        ),
     );
 }
 
@@ -856,13 +875,13 @@ fn sources_are_ranked_for_suggestions() {
     );
     assert!(list.windows(2).all(|p| p[0].rank <= p[1].rank));
     assert!(list.len() > 3, "the rest fits by its kind");
-    // the main output of a node goes first among equal ones
+    // a height is never a depth, so it is no source here
     let of_water: Vec<&str> = list[1..]
         .iter()
         .filter(|s| s.from.node == g.id(WATER))
         .map(|s| s.from.port.as_str())
         .collect();
-    assert_eq!(of_water[0], "height");
+    assert!(!of_water.contains(&"height"), "the ground is no depth");
 
     // Mask Blend: the shape at A is no source for B, and the first of equal ranks is the nearest
     let blend = g.g.add_node(NodeDoc::new(BLEND));

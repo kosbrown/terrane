@@ -33,6 +33,7 @@
 mod combine;
 mod fit;
 mod missing;
+mod report;
 mod suggest;
 mod why;
 
@@ -58,7 +59,7 @@ use terrane_app_core::menus::menu_pane;
 use terrane_app_core::new_node_previews;
 use terrane_app_core::panel::{AppCtx, Panel, PanelId, Slot, StatusNotices};
 use terrane_app_core::state::AppState;
-use terrane_app_core::wiring::{AddRules, Group, GroupKind, Suggestion, Wiring};
+use terrane_app_core::wiring::{AUTO_CONNECT, AddRules, Group, GroupKind, Suggestion, Wiring};
 use terrane_core::data::PortKind;
 use terrane_core::graph::{Edge, GraphOp, NodeId, PortRef, links};
 use terrane_core::params::Params;
@@ -473,6 +474,7 @@ impl GraphPanel {
         self.tooltip(ui, rect, &resp, app);
         self.context_menu(ui, rect, &resp, app, &reg);
         self.why_ui(ui, rect, app);
+        report::ui(ui, rect, app);
         self.quick_add_ui(ui, rect, app, &reg);
         self.rename_ui(ui, rect, app);
         self.note_ui(ui, rect, app);
@@ -1626,6 +1628,11 @@ impl GraphPanel {
             (failure::TITLE, Hit::Node(n) | Hit::Fold(n) | Hit::Port { node: n, .. }) => {
                 self.open_why(*n);
             }
+            (AUTO_CONNECT, Hit::Canvas) => {
+                app.queue(Action::Select(Vec::new()));
+                app.queue(Action::AutoConnect);
+            }
+            (AUTO_CONNECT, _) => app.queue(Action::AutoConnect),
             (MISSING_ITEM, Hit::Node(n) | Hit::Fold(n) | Hit::Port { node: n, .. }) => {
                 app.queue(Action::Select(vec![*n]));
                 app.queue(Action::AddMissing);
@@ -2877,6 +2884,9 @@ impl GraphPanel {
             "combine": self.combine_probe(cx.app),
             "wire_fit": self.held_probe(),
             "failure": self.why_probe(cx.app),
+            "wire_report": cx.app.ui.wire_report.as_ref().map(|r| {
+                json!({"title": &r.title, "lines": &r.lines})
+            }),
             "ui_ms": self.timer.last(),
             "ui_ms_median": self.timer.median(),
         });
@@ -3012,6 +3022,7 @@ fn fill_menu(
             } else {
                 m.disabled("Paste", Some("Ctrl+V"));
             }
+            m.item(AUTO_CONNECT, Some("Ctrl+Shift+L"));
             m.item("Tidy", Some("Ctrl+L"));
             m.item("Frame All", Some("F"));
             if state.has_selection {
@@ -3092,6 +3103,7 @@ fn node_menu(
     } else {
         m.disabled(MISSING_ITEM, None);
     }
+    m.item(AUTO_CONNECT, Some("Ctrl+Shift+L"));
     combine::menu(m, &state.combine, combine);
     m.separator();
     m.item("View", Some("Double-click"));

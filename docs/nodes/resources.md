@@ -170,7 +170,7 @@ effect clay_amount: A high value gives more clay, and 0 gives none. Clay is good
 effect stone_amount: A high value gives more stone for walls, and 0 gives none.
 effect peat_amount: A high value gives more peat, and 0 gives none. Peat is wet ground that people can burn.
 port height: The ground. Use the same ground as for the other resource nodes.
-port masks: The water and the plants from the nodes before. Without a wire the node estimates the water.
+port masks: The water and the plants from the nodes before. Without a wire the node estimates the water. Connect Masks of Plant Cover, or Masks of Water Bodies when you have no plants.
 port rainfall: Rain in a year, in mm. Without a wire it is 800 mm.
 port snowfall: Snow in a year, as mm of water. Connect it together with Rainfall.
 port temperature: The mean temperature of the year. Without a wire it is 12 degrees.
@@ -240,7 +240,7 @@ effect harbours_amount: A high value gives more harbours, also at less good plac
 effect passes_amount: A high value gives more passes, also those that few walks use. A low value keeps only the important ones, and 0 gives none.
 effect boat_river: A low value lets boats use small rivers. A high value leaves only the large rivers.
 port height: The ground. Use the same ground as for the other resource nodes.
-port masks: The water from the nodes before. Without a wire the node estimates the water.
+port masks: The water from the nodes before. Without a wire the node estimates the water. Connect Masks of Mineral Deposits, or Masks of Water Bodies.
 port rainfall: Rain in a year, in mm. Without a wire it is 800 mm.
 port snowfall: Snow in a year, as mm of water. Connect it together with Rainfall.
 port temperature: The mean temperature of the year. Without a wire it is 12 degrees. Warm land loses more water, so its rivers are smaller.
@@ -308,12 +308,12 @@ effect temperature_value: Cold ground has little food. This value has no effect 
 effect rainfall_value: Dry ground has little food and fewer trees. This value has no effect when the input Rainfall has a wire.
 effect sim_res: A low value is faster and has less detail. Other values than 0 can move the springs and the other places.
 port height: The ground. This is the only wire that the node needs.
-port masks: Water, trees and rock from the nodes before. Without a wire the node estimates them.
-port soil: How deep the soil is, from Soil Cover. Deep soil gives good fields.
+port masks: Water, trees and rock from the nodes before. Without a wire the node estimates them. Connect Masks of the last node before this one: Natural Ways, Mineral Deposits or Plant Cover.
+port soil: How deep the soil is. Deep soil gives good fields. Connect Soil of Soil Cover. Do not connect plants.
 port rainfall: Rain in a year, in mm. Without a wire the setting Rainfall is used.
 port snowfall: Snow in a year, as mm of water. Connect it together with Rainfall.
 port temperature: The mean temperature of the year. Without a wire the setting Temperature is used.
-port mineral_places: Ore places for mines, from Mineral Deposits.
+port mineral_places: Ore places for mines. Connect Resource Places of Mineral Deposits.
 port harbours_and_passes: Harbours, landings and passes, from Natural Ways.
 port natural_ways: How easily people can pass, from Natural Ways.
 port map: The picture of the value that Show names. Light is little and dark is much.
@@ -501,7 +501,7 @@ effect draw_towns: Off shows the land and the fields without places. Town Layer 
 port height: The ground. Use the same ground as for Resource Map.
 port masks: Connect Masks of Resource Map. With other masks the node estimates the resources.
 port mineral_places: Ore places for mines. Connect Resource Places of Resource Map.
-port area: Where people can live. White is yes and black is no.
+port area: Where people can live. White is yes and black is no. Connect Paint Mask to draw this area. Do not connect Land of Resource Map, because Masks has it already.
 port map: A picture of the villages, the fields and the forest.
 port places: Villages, towns and ruins as points, with the number of people. Connect them to Towns of Road Network.
 port buildings: Ground with houses, in true size.

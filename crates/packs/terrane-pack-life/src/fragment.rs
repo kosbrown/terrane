@@ -21,7 +21,7 @@ use crate::common::{
     Cancel, Coarse, centre, colour, crop, degrees, input, masks_on, merge_into, metres, mix_colour,
     ratio, seed_of, srgb8,
 };
-use crate::scatter::{MAX_REQUEST_CELLS, MAX_WORLD_CELLS, MBox, scatter_box};
+use crate::scatter::{MAX_REQUEST_CELLS, MBox, scatter_box};
 use crate::stamp::{NONE, Stamp, stamp_max};
 use glam::DVec2;
 use terrane_core::ctx::EvalCtx;
@@ -574,8 +574,8 @@ impl FragmentOp {
         Ok(out.concat())
     }
 
-    /// The whole-world point set, or `None` (with the reason) when the world holds more than
-    /// [`MAX_WORLD_CELLS`] scatter cells.
+    /// The whole-world point set, or the notice when the world holds more than
+    /// [`crate::scatter::MAX_WORLD_CELLS`] scatter cells.
     pub fn world_points(
         &self,
         world: &WorldInfo,
@@ -584,12 +584,8 @@ impl FragmentOp {
         cancel: &Cancel,
     ) -> Result<Result<PointSet, String>, NodeError> {
         let b = MBox::around(&world.rect);
-        let cells = b.cells(self.spacing);
-        if cells > MAX_WORLD_CELLS {
-            return Ok(Err(format!(
-                "points: the world holds {cells:.0} scatter cells (at most {MAX_WORLD_CELLS:.0}); \
-                 raise the spacing to get points"
-            )));
+        if let Some(notice) = b.too_many("rocks", self.spacing) {
+            return Ok(Err(notice));
         }
         let frags = self.fragments(b, h, d, cancel)?;
         Ok(Ok(frags.iter().map(|f| self.point(f)).collect()))
