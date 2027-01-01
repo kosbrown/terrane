@@ -17,14 +17,14 @@ use crate::common::{
     local_levels, mask_on, mask_set, metres, number, onto, onto_linear, same_px, sim_res_param,
     soft_mask, tan_deg, up_linear,
 };
-use crate::talus::{self, Grid, Layers, Mode, ThermalCfg, from_q};
+use crate::talus::{self, Grid, Layers, Mode, ThermalCfg, from_q, to_q};
 use std::sync::Arc;
 use terrane_core::ctx::{EvalCtx, PrepareCtx};
 use terrane_core::data::PortKind;
 use terrane_core::error::NodeError;
 use terrane_core::field::{Field, FieldKind};
 use terrane_core::node::{ConformanceCfg, GlobalState, Node, SimState, StructuralTest};
-use terrane_core::ops::fmath;
+use terrane_core::ops::{fmath, par};
 use terrane_core::params::{Cond, CondValue, ParamKind, ParamSpec, Params};
 use terrane_core::region::Region;
 use terrane_core::spec::{Combine, InputSpec, Locality, NodeCost, NodeSpec, OutputSpec, Upsample};
@@ -321,8 +321,6 @@ fn prepare_impl(ctx: &mut PrepareCtx, v: Variant) -> Result<GlobalState, NodeErr
     };
     let init = Layers::from_surface(&h_in, &deb0);
     let m0 = init.total();
-    let s0: Vec<i64> = (0..h_in.len()).map(|i| init.surface(i)).collect();
-    let bed0 = init.bed.clone();
     let total = s.iterations.max(1) as f32;
     let run = {
         let c = &*ctx;
@@ -342,14 +340,13 @@ fn prepare_impl(ctx: &mut PrepareCtx, v: Variant) -> Result<GlobalState, NodeErr
     let l = &run.layers;
     let mass_change_q = l.total() - m0;
     let n = h_in.len();
-    let delta: Vec<f32> = (0..n)
-        .map(|i| from_q(l.surface(i) - s0[i]) as f32)
-        .collect();
-    let debris: Vec<f32> = l.deb.iter().map(|d| from_q(*d) as f32).collect();
-    let wear: Vec<f32> = (0..n)
-        .map(|i| from_q((bed0[i] - l.bed[i]).max(0)) as f32)
-        .collect();
-    let soil: Vec<f32> = run.flow.iter().map(|f| from_q(*f) as f32).collect();
+    // the layers of the start, again from the maps (the same as in `Layers::from_surface`)
+    let surface0 = |i: usize| to_q(h_in[i] as f64);
+    let bed0 = |i: usize| surface0(i) - to_q(deb0[i].max(0.0) as f64);
+    let delta = par::collect(n, |i| from_q(l.surface(i) - surface0(i)) as f32);
+    let debris = par::collect(n, |i| from_q(l.deb[i]) as f32);
+    let wear = par::collect(n, |i| from_q((bed0(i) - l.bed[i]).max(0)) as f32);
+    let soil = par::collect(n, |i| from_q(run.flow[i]) as f32);
     let cell = p.px * p.px;
     ctx.stat("removed_m3", from_q(run.removed) * cell);
     ctx.stat("mass_change_m3", mass_change_q as f64 / talus::Q * cell);
@@ -415,19 +412,23 @@ fn local_passes(
         let delta = onto(&st.delta, wj);
         let deb_s = onto_linear(&st.debris, wj);
         let n = wj.pixel_count() as usize;
-        let base: Vec<f32> = (0..n).map(|i| in_j[i] + delta.data()[i]).collect();
-        let mut start = base.clone();
-        let mut deb: Vec<f32> = deb_s.data().iter().map(|d| d.max(0.0)).collect();
-        if let Some((pr, pl, pd)) = &prev {
-            let up = up_linear(pl, *pr, wj)?;
-            let upd = up_linear(pd, *pr, wj)?;
-            for i in 0..n {
-                start[i] += up[i];
-                deb[i] = (deb[i] + upd[i]).max(0.0);
-            }
-        }
+        let base = |i: usize| in_j[i] + delta.data()[i];
+        let deb_s = deb_s.data();
+        // the change of the coarser level
+        let up = match &prev {
+            Some((pr, pl, pd)) => Some((up_linear(pl, *pr, wj)?, up_linear(pd, *pr, wj)?)),
+            None => None,
+        };
+        let start = par::collect(n, |i| match &up {
+            Some((h, _)) => base(i) + h[i],
+            None => base(i),
+        });
+        let deb = par::collect(n, |i| {
+            let d = deb_s[i].max(0.0);
+            up.as_ref().map_or(d, |(_, u)| (d + u[i]).max(0.0))
+        });
+        drop(up);
         let init = Layers::from_surface(&start, &deb);
-        let s0: Vec<i64> = (0..n).map(|i| init.surface(i)).collect();
         let run = talus::run(
             Grid::of(wj),
             &s.cfg,
@@ -437,20 +438,16 @@ fn local_passes(
             s.detail,
             |_| ctx.cancelled(),
         )?;
-        let h: Vec<f32> = (0..n)
-            .map(|i| start[i] + from_q(run.layers.surface(i) - s0[i]) as f32)
-            .collect();
-        let d: Vec<f32> = run.layers.deb.iter().map(|q| from_q(*q) as f32).collect();
-        let local: Vec<f32> = h.iter().zip(&base).map(|(a, b)| a - b).collect();
-        let local_deb: Vec<f32> = d
-            .iter()
-            .zip(deb_s.data())
-            .map(|(a, b)| a - b.max(0.0))
-            .collect();
+        let l = &run.layers;
+        let h = par::collect(n, |i| {
+            start[i] + from_q(l.surface(i) - to_q(start[i] as f64)) as f32
+        });
+        let d = par::collect(n, |i| from_q(l.deb[i]) as f32);
+        let local = par::collect(n, |i| h[i] - base(i));
         if li + 1 == levels.len() {
             last = Some((wj, h, d, local));
         } else {
-            prev = Some((wj, local, local_deb));
+            prev = Some((wj, local, par::collect(n, |i| d[i] - deb_s[i].max(0.0))));
         }
     }
     Ok(last)

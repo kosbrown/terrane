@@ -25,8 +25,13 @@
 //! overshooting. A slope at or below the talus angle does not move.
 //!
 //! Each step reads a 2-pixel ring (the flux of a neighbour needs that neighbour's debris after
-//! weathering). Rows run in bands of `ops::par::BAND_ROWS`; every value is computed by the same
-//! code in every band, so the bits do not depend on the thread count.
+//! weathering). Rows run in bands of `ops::par::BAND_ROWS`; all sums are sums of whole numbers, so
+//! the result does not depend on the thread count.
+//!
+//! **Two forms, equal results.** [`run`] normally uses the fast form (`FastRun`): whole quanta
+//! in `f64` (exact below 2^53), every edge computed once, in place. Values outside its limits (`fast_ok`; no
+//! node makes such values) use the plain form `step_wide`, which the tests also use as the
+//! reference.
 
 use crate::common::{D8, D8_LEN};
 use terrane_core::error::NodeError;
@@ -136,12 +141,9 @@ pub struct Layers {
 impl Layers {
     /// Layers from a surface height and a debris depth (metres): `bed = h - deb`.
     pub fn from_surface(h: &[f32], deb: &[f32]) -> Self {
-        let deb: Vec<i64> = deb.iter().map(|d| to_q(d.max(0.0) as f64)).collect();
-        let bed = h
-            .iter()
-            .zip(&deb)
-            .map(|(h, d)| to_q(*h as f64) - d)
-            .collect();
+        let n = h.len().min(deb.len());
+        let deb = par::collect(deb.len(), |i| to_q(deb[i].max(0.0) as f64));
+        let bed = par::collect(n, |i| to_q(h[i] as f64) - deb[i]);
         Layers { bed, deb }
     }
 
@@ -235,9 +237,9 @@ fn flux(p: &Pre, k: usize, hi: i64, hj: i64, di: i64, ai: f32) -> i64 {
     f.min(di / 8)
 }
 
-/// One step of the two-layer kernel from `cur`; returns the next layers, the debris that left
-/// each cell and the removed quanta.
-pub fn step(
+/// One step of the two-layer kernel from `cur` in its plain form, for any values; returns the
+/// next layers, the debris that left each cell and the removed quanta.
+fn step_wide(
     g: Grid,
     cfg: &ThermalCfg,
     area: Option<&[f32]>,
@@ -362,12 +364,33 @@ pub fn run(
     if let Some(r) = removal {
         check_len(g, r.len(), "removal")?;
     }
+    if fast_ok(g, cfg, area, &init, iterations) {
+        let mut f = FastRun::new(g, cfg, area, removal, init);
+        for i in 0..iterations {
+            cancel(i)?;
+            f.step();
+        }
+        return Ok(f.finish());
+    }
+    run_wide(g, cfg, area, removal, init, iterations, cancel)
+}
+
+/// [`run`] in the plain form.
+fn run_wide(
+    g: Grid,
+    cfg: &ThermalCfg,
+    area: Option<&[f32]>,
+    removal: Option<&[f32]>,
+    init: Layers,
+    iterations: u32,
+    mut cancel: impl FnMut(u32) -> Result<(), NodeError>,
+) -> Result<Run, NodeError> {
     let mut cur = init;
     let mut flow = vec![0i64; g.len()];
     let mut removed = 0i64;
     for i in 0..iterations {
         cancel(i)?;
-        let (n, f, r) = step(g, cfg, area, removal, &cur);
+        let (n, f, r) = step_wide(g, cfg, area, removal, &cur);
         for (a, b) in flow.iter_mut().zip(&f) {
             *a = a.saturating_add(*b);
         }
@@ -379,6 +402,464 @@ pub fn run(
         flow,
         removed,
     })
+}
+
+// ---- the fast form -------------------------------------------------------------------------
+
+/// Largest magnitude of a layer in the fast form (2^50 quanta); debris is at most twice that.
+const FAST_MAX: i64 = 1 << 50;
+/// Most steps of the fast form: the summed flow of a cell then stays below 2^62.
+const FAST_STEPS: u32 = 2048;
+/// Rows per band.
+const BAND: usize = par::BAND_ROWS as usize;
+/// 2^52: adding it to a whole number below 2^52 puts the number in the low bits.
+const TWO52: f64 = 4503599627370496.0;
+
+/// True if the fast form gives the plain result. With weights of at most 1/8 and an area of at
+/// most 1, no step makes a height above the highest surface or below the lowest bedrock, so
+/// limits on the start hold for every step.
+fn fast_ok(
+    g: Grid,
+    cfg: &ThermalCfg,
+    area: Option<&[f32]>,
+    init: &Layers,
+    iterations: u32,
+) -> bool {
+    let p = pre(g, cfg);
+    let drops = p.t.iter().chain(&p.c);
+    !g.is_empty()
+        && iterations <= FAST_STEPS
+        && drops.into_iter().all(|t| t.is_finite() && *t >= 0.0)
+        && p.wr.iter().all(|w| (0.0..=0.125).contains(w))
+        && par::map_reduce(
+            g.h as u32,
+            |rows| {
+                let r = rows.start as usize * g.w..rows.end as usize * g.w;
+                let layers = init.bed[r.clone()].iter().zip(&init.deb[r.clone()]);
+                // an area that is not a number counts as 0
+                area.is_none_or(|a| a[r].iter().all(|a| a.is_nan() || *a <= 1.0))
+                    && layers.into_iter().all(|(b, d)| {
+                        (-FAST_MAX..=FAST_MAX).contains(b)
+                            && (0..=2 * FAST_MAX).contains(d)
+                            && b + d <= FAST_MAX
+                    })
+            },
+            |a, b| a && b,
+        )
+}
+
+/// The whole part of `0 <= v < 2^52`. Infinite stays infinite.
+#[inline(always)]
+fn whole(v: f64) -> f64 {
+    let r = (v + TWO52) - TWO52;
+    r - if r > v { 1.0 } else { 0.0 }
+}
+
+/// `v` where it is above 0, else 0 (also for NaN).
+#[inline(always)]
+fn pos(v: f64) -> f64 {
+    if v > 0.0 { v } else { 0.0 }
+}
+
+#[inline(always)]
+fn lower(a: f64, b: f64) -> f64 {
+    if a < b { a } else { b }
+}
+
+/// Layers in the fast form. Every row has one cell of border on each side, and there is one
+/// border row below and above: surface +inf, debris 0, so nothing crosses it.
+struct FastRun<'a> {
+    g: Grid,
+    p: Pre,
+    /// Weathering factor; `None`: the bedrock stays.
+    weather: Option<f64>,
+    removal_rate: f64,
+    /// The weight depends on the direction.
+    directed: bool,
+    area: Option<&'a [f32]>,
+    removal: Option<&'a [f32]>,
+    /// Surface and debris depth in quanta. The bedrock is their difference.
+    s: Vec<f64>,
+    d: Vec<f64>,
+    flow: Vec<i64>,
+    removed: i64,
+    halos: Vec<Halo>,
+}
+
+/// Old rows around a band: surface rows -2, -1, n, n + 1 and debris rows -1, n.
+struct Halo {
+    s: Vec<f64>,
+    d: Vec<f64>,
+}
+
+/// One band of a step.
+struct Band<'a> {
+    s: &'a mut [f64],
+    d: &'a mut [f64],
+    flow: &'a mut [i64],
+    halo: &'a Halo,
+    removed: i64,
+}
+
+/// Values of one row after weathering: debris, an eighth of it (the most one edge can take) and
+/// the area weight.
+struct Row {
+    d: Vec<f64>,
+    eighth: Vec<f64>,
+    area: Vec<f64>,
+}
+
+/// Signed flux of the edges from each cell of a row to the next row, N, NE and NW; above 0
+/// it leaves the cell.
+struct Up {
+    n: Vec<f64>,
+    ne: Vec<f64>,
+    nw: Vec<f64>,
+}
+
+/// Row buffers of a worker: this row and the next, and the edges of two rows.
+struct Work {
+    row: [Row; 2],
+    up: [Up; 2],
+    east: Vec<f64>,
+}
+
+impl Work {
+    fn new(p: usize) -> Self {
+        let z = || vec![0.0f64; p];
+        let row = || Row {
+            d: z(),
+            eighth: z(),
+            area: z(),
+        };
+        let up = || Up {
+            n: z(),
+            ne: z(),
+            nw: z(),
+        };
+        Work {
+            row: [row(), row()],
+            up: [up(), up()],
+            east: z(),
+        }
+    }
+}
+
+/// Row `i` of a padded band of `n` rows, or its copy in the halo.
+#[inline]
+fn row_of<'a>(band: &'a [f64], halo: &'a [f64], ring: usize, p: usize, i: isize) -> &'a [f64] {
+    let n = band.len() / p;
+    if i < 0 {
+        let k = (i + ring as isize) as usize;
+        &halo[k * p..(k + 1) * p]
+    } else if (i as usize) < n {
+        &band[i as usize * p..(i as usize + 1) * p]
+    } else {
+        let k = ring + i as usize - n;
+        &halo[k * p..(k + 1) * p]
+    }
+}
+
+impl<'a> FastRun<'a> {
+    fn new(
+        g: Grid,
+        cfg: &ThermalCfg,
+        area: Option<&'a [f32]>,
+        removal: Option<&'a [f32]>,
+        init: Layers,
+    ) -> Self {
+        let p = g.w + 2;
+        let pre = pre(g, cfg);
+        let mut s = vec![f64::INFINITY; p * (g.h + 2)];
+        let mut d = vec![0.0f64; p * (g.h + 2)];
+        let mut rows: Vec<_> = s[p..]
+            .chunks_mut(BAND * p)
+            .zip(d[p..].chunks_mut(BAND * p))
+            .zip(init.bed.chunks(BAND * g.w).zip(init.deb.chunks(BAND * g.w)))
+            .collect();
+        par::for_each_mut(
+            &mut rows,
+            || (),
+            |_, _, ((s, d), (bed, deb))| {
+                let old = bed.chunks_exact(g.w).zip(deb.chunks_exact(g.w));
+                for ((s, d), (bed, deb)) in s.chunks_mut(p).zip(d.chunks_mut(p)).zip(old) {
+                    for x in 0..g.w {
+                        s[x + 1] = (bed[x] + deb[x]) as f64;
+                        d[x + 1] = deb[x] as f64;
+                    }
+                }
+            },
+        );
+        drop(rows);
+        drop(init);
+        let bands = g.h.div_ceil(BAND);
+        FastRun {
+            g,
+            weather: cfg.erode_bedrock.then(|| match cfg.mode {
+                // a factor that is not a number moves nothing, as in the plain form
+                Mode::Talus => pos(cfg.weather.clamp(0.0, 1.0)),
+                Mode::Collapse => 1.0,
+            }),
+            removal_rate: cfg.removal_rate.clamp(0.0, 1.0),
+            directed: pre.wr.iter().any(|w| *w != pre.wr[0]),
+            p: pre,
+            area,
+            removal,
+            s,
+            d,
+            flow: vec![0i64; g.len()],
+            removed: 0,
+            halos: (0..bands)
+                .map(|_| Halo {
+                    s: vec![f64::INFINITY; 4 * p],
+                    d: vec![0.0; 2 * p],
+                })
+                .collect(),
+        }
+    }
+
+    fn step(&mut self) {
+        let (w, h) = (self.g.w, self.g.h);
+        let p = w + 2;
+        // the old rows next to each band, because the bands change in place
+        let (s, d) = (&self.s, &self.d);
+        par::for_each_mut(
+            &mut self.halos,
+            || (),
+            |_, b, halo| {
+                let (y0, y1) = (b * BAND, ((b + 1) * BAND).min(h));
+                if y0 > 0 {
+                    // stored row `y + 1` is grid row `y`
+                    halo.s[..2 * p].copy_from_slice(&s[(y0 - 1) * p..(y0 + 1) * p]);
+                    halo.d[..p].copy_from_slice(&d[y0 * p..(y0 + 1) * p]);
+                }
+                if y1 < h {
+                    halo.s[2 * p..].copy_from_slice(&s[(y1 + 1) * p..(y1 + 3) * p]);
+                    halo.d[p..].copy_from_slice(&d[(y1 + 1) * p..(y1 + 2) * p]);
+                }
+            },
+        );
+        let mut bands: Vec<Band> = self.s[p..p * (h + 1)]
+            .chunks_mut(BAND * p)
+            .zip(self.d[p..p * (h + 1)].chunks_mut(BAND * p))
+            .zip(self.flow.chunks_mut(BAND * w))
+            .zip(&self.halos)
+            .map(|(((s, d), flow), halo)| Band {
+                s,
+                d,
+                flow,
+                halo,
+                removed: 0,
+            })
+            .collect();
+        let k = BandStep {
+            w,
+            h,
+            p: &self.p,
+            weather: self.weather,
+            area: self.area,
+            removal: self.removal.filter(|_| self.removal_rate > 0.0),
+            removal_rate: self.removal_rate,
+        };
+        let init = || Work::new(p);
+        match (self.area.is_some(), self.directed) {
+            (false, false) => par::for_each_mut(&mut bands, init, |w, i, b| {
+                k.band::<false, false>(w, i * BAND, b)
+            }),
+            (true, false) => par::for_each_mut(&mut bands, init, |w, i, b| {
+                k.band::<true, false>(w, i * BAND, b)
+            }),
+            (false, true) => par::for_each_mut(&mut bands, init, |w, i, b| {
+                k.band::<false, true>(w, i * BAND, b)
+            }),
+            (true, true) => par::for_each_mut(&mut bands, init, |w, i, b| {
+                k.band::<true, true>(w, i * BAND, b)
+            }),
+        }
+        self.removed = bands
+            .iter()
+            .fold(self.removed, |a, b| a.saturating_add(b.removed));
+    }
+
+    fn finish(self) -> Run {
+        let (w, p) = (self.g.w, self.g.w + 2);
+        let (s, d) = (self.s, self.d);
+        let at = |i: usize| (i / w + 1) * p + i % w + 1;
+        let deb = par::collect(self.g.len(), |i| d[at(i)] as i64);
+        drop(d);
+        let bed = par::collect(self.g.len(), |i| s[at(i)] as i64 - deb[i]);
+        Run {
+            layers: Layers { bed, deb },
+            flow: self.flow,
+            removed: self.removed,
+        }
+    }
+}
+
+/// The constants of one step.
+struct BandStep<'a> {
+    w: usize,
+    h: usize,
+    p: &'a Pre,
+    weather: Option<f64>,
+    area: Option<&'a [f32]>,
+    removal: Option<&'a [f32]>,
+    removal_rate: f64,
+}
+
+impl BandStep<'_> {
+    /// One step of the band that starts at grid row `y0`. Row by row: weather the next row, then
+    /// the edges to it, then write this row.
+    fn band<const AREA: bool, const DIR: bool>(&self, wk: &mut Work, y0: usize, b: &mut Band) {
+        let w = self.w;
+        let p = w + 2;
+        let n = (b.s.len() / p) as isize;
+        self.weather_row::<AREA>(&mut wk.row[1], y0, b, -1);
+        for i in -1..n {
+            wk.row.swap(0, 1);
+            wk.up.swap(0, 1);
+            self.weather_row::<AREA>(&mut wk.row[1], y0, b, i + 1);
+            let here = row_of(b.s, &b.halo.s, 2, p, i);
+            let next = row_of(b.s, &b.halo.s, 2, p, i + 1);
+            let [r, rn] = &wk.row;
+            let up = &mut wk.up[1];
+            self.edges::<AREA, DIR>(1, here, next, r, rn, 0, 0, &mut up.n);
+            self.edges::<AREA, DIR>(4, here, next, r, rn, 0, 1, &mut up.ne);
+            self.edges::<AREA, DIR>(5, here, next, r, rn, 1, 0, &mut up.nw);
+            if i < 0 {
+                continue;
+            }
+            self.edges::<AREA, DIR>(0, here, here, r, r, 0, 1, &mut wk.east);
+            let i = i as usize;
+            let s = &mut b.s[i * p + 1..][..w];
+            let d = &mut b.d[i * p + 1..][..w];
+            let flow = &mut b.flow[i * w..][..w];
+            let d1 = &r.d[1..][..w];
+            let [below, up] = &wk.up;
+            let (ea, eb) = (&wk.east[1..][..w], &wk.east[..w]);
+            let (na, nb) = (&up.n[1..][..w], &below.n[1..][..w]);
+            let (nea, neb) = (&up.ne[1..][..w], &below.ne[..w]);
+            // the NW edge of cell x is stored at the place of its upper end, x - 1
+            let (nwa, nwb) = (&up.nw[..w], &below.nw[1..][..w]);
+            for x in 0..w {
+                let net = (ea[x] - eb[x]) + (na[x] - nb[x]) + (nea[x] - neb[x]) + (nwa[x] - nwb[x]);
+                let out = pos(ea[x])
+                    + pos(-eb[x])
+                    + pos(na[x])
+                    + pos(-nb[x])
+                    + pos(nea[x])
+                    + pos(-neb[x])
+                    + pos(nwa[x])
+                    + pos(-nwb[x]);
+                s[x] -= net;
+                d[x] = d1[x] - net;
+                // a whole f64 below 2^52 as i64
+                flow[x] += (out + TWO52).to_bits() as i64 - TWO52.to_bits() as i64;
+            }
+            if let Some(r) = self.removal {
+                let r = &r[(y0 + i) * w..][..w];
+                // 2^10 cells of at most 2^51 quanta stay below 2^62
+                for ((s, d), r) in s
+                    .chunks_mut(1024)
+                    .zip(d.chunks_mut(1024))
+                    .zip(r.chunks(1024))
+                {
+                    let mut sum = 0i64;
+                    for ((s, d), r) in s.iter_mut().zip(d.iter_mut()).zip(r) {
+                        let f = pos(self.removal_rate * r.clamp(0.0, 1.0) as f64);
+                        let q = whole(*d * f);
+                        *s -= q;
+                        *d -= q;
+                        sum += (q + TWO52).to_bits() as i64 - TWO52.to_bits() as i64;
+                    }
+                    b.removed = b.removed.saturating_add(sum);
+                }
+            }
+        }
+    }
+
+    /// Weathers row `i` of the band into `o`. Rows outside the grid give no debris.
+    fn weather_row<const AREA: bool>(&self, o: &mut Row, y0: usize, b: &Band, i: isize) {
+        let w = self.w;
+        let p = w + 2;
+        let y = y0 as isize + i;
+        if y < 0 || y >= self.h as isize {
+            o.d.fill(0.0);
+            o.eighth.fill(0.0);
+            o.area.fill(0.0);
+            return;
+        }
+        let d = &row_of(b.d, &b.halo.d, 1, p, i)[1..][..w];
+        let od = &mut o.d[1..][..w];
+        let oa = &mut o.area[1..][..w];
+        if let (true, Some(a)) = (AREA, self.area) {
+            for (o, a) in oa.iter_mut().zip(&a[y as usize * w..][..w]) {
+                *o = pos(*a as f64);
+            }
+        }
+        if let Some(wea) = self.weather {
+            let row = |i| row_of(b.s, &b.halo.s, 2, p, i);
+            let (u, c, l) = (row(i + 1), row(i), row(i - 1));
+            let (u0, u1, u2) = (&u[..w], &u[1..][..w], &u[2..][..w]);
+            let (c0, c1, c2) = (&c[..w], &c[1..][..w], &c[2..][..w]);
+            let (l0, l1, l2) = (&l[..w], &l[1..][..w], &l[2..][..w]);
+            // the lowest neighbour gives the largest excess, for each of the two distances
+            let (c4, c8) = (self.p.c[0], self.p.c[4]);
+            for x in 0..w {
+                let bed = c1[x] - d[x];
+                let a = lower(lower(u1[x], l1[x]), lower(c0[x], c2[x]));
+                let q = lower(lower(u0[x], u2[x]), lower(l0[x], l2[x]));
+                let e1 = (bed - a) * (1.0 / Q) - c4;
+                let e2 = (bed - q) * (1.0 / Q) - c8;
+                let e = pos(if e1 > e2 { e1 } else { e2 });
+                let m = if AREA { wea * oa[x] * e } else { wea * e };
+                od[x] = d[x] + whole(m * 0.5 * Q);
+            }
+        } else {
+            od.copy_from_slice(d);
+        }
+        for (e, d) in o.eighth[1..][..w].iter_mut().zip(&*od) {
+            *e = whole(*d * 0.125);
+        }
+    }
+
+    /// Signed flux of the edges from cell `x + xa` of row `a` to cell `x + xb` of row `b` in
+    /// direction `k`: above 0 it goes from `a` to `b`.
+    #[inline(always)]
+    #[allow(clippy::too_many_arguments)]
+    fn edges<const AREA: bool, const DIR: bool>(
+        &self,
+        k: usize,
+        sa: &[f64],
+        sb: &[f64],
+        a: &Row,
+        b: &Row,
+        xa: usize,
+        xb: usize,
+        o: &mut [f64],
+    ) {
+        let m = self.w + 1;
+        let (t, wa, wb) = (self.p.t[k], self.p.wr[k], self.p.wr[opp(k)]);
+        let (sa, sb, o) = (&sa[xa..][..m], &sb[xb..][..m], &mut o[..m]);
+        let (ga, gb) = (&a.eighth[xa..][..m], &b.eighth[xb..][..m]);
+        let (aa, ab) = (&a.area[xa..][..m], &b.area[xb..][..m]);
+        for x in 0..m {
+            let df = (sa[x] - sb[x]) * (1.0 / Q);
+            let from_a = df > 0.0;
+            let e = pos(df.abs() - t);
+            let mut wt = wa;
+            if DIR {
+                wt = if from_a { wa } else { wb };
+            }
+            if AREA {
+                wt *= if from_a { aa[x] } else { ab[x] };
+            }
+            // a border cell is never lower, and it has nothing to give: the limit there is 0
+            let most = if from_a { ga[x] } else { gb[x] };
+            let f = lower(whole(wt * e * Q), most);
+            o[x] = if from_a { f } else { -f };
+        }
+    }
 }
 
 fn check_len(g: Grid, n: usize, what: &str) -> Result<(), NodeError> {
@@ -467,7 +948,273 @@ pub fn relax(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use terrane_core::eval::threads::EvalPool;
     use terrane_core::ops::fmath;
+
+    /// Small random numbers for the comparisons of old and new loops.
+    struct Rng(u64);
+    impl Rng {
+        fn next(&mut self) -> u64 {
+            self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+            let z = (self.0 ^ (self.0 >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+            let z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+            z ^ (z >> 31)
+        }
+        fn below(&mut self, n: usize) -> usize {
+            (self.next() % n as u64) as usize
+        }
+        fn unit(&mut self) -> f64 {
+            (self.next() >> 11) as f64 / (1u64 << 53) as f64
+        }
+        fn pick<T: Copy>(&mut self, v: &[T]) -> T {
+            v[self.below(v.len())]
+        }
+        /// Values of `f`; about one in `odd` comes from `special`.
+        fn map(
+            &mut self,
+            n: usize,
+            odd: usize,
+            special: &[f32],
+            f: impl Fn(f64) -> f32,
+        ) -> Vec<f32> {
+            (0..n)
+                .map(|_| {
+                    if odd > 0 && self.below(odd) == 0 {
+                        self.pick(special)
+                    } else {
+                        f(self.unit())
+                    }
+                })
+                .collect()
+        }
+        fn grid(&mut self) -> Grid {
+            Grid {
+                w: self.pick(&[1, 2, 3, 7, 31, 64, 65]),
+                h: self.pick(&[1, 2, 31, 32, 33, 34, 64, 65, 97]),
+                px: self.pick(&[0.25, 1.0, 7.3, 64.0]),
+            }
+        }
+        /// Heights: rough, smooth, flat with -0.0, or with very large and non-finite values.
+        fn heights(&mut self, g: Grid) -> Vec<f32> {
+            let n = g.len();
+            let k = g.px * self.pick(&[0.5, 3.0, 20.0]);
+            match self.below(4) {
+                0 => self.map(n, 0, &[], |u| (u * k) as f32),
+                1 => {
+                    let (a, b) = (self.unit() * 0.3, self.unit() * 0.3);
+                    (0..n)
+                        .map(|i| {
+                            let (x, y) = ((i % g.w) as f64, (i / g.w) as f64);
+                            ((fmath::sin64(x * a) + fmath::cos64(y * b)) * 8.0 * k) as f32
+                        })
+                        .collect()
+                }
+                2 => self.map(n, 2, &[0.0, -0.0, 1.0, -3.5], |_| -0.0),
+                _ => self.map(
+                    n,
+                    9,
+                    &[
+                        1e30,
+                        -1e30,
+                        8.5e9,
+                        -8.5e9,
+                        f32::NAN,
+                        -f32::NAN,
+                        f32::INFINITY,
+                        f32::NEG_INFINITY,
+                        1e-42,
+                        -0.0,
+                    ],
+                    |u| (u * k) as f32,
+                ),
+            }
+        }
+    }
+
+    fn pools() -> Vec<EvalPool> {
+        [1, 2, 4, 7]
+            .map(|t| EvalPool::new("test", t, 0).unwrap())
+            .into()
+    }
+
+    /// The fast form gives the plain form's whole numbers for all mixes of mode, area,
+    /// removal and anisotropy, sizes around the band height and 1, 2, 4 and 7 threads.
+    #[test]
+    fn fast_form_equals_the_plain_form() {
+        let pools = pools();
+        let mut r = Rng(1);
+        let mut moved = 0;
+        for case in 0..480usize {
+            let g = r.grid();
+            let n = g.len();
+            let h = r.heights(g);
+            let deb = match r.below(3) {
+                0 => vec![0.0; n],
+                1 => r.map(n, 5, &[0.0, -1.0, f32::NAN, 1e30], |u| (u * 4.0) as f32),
+                _ => vec![0.3; n],
+            };
+            let a = r.map(n, 4, &[0.0, 1.0, -1.0, -0.0, f32::NAN], |u| u as f32);
+            let m = r.map(n, 4, &[0.0, 1.0, -1.0, 2.0, f32::NAN], |u| u as f32);
+            let angle = r.unit() * 6.3;
+            let talus = r.pick(&[0.0, 0.1, 0.65, 2.0]);
+            let cfg = ThermalCfg {
+                talus,
+                cliff: talus * r.pick(&[1.0, 1.0, 1.7]),
+                rate: r.pick(&[0.0, 0.01, 0.15, 0.2, 0.9]),
+                weather: r.pick(&[0.0, 0.3, 0.5, 1.0, 2.0, f64::NAN]),
+                mode: if case & 1 == 0 {
+                    Mode::Talus
+                } else {
+                    Mode::Collapse
+                },
+                erode_bedrock: r.below(4) > 0,
+                anisotropy: if case & 2 == 0 {
+                    0.0
+                } else {
+                    r.pick(&[0.2, 1.0])
+                },
+                direction: [fmath::cos64(angle), fmath::sin64(angle)],
+                removal_rate: r.pick(&[0.0, 0.37, 1.0]),
+            };
+            let area = (case & 4 != 0).then_some(&a[..]);
+            let removal = (case & 8 != 0).then_some(&m[..]);
+            let init = Layers::from_surface(&h, &deb);
+            let steps = 1 + r.below(12) as u32;
+            assert!(fast_ok(g, &cfg, area, &init, steps), "case {case}");
+            let old = run_wide(g, &cfg, area, removal, init.clone(), steps, never).unwrap();
+            moved += old.flow.iter().any(|f| *f > 0) as usize;
+            for p in &pools {
+                let new =
+                    p.install(|| run(g, &cfg, area, removal, init.clone(), steps, never).unwrap());
+                let what = format!("case {case}, {g:?}, {cfg:?}, {} threads", p.threads());
+                assert_eq!(new.layers, old.layers, "{what}");
+                assert_eq!(new.flow, old.flow, "{what}");
+                assert_eq!(new.removed, old.removed, "{what}");
+            }
+        }
+        assert!(moved > 200, "only {moved} cases moved debris");
+    }
+
+    /// Values past the limits of the fast form take the plain form.
+    #[test]
+    fn values_past_the_limits_take_the_plain_form() {
+        let g = Grid {
+            w: 3,
+            h: 2,
+            px: 1.0,
+        };
+        let cfg = ThermalCfg::talus(0.5, 0.2);
+        let ok = Layers {
+            bed: vec![FAST_MAX, -FAST_MAX, 0, 5, 6, 7],
+            deb: vec![0, 2 * FAST_MAX, 0, 1, 2, 3],
+        };
+        let limits = |cfg: &ThermalCfg, a: Option<&[f32]>, l: &Layers, n| fast_ok(g, cfg, a, l, n);
+        assert!(limits(
+            &cfg,
+            Some(&[1.0, f32::NAN, 0., 0., 0., 0.]),
+            &ok,
+            2048
+        ));
+        let (old, new) = (
+            run_wide(g, &cfg, None, None, ok.clone(), 40, never).unwrap(),
+            run(g, &cfg, None, None, ok.clone(), 40, never).unwrap(),
+        );
+        assert_eq!(
+            (new.layers, new.flow, new.removed),
+            (old.layers, old.flow, old.removed)
+        );
+        assert!(!limits(&cfg, None, &ok, 2049));
+        assert!(!limits(&cfg, Some(&[1.5, 0., 0., 0., 0., 0.]), &ok, 1));
+        for (i, b, d) in [(0, 1i64, FAST_MAX), (1, -FAST_MAX - 1, 0), (2, 0, -1)] {
+            let mut l = ok.clone();
+            (l.bed[i], l.deb[i]) = (b, d);
+            assert!(!limits(&cfg, None, &l, 1));
+        }
+        for bad in [
+            ThermalCfg {
+                talus: f64::INFINITY,
+                ..cfg
+            },
+            ThermalCfg {
+                anisotropy: 1.0,
+                direction: [9.0, 0.0],
+                ..cfg
+            },
+            ThermalCfg {
+                rate: f64::NAN,
+                ..cfg
+            },
+        ] {
+            assert!(!limits(&bad, None, &ok, 1));
+        }
+        // a debris depth below 0 and an area above 1 still run
+        let l = Layers {
+            bed: vec![900_000, 0, 70, 5, -600_000, 7],
+            deb: vec![80_000, 20, -9, 1, 2, 3],
+        };
+        let a = [3.0f32; 6];
+        let r = run(g, &cfg, Some(&a), None, l.clone(), 9, never).unwrap();
+        let o = run_wide(g, &cfg, Some(&a), None, l, 9, never).unwrap();
+        assert_eq!((r.layers, r.flow), (o.layers, o.flow));
+    }
+
+    /// Time of the plain and the fast form (run by hand, one thread):
+    /// `cargo test --release -p terrane-pack-erosion talus_speed -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn talus_speed() {
+        let n = 1024;
+        let g = Grid {
+            w: n,
+            h: n,
+            px: 16.0,
+        };
+        let h: Vec<f32> = (0..n * n)
+            .map(|i| {
+                let (x, y) = ((i % n) as f32, (i / n) as f32);
+                800.0
+                    + 300.0 * fmath::sin(x * 0.021) * fmath::cos(y * 0.017)
+                    + 40.0 * fmath::sin(x * 0.13 + y * 0.07)
+            })
+            .collect();
+        let half = vec![0.5f32; n * n];
+        let steps = 20;
+        let pool = EvalPool::new("test", 1, 0).unwrap();
+        for (what, cfg, area, removal) in [
+            ("plain", ThermalCfg::talus(0.65, 0.15), None, None),
+            (
+                "area, removal, anisotropy",
+                ThermalCfg {
+                    anisotropy: 0.5,
+                    removal_rate: 0.1,
+                    ..ThermalCfg::talus(0.65, 0.15)
+                },
+                Some(&half[..]),
+                Some(&half[..]),
+            ),
+        ] {
+            for _ in 0..2 {
+                let init = Layers::from_surface(&h, &vec![0.0; n * n]);
+                pool.install(|| {
+                    let t = std::time::Instant::now();
+                    let a = run_wide(g, &cfg, area, removal, init.clone(), steps, never).unwrap();
+                    let t1 = t.elapsed();
+                    let t = std::time::Instant::now();
+                    let b = run(g, &cfg, area, removal, init, steps, never).unwrap();
+                    let t2 = t.elapsed();
+                    assert_eq!(a.layers, b.layers);
+                    let ns = |t: std::time::Duration| {
+                        t.as_nanos() as f64 / (n * n) as f64 / steps as f64
+                    };
+                    println!(
+                        "{what}: {:.1} -> {:.1} ns per cell and step",
+                        ns(t1),
+                        ns(t2)
+                    );
+                });
+            }
+        }
+    }
 
     fn never(_: u32) -> Result<(), NodeError> {
         Ok(())
