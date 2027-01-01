@@ -467,9 +467,13 @@ impl<'a> Wiring<'a> {
             return None;
         }
         let ground = self.mask_ground(e.to.node);
+        let givers = self.mask_givers(&ground);
         let only = self.chains.is_only(spec.type_id, input.id);
         let have = self.mask_makers(e.from.node);
-        let after = Links::of(self.graph).all_after(e.to.node);
+        let links = Links::of(self.graph);
+        let after = links.all_after(e.to.node);
+        // only a node after the source can have its masks too
+        let has_source = (have.contains(&e.from.node)).then(|| links.all_after(e.from.node));
         let mut better: Vec<(NodeId, BTreeSet<NodeId>)> = Vec::new();
         for (&id, doc) in &self.graph.nodes {
             let from = PortRef::new(id, "masks");
@@ -481,7 +485,8 @@ impl<'a> Wiring<'a> {
             if id == e.from.node
                 || new.is_some_and(|n| n != id)
                 || after.contains(&id)
-                || !self.can_give(id, &ground, named)
+                || has_source.as_ref().is_some_and(|a| !a.contains(&id))
+                || !(givers.contains(&id) || named && self.can_give_named(id, &ground))
             {
                 continue;
             }
@@ -563,12 +568,9 @@ impl<'a> Wiring<'a> {
         }
         let old = self.mask_ground(node).old;
         let gives = |n: &&NodeId| self.gives_masks(**n);
-        let mut all = old.keys().filter(gives);
         // the last one, which has the masks of the others too
-        let last = all.clone().find(|n| {
-            let after = |m: &NodeId| m != *n && self.graph.upstream(*m).contains(n);
-            !all.any(after)
-        })?;
+        let last = self.last_ones(old.keys().filter(gives).copied());
+        let last = last.first()?;
         let (from, shape) = (self.name(*last), self.name(old[last]));
         Some(format!(
             "{} gets no masks from {from}. {shape} makes a new ground, and the old masks do not \

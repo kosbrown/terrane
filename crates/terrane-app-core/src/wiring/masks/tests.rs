@@ -350,3 +350,37 @@ fn a_node_that_goes_into_a_wire_gets_the_masks() {
     assert_eq!(s.masks_of(SNOW), Some(WATER));
     assert_eq!(s.masks_of(MINERALS), Some(SNOW));
 }
+
+/// A long line of nodes: an added node and Auto connect run on the window thread, so they must
+/// not take seconds. It took 6.4 s when each look at a wire looked at all pairs of nodes, and takes
+/// about 0.3 s now.
+#[test]
+fn a_long_line_does_not_stop_the_window() {
+    let kinds = [HYDRAULIC, THERMAL, WATER, SNOW];
+    let mut types = vec![LANDFORM];
+    types.extend(kinds.iter().cycle().take(120));
+    let mut s = Graph::new(&types, &[]);
+    for i in 1..types.len() as u64 {
+        s.wire((NodeId(i - 1), "height"), (NodeId(i), "height"));
+    }
+    let start = std::time::Instant::now();
+    let found = Wiring::new(&s.g, &s.reg).auto_connect(&BTreeSet::new());
+    let auto = start.elapsed();
+    found.patch().apply(&mut s.g).expect("a good patch");
+    let masks = s.g.edges.iter().filter(|e| e.to.port == "masks").count();
+    assert_eq!(masks, types.len() - 2, "each node after the first one");
+    let id = NodeId(s.g.next_id);
+    let wire = Edge {
+        from: PortRef::new(NodeId(60), "height"),
+        to: PortRef::new(id, "height"),
+        slot: 0,
+    };
+    let patch = add_patch(id, NodeDoc::new(SNOW), Some(&wire));
+    let rules = AddRules::wires_only(DRect::new(glam::DVec2::ZERO, glam::DVec2::ONE));
+    let start = std::time::Instant::now();
+    complete(&s.g, &s.reg, &patch, id, &[NodeId(60)], &rules);
+    let add = start.elapsed();
+    println!("auto connect {auto:?}, one node {add:?}");
+    // far above the usual time, for a busy computer
+    assert!(auto.as_secs_f64() < 3.0 && add.as_secs_f64() < 1.0);
+}

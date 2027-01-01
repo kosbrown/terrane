@@ -97,7 +97,7 @@ impl Wiring<'_> {
 
     /// The nodes of the ground that give masks, without a node that no masks go through when
     /// there are masks before it.
-    fn mask_givers(&self, at: &MaskGround) -> Vec<NodeId> {
+    pub(super) fn mask_givers(&self, at: &MaskGround) -> Vec<NodeId> {
         let all: Vec<NodeId> = (at.now.iter().copied())
             .filter(|n| self.gives_masks(*n))
             .collect();
@@ -117,26 +117,33 @@ impl Wiring<'_> {
         let at = self.mask_ground(node);
         let named = named.filter(|p| self.new_shape_for_masks(p.node, &at).is_none());
         let all = self.mask_givers(&at);
-        let later = |n: &NodeId| {
-            let after = |m: &NodeId| m != n && self.graph.upstream(*m).contains(n);
-            !all.iter().any(after)
-        };
-        let mut last = all.iter().filter(|n| later(n));
-        let near = last.next().filter(|_| last.next().is_none());
+        let last = self.last_ones(all.iter().copied());
+        let near = (last.len() == 1).then(|| last[0]);
         let near = near.filter(|n| {
             let old = named.as_ref().map(|p| self.mask_makers(p.node));
-            old.is_none_or(|old| self.mask_makers(**n).is_superset(&old))
+            old.is_none_or(|old| self.mask_makers(*n).is_superset(&old))
         });
-        near.map(|n| PortRef::new(*n, "masks")).or(named)
+        near.map(|n| PortRef::new(n, "masks")).or(named)
     }
 
-    /// True when the masks of `from` can go to `node`: a node of its ground, or a node on the same
-    /// ground that the table puts before it (`named`).
-    pub(super) fn can_give(&self, from: NodeId, at: &MaskGround, named: bool) -> bool {
-        if self.mask_givers(at).contains(&from) {
-            return true;
+    /// The nodes of `all` that no other one of them comes after, in the order of their ids.
+    pub(super) fn last_ones(&self, all: impl Iterator<Item = NodeId>) -> Vec<NodeId> {
+        let mut last: BTreeSet<NodeId> = all.collect();
+        // the highest id first: it is often the last of the line, and one look is enough then
+        let mut next = last.last().copied();
+        while let Some(n) = next {
+            for before in self.graph.upstream(n) {
+                last.remove(&before);
+            }
+            next = last.range(..n).next_back().copied();
         }
-        named && self.gives_masks(from) && self.new_shape_for_masks(from, at).is_none()
+        last.into_iter().collect()
+    }
+
+    /// True when the masks of `from`, which is not in [`Wiring::mask_givers`], can go to a node on
+    /// the ground `at` that the table puts after it.
+    pub(super) fn can_give_named(&self, from: NodeId, at: &MaskGround) -> bool {
+        self.gives_masks(from) && self.new_shape_for_masks(from, at).is_none()
     }
 
     /// The Masks wires that go through the new node `node` now: each one came from a node whose
@@ -149,9 +156,14 @@ impl Wiring<'_> {
         let makes_ground = (self.spec(node).and_then(main_output))
             .is_some_and(|o| self.is_ground(&PortRef::new(node, o.id)));
         let beside = !ground.is_empty() && !makes_ground;
+        // a node before this one cannot read its masks
+        let before = self.graph.upstream(node);
         let mut moved = Vec::new();
         let mut g = self.graph.clone();
         for e in &self.graph.edges {
+            if before.contains(&e.to.node) {
+                continue;
+            }
             let now = Wiring { graph: &g, ..*self };
             let Some(input) = now.bag_input(e.to.node).filter(|i| i.id == e.to.port) else {
                 continue;
