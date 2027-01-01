@@ -15,6 +15,8 @@
 //! - [`header`]: the graph header (legend, count and zoom, Tidy layout, Frame All, Mini map,
 //!   Maximize graph); [`minimap`]: the mini map of the canvas (workspace layout L6).
 //! - [`route`]: the paths of the wires, around the cards they are not attached to.
+//! - [`tint`]: the category color of a card; [`no_output`]: the mark of a node that no Output
+//!   uses.
 //! - [`tidy`], [`frames`], [`view`], [`quick_add`], [`perf`].
 
 pub mod canvas;
@@ -25,6 +27,7 @@ pub mod header;
 pub mod hints;
 pub mod minimap;
 pub mod model;
+pub mod no_output;
 pub mod note;
 pub mod ops;
 pub mod perf;
@@ -35,6 +38,7 @@ pub mod suggest_area;
 #[cfg(test)]
 mod test_nodes;
 pub mod tidy;
+pub mod tint;
 pub mod view;
 
 pub use canvas::{GraphPanel, PANEL_ID};

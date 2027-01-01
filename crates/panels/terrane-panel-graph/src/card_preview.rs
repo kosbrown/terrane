@@ -266,6 +266,13 @@ impl CardPreviews {
         self.shown.get(&id)
     }
 
+    /// Read the modes of the document now. An opened document can have the revision of the
+    /// document before it, and then [`Self::update`] reads them only after the first edit.
+    pub(crate) fn read_modes(&mut self, app: &AppState) {
+        self.modes = PreviewModes::load(&app.doc.project);
+        self.modes_revision = Some(app.doc.revision());
+    }
+
     /// Whether a job is running.
     pub fn busy(&self) -> bool {
         self.job.is_some()
@@ -277,8 +284,7 @@ impl CardPreviews {
     pub fn update(&mut self, ctx: &Context, app: &mut AppState, gesture: bool) {
         let revision = app.doc.revision();
         if self.modes_revision != Some(revision) {
-            self.modes = PreviewModes::load(&app.doc.project);
-            self.modes_revision = Some(revision);
+            self.read_modes(app);
         }
         let mut changed = self.collect(ctx, app);
         let modes = &self.modes;

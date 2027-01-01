@@ -976,3 +976,14 @@ The texts are in `crates/panels/terrane-panel-shell/src/debug.rs`,
 | The lines of the crash report, for example "The last run ended without a clean end.", "This report stays on this computer. Terrane does not send it.", "Likely cause: too little memory. Only 0.3 GB of 31.0 GB was free.", "What ran: Preview 1024 px, 5 of 12 nodes" | `crates/terrane-app-core/src/debug/last_run.rs` | PROPOSED |
 | `--check`; "Run the performance check of debug mode in place of a project: the name of one check, or `all`. Prints a table on stderr and JSON on stdout." | Flag of `terrane bench` and its help | PROPOSED |
 | "no check `<name>`: use all, <names>" | Error of `terrane bench --check` | PROPOSED |
+
+## The mark of a node that no Output uses (version 1.2.8)
+
+PROPOSED: the owner approves these words later. The mark is a dashed line in the warning color
+around the card. It is a hint and is not in the Issues list. `no_output.rs` of the graph panel
+has the rules.
+
+| Name | Where | Status |
+|---|---|---|
+| "No Output" | Small label above the card | PROPOSED |
+| "This node does not reach an Output. The build does not use it." | Help text in the tooltip of the card | PROPOSED |

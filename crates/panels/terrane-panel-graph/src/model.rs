@@ -185,7 +185,7 @@ pub fn category(cat: &str) -> Option<Category> {
     Category::of_pack(cat)
 }
 
-/// The colour of the 3 px category bar of a card.
+/// The colour of a card's category ([`crate::tint`] says how much of it the card shows).
 pub fn category_color(t: &Tokens, cat: &str) -> egui::Color32 {
     terrane_app_core::squares::category_color(t, cat)
 }
