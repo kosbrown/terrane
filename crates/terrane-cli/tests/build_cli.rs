@@ -303,10 +303,13 @@ fn a_build_without_enough_memory_exits_3_and_names_a_size_that_fits() {
     ];
     let plan = run(&[&["plan", &s(&project), "--json"], &args[..]].concat());
     ok(&plan);
-    let memory = stdout_json(&plan)["memory"].clone();
+    let plan = stdout_json(&plan);
+    let memory = plan["memory"].clone();
     assert!(memory["needed"].as_u64().unwrap() > 8 << 30, "{memory}");
-    if memory["refused"] != true {
-        return; // a large computer: `run_build` has its own test with numbers
+    if memory["refused"] != true || plan["preflight"]["refused"] == true {
+        // a large computer (`run_build` has its own test with numbers), or a full disk, which is
+        // told first
+        return;
     }
     assert!(memory["needed"].as_u64() > memory["free"].as_u64());
     for size in memory["smaller"].as_array().unwrap() {

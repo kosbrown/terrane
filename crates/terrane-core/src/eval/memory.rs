@@ -132,15 +132,16 @@ impl Memory {
     }
 
     /// What a program must do that holds `own` bytes, when the free memory has been below
-    /// [`Memory::critical`] for `low_for`.
-    pub fn pressure(&self, own: u64, low_for: Duration) -> Pressure {
+    /// [`Memory::critical`] for `low_for` and now falls by `fall` bytes in a second.
+    pub fn pressure(&self, own: u64, low_for: Duration, fall: u64) -> Pressure {
         let critical = self.critical();
         if self.available >= self.reserve() {
             Pressure::Free
         } else if self.available >= critical || own < critical {
             // A small program that stops does not help: the others use the memory.
             Pressure::BackOff
-        } else if self.available < critical / 2 || low_for >= PATIENCE {
+        } else if self.available < (critical / 2).max(fall / 2) || low_for >= PATIENCE {
+            // Nodes need some time to see the stop: half a second at the present speed.
             Pressure::Stop
         } else {
             Pressure::BackOff
@@ -209,6 +210,7 @@ impl MemoryGuard {
 
 fn guard(work: &CancelToken, gone: &Receiver<()>, read: &MemoryReader, hit: &OnceLock<Memory>) {
     let mut low_since: Option<Instant> = None;
+    let mut last: Option<(Instant, u64)> = None;
     while let Err(RecvTimeoutError::Timeout) = gone.recv_timeout(GUARD_PERIOD) {
         let Some((mut m, mut own)) = read() else {
             continue;
@@ -218,12 +220,18 @@ fn guard(work: &CancelToken, gone: &Receiver<()>, read: &MemoryReader, hit: &Onc
             crate::eval::heap::give_back_free_blocks();
             (m, own) = read().unwrap_or((m, own));
         }
+        let now = Instant::now();
+        let before = last.replace((now, m.available));
         if m.available >= m.critical() {
             low_since = None;
             continue;
         }
+        let fall = before.map_or(0, |(at, free)| {
+            let time = (now - at).max(GUARD_PERIOD / 2).as_secs_f64();
+            (free.saturating_sub(m.available) as f64 / time) as u64
+        });
         let low_for = low_since.get_or_insert_with(Instant::now).elapsed();
-        if m.pressure(own, low_for) == Pressure::Stop && !work.is_cancelled() {
+        if m.pressure(own, low_for, fall) == Pressure::Stop && !work.is_cancelled() {
             let _ = hit.set(m);
             work.cancel();
             return;
@@ -391,22 +399,25 @@ mod tests {
         for (total, desktop) in [(8, 2), (16, 4), (32, 6)] {
             let (total, build) = (total * GIB, total * GIB / 2);
             let m = mem(total, total - build - desktop * GIB);
-            assert_eq!(m.pressure(build, PATIENCE), Pressure::Free, "{m:?}");
+            assert_eq!(m.pressure(build, PATIENCE, 0), Pressure::Free, "{m:?}");
         }
         let m = |available| mem(16 * GIB, available);
         assert_eq!(m(0).critical(), GIB);
         assert_eq!(mem(8 * GIB, 0).critical(), GIB / 2);
         assert_eq!(mem(64 * GIB, 0).critical(), 2 * GIB);
         assert_eq!(mem(2 * GIB, 0).critical(), GIB / 4);
-        assert_eq!(m(2 * GIB).pressure(9 * GIB, PATIENCE), Pressure::BackOff);
+        assert_eq!(m(2 * GIB).pressure(9 * GIB, PATIENCE, 0), Pressure::BackOff);
         // the cache gets a second to give its results back
         let low = m(GIB - 1);
-        assert_eq!(low.pressure(9 * GIB, no_time), Pressure::BackOff);
-        assert_eq!(low.pressure(9 * GIB, PATIENCE), Pressure::Stop);
+        assert_eq!(low.pressure(9 * GIB, no_time, 0), Pressure::BackOff);
+        assert_eq!(low.pressure(9 * GIB, PATIENCE, 0), Pressure::Stop);
         // no time for that
-        assert_eq!(m(GIB / 4).pressure(9 * GIB, no_time), Pressure::Stop);
+        assert_eq!(m(GIB / 4).pressure(9 * GIB, no_time, 0), Pressure::Stop);
+        // it falls so fast that there is no time either
+        assert_eq!(low.pressure(9 * GIB, no_time, 3 * GIB), Pressure::Stop);
+        assert_eq!(low.pressure(9 * GIB, no_time, GIB), Pressure::BackOff);
         // the other programs use the memory
-        assert_eq!(m(0).pressure(GIB / 2, PATIENCE), Pressure::BackOff);
+        assert_eq!(m(0).pressure(GIB / 2, PATIENCE, 0), Pressure::BackOff);
         assert_eq!(m(5 * GIB).room(), 4 * GIB);
         assert_eq!(m(GIB / 2).room(), 0);
     }
