@@ -34,6 +34,16 @@ Connect nodes, and see the land change in 3D. Then build it to files, from 1K up
 |:-:|:-:|:-:|
 | <img src="https://raw.githubusercontent.com/kosbrown/terrane/gh-pages/readme/natural.webp" width="280" alt="Green land in a dark blue sea"> | <img src="https://raw.githubusercontent.com/kosbrown/terrane/gh-pages/readme/oldmap.webp" width="280" alt="The same land in brown ink on paper"> | <img src="https://raw.githubusercontent.com/kosbrown/terrane/gh-pages/readme/inverse.webp" width="280" alt="The same land in dark grey with light rivers"> |
 
+## New in 1.2.8: less memory, more help
+
+- **Auto connect** (**Ctrl+Shift+L**) connects open inputs and repairs wrong wires. It tells you what it
+  changed and why. One undo takes it back.
+- **Masks go from node to node by themselves.** Put a node in the middle, and it hands the masks on.
+- **Less memory.** Old results go when the preview is complete. A build that does not fit into the memory does
+  not start, and Terrane offers a size that fits.
+- **Faster, with the same results.** Thermal Erosion and Light Bake gain the most.
+- **Neon** is a second look for the graph: **Settings > Appearance > Graph colors**.
+
 ## New in 1.2.7: First Settlers
 
 **Villages that grow where people can live.** Four new nodes: Mineral Deposits, Natural Ways, Resource

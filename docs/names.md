@@ -940,20 +940,20 @@ with each number and each text is `docs/dev/v127/approve.md`; the owner approved
 
 | Name | Where | Status |
 |---|---|---|
-| "Not enough memory. This build needs {12.0 GiB}, and {9.0 GiB} is free. {node} needs the most. Close other programs, or use a smaller size." | Build tab, error banner and message | PROPOSED |
-| Use image width {4096} px | Build tab, button below that banner | PROPOSED |
-| Use context resolution {2048} px | Build tab, button below that banner | PROPOSED |
-| Building (start), (plan), (prepare), (tiles), (files) | Build tab, the step of a build | PROPOSED |
-| "{node} runs now. {3} of {21} nodes are ready." | Build tab, below the progress bar | PROPOSED |
-| "The simulations run first. The tiles come after them." | Build tab, below the progress bar | PROPOSED |
-| "{0} of {16} tiles. Elapsed {1:02}, remaining {12:00}." | Build tab, below the progress bar | PROPOSED |
-| "Cancel: the build stops" | Build tab, progress bar after Cancel | PROPOSED |
-| "The computer had only {0.9 GiB} of free memory left. Close other programs, or build a smaller image." | Build tab and command line, a build that stops | PROPOSED |
-| "Not enough memory: {2048} px needs {5.1 GiB}, and {3.0 GiB} is free. The preview stays at {1024} px." | Message in the window | PROPOSED |
-| "The computer has too little free memory. The preview stays at {1024} px." | Message in the window | PROPOSED |
-| "not enough memory: this build needs {12.0 GiB}, and {9.0 GiB} is free. {node} needs the most. This fits: --res {4096} or --context-res {2048}. To build anyway, use --force." | Command line | PROPOSED |
-| "Memory check: must have {n MiB}, free {n MiB}" | Command line, `terrane plan` | PROPOSED |
-| "build: {node} ({3} of {21} nodes are ready)" | Command line, `terrane build` | PROPOSED |
+| "Not enough memory. This build needs {12.0 GiB}, and {9.0 GiB} is free. {node} needs the most. Close other programs, or use a smaller size." | Build tab, error banner and message | approved |
+| Use image width {4096} px | Build tab, button below that banner | approved |
+| Use context resolution {2048} px | Build tab, button below that banner | approved |
+| Building (start), (plan), (prepare), (tiles), (files) | Build tab, the step of a build | approved |
+| "{node} runs now. {3} of {21} nodes are ready." | Build tab, below the progress bar | approved |
+| "The simulations run first. The tiles come after them." | Build tab, below the progress bar | approved |
+| "{0} of {16} tiles. Elapsed {1:02}, remaining {12:00}." | Build tab, below the progress bar | approved |
+| "Cancel: the build stops" | Build tab, progress bar after Cancel | approved |
+| "The computer had only {0.9 GiB} of free memory left. Close other programs, or build a smaller image." | Build tab and command line, a build that stops | approved |
+| "Not enough memory: {2048} px needs {5.1 GiB}, and {3.0 GiB} is free. The preview stays at {1024} px." | Message in the window | approved |
+| "The computer has too little free memory. The preview stays at {1024} px." | Message in the window | approved |
+| "not enough memory: this build needs {12.0 GiB}, and {9.0 GiB} is free. {node} needs the most. This fits: --res {4096} or --context-res {2048}. To build anyway, use --force." | Command line | approved |
+| "Memory check: must have {n MiB}, free {n MiB}" | Command line, `terrane plan` | approved |
+| "build: {node} ({3} of {21} nodes are ready)" | Command line, `terrane build` | approved |
 
 ## Words of version 1.2.8: debug mode
 
@@ -962,35 +962,35 @@ The texts are in `crates/panels/terrane-panel-shell/src/debug.rs`,
 
 | Name | Where | Status |
 |---|---|---|
-| Performance check | Section of the Debug window and of the debug report | PROPOSED |
-| "Fixed projects show how fast this computer is. Your project stays as it is. Do not work in Terrane until the check ends." | Line above the buttons of the section | PROPOSED |
-| "Wait until the build ends." | The same line while a build runs; the buttons are disabled | PROPOSED |
-| Noise and landform, Erosion, Water and plants, Settlements and roads, Everything | Names of the checks: buttons, titles of the tables | PROPOSED |
-| Run all, Cancel | Buttons | PROPOSED |
-| "<check>, <n> px", "<n> of <m> nodes" | The line while a check runs | PROPOSED |
-| Node, Total, Highest memory, CPU, GPU | Rows and columns of a table | PROPOSED |
-| "<n> px: Not enough free memory.", "<n> px: Cancelled.", "<n> px: Left out: the size before took more than 1 min.", "<n> px: Failed: <reason>." | Below a table | PROPOSED |
-| "Terrane did not end correctly the last time. A report is in the log folder. It stays on this computer." | Message at the start, with the button Show log folder | PROPOSED |
-| "The build ended without a result. A report is in the log folder. It stays on this computer." | Message after a build that a signal or a crash ended, with the button Show log folder | PROPOSED |
-| `running-<number>.json`, `terrane-crash-report-<time>-<number>.txt` | File names in the log folder | PROPOSED |
-| The lines of the crash report, for example "The last run ended without a clean end.", "This report stays on this computer. Terrane does not send it.", "Likely cause: too little memory. Only 0.3 GB of 31.0 GB was free.", "What ran: Preview 1024 px, 5 of 12 nodes" | `crates/terrane-app-core/src/debug/last_run.rs` | PROPOSED |
-| `--check`; "Run the performance check of debug mode in place of a project: the name of one check, or `all`. Prints a table on stderr and JSON on stdout." | Flag of `terrane bench` and its help | PROPOSED |
-| "no check `<name>`: use all, <names>" | Error of `terrane bench --check` | PROPOSED |
+| Performance check | Section of the Debug window and of the debug report | approved |
+| "Fixed projects show how fast this computer is. Your project stays as it is. Do not work in Terrane until the check ends." | Line above the buttons of the section | approved |
+| "Wait until the build ends." | The same line while a build runs; the buttons are disabled | approved |
+| Noise and landform, Erosion, Water and plants, Settlements and roads, Everything | Names of the checks: buttons, titles of the tables | approved |
+| Run all, Cancel | Buttons | approved |
+| "<check>, <n> px", "<n> of <m> nodes" | The line while a check runs | approved |
+| Node, Total, Highest memory, CPU, GPU | Rows and columns of a table | approved |
+| "<n> px: Not enough free memory.", "<n> px: Cancelled.", "<n> px: Left out: the size before took more than 1 min.", "<n> px: Failed: <reason>." | Below a table | approved |
+| "Terrane did not end correctly the last time. A report is in the log folder. It stays on this computer." | Message at the start, with the button Show log folder | approved |
+| "The build ended without a result. A report is in the log folder. It stays on this computer." | Message after a build that a signal or a crash ended, with the button Show log folder | approved |
+| `running-<number>.json`, `terrane-crash-report-<time>-<number>.txt` | File names in the log folder | approved |
+| The lines of the crash report, for example "The last run ended without a clean end.", "This report stays on this computer. Terrane does not send it.", "Likely cause: too little memory. Only 0.3 GB of 31.0 GB was free.", "What ran: Preview 1024 px, 5 of 12 nodes" | `crates/terrane-app-core/src/debug/last_run.rs` | approved |
+| `--check`; "Run the performance check of debug mode in place of a project: the name of one check, or `all`. Prints a table on stderr and JSON on stdout." | Flag of `terrane bench` and its help | approved |
+| "no check `<name>`: use all, <names>" | Error of `terrane bench --check` | approved |
 
 ## The mark of a node that no Output uses (version 1.2.8)
 
-PROPOSED: the owner approves these words later. The mark is a dashed line in the warning color
+The mark is a dashed line in the warning color
 around the card. It is a hint and is not in the Issues list. `no_output.rs` of the graph panel
 has the rules.
 
 | Name | Where | Status |
 |---|---|---|
-| "No Output" | Small label on the dashed line | PROPOSED |
-| "This node does not reach an Output. The build does not use it." | Help text in the tooltip of the card | PROPOSED |
+| "No Output" | Small label on the dashed line | approved |
+| "This node does not reach an Output. The build does not use it." | Help text in the tooltip of the card | approved |
 
 ## Auto connect and clearer connections (version 1.2.8)
 
-PROPOSED: the owner approves these words later. The rules and the sentences are in
+The rules and the sentences are in
 `crates/terrane-app-core/src/wiring/check.rs` and in the lists `chains` and `wrong` of
 `assets/guide/chains.json`.
 
@@ -998,68 +998,68 @@ PROPOSED: the owner approves these words later. The rules and the sentences are 
 
 | Name | Where | Status |
 |---|---|---|
-| Auto connect (`graph.auto_connect`, key Ctrl+Shift+L) | Graph menu, card menu, menu of the empty graph, command palette, undo step | PROPOSED |
-| "Connects open inputs and repairs wrong wires: of the selected nodes, or of all nodes." | Help of the command | PROPOSED |
-| "Connected {n} wires, changed {n}, removed {n}.", "Connected 1 wire.", "No wires changed." | Title of the card that the command shows over the graph, or a message when no graph is on the screen | PROPOSED |
-| Close | Button of that card | PROPOSED |
+| Auto connect (`graph.auto_connect`, key Ctrl+Shift+L) | Graph menu, card menu, menu of the empty graph, command palette, undo step | approved |
+| "Connects open inputs and repairs wrong wires: of the selected nodes, or of all nodes." | Help of the command | approved |
+| "Connected {n} wires, changed {n}, removed {n}.", "Connected 1 wire.", "No wires changed." | Title of the card that the command shows over the graph, or a message when no graph is on the screen | approved |
+| Close | Button of that card | approved |
 
 ### Lines of the card
 
 | Text | When | Status |
 |---|---|---|
-| "Connected {Masks} of {Water Bodies} to {Masks} of {Plant Cover}." | A new wire | PROPOSED |
-| "Changed {Flow} of {Palette Map}: now {Flow} of {Water Bodies}, before {Flow} of {Hydraulic Erosion}." | Another source | PROPOSED |
-| "Disconnected {Water} of {Water Bodies} from {Wetness} of {Plant Cover}." | A wire that goes | PROPOSED |
-| "This is the last ground before the node." | Reason of a new wire for the height | PROPOSED |
-| "The output and the input belong together." | Reason of a new wire for two ports with the same name | PROPOSED |
-| "{Flow} of {Hydraulic Erosion} is from before {Volcano} changed the ground." | Reason | PROPOSED |
-| "Without this wire, {Soil Cover} looks at the new ground." | Reason, after the sentence above, for a wire that goes | PROPOSED |
-| "Before, nothing used the result of {Water Tint}." | Reason, after the sentence of the table | PROPOSED |
-| "{Masks} of {Plant Cover} has all masks of {Water Bodies} too." | Reason | PROPOSED |
-| "Water is not wet ground. Without this wire, flat ground is wet." | Reason: Wetness of Plant Cover and Habitat Layers | PROPOSED |
-| "Plants are not soil." | Reason: Soil of Resource Map | PROPOSED |
-| "Masks has this map already, so it counted two times." | Reason: Area of Settlements | PROPOSED |
-| "Settlements needs the map of Resource Map. Without it, the resources are only estimated." | Reason: Masks of Settlements | PROPOSED |
-| "The sea is not fresh water." | Reason: Fresh water of Palette Map and Photo Gradient | PROPOSED |
-| "Water has the sea too, so the sea got the wrong color." | Reason, the same input | PROPOSED |
-| "Water has the lakes too, so the lakes got the wrong color." | Reason: Salt water of Palette Map and Photo Gradient | PROPOSED |
-| "Lakes and rivers are not salt water." | Reason, the same input | PROPOSED |
-| "The surface is the level of the water, not its depth." | Reason: Water depth of Water Tint, Palette Map and Photo Gradient | PROPOSED |
-| "The height of the ground is not the depth of the water." | Reason: Water Depth of Water Tint | PROPOSED |
-| "Water says where the water is, not how deep it is." | Reason: Water Depth of Water Tint | PROPOSED |
-| "This input is for waves, not for the sun." | Reason: Exposure of Natural Ways | PROPOSED |
-| "{Color} of {Water Tint} is not connected. Connect Color of Palette Map to Color." | An open input without a clear source | PROPOSED |
-| "{Palette Map} uses {Hydraulic Erosion}, which is before {Volcano}. So {Palette Map} does not show the new ground. Put {Volcano} before {Hydraulic Erosion}." | Only the user can change this | PROPOSED |
-| "Nothing uses the result of {Mask Collector}. Connect it, or delete the node." | Only the user can change this | PROPOSED |
+| "Connected {Masks} of {Water Bodies} to {Masks} of {Plant Cover}." | A new wire | approved |
+| "Changed {Flow} of {Palette Map}: now {Flow} of {Water Bodies}, before {Flow} of {Hydraulic Erosion}." | Another source | approved |
+| "Disconnected {Water} of {Water Bodies} from {Wetness} of {Plant Cover}." | A wire that goes | approved |
+| "This is the last ground before the node." | Reason of a new wire for the height | approved |
+| "The output and the input belong together." | Reason of a new wire for two ports with the same name | approved |
+| "{Flow} of {Hydraulic Erosion} is from before {Volcano} changed the ground." | Reason | approved |
+| "Without this wire, {Soil Cover} looks at the new ground." | Reason, after the sentence above, for a wire that goes | approved |
+| "Before, nothing used the result of {Water Tint}." | Reason, after the sentence of the table | approved |
+| "{Masks} of {Plant Cover} has all masks of {Water Bodies} too." | Reason | approved |
+| "Water is not wet ground. Without this wire, flat ground is wet." | Reason: Wetness of Plant Cover and Habitat Layers | approved |
+| "Plants are not soil." | Reason: Soil of Resource Map | approved |
+| "Masks has this map already, so it counted two times." | Reason: Area of Settlements | approved |
+| "Settlements needs the map of Resource Map. Without it, the resources are only estimated." | Reason: Masks of Settlements | approved |
+| "The sea is not fresh water." | Reason: Fresh water of Palette Map and Photo Gradient | approved |
+| "Water has the sea too, so the sea got the wrong color." | Reason, the same input | approved |
+| "Water has the lakes too, so the lakes got the wrong color." | Reason: Salt water of Palette Map and Photo Gradient | approved |
+| "Lakes and rivers are not salt water." | Reason, the same input | approved |
+| "The surface is the level of the water, not its depth." | Reason: Water depth of Water Tint, Palette Map and Photo Gradient | approved |
+| "The height of the ground is not the depth of the water." | Reason: Water Depth of Water Tint | approved |
+| "Water says where the water is, not how deep it is." | Reason: Water Depth of Water Tint | approved |
+| "This input is for waves, not for the sun." | Reason: Exposure of Natural Ways | approved |
+| "{Color} of {Water Tint} is not connected. Connect Color of Palette Map to Color." | An open input without a clear source | approved |
+| "{Palette Map} uses {Hydraulic Erosion}, which is before {Volcano}. So {Palette Map} does not show the new ground. Put {Volcano} before {Hydraulic Erosion}." | Only the user can change this | approved |
+| "Nothing uses the result of {Mask Collector}. Connect it, or delete the node." | Only the user can change this | approved |
 
 ### Reasons beside suggested wires
 
 | Name | Where | Status |
 |---|---|---|
-| "Plants grow well near lakes and rivers." | Water Bodies to Plant Cover | PROPOSED |
-| "The ground with its water is the lowest color layer." | Water Tint to Color Layers | PROPOSED |
-| "The villages go on top of the ground colors." | Settlements to Color Layers | PROPOSED |
+| "Plants grow well near lakes and rivers." | Water Bodies to Plant Cover | approved |
+| "The ground with its water is the lowest color layer." | Water Tint to Color Layers | approved |
+| "The villages go on top of the ground colors." | Settlements to Color Layers | approved |
 
 ### Tooltips, messages and notices
 
 | Text | Where | Status |
 |---|---|---|
-| "{Lava} input. {Where the lava is.} Takes one wire." and below it "Connect {Lava} of {Lava Flow}." or "Connect it to {Height} of {Water Bodies} or {Value} of {Palette Map}." | Tooltip of a port: the sentences of the Node Guide, else the entries of the chains table (before: "Connect from: Lava Flow.") | PROPOSED |
-| "Not connected: {Color}. Connect {Color} of {Palette Map} to {Color}." | Message after an added node | PROPOSED |
-| "Connect {Color} of {Palette Map} to {Color}." | How to fix, in "Why it failed" (before: "Connect a Color output to Color.") | PROPOSED |
-| "Connects {Height} of {Landform} to {Height}." | Tooltip of the button Connect under a card | PROPOSED |
-| "Trees: one value everywhere. Connect Masks of Plant Cover to Masks for a better map." | Notice of Resource Map (before: "Connect Plant Cover for a better map.") | PROPOSED |
-| "Points: too many plants for this world. Set Spacing to {16} m or more." ("rocks" for Fragment Scatter and Rock Scatter) | Notice of Plant Cover, Habitat Layers, Fragment Scatter and Rock Scatter | PROPOSED |
-| "Points: this world is too large for {plants} as points." | The same nodes, when no Spacing is enough | PROPOSED |
-| The new "Connect" sentences of the ports Masks, Soil, Mineral Places, Area, Wetness, Fresh water and Flow | `docs/nodes/resources.md`, `life.md`, `color.md` | PROPOSED |
+| "{Lava} input. {Where the lava is.} Takes one wire." and below it "Connect {Lava} of {Lava Flow}." or "Connect it to {Height} of {Water Bodies} or {Value} of {Palette Map}." | Tooltip of a port: the sentences of the Node Guide, else the entries of the chains table (before: "Connect from: Lava Flow.") | approved |
+| "Not connected: {Color}. Connect {Color} of {Palette Map} to {Color}." | Message after an added node | approved |
+| "Connect {Color} of {Palette Map} to {Color}." | How to fix, in "Why it failed" (before: "Connect a Color output to Color.") | approved |
+| "Connects {Height} of {Landform} to {Height}." | Tooltip of the button Connect under a card | approved |
+| "Trees: one value everywhere. Connect Masks of Plant Cover to Masks for a better map." | Notice of Resource Map (before: "Connect Plant Cover for a better map.") | approved |
+| "Points: too many plants for this world. Set Spacing to {16} m or more." ("rocks" for Fragment Scatter and Rock Scatter) | Notice of Plant Cover, Habitat Layers, Fragment Scatter and Rock Scatter | approved |
+| "Points: this world is too large for {plants} as points." | The same nodes, when no Spacing is enough | approved |
+| The new "Connect" sentences of the ports Masks, Soil, Mineral Places, Area, Wetness, Fresh water and Flow | `docs/nodes/resources.md`, `life.md`, `color.md` | approved |
 
 ## Graph colors
 
 | Name | Where | Status |
 |---|---|---|
-| Graph colors | Setting in Settings > Appearance, section Graph: the colors of the graph and of the progress squares | PROPOSED |
-| Standard / Neon | Choices of Graph colors; Standard is the default | PROPOSED |
-| "Neon shows the graph and the calculation progress in bright colors on a dark background." | Note under the setting | PROPOSED |
+| Graph colors | Setting in Settings > Appearance, section Graph: the colors of the graph and of the progress squares | approved |
+| Standard / Neon | Choices of Graph colors; Standard is the default | approved |
+| "Neon shows the graph and the calculation progress in bright colors on a dark background." | Note under the setting | approved |
 
 The words are constants of `GraphColors` in `crates/terrane-ui-kit/src/tokens.rs`. The preferences
 and the probe `/panels/settings` have `graph_colors` (`standard` or `neon`).
@@ -1071,14 +1071,14 @@ click on Build until the build process starts.
 
 | Text | Where | Status |
 |---|---|---|
-| "Building (memory)" | Build tab, the first step of a build, on the progress bar | PROPOSED |
-| "The app gives memory to the build. This can take some seconds." | Build tab, below that bar | PROPOSED |
-| "The preview and the cards continue when the build ends." | Build tab, below the progress bar of each step | PROPOSED |
-| "Build cancelled." | Message after Cancel in the first step | PROPOSED |
+| "Building (memory)" | Build tab, the first step of a build, on the progress bar | approved |
+| "The app gives memory to the build. This can take some seconds." | Build tab, below that bar | approved |
+| "The preview and the cards continue when the build ends." | Build tab, below the progress bar of each step | approved |
+| "Build cancelled." | Message after Cancel in the first step | approved |
 
 ## Masks that go from node to node (1.2.8)
 
 | Text | Where | Status |
 |---|---|---|
-| "Masks of {Mineral Deposits, Natural Ways}: now from {Plant Cover}." | Message after an added node that goes between the masks and the next nodes | PROPOSED |
-| "{Snow Cover} gets no masks from {Water Bodies}. {Volcano} makes a new ground, and the old masks do not fit it." | Card of Auto connect, a notice | PROPOSED |
+| "Masks of {Mineral Deposits, Natural Ways}: now from {Plant Cover}." | Message after an added node that goes between the masks and the next nodes | approved |
+| "{Snow Cover} gets no masks from {Water Bodies}. {Volcano} makes a new ground, and the old masks do not fit it." | Card of Auto connect, a notice | approved |
