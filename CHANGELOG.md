@@ -8,6 +8,11 @@ All notable changes to Terrane are in this file. The format follows
 
 ### Added
 
+- **Towns are easier to put on the map.** Click the ground with the right mouse button and choose Add settlement
+  here. A selected place has a ring with two handles: one changes its number of people, one turns its streets
+  and houses. New look draws the place in another way. Edit settlements is now also above the list My places.
+- **See where you point.** The caption at the bottom right of the 3D view shows X, Y and the height of the
+  ground under the pointer.
 - **The squares of the nodes also show during a build**, in the same place and with the same colors as for a
   preview. Each square fills from the bottom to the top while its node calculates: with the part that the node
   tells, and with its finished tiles. This is also in the preview.
@@ -20,6 +25,7 @@ All notable changes to Terrane are in this file. The format follows
 
 - **The names of the inputs and outputs of a node can always be read.** Long names ran into each other. Now an
   input and an output share a row only when both names fit.
+- **The column Kind in the list My places is wide enough.** "By itself" was cut in a narrow Inspector.
 - **Resume was missing after a build stopped.** The app showed "Build failed" and no Resume button. The button is
   now there after each stop, and also when the system ended the build. The finished tiles are kept.
 

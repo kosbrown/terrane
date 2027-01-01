@@ -880,7 +880,15 @@ with each number and each text is `docs/dev/v127/approve.md`; the owner approved
 | By itself, Hamlet, Village, Town, City, Deleted | Choices of Kind in My places | approved |
 | Growth, Level, Trade, Places, Map | Groups of the settings | approved |
 | Keep places | Button | approved |
-| Edit places | Button of the Inspector that starts the tool Places | approved |
+| Edit settlements | Button of the Inspector that starts the tool Places | approved |
+| Edit settlements | Also above the list My places, and in the menu of a right click in the 3D view | approved |
+| Add settlement here, Edit settlement | Menu of a right click in the 3D view | approved |
+| Turn, New look | Field and button in the card of a place | approved |
+| "Turn the settlement", "Size of the settlement" | Names of the two handles on the ring of a place, for screen readers | approved |
+| "Edit settlements, My places" | Name of the button above the list, for screen readers | approved |
+| Turn settlement, Change size, New look | Names of the steps in Undo | approved |
+| Turn, Look | Columns of My places that the list does not show; messages can name them | approved |
+| "X 13,000 m", "Y 1,900 m", "Height 412 m" | Caption of the 3D view, for the ground under the pointer | approved |
 | Places (`tool.places`, key T), "Add, move and delete villages, towns and cities." | Tool of the 3D view, its bar and its card; all words are in `docs/dev/v127/approve.md`, part 2 | approved |
 | Hamlet, Village, Town, City, Ruin | Sizes of the places | approved |
 

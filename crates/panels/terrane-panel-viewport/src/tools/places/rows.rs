@@ -249,6 +249,24 @@ impl Row {
         self.whole("number")
     }
 
+    /// How far the drawing is turned to the left (degrees).
+    pub fn turn(&self) -> f64 {
+        number_in(&self.all, "turn")
+    }
+
+    pub fn set_turn(&mut self, deg: f64) {
+        self.all.set("turn", ParamValue::Float(deg));
+    }
+
+    /// The number of the drawing.
+    pub fn look(&self) -> i64 {
+        number_in(&self.all, "look") as i64
+    }
+
+    pub fn set_look(&mut self, look: i64) {
+        self.all.set("look", ParamValue::Int(look));
+    }
+
     fn whole(&self, column: &str) -> usize {
         number_in(&self.all, column).max(0.0) as usize
     }
@@ -269,7 +287,8 @@ impl Row {
         let columns = ["founded", "kept", "kept_people", "number", "mother"];
         let columns = columns
             .into_iter()
-            .chain(["level", "around", "farmed", "field_people"]);
+            .chain(["level", "around", "farmed", "field_people"])
+            .chain(["turn", "look"]);
         self.pos == o.pos && self.what == o.what && columns.into_iter().all(same)
     }
 
@@ -321,6 +340,15 @@ fn number_in(p: &Params, column: &str) -> f64 {
         Some(ParamValue::Int(v)) => *v as f64,
         _ => 0.0,
     }
+}
+
+/// Whether the table can turn a place and give it another look.
+pub fn has_turn(k: &ParamKind) -> bool {
+    let ParamKind::Table { columns, .. } = k else {
+        return false;
+    };
+    let has = |id: &str| columns.iter().any(|c| c.id == id);
+    has("turn") && has("look")
 }
 
 /// The largest number of rows of the table.

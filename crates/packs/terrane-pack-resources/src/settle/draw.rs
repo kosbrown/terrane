@@ -66,6 +66,16 @@ impl Plan {
     pub fn house_middles(&self) -> impl Iterator<Item = DVec2> {
         self.towns.iter().flat_map(|t| t.look.house_middles())
     }
+
+    /// The streets of place `i` from its middle to the outside, for the tests.
+    pub fn streets(&self, i: usize) -> Vec<Vec<DVec2>> {
+        self.towns[i].look.street_lines()
+    }
+
+    /// The middles of the houses of place `i`, for the tests.
+    pub fn houses_of(&self, i: usize) -> Vec<DVec2> {
+        self.towns[i].look.house_middles().collect()
+    }
 }
 
 /// The plan of the places of `h` on `land`. Ground steeper than `farm_slope_percent` has no

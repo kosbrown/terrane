@@ -39,6 +39,10 @@ pub mod col {
     pub const FARMED: &str = "farmed";
     /// People that one km2 of its best fields feeds.
     pub const FIELD_PEOPLE: &str = "field_people";
+    /// How far the drawing of the place is turned to the left (degrees).
+    pub const TURN: &str = "turn";
+    /// Each number is another drawing of the place.
+    pub const LOOK: &str = "look";
 }
 
 /// Ids of the column `kind`.
@@ -62,6 +66,8 @@ static KINDS: &[(&str, &str)] = &[
 ];
 
 const FAR_M: f64 = 10_000_000.0;
+/// The largest number of a look.
+pub const MAX_LOOK: i64 = 1_000_000;
 
 const fn kept(id: &'static str, label: &'static str) -> ParamSpec {
     number(id, label, (0.0, 1e9), (0.0, 1e6), 0.0, Unit::None).ui(UiHint::Hidden)
@@ -79,7 +85,8 @@ const fn whole(id: &'static str, label: &'static str, max: i64) -> ParamSpec {
     )
 }
 
-/// The columns of My places. Keep places fills all after `people`; a person does not see them.
+/// The columns of My places. A person does not see those after `people`: Keep places fills them, and
+/// the tool in the viewport sets the last two.
 pub static COLUMNS: &[ParamSpec] = &[
     number(
         col::X,
@@ -117,6 +124,16 @@ pub static COLUMNS: &[ParamSpec] = &[
     kept(col::AROUND, "Around"),
     kept(col::FARMED, "Farmed"),
     kept(col::FIELD_PEOPLE, "Field people"),
+    number(
+        col::TURN,
+        "Turn",
+        (-360.0, 360.0),
+        (0.0, 360.0),
+        0.0,
+        Unit::Degrees,
+    )
+    .ui(UiHint::Hidden),
+    whole(col::LOOK, "Look", MAX_LOOK).ui(UiHint::Hidden),
 ];
 
 /// The column `kind`.
@@ -177,6 +194,8 @@ pub struct OwnPlace {
     pub around: f64,
     pub farmed: f64,
     pub field_people: f64,
+    pub turn: f64,
+    pub look: u32,
 }
 
 impl OwnPlace {
@@ -221,6 +240,8 @@ impl OwnPlace {
             around: r.float(col::AROUND)?,
             farmed: r.float(col::FARMED)?,
             field_people: r.float(col::FIELD_PEOPLE)?,
+            turn: r.float(col::TURN)?,
+            look: whole(col::LOOK)?,
         })
     }
 
@@ -240,6 +261,8 @@ impl OwnPlace {
             .with(col::AROUND, ParamValue::Float(self.around))
             .with(col::FARMED, ParamValue::Float(self.farmed))
             .with(col::FIELD_PEOPLE, ParamValue::Float(self.field_people))
+            .with(col::TURN, ParamValue::Float(self.turn))
+            .with(col::LOOK, whole(self.look))
     }
 }
 

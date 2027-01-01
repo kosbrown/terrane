@@ -1,4 +1,4 @@
-# P6: villages, towns and cities by hand. First Village: the button Edit places of Settlements starts
+# P6: villages, towns and cities by hand. First Village: the button Edit settlements of Settlements starts
 # the tool. A place that came by itself moves and is deleted, a new town gets a number of people, and
 # all other places stay. Every edit is one undo step. The card stays in the view near an edge.
 # Run: tools/ui-golden.sh tests/ui/places_tool.jsonl (tiers A and B).
@@ -14,8 +14,8 @@
 {"wait": {"until": {"state": "/title", "eq": "First Village - Terrane"}}, "timeout": 30}
 {"wait": {"idle": true}, "timeout": 900}
 {"action": "graph.select", "args": {"nodes": [12]}}
-{"wait": {"until": {"label": "Edit places", "role": "button"}}, "timeout": 10}
-{"click": {"label": "Edit places", "role": "button"}}
+{"wait": {"until": {"label": "Edit settlements", "role": "button"}}, "timeout": 10}
+{"click": {"label": "Edit settlements", "role": "button"}}
 {"wait": {"until": {"state": "/panels/viewport/tool/detail/ready", "eq": true}}, "timeout": 900}
 {"wait": {"idle": true}, "timeout": 900}
 {"assert": {"state": "/panels/viewport/tool/detail/places", "eq": 21}, "comment": "the places of year 800"}
@@ -78,3 +78,22 @@
 {"wait": {"until": {"state": "/ui/tool", "eq": "navigate"}}, "timeout": 10}
 {"key": "T"}
 {"wait": {"until": {"state": "/ui/tool", "eq": "places"}}, "timeout": 10}
+{"key": "Escape"}
+{"wait": {"until": {"state": "/ui/tool", "eq": "navigate"}}, "timeout": 10}
+{"caption": "A right click adds a place, also when nothing is selected", "seconds": 1}
+{"action": "graph.select", "args": {"nodes": []}}
+{"click": {"pane": "viewport", "uv": [0.45, 0.45]}, "button": "secondary"}
+{"click": {"label": "Add settlement here", "role": "menu_item"}}
+{"wait": {"until": {"state": "/panels/viewport/tool/detail/own", "eq": 1}}, "timeout": 900}
+{"wait": {"until": {"state": "/panels/viewport/tool/detail/ready", "eq": true}}, "timeout": 900}
+{"wait": {"idle": true}, "timeout": 900}
+{"assert": {"state": "/panels/viewport/tool/detail/waiting", "eq": false}}
+{"assert": {"state": "/panels/viewport/tool/detail/selected/turn", "eq": 0.0}}
+{"caption": "Turn it with the handle, then give it another look", "seconds": 1}
+{"drag": {"from": {"label": "Turn the settlement"}, "to": {"pane": "viewport", "uv": [0.35, 0.45]}}}
+{"wait": {"until": {"not": {"state": "/panels/viewport/tool/detail/selected/turn", "eq": 0.0}}}, "timeout": 10}
+{"click": {"label": "New look", "role": "button"}}
+{"wait": {"until": {"state": "/panels/viewport/tool/detail/selected/look", "eq": 1}}, "timeout": 10}
+{"wait": {"until": {"state": "/panels/viewport/tool/detail/ready", "eq": true}}, "timeout": 900}
+{"wait": {"idle": true}, "timeout": 900}
+{"screenshot": "5_turned.png"}

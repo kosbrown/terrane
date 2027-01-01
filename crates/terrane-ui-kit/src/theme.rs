@@ -414,6 +414,8 @@ pub mod controls {
     #[derive(Clone, Debug)]
     pub struct Button {
         label: String,
+        /// The name for screen readers and scripts, when it is not the label.
+        name: Option<String>,
         kind: ButtonKind,
         icon: Option<Icon>,
         shortcut: Option<String>,
@@ -427,6 +429,7 @@ pub mod controls {
         pub fn new(label: impl Into<String>) -> Self {
             Self {
                 label: label.into(),
+                name: None,
                 kind: ButtonKind::Secondary,
                 icon: None,
                 shortcut: None,
@@ -444,6 +447,13 @@ pub mod controls {
         /// Set the kind.
         pub fn kind(mut self, kind: ButtonKind) -> Self {
             self.kind = kind;
+            self
+        }
+
+        /// The name for screen readers, when two buttons in one window have the same label. It starts
+        /// with the label.
+        pub fn name(mut self, name: impl Into<String>) -> Self {
+            self.name = Some(name.into());
             self
         }
 
@@ -517,8 +527,9 @@ pub mod controls {
             let width = width.max(self.min_width).max(metrics::MIN_TARGET);
             let (rect, response) =
                 ui.allocate_exact_size(egui::vec2(width, height), Sense::click());
+            let name = self.name.as_ref().unwrap_or(&self.label);
             response.widget_info(|| {
-                WidgetInfo::selected(Role::Button, ui.is_enabled(), self.selected, &self.label)
+                WidgetInfo::selected(Role::Button, ui.is_enabled(), self.selected, name)
             });
             if ui.is_rect_visible(rect) {
                 let hovered = response.hovered() || response.has_focus();
@@ -584,7 +595,7 @@ pub mod controls {
             } else {
                 HitRole::Button
             };
-            let entry = HitEntry::from_response(self.label.as_str(), role, &response);
+            let entry = HitEntry::from_response(name.as_str(), role, &response);
             let entry = if self.selected {
                 entry.with_selected(true)
             } else {

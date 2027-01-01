@@ -47,7 +47,7 @@ use terrane_ui_kit::icons::Icon;
 use terrane_ui_kit::pace;
 use terrane_ui_kit::theme::tokens;
 use terrane_ui_kit::tokens::Status;
-use terrane_ui_kit::widgets::context_menu::{MenuUi, context_menu, menu_chord_pressed};
+use terrane_ui_kit::widgets::context_menu::{MenuUi, context_menu, is_open, menu_chord_pressed};
 use terrane_ui_kit::widgets::empty_state::EmptyState;
 use terrane_ui_kit::widgets::popover::popover;
 
@@ -90,6 +90,8 @@ pub struct ViewportPanel {
     waited: bool,
     /// The bounds the camera was framed with.
     bounds: Option<Bounds>,
+    /// What the open context menu offers for the places of the map, and where it was opened.
+    menu: Option<(Option<Pos2>, tools::places::Offer)>,
     /// The tools of A8 (Move, Path, Paint, Region, reference overlay, Variations).
     tools: tools::transform::ToolHost,
 }
@@ -116,6 +118,7 @@ impl ViewportPanel {
             interacting: false,
             waited: false,
             bounds: None,
+            menu: None,
             tools: tools::transform::ToolHost::default(),
         }
     }
@@ -715,8 +718,10 @@ impl Panel for ViewportPanel {
         } else {
             overlay::camera_caption(&self.ctrl.camera)
         };
-        overlay::caption(ui, rect, &camera_caption, false);
-        overlay::caption(ui, rect, &self.terrain_caption(cx.app), true);
+        let pointed = self.pointed_ground(&response, slot.as_ref(), &f);
+        let right = pointed.iter().flatten().cloned();
+        let right: Vec<String> = right.chain(self.terrain_caption(cx.app)).collect();
+        overlay::captions(ui, rect, &camera_caption, &right, pointed.is_some());
         let mut others = self.tools.card_rects(rect);
         others.push(overlay::gizmo_rect(rect));
         progress_ui(ui, cx, &f, &others);
@@ -725,10 +730,16 @@ impl Panel for ViewportPanel {
         let pass = ui.ctx().cumulative_pass_nr();
         cx.ext.insert(MouseHelp(help.map(|h| (h, pass))));
         self.tools.reference.file_question(cx, &mut self.view);
+        self.offer_places(ui, &response, cx.app, slot.as_ref(), &f);
         self.context_menu_ui(ui, &response, cx.app, &f);
         self.finish_frame(ui, cx, rect, slot);
     }
 }
+
+// Words: docs/names.md, "Places on the map" (the three items)
+const ADD_PLACE: &str = "Add settlement here";
+const EDIT_PLACE: &str = "Edit settlement";
+const EDIT_PLACES: &str = "Edit settlements";
 
 /// The action ids the viewport's context menu offers for the selected nodes (HIG checklist
 /// row 4), in menu order. Each is also in the menu bar (Terrain, Graph, Edit), so the menu
@@ -814,7 +825,7 @@ impl ViewportPanel {
         again |= app
             .bridge
             .set_color_from(self.view.color_from.map(NodeId), &app.doc);
-        let output = tools::places::wanted_output(app);
+        let output = self.tools.places.wanted_output(app);
         again |= app.bridge.set_output_wanted(output);
         if again {
             app.schedule_preview(false);
@@ -924,7 +935,10 @@ impl ViewportPanel {
             return;
         }
         let mut cam = self.ctrl.camera;
-        let nav = if self.tools.claims_primary(cx.app, ui) {
+        let nav = if self.tools.places.is_dragging() {
+            // also with a key that turns the camera
+            tools::navigate::NavOutcome::default()
+        } else if self.tools.claims_primary(cx.app, ui) {
             tools::transform::navigate_secondary(ui, response, &mut cam)
         } else {
             tools::navigate::navigate(ui, response, &mut cam)
@@ -1133,7 +1147,75 @@ impl ViewportPanel {
         self.tools.cards(ui, rect, app, &mut self.view);
     }
 
-    /// The context menu: Frame, Top view, Isometric, the other projection, the display modes
+    /// What the context menu offers for the places of the map: read at the right click. While the
+    /// menu is open, a place under the pointer can still become known.
+    fn offer_places(
+        &mut self,
+        ui: &Ui,
+        response: &egui::Response,
+        app: &mut AppState,
+        slot: Option<&BackendSlot>,
+        f: &FrameInfo,
+    ) {
+        let at = response.secondary_clicked().then(|| response.hover_pos());
+        let opens = at.or(keyboard_menu_wanted(ui, app).then_some(None));
+        let open = is_open(ui, response);
+        if opens.is_none() && !open {
+            if self.menu.take().is_some() {
+                self.tools.places.menu_closed();
+            }
+            return;
+        }
+        if self.view.globe_shown() {
+            return;
+        }
+        let map = tools::transform::ScreenMap::new(self.ctrl.camera, f.rect, f.ppp);
+        let backend = slot.map(|b| &*b.0);
+        let old = self.menu;
+        self.menu = (self.tools).with_cx(
+            ui,
+            response,
+            map,
+            backend,
+            app,
+            &self.view,
+            f.bounds,
+            |places, cx| match (opens, old) {
+                (Some(at), _) => places.offer(cx, at).map(|o| (at, o)),
+                (None, Some((at, mut o))) => {
+                    places.find_place(cx, at, &mut o);
+                    Some((at, o))
+                }
+                (None, None) => None,
+            },
+        );
+    }
+
+    /// The position of the ground under the pointer, as the setting My places has it, and its
+    /// height when the shape is on. `None` beside the terrain and on the globe.
+    fn pointed_ground(
+        &self,
+        response: &egui::Response,
+        slot: Option<&BackendSlot>,
+        f: &FrameInfo,
+    ) -> Option<Vec<String>> {
+        if self.view.globe_shown() {
+            return None;
+        }
+        let p = (response.hover_pos()).or_else(|| response.interact_pointer_pos())?;
+        let backend = slot?.0.as_ref();
+        let hit = picking::pick_at(backend, &self.ctrl.camera, f.rect, p, f.ppp)?;
+        let metres = |v: f64| format!("{} m", overlay::thousands(v));
+        let mut out = vec![format!("X {} \u{b7} Y {}", metres(hit[0]), metres(hit[1]))];
+        let k = self.view.shown_exaggeration();
+        let flat = self.bounds.is_none_or(|b| b.max[2] <= b.min[2]);
+        if k > 0.0 && !flat {
+            out.push(format!("Height {}", metres(hit[2] / k)));
+        }
+        Some(out)
+    }
+
+    /// The context menu: the places of the map, then Frame, Top view, Isometric, the other projection, the display modes
     /// and, while nodes are selected, the commands of the selection ([`SELECTION_ITEMS`]).
     fn context_menu_ui(
         &mut self,
@@ -1152,7 +1234,17 @@ impl ViewportPanel {
             // the canvas has no Tab stop: the focused pane takes the chord for it
             response.request_focus();
         }
+        let offer = self.menu.map(|m| m.1);
         let clicked = context_menu(ui, response, |m| {
+            if let Some(o) = &offer {
+                if o.place.is_some() {
+                    m.item(EDIT_PLACE, None);
+                } else if o.ground.is_some() {
+                    m.item(ADD_PLACE, None);
+                }
+                m.item(EDIT_PLACES, None);
+                m.separator();
+            }
             m.item("Frame", Some("F"));
             m.item("Top view", Some("5"));
             m.item("Isometric", Some("1"));
@@ -1179,7 +1271,11 @@ impl ViewportPanel {
         if let Some(md) = picked {
             self.view.mode = md;
         }
+        let places = &mut self.tools.places;
         match clicked.as_deref() {
+            Some(ADD_PLACE) => offer.iter().for_each(|o| places.start_add(app, o)),
+            Some(EDIT_PLACE) => offer.iter().for_each(|o| places.start_edit_place(app, o)),
+            Some(EDIT_PLACES) => offer.iter().for_each(|o| places.start_edit(app, o)),
             Some("Frame") => self.act(&Action::Frame, f, app),
             Some("Top view") => self.act(&Action::TopView, f, app),
             Some("Isometric") => self.act(&Action::CameraPreset(1), f, app),
@@ -1258,32 +1354,33 @@ impl ViewportPanel {
         self.waited = waits;
     }
 
-    fn terrain_caption(&self, app: &AppState) -> String {
+    /// The parts of the caption at the bottom right, the most important first.
+    fn terrain_caption(&self, app: &AppState) -> Vec<String> {
         let w = &app.doc.project.world;
         let size = (w.rect.max.x - w.rect.min.x).max(w.rect.max.y - w.rect.min.y);
-        let mut s = format!("World {} m", overlay::thousands(size));
+        let mut s = vec![format!("World {} m", overlay::thousands(size))];
         if let Some(b) = &self.bounds {
-            s.push_str(&format!(
-                " \u{b7} Height {} to {} m",
+            s.push(format!(
+                "Height {} to {} m",
                 overlay::thousands(b.min[2]),
                 overlay::thousands(b.max[2])
             ));
         }
         if let Some(r) = self.status.res {
-            s.push_str(&format!(" \u{b7} {r} px"));
+            s.push(format!("{r} px"));
         }
         if self.status.pages_total > 0 && self.status.pages_resident < self.status.pages_total {
-            s.push_str(&format!(
-                " \u{b7} pages {} of {}",
+            s.push(format!(
+                "pages {} of {}",
                 self.status.pages_resident, self.status.pages_total
             ));
         }
         match self.status.light_maps {
-            LightMapState::Computing => s.push_str(" \u{b7} light maps\u{2026}"),
+            LightMapState::Computing => s.push("light maps\u{2026}".into()),
             LightMapState::Ready | LightMapState::None => {}
         }
         if self.status.software {
-            s.push_str(" \u{b7} software");
+            s.push("software".into());
         }
         s
     }
@@ -1455,6 +1552,67 @@ mod tests {
         let mut out = ctx.run_ui(raw, |ui| core.ui(ui, &GpuHandles::none()));
         out.textures_delta.clear();
         out.viewport_output[&egui::ViewportId::ROOT].repaint_delay
+    }
+
+    /// The place under the pointer is in the caption, and a still pointer costs no frame.
+    #[test]
+    fn the_caption_starts_with_the_place_under_the_pointer() {
+        let (ctx, mut core, _) = window_at_rest();
+        let at = viewport_rect(&ctx).center();
+        let mut panel = ViewportPanel::new();
+        panel.bounds = Some(Bounds::new([0.0; 3], [1000.0, 1000.0, 100.0]));
+        panel.view.exaggeration = 2.0;
+        let mock: Box<dyn ViewportBackend> = Box::new(Mock {
+            status: Rc::default(),
+            bounds: panel.bounds,
+            frames: Rc::default(),
+        });
+        let slot = BackendSlot(mock);
+        let text = |panel: &ViewportPanel, pos: Option<Pos2>| {
+            let events = pos.map(Event::PointerMoved).into_iter().collect();
+            let mut got = None;
+            let ctx = Context::default();
+            for events in [events, vec![]] {
+                let raw = RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0))),
+                    events,
+                    ..RawInput::default()
+                };
+                test_frame(&ctx, raw, |ui| {
+                    let rect = ui.max_rect();
+                    let r = ui.allocate_rect(rect, egui::Sense::click_and_drag());
+                    let f = FrameInfo {
+                        pane: rect,
+                        rect,
+                        ppp: 1.0,
+                        size: [800, 600],
+                        aspect: 800.0 / 600.0,
+                        now: 0.0,
+                        dur: 0.0,
+                        bounds: Bounds::default_world(),
+                    };
+                    got = panel.pointed_ground(&r, Some(&slot), &f);
+                });
+            }
+            got.map(|g| g.join(" \u{b7} "))
+        };
+        let on = Some(pos2(400.0, 300.0));
+        let want = Some("X 100 m \u{b7} Y 200 m \u{b7} Height 150 m".to_owned());
+        assert_eq!(text(&panel, on), want);
+        assert_eq!(text(&panel, None), None);
+        panel.ctrl.camera.projection = camera_ctrl::Projection::Perspective;
+        assert_eq!(text(&panel, on), want);
+        // without the shape there is no height; on the globe there is no such position
+        panel.view.layers.shape = false;
+        assert!(!text(&panel, on).unwrap().contains("Height"));
+        panel.view.globe = true;
+        assert_eq!(text(&panel, on), None);
+
+        run(&ctx, &mut core, vec![Event::PointerMoved(at)]);
+        for _ in 0..20 {
+            next_frame(&ctx, &mut core);
+        }
+        assert_eq!(next_frame(&ctx, &mut core), Duration::MAX, "at rest");
     }
 
     #[test]

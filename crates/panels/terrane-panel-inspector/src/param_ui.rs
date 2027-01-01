@@ -116,6 +116,8 @@ pub struct Env<'a> {
     /// Row state kept by the panel (selected layer, selected path), by key.
     pub memory: &'a mut HashMap<String, usize>,
     pub requests: Vec<Request>,
+    /// The tool of the viewport.
+    pub tool: Tool,
     /// The time, to salt the dice.
     pub now: u64,
     /// The input histogram of the node, when it is a range node with preview data.
@@ -825,6 +827,20 @@ fn palette_ref_ui(ui: &mut Ui, label: &str, cur: &Option<String>, env: &Env) -> 
     plain(r.1.map(ParamValue::PaletteRef), r.0)
 }
 
+/// The button that starts the tool Places. While the tool is on, the button is selected and a click
+/// ends the tool. `name` is for screen readers, because the inspector has the button twice. The
+/// result is the tool that the click asks for.
+pub(crate) fn edit_places_button(ui: &mut Ui, now: Tool, name: &str) -> Option<Tool> {
+    let on = now == Tool::Places;
+    // Words: docs/dev/v127/approve.md
+    let button = Button::new("Edit settlements")
+        .icon(Icon::Pencil)
+        .name(name);
+    let button = button.selected(on);
+    let next = if on { Tool::Navigate } else { Tool::Places };
+    ui.add(button).clicked().then_some(next)
+}
+
 /// A Table: the table editor in a sideways scroll area.
 fn table_ui(
     ui: &mut Ui,
@@ -833,9 +849,14 @@ fn table_ui(
     max_rows: u32,
     rows: &[Params],
     value: &ParamValue,
-    env: &Env,
+    env: &mut Env,
 ) -> Out {
     let t = tokens(ui.ctx());
+    if is_places_table(&spec.kind)
+        && let Some(tool) = edit_places_button(ui, env.tool, "Edit settlements, My places")
+    {
+        env.requests.push(Request::Tool(tool));
+    }
     if let Some(ParamValue::List(rows)) = env.long_table(spec) {
         // Words: docs/dev/v127/approve.md
         let text = format!(
@@ -847,7 +868,8 @@ fn table_ui(
     }
     if is_places_table(&spec.kind) {
         // Words: docs/dev/v127/approve.md
-        let text = "A change in this list can also move other places. Edit places keeps them.";
+        let text =
+            "A change in this list can also move other settlements. Edit settlements keeps them.";
         controls::label(ui, TextRole::Caption.rich(text).color(t.text_secondary));
     }
     let cols: Vec<_> = shown_columns(columns).map(table_column).collect();
@@ -1332,6 +1354,7 @@ fn layer_list_ui(
                 clipboard: env.clipboard,
                 memory: env.memory,
                 requests: Vec::new(),
+                tool: Tool::Navigate,
                 now: env.now,
                 histogram: None,
             };

@@ -278,20 +278,23 @@ impl ToolCx<'_> {
     /// The terrain point under a screen point: a pick through the backend, else the plane at
     /// the fallback height.
     pub fn ground(&self, p: Pos2) -> Option<DVec3> {
-        if let Some(b) = self.backend
-            && let Some(hit) = picking::pick_at(
-                b,
-                &self.map.camera,
-                self.map.rect,
-                p,
-                self.map.pixels_per_point,
-            )
-        {
-            return Some(dv(hit));
+        if let Some(hit) = self.hit(p) {
+            return Some(hit);
         }
         self.map
             .on_plane(p, self.fallback_z)
             .map(|xy| xy.extend(self.fallback_z))
+    }
+
+    /// The terrain under a screen point; `None` beside it.
+    pub fn hit(&self, p: Pos2) -> Option<DVec3> {
+        let m = &self.map;
+        picking::pick_at(self.backend?, &m.camera, m.rect, p, m.pixels_per_point).map(dv)
+    }
+
+    /// The displayed height at `xy` (fallback height where nothing is shown).
+    pub fn ground_z(&self, xy: DVec2) -> f64 {
+        (self.backend.and_then(|b| height_at(b, xy))).unwrap_or(self.fallback_z)
     }
 
     /// The displayed point of the terrain at `xy` (fallback height where nothing is shown).
@@ -503,8 +506,13 @@ fn kind_word(tool: Tool) -> &'static str {
 /// The selected node's parameter for `tool`, or the reason there is none (the same words as the
 /// toolbar's tooltip).
 pub fn find_target(app: &AppState, tool: Tool) -> Result<ParamTarget, String> {
+    target_of(app, tool, app.selection.primary())
+}
+
+/// [`find_target`] for a node that need not be the selected one.
+pub fn target_of(app: &AppState, tool: Tool, node: Option<NodeId>) -> Result<ParamTarget, String> {
     let what = kind_word(tool);
-    let Some(id) = app.selection.primary() else {
+    let Some(id) = node else {
         return Err(format!(
             "{}: select a node with a {what} parameter first.",
             tool.label()
@@ -1480,6 +1488,7 @@ impl ToolHost {
             self.places.reset();
             self.tool = tool;
         }
+        self.places.check_pending(app);
         let mut cx = ToolCx {
             ui,
             response,
@@ -1501,6 +1510,33 @@ impl ToolHost {
             Tool::Region => self.region.frame(&mut cx),
             Tool::Places => self.places.frame(&mut cx),
         }
+    }
+
+    /// Runs `f` with the tool Places and the context of this frame, also when another tool is on.
+    #[allow(clippy::too_many_arguments)]
+    pub fn with_cx<R>(
+        &mut self,
+        ui: &Ui,
+        response: &Response,
+        map: ScreenMap,
+        backend: Option<&dyn ViewportBackend>,
+        app: &mut AppState,
+        view: &ViewOptions,
+        bounds: Bounds,
+        f: impl FnOnce(&mut PlacesTool, &mut ToolCx<'_>) -> R,
+    ) -> R {
+        let mut cx = ToolCx {
+            ui,
+            response,
+            map,
+            backend,
+            heights: &mut self.heights,
+            app,
+            exaggeration: view.exaggeration,
+            fallback_z: bounds.center()[2],
+            keys: false,
+        };
+        f(&mut self.places, &mut cx)
     }
 
     /// Whether the active tool owns the primary button this frame (decided before navigation).
@@ -1918,7 +1954,7 @@ mod tests {
 /// The tools inside the whole panel: an `AppCore` with the trial pack and a backend whose terrain
 /// is the plane z = 0.
 #[cfg(test)]
-mod host_tests {
+pub(super) mod host_tests {
     use super::*;
     use crate::ViewportPanel;
     use crate::backend::{BackendStatus, FrameRequest, ViewportImage, install};
@@ -1931,7 +1967,7 @@ mod host_tests {
     use terrane_core::spec::framework::FX_MASK;
     use terrane_ui_kit::hit::HitRegistry;
 
-    struct Plane;
+    pub(in crate::tools) struct Plane;
     impl ViewportBackend for Plane {
         fn update(&mut self, _a: &mut AppState, _v: &ViewOptions) {}
         fn render(&mut self, r: &FrameRequest) -> Option<ViewportImage> {
@@ -1957,7 +1993,7 @@ mod host_tests {
         }
     }
 
-    fn core() -> AppCore {
+    pub(in crate::tools) fn core() -> AppCore {
         let mut r = Registry::new();
         terrane_pack_trial::register(&mut r);
         terrane_pack_water::register(&mut r);
@@ -1967,7 +2003,7 @@ mod host_tests {
         core
     }
 
-    fn run(ctx: &Context, core: &mut AppCore, events: Vec<Event>) {
+    pub(in crate::tools) fn run(ctx: &Context, core: &mut AppCore, events: Vec<Event>) {
         let raw = RawInput {
             screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1600.0, 1000.0))),
             events,
@@ -1977,13 +2013,13 @@ mod host_tests {
         out.textures_delta.clear();
     }
 
-    fn frames(ctx: &Context, core: &mut AppCore, n: usize) {
+    pub(in crate::tools) fn frames(ctx: &Context, core: &mut AppCore, n: usize) {
         for _ in 0..n {
             run(ctx, core, vec![]);
         }
     }
 
-    fn probe(core: &mut AppCore) -> Value {
+    pub(in crate::tools) fn probe(core: &mut AppCore) -> Value {
         core.extensions()
             .get::<terrane_app_core::automation::probes::ScriptProbes>()
             .and_then(|p| p.get("viewport").cloned())
@@ -1995,7 +2031,7 @@ mod host_tests {
         pos2(r.min.x + r.width() * u, r.min.y + r.height() * v)
     }
 
-    fn button(p: Pos2, pressed: bool, modifiers: Modifiers) -> Event {
+    pub(in crate::tools) fn button(p: Pos2, pressed: bool, modifiers: Modifiers) -> Event {
         Event::PointerButton {
             pos: p,
             button: PointerButton::Primary,
@@ -2004,7 +2040,7 @@ mod host_tests {
         }
     }
 
-    fn click(ctx: &Context, core: &mut AppCore, p: Pos2, m: Modifiers) {
+    pub(in crate::tools) fn click(ctx: &Context, core: &mut AppCore, p: Pos2, m: Modifiers) {
         run(ctx, core, vec![Event::PointerMoved(p)]);
         run(
             ctx,
@@ -2016,7 +2052,13 @@ mod host_tests {
         frames(ctx, core, 2);
     }
 
-    fn drag(ctx: &Context, core: &mut AppCore, a: Pos2, b: Pos2, m: Modifiers) {
+    pub(in crate::tools) fn drag(
+        ctx: &Context,
+        core: &mut AppCore,
+        a: Pos2,
+        b: Pos2,
+        m: Modifiers,
+    ) {
         run(ctx, core, vec![Event::PointerMoved(a)]);
         run(
             ctx,
@@ -2032,7 +2074,7 @@ mod host_tests {
         frames(ctx, core, 2);
     }
 
-    fn key(ctx: &Context, core: &mut AppCore, k: Key) {
+    pub(in crate::tools) fn key(ctx: &Context, core: &mut AppCore, k: Key) {
         let ev = |pressed| Event::Key {
             key: k,
             physical_key: Some(k),

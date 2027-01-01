@@ -9,6 +9,7 @@ use super::town::Ground;
 use glam::DVec2;
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
+use terrane_core::ops::fmath;
 
 /// Cells across the longer side of the world.
 const GRID: f64 = 256.0;
@@ -177,6 +178,43 @@ fn rounded(mut line: Vec<DVec2>) -> Vec<DVec2> {
         }
     }
     line
+}
+
+/// The street of each road after a turn of the place, as (street, road). `to` are the directions of
+/// the streets before the turn, and some of them are roads. `bend` is the angle from a road to a
+/// street. The order around the place stays, so no two roads cross; all bends together are small.
+pub fn joined(
+    to: &[DVec2],
+    is_road: &[bool],
+    bend: impl Fn(usize, usize) -> f64,
+) -> Vec<(usize, usize)> {
+    let mut around: Vec<usize> = (0..to.len()).collect();
+    let angle = |k: &usize| fmath::atan2_64(to[*k].y, to[*k].x);
+    around.sort_by(|a, b| angle(a).total_cmp(&angle(b)).then(a.cmp(b)));
+    let roads: Vec<usize> = around.iter().copied().filter(|k| is_road[*k]).collect();
+    let n = roads.len();
+    let mut best: Option<(f64, Vec<(usize, usize)>)> = None;
+    // a place has at most seven streets
+    for set in 0..1_u32 << around.len() {
+        if n == 0 || set.count_ones() as usize != n {
+            continue;
+        }
+        let streets: Vec<usize> = (around.iter().enumerate())
+            .filter(|(i, _)| set & (1 << i) != 0)
+            .map(|(_, k)| *k)
+            .collect();
+        for first in 0..n {
+            let pairs: Vec<(usize, usize)> = (0..n)
+                .map(|i| (streets[(i + first) % n], roads[i]))
+                .collect();
+            let square = |v: f64| v * v;
+            let sum = pairs.iter().map(|(s, r)| square(bend(*s, *r))).sum();
+            if best.as_ref().is_none_or(|b| sum < b.0) {
+                best = Some((sum, pairs));
+            }
+        }
+    }
+    best.map_or(Vec::new(), |b| b.1)
 }
 
 /// Points of the line every `step` m, up to `length` m from its start.

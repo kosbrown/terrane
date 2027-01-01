@@ -52,7 +52,7 @@
 {"wait": {"until": {"state": "/panels/viewport/target/node", "eq": 18}}, "timeout": 10}
 {"wait": {"seconds": 1}}
 {"click": {"node": 12, "uv": [0.5, 0.06]}}
-{"wait": {"until": {"label": "Edit places", "role": "button"}}, "timeout": 10}
+{"wait": {"until": {"label": "Edit settlements", "role": "button"}}, "timeout": 10}
 {"wait": {"idle": true}, "timeout": 900}
 {"screenshot": "step06b.png"}
 {"click": {"label": "Years value", "role": "number_field"}}
@@ -96,7 +96,7 @@
 {"key": "Enter"}
 {"wait": {"idle": true}, "timeout": 900}
 {"screenshot": "step09b.png"}
-{"click": {"label": "Edit places", "role": "button"}}
+{"click": {"label": "Edit settlements", "role": "button"}}
 {"wait": {"until": {"state": "/panels/viewport/tool/detail/ready", "eq": true}}, "timeout": 900}
 {"wait": {"idle": true}, "timeout": 900}
 {"click": {"pane": "viewport", "uv": [0.4, 0.6]}}

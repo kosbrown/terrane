@@ -593,7 +593,11 @@ fn points_of(h: &History, land: &Land) -> PointSet {
             pos: p.pos.into(),
             z: land.cell_of(p.pos).map_or(0.0, |c| land.h[c]),
             scale: radius.max(RADIUS_MIN_M) as f32,
-            yaw: p.yaw_deg,
+            yaw: if p.turn_deg == 0.0 {
+                p.yaw_deg
+            } else {
+                p.yaw_deg + p.turn_deg as f32
+            },
             class,
             color: color::point(class),
         });

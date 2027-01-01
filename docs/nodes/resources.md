@@ -431,18 +431,28 @@ where no village uses the ground.
 | Building Material | red-brown |
 | Land | gray |
 
-The button **Edit places** starts a tool in the view, also in the view from the top. The key T
-starts it too. The tool shows all places of this year.
+The button **Edit settlements** starts a tool in the view, also in the view from the top. The button is
+near the top of the inspector and above the list My places. The key T starts the tool too. You can
+also click the ground with the right mouse button: *Add settlement here* puts a place there. On a place,
+*Edit settlement* opens its card. The tool shows all places of this year.
 
 - Click free ground to add a place. The bar at the bottom says what a click adds.
-- Click a place to see its card. Drag a place to move it.
+- Click a place to see its card. Drag a settlement to move it.
 - In the card, choose *Hamlet* (40 people), *Village* (250), *Town* (2,000) or *City* (10,000), or
   type a number of people. The place always has this number, and its mark has a ring.
+- A selected place has a ring with two handles. Drag the handle on the ring to change the number of
+  people. Drag the handle outside the ring to turn the streets and houses; Ctrl (Cmd on a Mac) gives
+  steps of 15 degrees.
+- In the card, *Turn* is the same angle as a number, and *New look* draws the place in another way.
+  With *Draw as* set to *Dots*, they do nothing.
 - *By itself* lets the place grow and shrink. The card also shows how many people the land and the
   trade can feed.
 - The arrow keys select the next place in their direction.
 - Press Delete to delete the place. A red cross shows that no place begins there. Click the cross,
-  and then *Allow places here*, to end this.
+  and then *Allow settlements here*, to end this.
+
+The caption at the bottom right shows X, Y and the height of the ground under the pointer. X and Y
+are the same numbers as in the list My places.
 
 All other places stay where they are. The tool writes them to My places when you change something.
 Each change is one step for Undo.
