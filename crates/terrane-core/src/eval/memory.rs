@@ -89,14 +89,13 @@ impl Memory {
             let (Some(limit), Some(used)) = (limit, number(names.used)) else {
                 continue;
             };
-            // The system takes the cached files of a group back when the group needs memory.
-            let files = std::fs::read_to_string(dir.join("memory.stat"))
-                .ok()
-                .and_then(|s| {
-                    s.lines()
-                        .find_map(|l| l.strip_prefix(names.files)?.trim().parse().ok())
-                })
-                .unwrap_or(0);
+            // The system takes the cached files of a group back when the group needs memory, also
+            // those that were read often.
+            let stat = std::fs::read_to_string(dir.join("memory.stat")).unwrap_or_default();
+            let files: u64 = (stat.lines())
+                .filter_map(|l| names.files.iter().find_map(|f| l.strip_prefix(f)))
+                .filter_map(|n| n.trim().parse::<u64>().ok())
+                .sum();
             self.total = self.total.min(limit);
             self.available = self
                 .available
@@ -229,19 +228,19 @@ fn guard(work: &CancelToken, gone: &Receiver<()>, read: &MemoryReader, hit: &Onc
 struct GroupFiles {
     limits: &'static [&'static str],
     used: &'static str,
-    files: &'static str,
+    files: &'static [&'static str],
 }
 
 const VERSION_2: GroupFiles = GroupFiles {
     limits: &["memory.max", "memory.high"],
     used: "memory.current",
-    files: "inactive_file ",
+    files: &["active_file ", "inactive_file "],
 };
 
 const VERSION_1: GroupFiles = GroupFiles {
     limits: &["memory.limit_in_bytes"],
     used: "memory.usage_in_bytes",
-    files: "total_inactive_file ",
+    files: &["total_active_file ", "total_inactive_file "],
 };
 
 /// The group of a `/proc/self/cgroup` text (version 2), relative to the root.
@@ -439,7 +438,11 @@ mod tests {
             std::fs::write(dir.join("memory.high"), "max\n").unwrap();
             std::fs::write(dir.join("memory.current"), current).unwrap();
         }
-        std::fs::write(leaf.join("memory.stat"), "anon 4400\ninactive_file 100\n").unwrap();
+        std::fs::write(
+            leaf.join("memory.stat"),
+            "anon 4400\nactive_file 60\ninactive_file 40\n",
+        )
+        .unwrap();
         let m = mem(100_000, 50_000).with_groups_of(&root, "0::/user.slice/app.scope\n");
         std::fs::remove_dir_all(&root).unwrap();
         assert_eq!(m, mem(5000, 600));
@@ -467,7 +470,7 @@ mod tests {
         set(&inner, NONE, "4500", "");
         assert_eq!(read(), all);
         // a limit of the group itself; its cached files are free memory
-        let stat = "inactive_file 1\ntotal_inactive_file 100\n";
+        let stat = "inactive_file 1\ntotal_active_file 60\ntotal_inactive_file 40\n";
         set(&inner, "5000\n", "4500", stat);
         assert_eq!(read(), mem(5000, 600));
         // a smaller limit of the group around it
