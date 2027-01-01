@@ -1275,9 +1275,13 @@ fn auto_connect(state: &mut AppState) -> Outcome {
         }
     }
     if lines.is_empty() || !state.ui.canvas_drawn("editor") {
-        state.toast(Status::Info, title);
+        state.toast(Status::Info, title.clone());
+    }
+    if lines.is_empty() {
+        state.ui.wire_report = None;
         return Outcome::Done;
     }
+    // without the graph on the screen, the reasons wait there for the user
     state.ui.wire_report = Some(WireReport {
         title,
         lines,
@@ -1798,9 +1802,20 @@ mod tests {
         assert_eq!(s.doc.revision(), revision);
         let toast = s.pending_toasts().last().expect("a message").1.clone();
         assert_eq!(toast, "No wires changed.");
+        assert_eq!(s.ui.wire_report, None);
 
         assert_eq!(dispatch(&mut s, Action::Undo), Outcome::Done);
         assert_eq!(s.doc.project.graph.edges, before);
+
+        // the Stack has no card: a message, and the reasons are there when the graph shows again
+        s.ui.editor_tab = "stack";
+        assert_eq!(dispatch(&mut s, Action::AutoConnect), Outcome::Done);
+        let toast = s.pending_toasts().last().expect("a message").1.clone();
+        assert_eq!(toast, "Connected 1 wire.");
+        assert!(s.ui.wire_report.is_some());
+        // another project has the same numbers of edits, but not the same wires
+        s.replace_document(Document::default());
+        assert_eq!(s.ui.wire_report, None);
     }
 
     #[test]

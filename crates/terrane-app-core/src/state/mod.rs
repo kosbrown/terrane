@@ -785,6 +785,7 @@ impl AppState {
         self.foreign_previews = self.bridge.generation_issued();
         self.history.clear();
         self.selection.clear();
+        self.ui.wire_report = None;
         self.pinned = None;
         self.viewed = None;
         self.action_image = None;

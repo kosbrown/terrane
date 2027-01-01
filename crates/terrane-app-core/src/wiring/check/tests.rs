@@ -359,3 +359,83 @@ fn the_summary_counts_each_kind() {
     );
     assert_eq!(text(&[other, gone]), "Changed 1 wire, removed 1.");
 }
+
+/// The good land is the only wire from Resource Map: its masks must come before that wire goes, or
+/// Settlements loses the resources.
+#[test]
+fn settlements_keeps_the_resources_when_the_area_wire_goes() {
+    let s = Graph::new(
+        &[
+            "landform.landform",
+            "resources.resource_map",
+            "resources.settlements",
+        ],
+        &[
+            "landform.landform:height -> resources.resource_map:height",
+            "landform.landform:height -> resources.settlements:height",
+            "resources.resource_map:land -> resources.settlements:area",
+        ],
+    );
+    let (changes, _) = texts(&s.g, &s.reg, &[]);
+    let has = |t: &str| changes.iter().any(|c| c.starts_with(t));
+    assert!(
+        has("Connected Masks of Resource Map to Masks of Settlements."),
+        "{changes:?}"
+    );
+    assert!(has("Disconnected Land of Resource Map"), "{changes:?}");
+    applied(&s.g, &s.reg);
+}
+
+/// The mask of a shape shows where that shape is, also when another shape comes later. So its wire
+/// gives no notice, such as "Put Volcano before Volcano".
+#[test]
+fn the_mask_of_a_shape_is_not_old_ground() {
+    let mut s = Graph::new(
+        &[
+            "landform.landform",
+            "landform.volcano",
+            "basic.blur",
+            "resources.mineral_deposits",
+        ],
+        &[
+            "landform.landform:height -> landform.volcano:base",
+            "landform.volcano:height -> basic.blur:height",
+            "landform.landform:mask -> basic.blur:fx.mask",
+            "landform.volcano:volcano -> resources.mineral_deposits:volcanic",
+        ],
+    );
+    let (one, blur) = (s.id("landform.volcano"), s.id("basic.blur"));
+    let two = s.g.add_node(NodeDoc::new("landform.volcano"));
+    let flat = s.g.add_node(NodeDoc::new("path.flatten_area"));
+    s.g.disconnect(&Edge {
+        from: PortRef::new(one, "height"),
+        to: PortRef::new(blur, "height"),
+        slot: 0,
+    });
+    s.wire((one, "height"), (two, "base"));
+    s.wire((two, "height"), (flat, "height"));
+    s.wire((flat, "height"), (blur, "height"));
+    let ore = s.id("resources.mineral_deposits");
+    s.wire((flat, "height"), (ore, "height"));
+    let (changes, notices) = texts(&s.g, &s.reg, &[blur, ore]);
+    assert_eq!((changes, notices), Default::default());
+}
+
+/// A plan for a selected node can only change the inputs of that node.
+#[test]
+fn a_node_that_is_not_selected_gets_no_wire() {
+    let s = Graph::new(
+        &[
+            "landform.landform",
+            "water.water_bodies",
+            "color.palette_map",
+            "color.water_tint",
+        ],
+        &["water.water_bodies:water_depth -> color.water_tint:water_depth"],
+    );
+    let tint = s.id("color.water_tint");
+    let found = Wiring::new(&s.g, &s.reg).auto_connect(&[tint].into());
+    for c in &found.changes {
+        assert_eq!(c.new.as_ref().expect("a new wire").to.node, tint, "{c:?}");
+    }
+}

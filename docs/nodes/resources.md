@@ -499,7 +499,7 @@ effect show: Settlements shows villages, fields and forest. Scarcest need shows 
 effect draw_as: Houses and fields draws each village as from the air. Dots draws one round mark for each place.
 effect draw_towns: Off shows the land and the fields without places. Town Layer always has the places.
 port height: The ground. Use the same ground as for Resource Map.
-port masks: Connect Masks of Resource Map. With other masks the node estimates the resources.
+port masks: Water, plants, ore and good land from the nodes before. Connect Masks of Resource Map. With other masks the node estimates the resources.
 port mineral_places: Ore places for mines. Connect Resource Places of Resource Map.
 port area: Where people can live. White is yes and black is no. Connect Paint Mask to draw this area. Do not connect Land of Resource Map, because Masks has it already.
 port map: A picture of the villages, the fields and the forest.

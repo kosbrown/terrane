@@ -22,8 +22,9 @@
 //! # What it never does
 //!
 //! It adds and deletes no node and makes no loop. An open input of `estimates` stays open. A
-//! wire that none of these rules knows stays as it is: a painted mask for Soil, or a depth that goes through Field Math, can be just what the user
-//! wants. A result that nothing uses gets only a notice.
+//! wire that none of these rules knows stays as it is: a painted mask for Soil, or a depth that
+//! goes through Field Math, can be just what the user wants. A result that nothing uses gets only
+//! a notice.
 
 use super::*;
 use crate::guide::chains::Wrong;
@@ -121,8 +122,9 @@ impl<'a> Wiring<'a> {
         for _ in 0..MAX_ROUNDS {
             let mut changed = false;
             for &id in &order {
-                changed |= self.repair(&mut g, id, &mut why);
+                // first the open inputs: a wrong wire can be the only way to the right source
                 changed |= self.fill(&mut g, id, &mut why);
+                changed |= self.repair(&mut g, id, &mut why);
             }
             if !changed {
                 break;
@@ -376,15 +378,22 @@ impl<'a> Wiring<'a> {
     }
 
     /// The first node with a new shape between the source of `e` and the ground that the node of
-    /// `e` works on, and the nodes of that ground. The source must be a part of this ground.
+    /// `e` works on, and the nodes of that ground. The source must be a part of this ground, but
+    /// not a shape itself: the mask of a volcano stays right when another shape comes after it.
     fn new_shape_after(&self, e: &Edge) -> Option<(NodeId, BTreeSet<NodeId>)> {
+        let is_shape = |n: NodeId| {
+            let heights = &self.chains.combine.new_shape;
+            heights.iter().any(|h| h.type_id == self.type_of(n))
+        };
+        if is_shape(e.from.node) {
+            return None;
+        }
         let line = self.ground_line(e.to.node);
         if !line.contains(&e.from.node) || self.is_ground(&e.from) {
             return None;
         }
         let shape = |n: &NodeId| {
-            let heights = &self.chains.combine.new_shape;
-            heights.iter().any(|h| h.type_id == self.type_of(*n))
+            is_shape(*n)
                 && !self.graph.nodes[n].bypass
                 && self.graph.upstream(*n).contains(&e.from.node)
         };
