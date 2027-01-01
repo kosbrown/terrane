@@ -888,7 +888,7 @@ with each number and each text is `docs/dev/v127/approve.md`; the owner approved
 | Name | Where | Status |
 |---|---|---|
 | "Rain: one value everywhere. Connect Climate for a better map." | Resource Map | approved |
-| "Trees: one value everywhere. Connect Plant Cover for a better map." | Resource Map | approved |
+| "Trees: one value everywhere. Connect Plant Cover for a better map." (changed in 1.2.8, see the last section) | Resource Map | approved |
 | "Water: estimated. Connect Water Bodies for a better map." | Resource Map | approved |
 | "No land, so no ore." | Mineral Deposits | approved |
 | "Ore amount is 0. The map has no ore." | Mineral Deposits | approved |
@@ -934,3 +934,68 @@ with each number and each text is `docs/dev/v127/approve.md`; the owner approved
 | Make a volcano | Lesson (`volcano`); its texts are in `docs/dev/v127/approve.md`, part 10 | approved |
 | Make a color map | Lesson (`color-map`); its texts are in `docs/dev/v127/approve.md`, part 10 | approved |
 | "Nine lessons, about n min." | Caption on the Welcome sheet (before: "Five lessons, about n min.") | approved |
+
+## Auto connect and clearer connections (version 1.2.8)
+
+PROPOSED: the owner approves these words later. The rules and the sentences are in
+`crates/terrane-app-core/src/wiring/check.rs` and in the lists `chains` and `wrong` of
+`assets/guide/chains.json`.
+
+### The command
+
+| Name | Where | Status |
+|---|---|---|
+| Auto connect (`graph.auto_connect`, key Ctrl+Shift+L) | Graph menu, card menu, menu of the empty graph, command palette, undo step | PROPOSED |
+| "Connects open inputs and repairs wrong wires: of the selected nodes, or of all nodes." | Help of the command | PROPOSED |
+| "Connected {n} wires, changed {n}, removed {n}.", "Connected 1 wire.", "No wires changed." | Title of the card that the command shows over the graph, or a message when no graph is on the screen | PROPOSED |
+| Close | Button of that card | PROPOSED |
+
+### Lines of the card
+
+| Text | When | Status |
+|---|---|---|
+| "Connected {Masks} of {Water Bodies} to {Masks} of {Plant Cover}." | A new wire | PROPOSED |
+| "Changed {Flow} of {Palette Map}: now {Flow} of {Water Bodies}, before {Flow} of {Hydraulic Erosion}." | Another source | PROPOSED |
+| "Disconnected {Water} of {Water Bodies} from {Wetness} of {Plant Cover}." | A wire that goes | PROPOSED |
+| "This is the last ground before the node." | Reason of a new wire for the height | PROPOSED |
+| "The output and the input belong together." | Reason of a new wire for two ports with the same name | PROPOSED |
+| "{Flow} of {Hydraulic Erosion} is from before {Volcano} changed the ground." | Reason | PROPOSED |
+| "Without this wire, {Soil Cover} looks at the new ground." | Reason, after the sentence above, for a wire that goes | PROPOSED |
+| "Before, nothing used the result of {Water Tint}." | Reason, after the sentence of the table | PROPOSED |
+| "{Masks} of {Plant Cover} has all masks of {Water Bodies} too." | Reason | PROPOSED |
+| "Water is not wet ground. Without this wire, flat ground is wet." | Reason: Wetness of Plant Cover and Habitat Layers | PROPOSED |
+| "Plants are not soil." | Reason: Soil of Resource Map | PROPOSED |
+| "Masks has this map already, so it counted two times." | Reason: Area of Settlements | PROPOSED |
+| "Settlements needs the map of Resource Map. Without it, the resources are only estimated." | Reason: Masks of Settlements | PROPOSED |
+| "The sea is not fresh water." | Reason: Fresh water of Palette Map and Photo Gradient | PROPOSED |
+| "Water has the sea too, so the sea got the wrong color." | Reason, the same input | PROPOSED |
+| "Water has the lakes too, so the lakes got the wrong color." | Reason: Salt water of Palette Map and Photo Gradient | PROPOSED |
+| "Lakes and rivers are not salt water." | Reason, the same input | PROPOSED |
+| "The surface is the level of the water, not its depth." | Reason: Water depth of Water Tint, Palette Map and Photo Gradient | PROPOSED |
+| "The height of the ground is not the depth of the water." | Reason: Water Depth of Water Tint | PROPOSED |
+| "Water says where the water is, not how deep it is." | Reason: Water Depth of Water Tint | PROPOSED |
+| "This input is for waves, not for the sun." | Reason: Exposure of Natural Ways | PROPOSED |
+| "{Color} of {Water Tint} is not connected. Connect Color of Palette Map to Color." | An open input without a clear source | PROPOSED |
+| "{Palette Map} uses {Hydraulic Erosion}, which is before {Volcano}. So {Palette Map} does not show the new ground. Put {Volcano} before {Hydraulic Erosion}." | Only the user can change this | PROPOSED |
+| "Nothing uses the result of {Mask Collector}. Connect it, or delete the node." | Only the user can change this | PROPOSED |
+
+### Reasons beside suggested wires
+
+| Name | Where | Status |
+|---|---|---|
+| "Plants grow well near lakes and rivers." | Water Bodies to Plant Cover | PROPOSED |
+| "The ground with its water is the lowest color layer." | Water Tint to Color Layers | PROPOSED |
+| "The villages go on top of the ground colors." | Settlements to Color Layers | PROPOSED |
+
+### Tooltips, messages and notices
+
+| Text | Where | Status |
+|---|---|---|
+| "{Lava} input. {Where the lava is.} Takes one wire." and below it "Connect {Lava} of {Lava Flow}." or "Connect it to {Height} of {Water Bodies} or {Value} of {Palette Map}." | Tooltip of a port: the sentences of the Node Guide, else the entries of the chains table (before: "Connect from: Lava Flow.") | PROPOSED |
+| "Not connected: {Color}. Connect {Color} of {Palette Map} to {Color}." | Message after an added node | PROPOSED |
+| "Connect {Color} of {Palette Map} to {Color}." | How to fix, in "Why it failed" (before: "Connect a Color output to Color.") | PROPOSED |
+| "Connects {Height} of {Landform} to {Height}." | Tooltip of the button Connect under a card | PROPOSED |
+| "Trees: one value everywhere. Connect Masks of Plant Cover to Masks for a better map." | Notice of Resource Map (before: "Connect Plant Cover for a better map.") | PROPOSED |
+| "Points: too many plants for this world. Set Spacing to {16} m or more." ("rocks" for Fragment Scatter and Rock Scatter) | Notice of Plant Cover, Habitat Layers, Fragment Scatter and Rock Scatter | PROPOSED |
+| "Points: this world is too large for {plants} as points." | The same nodes, when no Spacing is enough | PROPOSED |
+| The new "Connect" sentences of the ports Masks, Soil, Mineral Places, Area, Wetness, Fresh water and Flow | `docs/nodes/resources.md`, `life.md`, `color.md` | PROPOSED |

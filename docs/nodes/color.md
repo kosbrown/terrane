@@ -107,7 +107,7 @@ effect salt_water: Only when the input Salt water has a wire. The color of the s
 effect fresh_water: Only when the input Fresh water has a wire. The color of the lakes and rivers.
 effect full_depth: Only when the input Water depth has a wire. At this depth the water has its darkest color. A lower value makes small lakes darker.
 port value: The numbers that become colors. This is usually the final height. A mask or a slope also works in Gradient mode.
-port flow: White where water runs. Natural mode paints stream lines there. Connect Flow of Hydraulic Erosion.
+port flow: White where water runs. Natural mode paints stream lines there. Connect Flow of Hydraulic Erosion. When a volcano comes after the erosion, connect Flow of Water Bodies.
 port salt_water: White on the sea and the salt lakes. They get the color Salt water. Connect Salt water of Water Bodies.
 port fresh_water: White on lakes and rivers. They get the color Fresh water. Connect Fresh water of Water Bodies.
 port water_depth: The depth of the water, in metres. Shallow water gets lighter and deep water gets darker. Connect Water depth of Water Bodies.

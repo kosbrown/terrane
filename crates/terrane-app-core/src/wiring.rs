@@ -30,6 +30,8 @@
 //!   [`Wiring::connect_to`] and [`Wiring::connect_from`] for one port (see `suggest.rs`).
 //! - [`Wiring::missing_plan`]: the nodes and wires that a node still needs to give a result (see
 //!   `missing.rs`).
+//! - [`Wiring::auto_connect`]: the wires to add and to change in a graph, each with a reason (see
+//!   `check.rs`).
 //! - [`combine_plan`]: what a second wire on an input that takes one wire does, and [`clean_up`]
 //!   when one of the two goes again (see `combine.rs`).
 //! - [`port_fits`]: what a held wire would do on every port of the graph (see `combine/fit.rs`).
@@ -53,7 +55,8 @@
 //!   upstream of the other (else the later one is the clear source).
 //! - A second ground input, from the ground that the node reads already: Mask Blend of a
 //!   terrain with an earlier stage of the same terrain shows almost nothing.
-//! - An input that has a wire. No function here replaces a wire or makes a loop.
+//! - An input that has a wire. Only [`Wiring::auto_connect`] replaces a wire, and only one that is
+//!   known to be wrong. No function here makes a loop.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -70,12 +73,14 @@ use crate::import::OUTPUT_TYPE;
 use crate::state::AppState;
 use crate::state::prefs::MissingNodes;
 
+mod check;
 mod combine;
 mod convert;
 mod missing;
 mod slots;
 mod suggest;
 
+pub use check::{AUTO_CONNECT, AutoConnect, WireChange, usual_text};
 pub use combine::{
     Choice, CombineInput, CombinePlan, Fit, Fits, Outcome, clean_up, combine_inputs, combine_plan,
     combine_text, full_layer, is_step_before, move_plan, open_mask_slot, port_fits,
@@ -139,7 +144,7 @@ fn same_label(a: &str, b: &str) -> bool {
 }
 
 /// How well output `out` of a `from` node fits input `input` of a `to` node; `None` when the pair
-/// needs a Convert node.
+/// needs a Convert node, or when the table says that it is wrong.
 pub fn rank(
     chains: &Chains,
     from: &NodeSpec,
@@ -147,6 +152,9 @@ pub fn rank(
     to: &NodeSpec,
     input: &InputSpec,
 ) -> Option<Match> {
+    if chains.is_wrong(from.type_id, out.id, to.type_id, input.id) {
+        return None;
+    }
     let ends: Vec<&ChainLink> = chains.to(to.type_id, input.id).collect();
     let label = chains.by_label(from.type_id, out.id, to.type_id, input.id);
     rank_in(&ends, label, from, out, to, input)
@@ -210,7 +218,8 @@ fn all_inputs(spec: &NodeSpec) -> impl Iterator<Item = &'static InputSpec> {
 /// The primary input wins when it fits: it is the input the node works on, and Noise dropped on
 /// Field Math must not leave input A empty. After it come the chains table and the same label
 /// (the order of [`rank`]), then the first input of exactly the wire's kind, then the first that
-/// fits. The framework mask input is the last one of the node. `None` when no input fits.
+/// fits. The framework mask input is the last one of the node. `None` when no input fits. For a
+/// known mistake the table can name the input that the user meant ([`crate::guide::chains::Wrong::instead`]).
 pub fn first_input(
     chains: &Chains,
     from: &NodeSpec,
@@ -225,7 +234,10 @@ pub fn first_input(
         let ends: Vec<&ChainLink> = chains.to(to.type_id, i.id).collect();
         rank_in(&ends, true, from, out, to, i)
     };
-    best_input(out, to, how, frame)
+    let best = best_input(out, to, how, frame)?;
+    let wrong = chains.wrong(from.type_id, out.id, to.type_id, best);
+    let meant = wrong.and_then(|w| to.input(w.instead.as_ref()?));
+    Some(meant.map_or(best, |i| i.id))
 }
 
 /// The best input of `to` in the order of `how` (`None`: this input takes no wire), or `frame`,
@@ -473,6 +485,10 @@ impl<'a> Wiring<'a> {
                 let Some(rank) = rank.filter(|r| *r <= worst) else {
                     continue;
                 };
+                let (t, i) = (spec.type_id, input.id);
+                if self.chains.is_wrong(from.type_id, out.id, t, i) {
+                    continue;
+                }
                 let port = PortRef::new(id, out.id);
                 if used.contains(&&port) || hands_on_nothing(self.graph, from, id, out.id) {
                     continue;
@@ -861,10 +877,10 @@ fn has_wire(graph: &GraphDoc, node: NodeId, port: &str) -> bool {
         .any(|e| e.to.node == node && e.to.port == port)
 }
 
-/// What the user reads after an add: "Connected: Value, Flow.", and "Not connected: B." when a
-/// required input has no source. `None` when one input at most has a wire and no required input
-/// is open: the user sees that wire. With `line` the line under the card names the open inputs,
-/// so the message leaves them out.
+/// What the user reads after an add: "Connected: Value, Flow.", and "Not connected: Color. Connect
+/// Color of Palette Map to Color." when a required input has no source. `None` when one input at
+/// most has a wire and no required input is open: the user sees that wire. With `line` the line
+/// under the card names the open inputs, so the message leaves them out.
 pub fn message(graph: &GraphDoc, registry: &Registry, node: NodeId, line: bool) -> Option<String> {
     let spec = graph
         .nodes
@@ -889,9 +905,20 @@ pub fn message(graph: &GraphDoc, registry: &Registry, node: NodeId, line: bool) 
         text.push(format!("Connected: {}.", wired.join(", ")));
     }
     if !missing.is_empty() {
-        text.push(format!("Not connected: {}.", missing.join(", ")));
+        text.push(not_connected(registry, spec, &missing));
     }
     Some(text.join(" "))
+}
+
+/// "Not connected: Color, Water Depth.", and what usually goes to the first of these inputs.
+fn not_connected(registry: &Registry, spec: &NodeSpec, missing: &[&str]) -> String {
+    let first = open_inputs(spec).find(|i| missing.first() == Some(&i.label));
+    let usual = first.and_then(|i| usual_text(registry, Chains::builtin(), spec, i));
+    let text = format!("Not connected: {}.", missing.join(", "));
+    match usual {
+        Some(usual) => format!("{text} {usual}"),
+        None => text,
+    }
 }
 
 #[cfg(test)]

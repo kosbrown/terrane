@@ -1,8 +1,8 @@
 //! Graph hints (Guide 2 design part C): help to build a terrain from an empty graph.
 //!
 //! - The **Start here** card on an empty graph: add a first node, or start the lesson.
-//! - The **port tooltip**: the port, its kind of data and, with hints on, "Connect to:" or
-//!   "Connect from:" with the common chains of [`Chains`].
+//! - The **port tooltip**: the port, what it takes or gives and, with hints on, the ports that it
+//!   usually connects to: the words of its Node Guide page, or the common chains of [`Chains`].
 //! - The **suggestions** under a selected node ([`crate::suggest_area`]), and where a node that
 //!   they add goes.
 //! - The quick-add list of a dropped wire shows the common chains first.
@@ -13,7 +13,8 @@
 use std::sync::Arc;
 
 use egui::{Color32, CornerRadius, Galley, Rect, Sense, Stroke, StrokeKind, Ui, vec2};
-use terrane_app_core::guide::chains::Chains;
+use terrane_app_core::guide::chains::{Chains, End};
+use terrane_app_core::guide::pages::NodeDocs;
 use terrane_app_core::tutorial::LESSON_FILES;
 use terrane_app_core::wiring::MAX_SUGGESTIONS;
 use terrane_core::data::PortKind;
@@ -69,47 +70,62 @@ pub fn kind_sentence(kind: PortKind) -> &'static str {
     }
 }
 
-/// The labels of the nodes that port `port` of `spec` usually connects to (an output) or from
-/// (an input), in the order of the chains table, without repeats; installed nodes only.
-pub fn connect_labels(
+/// The ports that port `port` of `spec` usually connects to (an output) or from (an input), as
+/// "Masks of Plant Cover", in the order of the chains table; installed nodes only.
+pub fn connect_names(
     reg: &Registry,
     chains: &Chains,
     spec: &NodeSpec,
     side: Side,
     port: &str,
-) -> Vec<&'static str> {
-    let others: Vec<&str> = match side {
-        Side::Out => chains
-            .from(spec.type_id, port)
-            .map(|c| c.to.type_id.as_str())
-            .collect(),
-        Side::In => chains
-            .to(spec.type_id, port)
-            .map(|c| c.from.type_id.as_str())
-            .collect(),
+) -> Vec<String> {
+    let (others, other_side): (Vec<&End>, Side) = match side {
+        Side::Out => {
+            let all = chains.from(spec.type_id, port).map(|c| &c.to);
+            (all.collect(), Side::In)
+        }
+        Side::In => {
+            let all = chains.to(spec.type_id, port).map(|c| &c.from);
+            (all.collect(), Side::Out)
+        }
     };
-    let mut labels: Vec<&'static str> = Vec::new();
-    for t in others {
-        if let Some(s) = reg.spec(t)
-            && !labels.contains(&s.label)
-        {
-            labels.push(s.label);
+    let mut names: Vec<String> = Vec::new();
+    for end in others {
+        let Some(s) = reg.spec(&end.type_id) else {
+            continue;
+        };
+        let Some((_, p)) = model::port(s, other_side, &end.port) else {
+            continue;
+        };
+        let name = format!("{} of {}", p.label, s.label);
+        if !names.contains(&name) {
+            names.push(name);
         }
     }
-    labels.truncate(MAX_SUGGESTIONS);
-    labels
+    names.truncate(MAX_SUGGESTIONS);
+    names
+}
+
+/// "a, b or c".
+fn or_list(names: &[String]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => one.clone(),
+        [first @ .., last] => format!("{} or {last}", first.join(", ")),
+    }
 }
 
 /// The tooltip of port `port` on `side` of `spec`:
 ///
 /// ```text
-/// Height output. Heights in metres.
-/// Connect to: Hydraulic Erosion, Field Math, Surface Style.
+/// Lava input. Where the lava is. Takes one wire.
+/// Connect Lava of Lava Flow.
 /// ```
 ///
-/// An input adds "Optional." and "Takes one wire." or "Takes many wires."; a Scalar input adds
-/// "Takes Height and Mask wires too.". The second line is there only with hints `on` and an
-/// entry in `chains`. `None` for a port that `spec` does not have.
+/// The first line has the first sentence that the Node Guide says about the port, or what its
+/// kind carries. The second line has the "Connect" sentences of the guide, or the entries of
+/// `chains`. An input adds "Optional." and "Takes one wire." or "Takes many wires."; a Scalar input adds
+/// "Takes Height and Mask wires too.". The second line is there only with hints `on`. `None` for a port that `spec` does not have.
 pub fn port_tooltip(
     reg: &Registry,
     chains: &Chains,
@@ -119,12 +135,20 @@ pub fn port_tooltip(
     on: bool,
 ) -> Option<String> {
     let (_, p) = model::port(spec, side, port)?;
+    let docs = NodeDocs::builtin().section(spec.type_id);
+    let text = docs.and_then(|d| d.text.as_ref()?.port(port, side == Side::In));
+    let sentences: Vec<&str> = text.map_or_else(Vec::new, |t| {
+        t.split_inclusive(". ").map(str::trim).collect()
+    });
+    let is_connect = |s: &&str| s.starts_with("Connect ") || s.starts_with("Do not connect ");
+    let (connect, about): (Vec<&str>, Vec<&str>) = sentences.into_iter().partition(is_connect);
+    let about = about.first().copied();
     let mut first = vec![
         match side {
             Side::In => format!("{} input.", p.label),
             Side::Out => format!("{} output.", p.label),
         },
-        kind_sentence(p.kind).to_string(),
+        about.unwrap_or(kind_sentence(p.kind)).to_string(),
     ];
     if side == Side::In {
         if !p.required {
@@ -141,13 +165,22 @@ pub fn port_tooltip(
         }
     }
     let mut text = first.join(" ");
-    let labels = connect_labels(reg, chains, spec, side, port);
-    if on && !labels.is_empty() {
-        let word = match side {
-            Side::Out => "Connect to:",
-            Side::In => "Connect from:",
+    if !on {
+        return Some(text);
+    }
+    let mut second = String::new();
+    if !connect.iter().any(|s| s.starts_with("Connect ")) {
+        let names = or_list(&connect_names(reg, chains, spec, side, port));
+        second = match side {
+            _ if names.is_empty() => second,
+            Side::Out => format!("Connect it to {names}."),
+            Side::In => format!("Connect {names}."),
         };
-        text.push_str(&format!("\n{word} {}.", labels.join(", ")));
+    }
+    let lines = std::iter::once(second.as_str()).chain(connect);
+    let second: Vec<&str> = lines.filter(|s| !s.is_empty()).collect();
+    if !second.is_empty() {
+        text.push_str(&format!("\n{}", second.join(" ")));
     }
     Some(text)
 }
@@ -476,7 +509,10 @@ mod tests {
         let src = r.spec("t.source").expect("source");
         assert_eq!(
             port_tooltip(&r, &c, src, Side::Out, "height", true).as_deref(),
-            Some("Height output. Heights in metres.\nConnect to: Chain, Variadic, Scalar In.")
+            Some(
+                "Height output. Heights in metres.\nConnect it to Height of Chain, Items of Variadic or \
+                 Scalar of Scalar In."
+            )
         );
         assert_eq!(
             port_tooltip(&r, &c, src, Side::Out, "height", false).as_deref(),
@@ -488,7 +524,7 @@ mod tests {
             port_tooltip(&r, &c, scalar, Side::In, "s", true).as_deref(),
             Some(
                 "Scalar input. One number at each point. Takes one wire. Takes Height and Mask \
-                 wires too.\nConnect from: Source, Mask Source."
+                 wires too.\nConnect Height of Source or Mask of Mask Source."
             )
         );
         let var = r.spec("t.var").expect("var");
@@ -506,12 +542,16 @@ mod tests {
     }
 
     #[test]
-    fn connect_labels_keep_the_order_and_skip_repeats_and_missing_nodes() {
+    fn connect_names_keep_the_order_and_skip_repeats_and_missing_nodes() {
         let r = reg();
         let src = r.spec("t.source").expect("source");
         assert_eq!(
-            connect_labels(&r, &chains(), src, Side::Out, "height"),
-            ["Chain", "Variadic", "Scalar In"]
+            connect_names(&r, &chains(), src, Side::Out, "height"),
+            [
+                "Height of Chain",
+                "Items of Variadic",
+                "Scalar of Scalar In"
+            ]
         );
     }
 
@@ -581,6 +621,24 @@ mod tests {
         let c = Chains::builtin();
         let spec = all.spec("erosion.hydraulic_erosion").expect("installed");
         let tip = port_tooltip(&all, c, spec, Side::Out, "height", true).expect("port");
-        assert!(tip.contains("Connect to: Thermal Erosion"), "{tip}");
+        assert!(tip.contains("Height of Thermal Erosion"), "{tip}");
+        // the guide names the one right source, also when the table has more
+        let spec = all.spec("resources.settlements").expect("installed");
+        let tip = port_tooltip(&all, c, spec, Side::In, "masks", true).expect("port");
+        assert!(tip.ends_with("\nConnect Masks of Resource Map."), "{tip}");
+        // every port of every node has a tooltip without a double sentence
+        for spec in all.iter().map(|n| n.spec()) {
+            let ins = spec.inputs.iter().map(|i| (Side::In, i.id));
+            let outs = spec.outputs.iter().map(|o| (Side::Out, o.id));
+            for (side, port) in ins.chain(outs) {
+                // the open slots of a node with many layers are not on its card
+                let Some(tip) = port_tooltip(&all, c, spec, side, port, true) else {
+                    continue;
+                };
+                let second = tip.lines().nth(1).unwrap_or_default();
+                let n = second.matches("Connect ").count();
+                assert!(n <= 2 && !tip.contains(".."), "{tip}");
+            }
+        }
     }
 }

@@ -260,7 +260,9 @@ pub mod color {
 /// Words: docs/dev/v127/approve.md.
 pub mod notice {
     pub const N1_RAIN: &str = "Rain: one value everywhere. Connect Climate for a better map.";
-    pub const N2_TREES: &str = "Trees: one value everywhere. Connect Plant Cover for a better map.";
+    // PROPOSED words: docs/names.md
+    pub const N2_TREES: &str =
+        "Trees: one value everywhere. Connect Masks of Plant Cover to Masks for a better map.";
     pub const N3_WATER: &str = "Water: estimated. Connect Water Bodies for a better map.";
     pub const N4_NO_BOAT_RIVER: &str =
         "No boat river on this world. The largest river is too small.";

@@ -744,8 +744,10 @@ pub fn missing_message(
     }
     let mut text = format!("Added: {}.", plan.labels(registry).join(", "));
     let open = missing_inputs(graph, registry, node);
-    if !open.is_empty() && !line {
-        text.push_str(&format!(" Not connected: {}.", open.join(", ")));
+    let spec = (graph.nodes.get(&node)).and_then(|n| registry.spec(&n.type_id));
+    if let Some(spec) = spec.filter(|_| !open.is_empty() && !line) {
+        text.push(' ');
+        text.push_str(&not_connected(registry, spec, &open));
     }
     Some(text)
 }

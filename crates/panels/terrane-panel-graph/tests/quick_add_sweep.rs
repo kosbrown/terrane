@@ -153,7 +153,8 @@ fn names_match(a: &str, b: &str) -> bool {
 /// The fixed rule of the first wire: of the ports of `spec` on the far side that take the wire,
 /// the primary port ranks first; then, for a wire from an output, the port of the chains table
 /// and a port with the same label; then a port of exactly the wire's kind, then any other fitting
-/// port. Ties go to the first in card order. `None` when no port fits.
+/// port. Ties go to the first in card order. `None` when no port fits. A known mistake goes to the
+/// input that the table names instead: water goes to Fresh water, not to Wetness.
 fn rule_port(spec: &NodeSpec, drag: &Drag) -> Option<&'static str> {
     let side = drag.far_side();
     let primary = spec
@@ -178,7 +179,17 @@ fn rule_port(spec: &NodeSpec, drag: &Drag) -> Option<&'static str> {
             };
             (rank, *card_row)
         })
-        .map(|(_, p)| p.id)
+        .map(|(_, p)| match side {
+            Side::In => meant(spec, drag, p.id),
+            Side::Out => p.id,
+        })
+}
+
+fn meant(spec: &NodeSpec, drag: &Drag, port: &'static str) -> &'static str {
+    let (from, out) = (drag.source.type_id, drag.port.id);
+    let wrong = Chains::builtin().wrong(from, out, spec.type_id, port);
+    let input = wrong.and_then(|w| spec.input(w.instead.as_ref()?));
+    input.map_or(port, |i| i.id)
 }
 
 /// Problems of the offer for `drag`: a node offered that does not fit, a fitting node not

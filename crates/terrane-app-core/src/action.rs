@@ -358,6 +358,12 @@ pub const ACTIONS: &[ActionInfo] = &[
         "Adds and connects the nodes that the selected node needs.",
     ),
     a(
+        "graph.auto_connect",
+        crate::wiring::AUTO_CONNECT,
+        G,
+        "Connects open inputs and repairs wrong wires: of the selected nodes, or of all nodes.",
+    ),
+    a(
         "graph.failure",
         crate::failure::TITLE,
         G,
@@ -962,6 +968,9 @@ pub enum Action {
     /// Add and connect the nodes that the selected node needs, in one undo step
     /// ([`crate::wiring::Wiring::missing_plan`]).
     AddMissing,
+    /// Connect the open inputs of the selected nodes (of all nodes without a selection) and
+    /// repair their wrong wires, in one undo step ([`crate::wiring::Wiring::auto_connect`]).
+    AutoConnect,
     Tidy,
     AddFrame,
     /// Open "Why it failed" at the card of the selected node.
@@ -1127,6 +1136,7 @@ impl Action {
             InsertNode { .. } | InsertComplete { .. } => "graph.insert",
             QuickAdd => "graph.quick_add",
             AddMissing => "graph.add_missing",
+            AutoConnect => "graph.auto_connect",
             Tidy => "graph.tidy",
             AddFrame => "graph.add_frame",
             WhyFailed => "graph.failure",
@@ -1330,6 +1340,7 @@ impl Action {
             }
             "graph.quick_add" => QuickAdd,
             "graph.add_missing" => AddMissing,
+            "graph.auto_connect" => AutoConnect,
             "graph.tidy" => Tidy,
             "graph.add_frame" => AddFrame,
             "graph.failure" => WhyFailed,

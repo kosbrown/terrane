@@ -21,7 +21,7 @@
 //! size shrinks where the stand is crowded (self-thinning of size).
 
 use crate::common::{Cancel, bell, crop, ramp, srgb8};
-use crate::scatter::{MAX_WORLD_CELLS, MBox, scatter_box};
+use crate::scatter::{MBox, scatter_box};
 use crate::stamp::Stamp;
 use glam::DVec2;
 use terrane_core::error::NodeError;
@@ -482,8 +482,8 @@ impl Plants {
         (0.25 * h as f64).min(0.5 * self.spacing).max(0.2)
     }
 
-    /// The whole-world point set, or `None` (with the reason) when the world holds more than
-    /// [`MAX_WORLD_CELLS`] scatter cells.
+    /// The whole-world point set, or the notice when the world holds more than
+    /// [`crate::scatter::MAX_WORLD_CELLS`] scatter cells.
     pub fn world_points(
         &self,
         world: &WorldInfo,
@@ -491,12 +491,8 @@ impl Plants {
         cancel: &Cancel,
     ) -> Result<Result<PointSet, String>, NodeError> {
         let b = MBox::around(&world.rect);
-        let cells = b.cells(self.spacing);
-        if cells > MAX_WORLD_CELLS {
-            return Ok(Err(format!(
-                "points: the world holds {cells:.0} scatter cells (at most {MAX_WORLD_CELLS:.0}); \
-                 raise the spacing to get points"
-            )));
+        if let Some(notice) = b.too_many("plants", self.spacing) {
+            return Ok(Err(notice));
         }
         let hc = env
             .height
