@@ -13,9 +13,13 @@ All notable changes to Terrane are in this file. The format follows
   tells, and with its finished tiles. This is also in the preview.
 - **Force resume in the Build tab.** It continues a stopped build also when the free memory or disk looks too
   small. The build still stops before the computer runs out of memory.
+- **The log of debug mode tells more about a build:** its settings, each step, the time of each node, and the
+  memory of the build, of the app and of the computer.
 
 ### Fixed
 
+- **The names of the inputs and outputs of a node can always be read.** Long names ran into each other. Now an
+  input and an output share a row only when both names fit.
 - **Resume was missing after a build stopped.** The app showed "Build failed" and no Resume button. The button is
   now there after each stop, and also when the system ended the build. The finished tiles are kept.
 

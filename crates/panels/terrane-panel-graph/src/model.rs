@@ -6,7 +6,8 @@
 //! card has one, the port rows (an input left and an output right on each row), the folded row
 //! "+3 inputs, +2 outputs" when some ports are folded away, and the footer (category, time).
 //! A folded card shows only its wired ports, its required inputs and its first output; the
-//! folded row opens the rest ([`Layout`], [`Geometry`]).
+//! folded row opens the rest ([`Layout`], [`Geometry`]). An input and an output share a row only
+//! when both names fit beside each other ([`crate::names`]).
 //!
 //! Canvas units are pixels at 100 % zoom; `NodeDoc::pos` is the top-left corner of a card.
 
@@ -22,6 +23,7 @@ use terrane_core::spec::{NodeSpec, framework::FX_MASK};
 use terrane_ui_kit::tokens::{Category, DataKind, Tokens};
 
 use crate::card_preview::PreviewModes;
+use crate::names;
 use crate::note;
 
 /// Width of a node card.
@@ -251,32 +253,25 @@ pub struct Layout {
 pub fn layout(spec: Option<&NodeSpec>, show: Show, keep: impl Fn(&PortInfo) -> bool) -> Layout {
     let mut placed = Vec::new();
     let mut hidden = [0usize; 2];
-    let mut rows = 0;
+    let mut rows = names::Rows::default();
     if let Some(spec) = spec {
-        for (k, side) in [Side::In, Side::Out].into_iter().enumerate() {
-            // the shown ports first; an open card adds the others below them, so no port
-            // moves when a card opens (a wire held over a card opens it)
-            let mut row = 0;
-            let mut rest = Vec::new();
-            for p in ports(spec, side) {
-                if keep(&p) {
-                    placed.push(Placed { port: p, row });
-                    row += 1;
-                } else {
-                    hidden[k] += 1;
-                    if show.open {
-                        rest.push(p);
+        // the shown ports first; an open card adds the others below them, so no port moves when
+        // a card opens (a wire held over a card opens it)
+        for shown in [true, false] {
+            for (k, side) in [Side::In, Side::Out].into_iter().enumerate() {
+                for p in ports(spec, side).into_iter().filter(|p| keep(p) == shown) {
+                    if !shown {
+                        hidden[k] += 1;
+                    }
+                    if shown || show.open {
+                        let row = rows.place(&p);
+                        placed.push(Placed { port: p, row });
                     }
                 }
             }
-            for p in rest {
-                placed.push(Placed { port: p, row });
-                row += 1;
-            }
-            rows = rows.max(row);
         }
     }
-    let rows = rows.max(1);
+    let rows = rows.count().max(1);
     let fold = (hidden != [0, 0]).then_some(Fold {
         inputs: hidden[0],
         outputs: hidden[1],
@@ -368,12 +363,21 @@ pub fn kept(spec: &NodeSpec, p: &PortInfo, wired: bool) -> bool {
 
 /// The tallest a card of `spec` can be (every port shown): a cheap bound for culling.
 pub fn max_height(spec: Option<&NodeSpec>, preview: bool) -> f32 {
+    height_of_rows(spec.map_or(1, names::most_rows), preview)
+}
+
+/// The height of a card that shows every port, when all names fit beside each other.
+pub fn open_height(spec: Option<&NodeSpec>, preview: bool) -> f32 {
     let rows = spec.map_or(1, |s| {
         let ins = s.inputs.len() + usize::from(s.maskable);
-        ins.max(s.outputs.len()).max(1)
+        ins.max(s.outputs.len())
     });
+    height_of_rows(rows, preview)
+}
+
+fn height_of_rows(rows: usize, preview: bool) -> f32 {
     let preview_h = if preview { PREVIEW_H } else { 0.0 };
-    HEADER_H + preview_h + PAD + ROW_H * (rows + 1) as f32 + PAD + INFO_H
+    HEADER_H + preview_h + PAD + ROW_H * (rows.max(1) + 1) as f32 + PAD + INFO_H
 }
 
 /// The size of a new card of a spec (no wires, folded), with a preview when `preview`.

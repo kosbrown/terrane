@@ -82,6 +82,7 @@ use crate::header::{self, HeaderState, Pressed};
 use crate::hints;
 use crate::minimap::{self, MapCard};
 use crate::model::{self, Geometry, Layout, PortShape, Side};
+use crate::names;
 use crate::no_output::{self, NoOutput};
 use crate::note::{self, NoteEditor, NoteOutcome};
 use crate::ops::{self, Pending};
@@ -725,7 +726,8 @@ impl GraphPanel {
             .map(|(id, n)| {
                 let spec = reg.spec(&n.type_id);
                 // a cheap bound first: most cards of a large graph are out of view
-                let tallest = model::max_height(spec, self.previews.modes().get(*id).is_some());
+                let preview = self.previews.modes().get(*id).is_some();
+                let tallest = model::max_height(spec, preview);
                 let bound = [
                     n.pos[0],
                     n.pos[1],
@@ -733,10 +735,12 @@ impl GraphPanel {
                     n.pos[1] + tallest,
                 ];
                 if !model::overlaps(grown(bound), vis) {
+                    // for the small map
+                    let usual = n.pos[1] + model::open_height(spec, preview);
                     return Card {
                         id: *id,
                         spec,
-                        rect: bound,
+                        rect: [bound[0], bound[1], bound[2], usual],
                         layout: out_of_view.clone(),
                         visible: false,
                     };
@@ -2533,18 +2537,13 @@ impl GraphPanel {
             );
             if show_text {
                 let (anchor, off) = match side {
-                    Side::In => (Align2::LEFT_CENTER, vec2(10.0 * z, 0.0)),
-                    Side::Out => (Align2::RIGHT_CENTER, vec2(-10.0 * z, 0.0)),
-                };
-                let label = if p.required && !wired && side == Side::In {
-                    format!("{} *", p.label)
-                } else {
-                    p.label.to_string()
+                    Side::In => (Align2::LEFT_CENTER, vec2(names::INSET * z, 0.0)),
+                    Side::Out => (Align2::RIGHT_CENTER, vec2(-names::INSET * z, 0.0)),
                 };
                 painter.text(
                     centre + off,
                     anchor,
-                    label,
+                    names::drawn(p, wired),
                     FontId::new(metrics::TEXT_CAPTION * z, fonts::family(Weight::Regular)),
                     look.ports.gamma_multiply(strength),
                 );
