@@ -234,6 +234,36 @@ fn a_cancel_right_after_the_start_ends_the_build() {
     assert!(p["build"]["elapsed_s"].as_f64().unwrap() < 10.0);
 }
 
+/// A resume that is refused for the memory keeps the finished tiles: Resume stays.
+#[test]
+fn a_refused_resume_can_be_tried_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("out");
+    let ctx = Context::default();
+    let cli = write_fake_cli(dir.path(), 300);
+    let low = dir.path().join("low");
+    let body = format!(
+        "#!/bin/sh\ncase \"$*\" in *--resume*) export FAKE_LOW_MEMORY=1;; esac\nexec \"{}\" \"$@\"\n",
+        cli.display()
+    );
+    std::fs::write(&low, body).unwrap();
+    std::fs::set_permissions(&low, std::fs::metadata(&cli).unwrap().permissions()).unwrap();
+    let mut core = core_for(&ctx, &out, &low);
+    core.app_mut().queue(Action::Build);
+    run_until(&mut core, &ctx, |p| p["build"]["node"] == "Volcano");
+    core.app_mut().queue(Action::CancelBuild);
+    let p = run_until(&mut core, &ctx, |p| p["state"] == "finished");
+    assert_eq!(p["can_resume"], true);
+    let mut st = core.extensions().remove::<BuildState>().unwrap();
+    st.request_resume();
+    core.extensions().insert(st);
+    let p = run_until(&mut core, &ctx, |p| {
+        p["builds_started"] == 2 && p["state"] == "finished"
+    });
+    assert_eq!(p["build"]["memory_refused"], true);
+    assert_eq!(p["can_resume"], true);
+}
+
 /// The sizes of a refused build become the settings with one click.
 #[test]
 fn a_refused_build_offers_sizes_that_fit() {

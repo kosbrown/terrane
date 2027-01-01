@@ -70,6 +70,9 @@ const OUTPUT_NAME_PARAM: &str = "name";
 /// The tag of the output folder's file question.
 const OUT_DIR_TAG: &str = "build.out_dir";
 
+/// Exit code of the command when a check before the start refused the build.
+const EXIT_REFUSED: i32 = 3;
+
 /// How a build child starts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Launch {
@@ -102,6 +105,8 @@ pub struct BuildRun {
     pub files_found: Option<Vec<(String, bool)>>,
     pub manifest_complete: Option<bool>,
     pub exit_code: Option<i32>,
+    /// Started with Resume.
+    pub resumed: bool,
     pub rss: RssPeaks,
     /// Longest time between two frames while the child ran.
     pub max_frame_gap: Duration,
@@ -115,13 +120,16 @@ impl BuildRun {
     }
 
     /// Whether the run ended early with its journal kept (cancelled or stopped), so a resume
-    /// can continue it (plan 2.5 "Journal and resume").
+    /// can continue it (plan 2.5 "Journal and resume"). A resume that the command refused (too
+    /// little free memory or disk) did not touch the journal: the user can try again.
     pub fn resumable(&self) -> bool {
+        let refused = self.resumed && self.exit_code == Some(EXIT_REFUSED);
         !self.running()
-            && matches!(
-                self.progress.outcome,
-                Some(Outcome::Cancelled | Outcome::Stopped(_))
-            )
+            && match self.progress.outcome {
+                Some(Outcome::Cancelled | Outcome::Stopped(_)) => true,
+                Some(Outcome::Failed(_)) => refused,
+                _ => false,
+            }
     }
 }
 
@@ -487,6 +495,7 @@ impl BuildState {
             files_found: None,
             manifest_complete: None,
             exit_code: None,
+            resumed: how == Launch::Resume,
             rss: RssPeaks::new(default_limit()),
             max_frame_gap: Duration::ZERO,
             elapsed_s: 0.0,

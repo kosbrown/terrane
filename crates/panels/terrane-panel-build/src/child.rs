@@ -11,7 +11,8 @@
 //! Cancel sends SIGINT (`kill -INT`), which the command turns into its build cancel: the
 //! journal stays resumable and the manifest says `"complete": false` (exit code 2, plan 5).
 //! A cancel before the child runs is sent when it does. A child that has not ended
-//! [`KILL_AFTER`] the cancel is stopped with SIGKILL: the journal also survives that.
+//! [`KILL_AFTER`] the cancel is stopped with SIGKILL: the journal also survives that. But not
+//! while it writes the files: a half file would take the place of a good one.
 //! Dropping a run that is still going cancels it the same way.
 
 use std::io::{BufRead, BufReader, Read};
@@ -81,6 +82,8 @@ pub struct ChildRun {
     cancel_asked: Option<Instant>,
     cancel_sent: bool,
     killed: bool,
+    /// The child writes the output files.
+    exporting: bool,
 }
 
 impl ChildRun {
@@ -99,6 +102,7 @@ impl ChildRun {
             cancel_asked: None,
             cancel_sent: false,
             killed: false,
+            exporting: false,
         })
     }
 
@@ -110,6 +114,11 @@ impl ChildRun {
                 Ok(e) => {
                     match &e {
                         ChildEvent::Started(pid) => self.pid = Some(*pid),
+                        ChildEvent::Line(l) => {
+                            if let Some(phase) = phase_of(l) {
+                                self.exporting = phase == "export";
+                            }
+                        }
                         ChildEvent::Exited { .. } | ChildEvent::Failed(_) => self.finished = true,
                         _ => {}
                     }
@@ -139,7 +148,7 @@ impl ChildRun {
         }
         if !self.cancel_sent {
             self.cancel_sent = signal("-INT", pid);
-        } else if !self.killed && asked.elapsed() >= KILL_AFTER {
+        } else if !self.killed && !self.exporting && asked.elapsed() >= KILL_AFTER {
             self.killed = signal("-KILL", pid);
         }
     }
@@ -276,6 +285,12 @@ fn read_log(
             }
         })
         .ok()
+}
+
+/// The phase of a `phase` progress line.
+fn phase_of(line: &str) -> Option<String> {
+    let v: Value = serde_json::from_str(line).ok()?;
+    Some(v.get("phase")?.as_str()?.to_string())
 }
 
 /// The `files` of a `done` progress line.
@@ -433,6 +448,27 @@ echo '{"event":"done","outcome":"complete","files":["a.png","b.png"]}'"#,
             "{ev:?}"
         );
         assert!(run.elapsed_s() < KILL_AFTER.as_secs_f64() + 10.0);
+    }
+
+    /// A child that writes its files when the cancel comes can end the file.
+    #[test]
+    fn a_child_that_writes_files_is_not_killed() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let program = script(
+            dir.path(),
+            "trap '' INT\necho '{\"event\":\"phase\",\"phase\":\"export\"}'\nsleep 7\nexit 2",
+        );
+        let mut run = ChildRun::start(spec(dir.path(), program)).expect("start");
+        while !run.exporting {
+            run.poll();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        run.cancel();
+        let ev = finish(&mut run);
+        assert!(
+            matches!(ev.last(), Some(ChildEvent::Exited { code: Some(2), .. })),
+            "{ev:?}"
+        );
     }
 
     #[test]

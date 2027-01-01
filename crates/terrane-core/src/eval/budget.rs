@@ -22,6 +22,8 @@ struct Inner {
     limit: AtomicU64,
     /// The memory watch's cap (`u64::MAX`: none).
     cap: AtomicU64,
+    /// What running steps can have when that is more than the limit (0: no more).
+    step_limit: AtomicU64,
     used: AtomicU64,
     peak: AtomicU64,
     give_back: Mutex<Option<GiveBack>>,
@@ -56,6 +58,7 @@ impl Budget {
             inner: Arc::new(Inner {
                 limit: AtomicU64::new(limit),
                 cap: AtomicU64::new(u64::MAX),
+                step_limit: AtomicU64::new(0),
                 used: AtomicU64::new(0),
                 peak: AtomicU64::new(0),
                 give_back: Mutex::new(None),
@@ -88,6 +91,13 @@ impl Budget {
     /// the budget can be over its new limit until charges are released.
     pub fn set_limit(&self, limit: u64) {
         self.inner.limit.store(limit, Ordering::Release);
+    }
+
+    /// Running steps can go above the limit, up to `bytes` (0: not above it). The limit still
+    /// rules what the cache keeps and how many steps run. A build sets this to the free memory of
+    /// the computer: with less, a node would fail in the middle of the build.
+    pub fn set_step_limit(&self, bytes: u64) {
+        self.inner.step_limit.store(bytes, Ordering::Release);
     }
 
     /// Who gives spare memory back when the budget is full: a pool of GPU buffers in RAM. The
@@ -134,10 +144,11 @@ impl Budget {
         self.charge_under(self.limit(), bytes)
     }
 
-    /// Charge `bytes` that a running step must have: only the set limit can refuse them, not the
-    /// cap. Evict first ([`crate::eval::cache::Cache::charge_needed`]).
+    /// Charge `bytes` that a running step must have: only the set limit (or a higher
+    /// [`Budget::set_step_limit`]) can refuse them, not the cap. Evict first ([`crate::eval::cache::Cache::charge_needed`]).
     pub fn try_charge_needed(&self, bytes: u64) -> bool {
-        self.charge_under(self.set_limit_value(), bytes)
+        let step_limit = self.inner.step_limit.load(Ordering::Acquire);
+        self.charge_under(self.set_limit_value().max(step_limit), bytes)
     }
 
     fn charge_under(&self, limit: u64, bytes: u64) -> bool {
@@ -260,6 +271,18 @@ pub(crate) fn parse_mem_line(meminfo: &str, name: &str) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn running_steps_can_go_above_the_limit_up_to_their_own() {
+        let b = Budget::new(100);
+        b.set_step_limit(150);
+        assert!(!b.try_charge(120), "results stay under the limit");
+        assert!(b.try_charge_needed(120));
+        assert!(!b.try_charge_needed(31));
+        b.set_step_limit(0);
+        b.release(120);
+        assert!(!b.try_charge_needed(120));
+    }
 
     #[test]
     fn charge_release_and_limit() {

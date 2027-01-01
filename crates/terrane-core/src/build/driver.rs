@@ -217,16 +217,19 @@ pub fn run_build(
     let _limit = EngineLimit::set(
         exec.engine().budget(),
         engine_limit(&plan.estimate, block_copies(plan)),
+        plan.estimate.least_bytes,
     );
     let memory = opts.memory.clone().unwrap_or_else(system_memory);
+    if let Some((m, _)) = memory() {
+        let budget = exec.engine().budget();
+        budget.set_step_limit(m.room().saturating_add(budget.used()));
+    }
     let mut run = Run::start(exec, graph, plan, opts, cancel, &memory)?;
     let guard = MemoryGuard::start(cancel, memory);
     let reporter = run.work.start(opts.on_event.clone(), plan);
-    let ended = run.sweep().and_then(|outcome| {
-        if outcome == BuildOutcome::Complete {
-            run.export_all()?;
-        }
-        Ok(outcome)
+    let ended = run.sweep().and_then(|outcome| match outcome {
+        BuildOutcome::Complete => run.export_all(),
+        other => Ok(other),
     });
     drop(reporter);
     let low = guard.and_then(|g| g.stopped());
@@ -327,30 +330,29 @@ fn block_copies(plan: &BuildPlan) -> u64 {
 
 /// The bytes that the engine may use in a build. It does not count the tiles that the tile store
 /// keeps in memory, the copies of a block, and the short-lived memory inside the nodes, so these
-/// parts are taken from the budget. What the build must have always fits, as in the plan.
+/// parts are taken from the budget. The prepare states and one worker always fit, as in the plan.
 fn engine_limit(e: &Estimate, block_copies: u64) -> u64 {
     let store = e.tile_cache_bytes.min(e.scratch_bytes);
-    let least = e
-        .least_bytes
-        .max(e.prepare_bytes.saturating_add(e.peak_worker_bytes));
+    let least = e.prepare_bytes.saturating_add(e.peak_worker_bytes);
     let short_lived = (e.budget / 8).min(SHORT_LIVED_BYTES);
     e.budget
         .saturating_sub(store + short_lived + block_copies)
         .max(least.min(e.budget))
 }
 
-/// The lower limit of the engine's budget while a build runs.
+/// The limit of the engine's budget while a build runs.
 struct EngineLimit {
     budget: Budget,
     before: u64,
 }
 
 impl EngineLimit {
-    /// Never raises the limit that the process was given.
-    fn set(budget: &Budget, limit: u64) -> Self {
+    /// Raises the limit that the process was given only to `least`, which the build must have and
+    /// which the memory check found free: with less, a node fails in the middle of the build.
+    fn set(budget: &Budget, limit: u64, least: u64) -> Self {
         // not the cap: it is low only while the computer has little free memory
         let before = budget.set_limit_value();
-        budget.set_limit(limit.min(before));
+        budget.set_limit(limit.min(before).max(least));
         Self {
             budget: budget.clone(),
             before,
@@ -361,6 +363,7 @@ impl EngineLimit {
 impl Drop for EngineLimit {
     fn drop(&mut self) {
         self.budget.set_limit(self.before);
+        self.budget.set_step_limit(0);
     }
 }
 
@@ -860,7 +863,17 @@ impl<'a> Run<'a> {
         Ok(self.report)
     }
 
-    fn export_all(&mut self) -> Result<(), BuildError> {
+    /// Writes the files. A cancel stops between two outputs, never inside a file.
+    fn export_all(&mut self) -> Result<BuildOutcome, BuildError> {
+        match self.write_outputs() {
+            Err(BuildError::Eval { error, .. }) if error.is_cancelled() => {
+                Ok(BuildOutcome::Cancelled)
+            }
+            other => other,
+        }
+    }
+
+    fn write_outputs(&mut self) -> Result<BuildOutcome, BuildError> {
         self.emit(BuildEvent::Phase("export"));
         let points = self.evaluate_points()?;
         let scenes = self.evaluate_usd_sources()?;
@@ -884,6 +897,9 @@ impl<'a> Run<'a> {
         };
         let mut files = Vec::new();
         for out in &self.plan.outputs {
+            if self.cancel.is_cancelled() {
+                return Ok(BuildOutcome::Cancelled);
+            }
             let scene = scenes.get(&out.node);
             let inputs = OutputInputs {
                 points: points
@@ -897,7 +913,7 @@ impl<'a> Run<'a> {
             files.extend(export_output_with(&src, out, &inputs)?);
         }
         self.report.files = files;
-        Ok(())
+        Ok(BuildOutcome::Complete)
     }
 
     /// Point outputs: one direct request each on the points region.
@@ -1710,18 +1726,25 @@ mod tests {
 
         let b = Budget::new(1000);
         {
-            let _l = EngineLimit::set(&b, 700);
+            let _l = EngineLimit::set(&b, 700, 0);
             assert_eq!(b.limit(), 700);
         }
         assert_eq!(b.limit(), 1000);
-        let _l = EngineLimit::set(&b, 2000);
-        assert_eq!(b.limit(), 1000, "never raised");
+        {
+            let _l = EngineLimit::set(&b, 2000, 900);
+            assert_eq!(b.limit(), 1000, "not raised");
+        }
+        {
+            let _l = EngineLimit::set(&b, 700, 1500);
+            assert_eq!(b.limit(), 1500, "what the build must have");
+        }
+        assert_eq!(b.limit(), 1000);
 
         // a low cap at the start of a build is not the limit after it
         let b = Budget::new(1000);
         b.set_cap(100);
         {
-            let _l = EngineLimit::set(&b, 700);
+            let _l = EngineLimit::set(&b, 700, 0);
             assert_eq!((b.limit(), b.set_limit_value()), (100, 700));
         }
         b.set_cap(u64::MAX);
@@ -1805,6 +1828,24 @@ mod tests {
         })
     }
 
+    /// The memory budget is below what the build must have: the check of the free memory decides,
+    /// and no node fails in the middle for lack of budget.
+    #[test]
+    fn a_budget_below_the_need_does_not_stop_a_build() {
+        let ex = ParallelExecutor::new(Arc::new(Engine::new(
+            executor().engine().registry().clone(),
+            Budget::new(1 << 20),
+        )));
+        let g = blurs(2);
+        let plan = plan_for(&ex, &g, &profile(512, 512), 2, None);
+        assert!(plan.estimate.least_bytes > 1 << 20);
+        let tmp = tempfile::tempdir().unwrap();
+        let opts = build_opts(tmp.path());
+        let report = run_build(&ex, &g, &plan, &opts, &CancelToken::new()).unwrap();
+        assert_eq!(report.outcome, BuildOutcome::Complete);
+        assert_eq!(ex.engine().budget().set_limit_value(), 1 << 20);
+    }
+
     #[test]
     fn a_build_without_enough_memory_does_not_start() {
         let ex = executor();
@@ -1872,6 +1913,35 @@ mod tests {
         let values = raw_values(&tmp.path().join("a"));
         assert_eq!(values, raw_values(&tmp.path().join("b")));
         assert!(values.iter().all(|v| *v == 7.0));
+    }
+
+    /// A cancel when the files are written is a cancel, not a failure, and a resume ends it.
+    #[test]
+    fn a_cancel_in_the_export_is_resumable() {
+        let ex = executor();
+        let g = GraphSnapshot::new(graph(), 1);
+        let plan = plan_for(&ex, &g, &profile(128, 32), 2, None);
+        let tmp = tempfile::tempdir().unwrap();
+        let cancel = CancelToken::new();
+        let c = cancel.clone();
+        let opts = BuildOptions {
+            on_event: Some(Arc::new(move |e: &BuildEvent| {
+                if matches!(e, BuildEvent::Phase("export")) {
+                    c.cancel();
+                }
+            })),
+            ..build_opts(tmp.path())
+        };
+        let report = run_build(&ex, &g, &plan, &opts, &cancel).unwrap();
+        assert_eq!(report.outcome, BuildOutcome::Cancelled);
+        assert!(!ExportManifest::read(tmp.path()).unwrap().complete);
+        let again = BuildOptions {
+            resume: true,
+            ..build_opts(tmp.path())
+        };
+        let report = run_build(&ex, &g, &plan, &again, &CancelToken::new()).unwrap();
+        assert_eq!(report.outcome, BuildOutcome::Complete);
+        assert_eq!(report.tiles_skipped, report.tiles_total);
     }
 
     #[test]

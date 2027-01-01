@@ -210,7 +210,14 @@ impl MemoryGuard {
 fn guard(work: &CancelToken, gone: &Receiver<()>, read: &MemoryReader, hit: &OnceLock<Memory>) {
     let mut low_since: Option<Instant> = None;
     while let Err(RecvTimeoutError::Timeout) = gone.recv_timeout(GUARD_PERIOD) {
-        let Some((m, own)) = read() else { continue };
+        let Some((mut m, mut own)) = read() else {
+            continue;
+        };
+        if m.available < m.critical() && low_since.is_none() {
+            // Freed blocks that the allocator keeps count as used memory.
+            crate::eval::heap::give_back_free_blocks();
+            (m, own) = read().unwrap_or((m, own));
+        }
         if m.available >= m.critical() {
             low_since = None;
             continue;
