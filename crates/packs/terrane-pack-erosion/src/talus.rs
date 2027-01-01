@@ -884,65 +884,279 @@ pub fn relax(
     rate: f64,
     area: Option<&[f32]>,
     iterations: u32,
+    flow: Option<&mut [f32]>,
+    cancel: impl FnMut(u32) -> Result<(), NodeError>,
+) -> Result<Vec<f32>, NodeError> {
+    check_len(g, h.len(), "height")?;
+    relax_steps(g, h, talus, rate, area, None, iterations, flow, cancel)
+}
+
+/// The steps of [`relax`]. With a `floor`, only cells above their floor send, and after every
+/// step `h = max(h, floor)`.
+///
+/// Every edge is computed once. The sums of a cell add its edges in [`D8`] order, so the floats
+/// round as in the plain loop over the 8 neighbours.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn relax_steps(
+    g: Grid,
+    h: &[f32],
+    talus: f64,
+    rate: f64,
+    area: Option<&[f32]>,
+    floor: Option<&[f32]>,
+    iterations: u32,
     mut flow: Option<&mut [f32]>,
     mut cancel: impl FnMut(u32) -> Result<(), NodeError>,
 ) -> Result<Vec<f32>, NodeError> {
-    check_len(g, h.len(), "height")?;
-    let cfg = ThermalCfg::talus(talus, rate);
-    let p = pre(g, &cfg);
+    let p = pre(g, &ThermalCfg::talus(talus, rate));
     let w = g.w;
-    let band = par::BAND_ROWS as usize;
     let mut cur = h.to_vec();
+    let mut halo = RowHalo::new(g);
     for it in 0..iterations {
         cancel(it)?;
-        let a_of = |i: usize| area.map_or(1.0, |a| a[i]);
-        let c = &cur;
-        let parts = par::map_chunks(g.h, band, |rows| {
-            let mut o = Vec::with_capacity(rows.len() * w);
-            let mut fo = Vec::with_capacity(rows.len() * w);
-            for y in rows {
-                for x in 0..w {
-                    let i = y * w + x;
-                    let hi = c[i] as f64;
-                    let ai = a_of(i) as f64;
-                    let mut out = 0.0f64;
-                    let mut inn = 0.0f64;
-                    for k in 0..8 {
-                        if let Some(j) = nb(g, x, y, k) {
-                            let hj = c[j] as f64;
-                            let e = hi - hj - p.t[k];
-                            if e > 0.0 && ai > 0.0 {
-                                out += p.wr[k] * ai * e;
-                            }
-                            let e2 = hj - hi - p.t[opp(k)];
-                            if e2 > 0.0 {
-                                let aj = a_of(j) as f64;
-                                if aj > 0.0 {
-                                    inn += p.wr[opp(k)] * aj * e2;
-                                }
-                            }
-                        }
-                    }
-                    o.push((hi - out + inn) as f32);
-                    fo.push(out as f32);
-                }
-            }
-            (o, fo)
-        });
-        let mut next = Vec::with_capacity(g.len());
-        let mut k0 = 0usize;
-        for (o, fo) in parts {
-            if let Some(f) = flow.as_deref_mut() {
-                for (a, b) in f[k0..k0 + fo.len()].iter_mut().zip(&fo) {
-                    *a += *b;
-                }
-            }
-            k0 += fo.len();
-            next.extend_from_slice(&o);
+        if g.is_empty() {
+            continue;
         }
-        cur = next;
+        halo.fill(&cur);
+        let mut flows = flow
+            .as_deref_mut()
+            .map(|f| f[..g.len()].chunks_mut(BAND * w));
+        let mut bands: Vec<_> = cur
+            .chunks_mut(BAND * w)
+            .map(|c| (c, flows.as_mut().and_then(|f| f.next())))
+            .collect();
+        let k = RelaxStep {
+            g,
+            p: &p,
+            area,
+            floor,
+        };
+        par::for_each_mut(
+            &mut bands,
+            || RelaxWork::new(w + 2),
+            |wk, b, (c, f)| k.band(wk, b * BAND, c, f.as_deref_mut(), halo.of(b)),
+        );
     }
     Ok(cur)
+}
+
+/// Copies of the old rows below and above each band, for loops that write in place.
+pub(crate) struct RowHalo {
+    w: usize,
+    rows: Vec<f32>,
+}
+
+impl RowHalo {
+    pub(crate) fn new(g: Grid) -> Self {
+        RowHalo {
+            w: g.w,
+            rows: vec![f32::NAN; 2 * g.w * g.h.div_ceil(BAND)],
+        }
+    }
+
+    /// Takes the rows of `c`.
+    pub(crate) fn fill(&mut self, c: &[f32]) {
+        let w = self.w;
+        for (b, (r, band)) in self
+            .rows
+            .chunks_exact_mut(2 * w)
+            .zip(c.chunks(BAND * w))
+            .enumerate()
+        {
+            let (y0, n) = (b * BAND * w, band.len());
+            if b > 0 {
+                r[..w].copy_from_slice(&c[y0 - w..y0]);
+            }
+            if y0 + n < c.len() {
+                r[w..].copy_from_slice(&c[y0 + n..][..w]);
+            }
+        }
+    }
+
+    /// The rows below and above band `b`. Rows outside the grid are NaN.
+    pub(crate) fn of(&self, b: usize) -> [&[f32]; 2] {
+        let (below, above) = self.rows[2 * b * self.w..][..2 * self.w].split_at(self.w);
+        [below, above]
+    }
+}
+
+/// Material that an edge carries: `to` from the cell of the edge to its neighbour, `back` the
+/// other way.
+struct Edge {
+    to: Vec<f64>,
+    back: Vec<f64>,
+}
+
+/// Weight of a cell that sends nothing. All real weights are 0 or more.
+const NO_SEND: f64 = -1.0;
+
+/// Row buffers of [`RelaxStep::band`], with one cell of border on each side (height NaN, so
+/// every comparison with it is false).
+struct RelaxWork {
+    /// Height and weight of this row and the next; [`NO_SEND`] where a cell sends nothing.
+    row: [[Vec<f64>; 2]; 2],
+    /// Edges N, NE and NW of the row below and of this row.
+    up: [[Edge; 3]; 2],
+    east: Edge,
+}
+
+impl RelaxWork {
+    fn new(p: usize) -> Self {
+        let edge = || Edge {
+            to: vec![0.0; p],
+            back: vec![0.0; p],
+        };
+        let row = || [vec![f64::NAN; p], vec![NO_SEND; p]];
+        let up = || [edge(), edge(), edge()];
+        RelaxWork {
+            row: [row(), row()],
+            up: [up(), up()],
+            east: edge(),
+        }
+    }
+}
+
+struct RelaxStep<'a> {
+    g: Grid,
+    p: &'a Pre,
+    area: Option<&'a [f32]>,
+    floor: Option<&'a [f32]>,
+}
+
+impl RelaxStep<'_> {
+    /// One step of the band `c` that starts at row `y0`, in place.
+    fn band(
+        &self,
+        wk: &mut RelaxWork,
+        y0: usize,
+        c: &mut [f32],
+        mut flow: Option<&mut [f32]>,
+        [below, above]: [&[f32]; 2],
+    ) {
+        let w = self.g.w;
+        let n = c.len() / w;
+        self.load(&mut wk.row[1], below, y0.wrapping_sub(1));
+        for i in 0..=n {
+            // the edges from row `i - 1` to row `i`, then row `i - 1` itself
+            wk.row.swap(0, 1);
+            let next = if i < n { &c[i * w..][..w] } else { above };
+            self.load(&mut wk.row[1], next, y0 + i);
+            wk.up.swap(0, 1);
+            let [r, rn] = &wk.row;
+            let [e_n, e_ne, e_nw] = &mut wk.up[1];
+            self.edges(0, r, rn, 0, 0, e_n);
+            self.edges(4, r, rn, 0, 1, e_ne);
+            self.edges(4, r, rn, 1, 0, e_nw);
+            if i == 0 {
+                continue;
+            }
+            self.edges(0, r, r, 0, 1, &mut wk.east);
+            let y = i - 1;
+            let hi = &r[0][1..][..w];
+            let [[sn, sne, snw], [nn, ne, nw]] = &wk.up;
+            let e = &wk.east;
+            // the edge of each direction, and its end at the cell: E, N, W, S, NE, NW, SW, SE
+            let out: [&[f64]; 8] = [
+                &e.to[1..][..w],
+                &nn.to[1..][..w],
+                &e.back[..w],
+                &sn.back[1..][..w],
+                &ne.to[1..][..w],
+                &nw.to[..w],
+                &sne.back[..w],
+                &snw.back[1..][..w],
+            ];
+            let inn: [&[f64]; 8] = [
+                &e.back[1..][..w],
+                &nn.back[1..][..w],
+                &e.to[..w],
+                &sn.to[1..][..w],
+                &ne.back[1..][..w],
+                &nw.back[..w],
+                &sne.to[..w],
+                &snw.to[1..][..w],
+            ];
+            #[inline(always)]
+            fn sum(v: &[&[f64]; 8], x: usize) -> f64 {
+                v[0][x] + v[1][x] + v[2][x] + v[3][x] + v[4][x] + v[5][x] + v[6][x] + v[7][x]
+            }
+            let o = &mut c[y * w..][..w];
+            for x in 0..w {
+                o[x] = (hi[x] - sum(&out, x) + sum(&inn, x)) as f32;
+            }
+            if let Some(f) = flow.as_deref_mut() {
+                for (x, f) in f[y * w..][..w].iter_mut().enumerate() {
+                    *f += sum(&out, x) as f32;
+                }
+            }
+            if let Some(fl) = self.floor {
+                for (v, f) in o.iter_mut().zip(&fl[(y0 + y) * w..][..w]) {
+                    *v = if *v < *f { *f } else { *v };
+                }
+            }
+        }
+    }
+
+    /// Height and weight of grid row `y` with the heights `h`. A row outside the grid is all NaN.
+    fn load(&self, [oh, os]: &mut [Vec<f64>; 2], h: &[f32], y: usize) {
+        let w = self.g.w;
+        let (oh, os) = (&mut oh[1..][..w], &mut os[1..][..w]);
+        for (o, h) in oh.iter_mut().zip(h) {
+            *o = *h as f64;
+        }
+        if y >= self.g.h {
+            os.fill(NO_SEND);
+            return;
+        }
+        // all directions have the same weight
+        let wr = self.p.wr[0];
+        match self.area {
+            Some(a) => {
+                for (o, a) in os.iter_mut().zip(&a[y * w..][..w]) {
+                    *o = if *a > 0.0 { wr * *a as f64 } else { NO_SEND };
+                }
+            }
+            None => os.fill(wr),
+        }
+        if let Some(fl) = self.floor {
+            for ((o, h), f) in os.iter_mut().zip(h).zip(&fl[y * w..][..w]) {
+                *o = if *h > *f { *o } else { NO_SEND };
+            }
+        }
+    }
+
+    /// The edges from cell `x + xa` of row `a` to cell `x + xb` of row `b`; direction `k` gives the length.
+    #[inline(always)]
+    fn edges(
+        &self,
+        k: usize,
+        [ha, sa]: &[Vec<f64>; 2],
+        [hb, sb]: &[Vec<f64>; 2],
+        xa: usize,
+        xb: usize,
+        o: &mut Edge,
+    ) {
+        let m = self.g.w + 1;
+        let t = self.p.t[k];
+        let (ha, sa) = (&ha[xa..][..m], &sa[xa..][..m]);
+        let (hb, sb) = (&hb[xb..][..m], &sb[xb..][..m]);
+        let (to, back) = (&mut o.to[..m], &mut o.back[..m]);
+        for x in 0..m {
+            let d = ha[x] - hb[x];
+            let (e, f) = (d - t, -d - t);
+            // a weight that is not a number counts, as in the plain loop
+            to[x] = if (e > 0.0) & (sa[x] != NO_SEND) {
+                sa[x] * e
+            } else {
+                0.0
+            };
+            back[x] = if (f > 0.0) & (sb[x] != NO_SEND) {
+                sb[x] * f
+            } else {
+                0.0
+            };
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1035,6 +1249,224 @@ mod tests {
         [1, 2, 4, 7]
             .map(|t| EvalPool::new("test", t, 0).unwrap())
             .into()
+    }
+
+    /// [`relax`] as one loop over the 8 neighbours of each cell: the reference.
+    #[allow(clippy::too_many_arguments)]
+    fn relax_plain(
+        g: Grid,
+        h: &[f32],
+        talus: f64,
+        rate: f64,
+        area: Option<&[f32]>,
+        iterations: u32,
+        mut flow: Option<&mut [f32]>,
+        mut cancel: impl FnMut(u32) -> Result<(), NodeError>,
+    ) -> Result<Vec<f32>, NodeError> {
+        check_len(g, h.len(), "height")?;
+        let cfg = ThermalCfg::talus(talus, rate);
+        let p = pre(g, &cfg);
+        let w = g.w;
+        let band = par::BAND_ROWS as usize;
+        let mut cur = h.to_vec();
+        for it in 0..iterations {
+            cancel(it)?;
+            let a_of = |i: usize| area.map_or(1.0, |a| a[i]);
+            let c = &cur;
+            let parts = par::map_chunks(g.h, band, |rows| {
+                let mut o = Vec::with_capacity(rows.len() * w);
+                let mut fo = Vec::with_capacity(rows.len() * w);
+                for y in rows {
+                    for x in 0..w {
+                        let i = y * w + x;
+                        let hi = c[i] as f64;
+                        let ai = a_of(i) as f64;
+                        let mut out = 0.0f64;
+                        let mut inn = 0.0f64;
+                        for k in 0..8 {
+                            if let Some(j) = nb(g, x, y, k) {
+                                let hj = c[j] as f64;
+                                let e = hi - hj - p.t[k];
+                                if e > 0.0 && ai > 0.0 {
+                                    out += p.wr[k] * ai * e;
+                                }
+                                let e2 = hj - hi - p.t[opp(k)];
+                                if e2 > 0.0 {
+                                    let aj = a_of(j) as f64;
+                                    if aj > 0.0 {
+                                        inn += p.wr[opp(k)] * aj * e2;
+                                    }
+                                }
+                            }
+                        }
+                        o.push((hi - out + inn) as f32);
+                        fo.push(out as f32);
+                    }
+                }
+                (o, fo)
+            });
+            let mut next = Vec::with_capacity(g.len());
+            let mut k0 = 0usize;
+            for (o, fo) in parts {
+                if let Some(f) = flow.as_deref_mut() {
+                    for (a, b) in f[k0..k0 + fo.len()].iter_mut().zip(&fo) {
+                        *a += *b;
+                    }
+                }
+                k0 += fo.len();
+                next.extend_from_slice(&o);
+            }
+            cur = next;
+        }
+        Ok(cur)
+    }
+
+    /// `relax_floored` with the weights made again in every step: the reference.
+    #[allow(clippy::too_many_arguments)]
+    fn relax_floored_plain(
+        g: Grid,
+        h: &[f32],
+        talus: f64,
+        rate: f64,
+        area: Option<&[f32]>,
+        iterations: u32,
+        floor: &[f32],
+        mut flow: Option<&mut [f32]>,
+        mut cancel: impl FnMut(u32) -> Result<(), NodeError>,
+    ) -> Result<Vec<f32>, NodeError> {
+        let mut cur = h.to_vec();
+        for it in 0..iterations {
+            let wgt: Vec<f32> = (0..cur.len())
+                .map(|i| {
+                    if cur[i] > floor[i] {
+                        area.map_or(1.0, |a| a[i])
+                    } else {
+                        0.0
+                    }
+                })
+                .collect();
+            cur = relax_plain(
+                g,
+                &cur,
+                talus,
+                rate,
+                Some(&wgt),
+                1,
+                flow.as_deref_mut(),
+                |_| cancel(it),
+            )?;
+            crate::common::clamp_to_floor(&mut cur, floor);
+        }
+        Ok(cur)
+    }
+
+    fn bits(v: &[f32]) -> Vec<u32> {
+        v.iter().map(|v| v.to_bits()).collect()
+    }
+
+    /// The relaxation with each edge once gives the bits of the plain loop, with and without
+    /// an area, a floor and a flow map, for 1, 2, 4 and 7 threads.
+    #[test]
+    fn relax_equals_the_plain_loop() {
+        let pools = pools();
+        let mut r = Rng(2);
+        let odd = [0.0, -0.0, -1.0, f32::NAN, -f32::NAN, f32::INFINITY, 1e-42];
+        for case in 0..400usize {
+            let g = r.grid();
+            let n = g.len();
+            let h = r.heights(g);
+            let a = r.map(n, 6, &odd, |u| u as f32);
+            let u = r.pick(&[0.0, 0.5, 4.0]) * g.px as f32;
+            let floor: Vec<f32> = (0..n)
+                .map(|i| match r.below(12) {
+                    0 => f32::NAN,
+                    1 => f32::NEG_INFINITY,
+                    2 => h[i] + u,
+                    3 => -0.0,
+                    _ => h[i] - u * r.unit() as f32,
+                })
+                .collect();
+            let f0 = r.map(n, 5, &[-0.0, 1e-42, -3.0], |u| u as f32);
+            let area = (case & 1 != 0).then_some(&a[..]);
+            let floor = (case & 2 != 0).then_some(&floor[..]);
+            let talus = r.pick(&[0.0, 0.1, 0.65, 2.0, f64::NAN, f64::INFINITY]);
+            let rate = r.pick(&[0.0, 0.01, 0.2, 0.9, f64::NAN]);
+            let it = r.below(7) as u32;
+            let mut f1 = f0.clone();
+            let f = (case & 4 != 0).then_some(&mut f1[..]);
+            let old = match floor {
+                Some(fl) => relax_floored_plain(g, &h, talus, rate, area, it, fl, f, never),
+                None => relax_plain(g, &h, talus, rate, area, it, f, never),
+            }
+            .unwrap();
+            for p in &pools {
+                let mut f2 = f0.clone();
+                let f = (case & 4 != 0).then_some(&mut f2[..]);
+                let new = p
+                    .install(|| {
+                        crate::common::relax_with_floor(
+                            g, &h, talus, rate, area, it, floor, f, never,
+                        )
+                    })
+                    .unwrap();
+                let what = format!(
+                    "case {case}, {g:?}, talus {talus}, rate {rate}, {it} steps, {} threads",
+                    p.threads()
+                );
+                // Rust does not say which NaN the sum of two NaN is, and a rate that is not a
+                // number makes such sums. Any NaN is right there; the nodes never use one.
+                let bits = |v: &[f32]| -> Vec<u32> {
+                    let one = |v: &f32| if v.is_nan() { f32::NAN } else { *v }.to_bits();
+                    if rate.is_nan() {
+                        v.iter().map(one).collect()
+                    } else {
+                        bits(v)
+                    }
+                };
+                assert!(bits(&new) == bits(&old), "height: {what}");
+                assert!(bits(&f2) == bits(&f1), "flow: {what}");
+            }
+        }
+    }
+
+    /// Time of the plain and the new relaxation (run by hand, one thread), as `talus_speed`.
+    #[test]
+    #[ignore]
+    fn relax_speed() {
+        let n = 1024;
+        let g = Grid {
+            w: n,
+            h: n,
+            px: 16.0,
+        };
+        let mut r = Rng(5);
+        let h = r.map(n * n, 0, &[], |u| (u * 30.0) as f32);
+        let a = r.map(n * n, 0, &[], |u| u as f32);
+        let fl: Vec<f32> = h.iter().map(|h| h - 2.0).collect();
+        let pool = EvalPool::new("test", 1, 0).unwrap();
+        let ns = |t: std::time::Instant| t.elapsed().as_nanos() as f64 / (n * n) as f64 / 8.0;
+        pool.install(|| {
+            for _ in 0..2 {
+                let t = std::time::Instant::now();
+                let x = relax_plain(g, &h, 0.5, 0.2, Some(&a), 8, None, never).unwrap();
+                let t1 = ns(t);
+                let t = std::time::Instant::now();
+                let y = relax(g, &h, 0.5, 0.2, Some(&a), 8, None, never).unwrap();
+                let t2 = ns(t);
+                assert!(bits(&x) == bits(&y));
+                let t = std::time::Instant::now();
+                let x =
+                    relax_floored_plain(g, &h, 0.5, 0.2, Some(&a), 8, &fl, None, never).unwrap();
+                let t3 = ns(t);
+                let t = std::time::Instant::now();
+                let y = relax_steps(g, &h, 0.5, 0.2, Some(&a), Some(&fl), 8, None, never).unwrap();
+                let t4 = ns(t);
+                assert!(bits(&x) == bits(&y));
+                println!(
+                    "relax {t1:.1} -> {t2:.1}, with a floor {t3:.1} -> {t4:.1} ns per cell and step"
+                );
+            }
+        });
     }
 
     /// The fast form gives the plain form's whole numbers for all mixes of mode, area,
