@@ -1,6 +1,6 @@
 //! The build panel in an app core: Build and Cancel build from the Build menu start and stop a
-//! child (a fake `terrane` command written by the test), the app previews with one thread while
-//! the child runs, and the probe reports the files, the manifest and the memory peaks.
+//! child (a fake `terrane` command written by the test), the app has no preview while the child
+//! runs, and the probe reports the files, the manifest and the memory peaks.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -94,9 +94,15 @@ fn write_fake_cli(dir: &Path, steps: u32) -> PathBuf {
 fn core_for(ctx: &Context, out: &Path, cli: &Path) -> AppCore {
     let mut reg = Registry::new();
     terrane_pack_basic::register(&mut reg);
-    let mut app = AppState::new(Arc::new(reg));
     let project = Project::load(&fixture()).unwrap().project;
-    app.doc = Document::from_project(project, Some(fixture()));
+    let doc = Document::from_project(project, Some(fixture()));
+    core_with(reg, doc, ctx, out, cli)
+}
+
+/// [`core_for`] with other nodes and another document.
+fn core_with(reg: Registry, doc: Document, ctx: &Context, out: &Path, cli: &Path) -> AppCore {
+    let mut app = AppState::new(Arc::new(reg));
+    app.doc = doc;
     let mut core = AppCore::new(vec![Box::new(BuildPanel)], HostInfo::default()).with_state(app);
     // the first frame loads the toolbar's profile; the test's output folder goes into it
     frame(&mut core, ctx);
@@ -150,7 +156,7 @@ fn a_build_runs_in_a_child_and_its_files_are_found() {
     assert_eq!(running["app_build_mode"], true);
     assert_eq!(
         running["app_eval_threads"], 1,
-        "the preview drops to one thread"
+        "other work of the app has one thread"
     );
     let done = run_until(&mut core, &ctx, |p| {
         p["build"]["files_found"] == true && p["state"] == "finished"
@@ -220,7 +226,7 @@ fn a_build_shows_its_node_before_the_first_tile() {
     run_until(&mut core, &ctx, |p| p["state"] == "finished");
 }
 
-/// A cancel in the frame of the start is not lost.
+/// A cancel in the frame of the start is not lost: no child starts.
 #[test]
 fn a_cancel_right_after_the_start_ends_the_build() {
     let dir = tempfile::tempdir().unwrap();
@@ -229,9 +235,17 @@ fn a_cancel_right_after_the_start_ends_the_build() {
     let mut core = core_for(&ctx, &out, &write_fake_cli(dir.path(), 300));
     core.app_mut().queue(Action::Build);
     core.app_mut().queue(Action::CancelBuild);
-    let p = run_until(&mut core, &ctx, |p| p["state"] == "finished");
-    assert_eq!(p["build"]["outcome"], "cancelled");
-    assert!(p["build"]["elapsed_s"].as_f64().unwrap() < 10.0);
+    for _ in 0..5 {
+        frame(&mut core, &ctx);
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let p = probe(&mut core);
+    assert_eq!(
+        (&p["state"], &p["builds_started"]),
+        (&"idle".into(), &0.into())
+    );
+    assert_eq!(p["app_build_mode"], false);
+    assert!(!dir.path().join("args.txt").exists());
 }
 
 /// A resume that is refused for the memory keeps the finished tiles: Resume stays.
@@ -652,4 +666,230 @@ fn only_a_build_that_ran_and_gave_no_result_makes_a_debug_report() {
         "it says what is wrong"
     );
     assert_eq!(report("no program", 0o644), None, "it did not start");
+}
+
+/// The room in the memory that the app makes before a build (`terrane_panel_build::room`).
+mod room {
+    use super::*;
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use terrane_core::ctx::EvalCtx;
+    use terrane_core::data::PortKind;
+    use terrane_core::error::NodeError;
+    use terrane_core::eval::budget::default_limit;
+    use terrane_core::field::{Field, FieldKind};
+    use terrane_core::graph::{Edge, NodeDoc, PortRef};
+    use terrane_core::node::Node;
+    use terrane_core::perf_check::CHECKS;
+    use terrane_core::spec::{Locality, NodeSpec, OutputSpec};
+    use terrane_panel_build::launch::child_budget;
+
+    /// While it is set, the node does not stop, also when it is cancelled.
+    static HOLD: AtomicBool = AtomicBool::new(false);
+    /// Copies of the node that run now, and all runs.
+    static RUNNING: AtomicUsize = AtomicUsize::new(0);
+    static RUNS: AtomicUsize = AtomicUsize::new(0);
+    /// Held by each test of the node.
+    static SERIAL: Mutex<()> = Mutex::new(());
+    /// The memory of the app that the false reader gives.
+    const APP_BYTES: u64 = (3 << 30) + 12345;
+
+    static OUTPUTS: [OutputSpec; 1] = [OutputSpec::new("height", "Height", PortKind::Height)];
+    static SPEC: NodeSpec = NodeSpec {
+        outputs: &OUTPUTS,
+        locality: Locality::Halo,
+        ..NodeSpec::new("test.slow", "Slow", "landform")
+    };
+
+    struct Slow;
+
+    impl Node for Slow {
+        fn spec(&self) -> &'static NodeSpec {
+            &SPEC
+        }
+        fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError> {
+            RUNS.fetch_add(1, Ordering::SeqCst);
+            RUNNING.fetch_add(1, Ordering::SeqCst);
+            while HOLD.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            RUNNING.fetch_sub(1, Ordering::SeqCst);
+            ctx.cancelled()?;
+            ctx.set(
+                "height",
+                Field::filled(FieldKind::Height, ctx.region(), 1.0),
+            );
+            Ok(())
+        }
+    }
+
+    /// What the false reader saw at each read: the copies of the node that ran.
+    type Reads = Arc<Mutex<Vec<usize>>>;
+
+    fn read_with(core: &mut AppCore, seen: impl Fn() -> usize + Send + Sync + 'static) -> Reads {
+        let reads = Reads::default();
+        let list = reads.clone();
+        let st = core.extensions().get_or_default::<BuildState>();
+        st.set_memory_reader(Arc::new(move || {
+            list.lock().unwrap().push(seen());
+            APP_BYTES
+        }));
+        reads
+    }
+
+    /// An app whose preview runs the slow node now and holds it.
+    fn slow_core(ctx: &Context, out: &Path, cli: &Path) -> (AppCore, Reads) {
+        HOLD.store(true, Ordering::SeqCst);
+        let mut reg = Registry::new();
+        terrane_pack_basic::register(&mut reg);
+        reg.add(Slow);
+        let mut project = Project::new("slow");
+        let g = &mut project.graph;
+        let slow = g.add_node(NodeDoc::new("test.slow"));
+        let output = g.add_node(NodeDoc::new("basic.output"));
+        g.connect(Edge {
+            from: PortRef::new(slow, "height"),
+            to: PortRef::new(output, "height"),
+            slot: 0,
+        })
+        .unwrap();
+        let mut core = core_with(reg, Document::from_project(project, None), ctx, out, cli);
+        let reads = read_with(&mut core, || RUNNING.load(Ordering::SeqCst));
+        core.app_mut().schedule_preview(false);
+        run_until(&mut core, ctx, |_| RUNNING.load(Ordering::SeqCst) == 1);
+        (core, reads)
+    }
+
+    fn build_lines(dir: &Path) -> Vec<String> {
+        let text = std::fs::read_to_string(dir.join("args.txt")).unwrap_or_default();
+        let lines = text.lines().filter(|l| l.starts_with("build "));
+        lines.map(Into::into).collect()
+    }
+
+    /// After a build the stopped preview comes by itself.
+    fn preview_comes(core: &mut AppCore, ctx: &Context, runs: usize) {
+        HOLD.store(false, Ordering::SeqCst);
+        let start = Instant::now();
+        while core.app().bridge.latest().is_none() || !core.app().bridge.is_idle() {
+            frame(core, ctx);
+            assert!(start.elapsed() < Duration::from_secs(30), "no preview");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(RUNS.load(Ordering::SeqCst) > runs);
+        assert!(!core.app().bridge.build_running());
+        assert_eq!(core.app().bridge.budget().cap(), u64::MAX);
+    }
+
+    #[test]
+    fn a_build_waits_for_the_preview_and_gets_the_memory_read_after_it() {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = Context::default();
+        let cli = write_fake_cli(dir.path(), 5);
+        let (mut core, reads) = slow_core(&ctx, &dir.path().join("out"), &cli);
+        core.app_mut().queue(Action::Build);
+        let p = run_until(&mut core, &ctx, |p| p["state"] == "starting");
+        assert_eq!(p["app_build_mode"], true);
+        assert_eq!(core.app().ui.inspector_tab, "build");
+        // the node does not stop: no frame waits for it, and nothing starts
+        for _ in 0..10 {
+            let t = Instant::now();
+            frame(&mut core, &ctx);
+            assert!(t.elapsed() < Duration::from_secs(1), "{:?}", t.elapsed());
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(probe(&mut core)["state"], "starting");
+        assert!(reads.lock().unwrap().is_empty() && build_lines(dir.path()).is_empty());
+        HOLD.store(false, Ordering::SeqCst);
+        run_until(&mut core, &ctx, |p| p["build"]["phase"] == "sweep");
+        assert_eq!(*reads.lock().unwrap(), [0], "one read, after the preview");
+        let budget = child_budget(default_limit(), APP_BYTES, None);
+        let line = build_lines(dir.path()).remove(0);
+        assert!(line.contains(&format!("--mem-budget {budget} ")), "{line}");
+        // no preview while the build runs, also after an edit
+        let runs = RUNS.load(Ordering::SeqCst);
+        core.app_mut().schedule_preview(true);
+        frame(&mut core, &ctx);
+        frame(&mut core, &ctx);
+        assert!(core.app().bridge.is_idle() && core.app().is_calculating());
+        assert_eq!(RUNS.load(Ordering::SeqCst), runs);
+        let p = run_until(&mut core, &ctx, |p| p["state"] == "finished");
+        assert_eq!(p["build"]["outcome"], "complete");
+        preview_comes(&mut core, &ctx, runs);
+    }
+
+    #[test]
+    fn cancel_while_the_app_makes_room_starts_no_child() {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = Context::default();
+        let cli = write_fake_cli(dir.path(), 5);
+        let (mut core, reads) = slow_core(&ctx, &dir.path().join("out"), &cli);
+        core.app_mut().queue(Action::Build);
+        run_until(&mut core, &ctx, |p| p["state"] == "starting");
+        core.app_mut().queue(Action::CancelBuild);
+        let p = run_until(&mut core, &ctx, |p| p["state"] != "starting");
+        assert_eq!(p["state"], "idle");
+        let runs = RUNS.load(Ordering::SeqCst);
+        preview_comes(&mut core, &ctx, runs);
+        assert!(reads.lock().unwrap().is_empty());
+        assert!(build_lines(dir.path()).is_empty());
+    }
+
+    #[test]
+    fn after_a_refused_or_failed_start_the_preview_comes_back() {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        for start in ["refused", "failed"] {
+            let dir = tempfile::tempdir().unwrap();
+            let ctx = Context::default();
+            let cli = write_fake_cli(dir.path(), 1);
+            let low = dir.path().join("low");
+            let body = format!(
+                "#!/bin/sh\nFAKE_LOW_MEMORY=1 exec \"{}\" \"$@\"\n",
+                cli.display()
+            );
+            std::fs::write(&low, body).unwrap();
+            if start == "refused" {
+                let mode = std::fs::metadata(&cli).unwrap().permissions();
+                std::fs::set_permissions(&low, mode).unwrap();
+            }
+            let (mut core, _) = slow_core(&ctx, &dir.path().join("out"), &low);
+            core.app_mut().queue(Action::Build);
+            run_until(&mut core, &ctx, |p| p["state"] == "starting");
+            let runs = RUNS.load(Ordering::SeqCst);
+            HOLD.store(false, Ordering::SeqCst);
+            let p = run_until(&mut core, &ctx, |p| p["state"] == "finished");
+            assert_eq!(p["build"]["outcome"], "failed", "{start}");
+            assert_eq!(p["build"]["memory_refused"], start == "refused");
+            preview_comes(&mut core, &ctx, runs);
+        }
+    }
+
+    #[test]
+    fn a_performance_check_ends_before_the_memory_is_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = Context::default();
+        let mut reg = Registry::new();
+        terrane_nodes::register_all(&mut reg);
+        let mut project = Project::new("check");
+        project.graph.add_node(NodeDoc::new("basic.output"));
+        let doc = Document::from_project(project, None);
+        let cli = write_fake_cli(dir.path(), 1);
+        let mut core = core_with(reg, doc, &ctx, &dir.path().join("out"), &cli);
+        core.app_mut().set_debug(true);
+        let app = core.app();
+        let debug = app.debug.as_ref().unwrap();
+        let board = debug.check.clone();
+        assert!(debug.start_check(vec![&CHECKS[1]], app, &GpuHandles::none()));
+        let seen = board.clone();
+        let reads = read_with(&mut core, move || usize::from(seen.is_running()));
+        let start = Instant::now();
+        while board.now().is_none() {
+            assert!(board.is_running() && start.elapsed() < Duration::from_secs(30));
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        core.app_mut().queue(Action::Build);
+        run_until(&mut core, &ctx, |p| p["state"] == "finished");
+        assert_eq!(*reads.lock().unwrap(), [0]);
+    }
 }

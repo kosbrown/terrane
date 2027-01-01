@@ -6,14 +6,16 @@
 //!
 //! - **Threads**: a number in the profile is clamped to 1 ... C; Auto is C - 1 (the build-child
 //!   rule of plan 2.9); Inherit is the app's own thread setting (C - 1 for Auto). While the child
-//!   runs the app's preview drops to one thread (`EngineBridge::set_build_running`), so both
+//!   runs the app has no preview and one thread for other work
+//!   (`EngineBridge::set_build_running`), so both
 //!   together stay within C plus the UI thread.
 //! - **Compute**: the profile's policy goes to the child in the profile file; Inherit becomes the
 //!   app's policy on the command line (`--compute`). The app's compute adapter is passed with
 //!   `--gpu-adapter`, and `--gpu-allow-software` when the app itself was allowed a software
 //!   adapter.
 //! - **Memory budget split**: the app and the child share one budget, the process limit of the
-//!   app (half the RAM, `Budget::default_limit`). The app keeps what it uses now, at least its
+//!   app (half the RAM, `Budget::default_limit`). The app keeps what it uses after it made room
+//!   ([`crate::room`]), at least its
 //!   build-time cache (1 GiB) plus the viewport textures (plan 2.9 example: about 0.5 GB); the
 //!   child gets the rest, or less when the profile asks for less.
 //! - **GPU budget split**: while a build runs the app's GPU pool shrinks to 256 MiB (plan 2.10);
@@ -77,7 +79,7 @@ pub struct AppFacts {
     pub gpu_mem_pref_mib: Option<u64>,
     /// The shared memory budget of app and child in bytes.
     pub total_budget: u64,
-    /// The app's resident memory now in bytes.
+    /// The app's resident memory in bytes: for a build, after the app made room.
     pub app_rss: u64,
 }
 

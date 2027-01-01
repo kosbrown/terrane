@@ -288,7 +288,8 @@ fn layer_facts(viewport: &Value) -> BTreeMap<String, bool> {
 
 /// The build probe says that a build runs.
 fn build_runs(build: &Value) -> bool {
-    build.get("state").and_then(Value::as_str) == Some("running")
+    let state = build.get("state").and_then(Value::as_str);
+    matches!(state, Some("starting" | "running"))
 }
 
 /// The build probe says the last build finished without an error.

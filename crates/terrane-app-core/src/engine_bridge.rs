@@ -12,8 +12,9 @@
 //!   session on a background thread, which drops the old pool once its work has stopped (the
 //!   cache starts empty again; results are the same for every thread count); a new compute
 //!   policy only changes `EvalOpts::compute`;
-//! - while a build child runs ([`EngineBridge::set_build_running`]): shrinks the cache to 1 GiB,
-//!   evaluates the preview with one thread, and shrinks the GPU pool to 256 MiB (plan 2.9, 2.10);
+//! - while a build child runs ([`EngineBridge::set_build_running`]): stops the preview and the
+//!   cards, keeps the cache at 1 GiB and shrinks the GPU pool to 256 MiB (plan 2.9, 2.10); the
+//!   build waits for the end of that work with [`AppWork`];
 //! - keeps a [`NodeStatusInfo`] per node: state, the backend (CPU or GPU) and, for the CPU, the
 //!   reason (plan 2.10 "Backend choice"), and the last GPU fallback;
 //! - keeps per node the compute time of the last preview rung that ran it, that rung's
@@ -31,7 +32,7 @@
 //!   them in [`PreviewResult::companions`].
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant, SystemTime};
 
 use terrane_core::data::{Data, PortKind, ResourceId};
@@ -45,7 +46,7 @@ use terrane_core::eval::preview::{
 };
 use terrane_core::eval::progress::NodeProgress;
 use terrane_core::eval::request::{
-    DIRECT_MAX_PX, EvalError, EvalOpts, EvalReport, NodeStatus, ResourceTable,
+    CancelToken, DIRECT_MAX_PX, EvalError, EvalOpts, EvalReport, NodeStatus, ResourceTable,
 };
 use terrane_core::eval::threads::{
     APP_EVAL_NICE, EVAL_PREFIX, EvalPool, Role, SOLO_PREFIX, ThreadPlan, ThreadRequest,
@@ -71,6 +72,8 @@ use crate::view_pair::{self, ViewPair};
 pub const BUILD_CACHE_BYTES: u64 = 1 << 30;
 /// The app's GPU pool while a build child runs (plan 2.10).
 pub const BUILD_GPU_BYTES: u64 = 256 << 20;
+/// [`AppWork::shrink_cache`] gives back so much at a time.
+const SHRINK_STEP: u64 = 64 << 20;
 /// Name of the thread that stops a retired preview session and engine.
 pub const RETIRE_THREAD: &str = "terrane-retire";
 
@@ -507,6 +510,39 @@ pub fn output_of(g: &GraphDoc, reg: &Registry, n: NodeId) -> Option<&'static str
         .or_else(|| spec.outputs.first().map(|o| o.id))
 }
 
+/// The background work that a build stops and waits for, and the cache that it makes smaller.
+/// For another thread than the window's: both take time.
+pub struct AppWork {
+    engine: Arc<Engine>,
+    running: Vec<Weak<()>>,
+}
+
+impl AppWork {
+    /// Whether a preview or a card job still runs (a stopped one runs until its next cancel
+    /// check).
+    pub fn busy(&self) -> bool {
+        self.running.iter().any(|w| w.strong_count() > 0)
+    }
+
+    /// Shrink the cache to [`BUILD_CACHE_BYTES`]. In steps: the window reads the cache too, and it
+    /// must not wait until gigabytes are free.
+    pub fn shrink_cache(&self) {
+        self.shrink_cache_to(BUILD_CACHE_BYTES);
+    }
+
+    fn shrink_cache_to(&self, goal: u64) {
+        let cache = self.engine.cache();
+        loop {
+            let bytes = cache.bytes();
+            let next = bytes.saturating_sub(SHRINK_STEP).max(goal);
+            if bytes <= next || cache.shrink_to(next) == 0 {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+}
+
 /// The bridge between the UI thread and the evaluator.
 pub struct EngineBridge {
     registry: Arc<Registry>,
@@ -528,6 +564,10 @@ pub struct EngineBridge {
     setup: Option<GpuSetup>,
     setup_policy: Option<ComputePolicy>,
     build_running: bool,
+    /// The background work of this process, each with its cancel ([`EngineBridge::lease_work`]).
+    work: Vec<(CancelToken, Weak<()>)>,
+    /// A preview was stopped or asked for while a build runs: it starts when the build ends.
+    preview_waits: bool,
     /// The done part of the running build (0 to 1), when the build tab knows it.
     build_fraction: Option<f32>,
     /// The running request's generation in the session's own count.
@@ -624,6 +664,8 @@ impl EngineBridge {
             setup: None,
             setup_policy: None,
             build_running: false,
+            work: Vec::new(),
+            preview_waits: false,
             build_fraction: None,
             in_flight: None,
             drag: Vec::new(),
@@ -820,7 +862,7 @@ impl EngineBridge {
         if self.memory.is_some() {
             self.watch_memory();
         }
-        retire(old_session, Some(old_engine));
+        self.retire(old_session, Some(old_engine));
         self.engine_threads = t;
         self.engine_builds += 1;
         self.in_flight = None;
@@ -835,6 +877,7 @@ impl EngineBridge {
         // The old watch ends first: two watches of one budget would disagree.
         self.memory = None;
         self.memory = MemoryWatch::start(self.engine.cache());
+        self.keep_cache_small();
     }
 
     /// Call `wake` from the preview's thread after each result, so that the window is drawn and
@@ -854,7 +897,8 @@ impl EngineBridge {
         if self.session.is_some() && self.session_cap == cap {
             return true;
         }
-        retire(self.session.take(), None);
+        let old = self.session.take();
+        self.retire(old, None);
         self.drag.clear();
         let config = PreviewConfig {
             cap,
@@ -1502,8 +1546,48 @@ impl EngineBridge {
         }
     }
 
-    /// The app starts (`true`) or ends (`false`) a build child: cache to 1 GiB, preview on one
-    /// thread, GPU pool to 256 MiB while it runs. Afterwards the executor has its own limit again
+    /// Work on another thread that a build must stop: a build start cancels `token`, and waits
+    /// until the returned value is dropped ([`EngineBridge::app_work`]).
+    pub fn lease_work(&mut self, token: &CancelToken) -> Arc<()> {
+        self.work.retain(|(_, w)| w.strong_count() > 0);
+        let held = Arc::new(());
+        self.work.push((token.clone(), Arc::downgrade(&held)));
+        held
+    }
+
+    /// What a build waits for and makes smaller, after [`EngineBridge::set_build_running`].
+    pub fn app_work(&self) -> AppWork {
+        AppWork {
+            engine: self.engine.clone(),
+            running: self.work.iter().map(|(_, w)| w.clone()).collect(),
+        }
+    }
+
+    /// [`retire`], as work that a build waits for.
+    fn retire(&mut self, session: Option<PreviewSession>, engine: Option<Arc<Engine>>) {
+        let held = self.lease_work(&CancelToken::new());
+        retire(session, engine, held);
+    }
+
+    /// The build got its room: the cache stays at [`BUILD_CACHE_BYTES`] until the build ends. It
+    /// is the cap and not the limit: a node that needs more still runs.
+    pub fn keep_cache_small(&mut self) {
+        if self.build_running {
+            self.cap_cache(BUILD_CACHE_BYTES);
+        }
+    }
+
+    fn cap_cache(&self, most: u64) {
+        if let Some(w) = &self.memory {
+            w.set_most(most);
+        }
+        // The watch sets its own cap at its next look.
+        self.budget.set_cap(most);
+    }
+
+    /// A build starts (`true`) or has ended (`false`). While it runs: no preview and no card job
+    /// (both stop now, see [`EngineBridge::app_work`]), one thread for other work, GPU pool to
+    /// 256 MiB. The last preview result stays. Afterwards the executor has its own limit again
     /// (a limit that was changed in Settings is for the next start).
     pub fn set_build_running(&mut self, running: bool) {
         if running == self.build_running {
@@ -1512,7 +1596,15 @@ impl EngineBridge {
         self.build_fraction = None;
         self.build_running = running;
         if running {
-            self.engine.shrink(BUILD_CACHE_BYTES);
+            self.preview_waits |= !self.is_idle();
+            self.cancel();
+            let session = self.session.take();
+            self.retire(session, None);
+            for (token, _) in &self.work {
+                token.cancel();
+            }
+        } else {
+            self.cap_cache(u64::MAX);
         }
         if let Some(c) = &self.compute {
             let bytes = if running { BUILD_GPU_BYTES } else { u64::MAX };
@@ -1522,6 +1614,21 @@ impl EngineBridge {
 
     pub fn build_running(&self) -> bool {
         self.build_running
+    }
+
+    /// A preview was wanted while a build runs: it starts when the build ends.
+    pub(crate) fn hold_preview(&mut self) {
+        self.preview_waits = true;
+    }
+
+    /// A preview waits for the end of a build.
+    pub fn preview_waits(&self) -> bool {
+        self.preview_waits
+    }
+
+    /// [`EngineBridge::preview_waits`], taken once: the caller asks for the preview.
+    pub(crate) fn take_waiting_preview(&mut self) -> bool {
+        std::mem::take(&mut self.preview_waits)
     }
 
     /// Set the done part of the running build (0 to 1; the viewport's progress line). Ignored
@@ -1796,16 +1903,14 @@ impl EngineBridge {
 
 impl Drop for EngineBridge {
     fn drop(&mut self) {
-        if let Some(s) = self.session.take() {
-            s.cancel();
-            retire(Some(s), None);
-        }
+        let session = self.session.take();
+        self.retire(session, None);
     }
 }
 
 /// Stop a session and drop an engine on a background thread (never on the UI thread: stopping
-/// waits for the coordinator, up to the cancel latency).
-fn retire(session: Option<PreviewSession>, engine: Option<Arc<Engine>>) {
+/// waits for the coordinator, up to the cancel latency). `held` goes when both are gone.
+fn retire(session: Option<PreviewSession>, engine: Option<Arc<Engine>>, held: Arc<()>) {
     if session.is_none() && engine.is_none() {
         return;
     }
@@ -1815,6 +1920,7 @@ fn retire(session: Option<PreviewSession>, engine: Option<Arc<Engine>>) {
     let job = move || {
         drop(session);
         drop(engine);
+        drop(held);
     };
     // If no thread can be made, the closure (and with it the session) is dropped right here,
     // which waits for at most the cancel latency.
@@ -3213,7 +3319,10 @@ mod tests {
         assert!(b.build_running());
         assert_eq!(b.effective_threads(), 1);
         assert_eq!(b.opts(&d).threads, Some(1));
+        b.app_work().shrink_cache();
+        b.keep_cache_small();
         assert!(b.cache_bytes() <= BUILD_CACHE_BYTES);
+        assert_eq!(b.budget().cap(), BUILD_CACHE_BYTES);
         assert_eq!(exec.status().budget_bytes, BUILD_GPU_BYTES);
         b.set_build_running(false);
         assert_eq!(
@@ -3221,6 +3330,7 @@ mod tests {
             u64::MAX,
             "the executor has its own limit"
         );
+        assert_eq!(b.budget().cap(), u64::MAX);
         assert_eq!(b.effective_threads(), b.configured_threads());
         let perf = PerfPrefs {
             gpu_mem_budget: Some(512),
@@ -3234,6 +3344,37 @@ mod tests {
             u64::MAX,
             "a changed limit is for the next start"
         );
+    }
+
+    #[test]
+    fn a_build_stops_the_preview_and_other_work_and_the_picture_stays() {
+        let mut b = bridge();
+        let (d, _) = noise_doc();
+        b.request_preview(&d, None, false);
+        assert!(b.wait_idle(WAIT));
+        assert!(!b.preview_waits());
+        let token = CancelToken::new();
+        let held = b.lease_work(&token);
+        let issued = b.request_preview(&d, None, false);
+        b.set_build_running(true);
+        assert!(b.is_idle() && b.preview_waits() && b.latest().is_some());
+        assert!(token.is_cancelled());
+        let work = b.app_work();
+        assert!(work.busy(), "it still holds its lease");
+        drop(held);
+        let end = Instant::now() + WAIT;
+        while work.busy() && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert!(!work.busy(), "the preview session is gone");
+        let before = b.cache_bytes();
+        assert!(before > 0);
+        work.shrink_cache_to(before / 2);
+        assert!(b.cache_bytes() <= before / 2);
+        b.set_build_running(false);
+        assert!(b.take_waiting_preview() && !b.preview_waits());
+        assert!(b.request_preview(&d, None, false) > issued);
+        assert!(b.wait_idle(WAIT));
     }
 
     #[test]

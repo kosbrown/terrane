@@ -709,7 +709,10 @@ impl AppState {
 
     /// The picture does not show the open document yet, or a node action runs.
     pub fn is_calculating(&self) -> bool {
-        self.preview_pending.is_some() || !self.bridge.is_idle() || !self.jobs.is_empty()
+        self.preview_pending.is_some()
+            || self.bridge.preview_waits()
+            || !self.bridge.is_idle()
+            || !self.jobs.is_empty()
     }
 
     /// A preview, a node action or a file job runs: its result is taken in a later frame.
@@ -924,7 +927,15 @@ impl AppState {
         if self.doc.revision() != self.private_revision {
             self.note_private();
         }
-        if let Some(dragging) = self.preview_pending.take() {
+        if self.bridge.build_running() {
+            // The build needs the memory: the preview comes after it, and not as a drag.
+            if self.preview_pending.take().is_some() {
+                self.bridge.hold_preview();
+            }
+            return;
+        }
+        let waited = self.bridge.take_waiting_preview().then_some(false);
+        if let Some(dragging) = self.preview_pending.take().or(waited) {
             let target = self.preview_target();
             self.bridge.request_preview(&self.doc, target, dragging);
         }

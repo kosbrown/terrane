@@ -21,4 +21,6 @@ serde_json.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+# the projects of the performance check
+terrane-nodes.workspace = true
 terrane-pack-basic.workspace = true

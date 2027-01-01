@@ -1063,3 +1063,15 @@ PROPOSED: the owner approves these words later. The rules and the sentences are 
 
 The words are constants of `GraphColors` in `crates/terrane-ui-kit/src/tokens.rs`. The preferences
 and the probe `/panels/settings` have `graph_colors` (`standard` or `neon`).
+
+## The memory for a build (version 1.2.8)
+
+The texts are in `crates/panels/terrane-panel-build/src/tab.rs` and `state.rs`. They show from the
+click on Build until the build process starts.
+
+| Text | Where | Status |
+|---|---|---|
+| "Building (memory)" | Build tab, the first step of a build, on the progress bar | PROPOSED |
+| "The app gives memory to the build. This can take some seconds." | Build tab, below that bar | PROPOSED |
+| "The preview and the cards continue when the build ends." | Build tab, below the progress bar of each step | PROPOSED |
+| "Build cancelled." | Message after Cancel in the first step | PROPOSED |

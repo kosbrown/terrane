@@ -17,6 +17,7 @@
 //! - the modules below: [`launch`] (command line, threads, compute and the memory and GPU
 //!   budget split), [`child`] (the process and its output), [`progress`] (the JSON lines),
 //!   [`editor`] (profiles, saved in the document), [`memory`] (resident memory samples),
+//!   [`room`] (the app gives its memory back before a build),
 //!   [`variants`] (seed variants, HL15) and [`state`] (what ties them together).
 //!
 //! Scripts read `/panels/build` (see [`state::BuildState`]) and drag on the area map
@@ -27,6 +28,7 @@ pub mod editor;
 pub mod launch;
 pub mod memory;
 pub mod progress;
+pub mod room;
 pub mod state;
 pub mod tab;
 pub mod variants;
