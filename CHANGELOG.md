@@ -14,7 +14,9 @@ your wires and tells you why.
 - **Auto connect** (`Ctrl+Shift+L`, the Graph menu and the menu of a card) connects open inputs and repairs
   wrong wires: of the selected nodes, or of all nodes. A card tells you what changed and why. One undo takes
   all of it back.
-- **MASKS_CHAIN_PLACEHOLDER**
+- **Masks go from node to node by themselves.** A new node takes the masks of the nearest node before it on its
+  ground. A node that you put between two nodes hands the masks on to the next node, in the same undo step.
+  Auto connect makes the same wires in old projects, and tells you when a new ground stops the masks.
 - **No Output.** A node that does not reach an Output has a dashed line and the label "No Output". The build
   does not use such a node.
 - **Neon.** Settings > Appearance has the new setting Graph colors. Neon shows the graph and the calculation
@@ -40,6 +42,8 @@ your wires and tells you why.
 - **Faster, with the same results:** Thermal Erosion takes about a sixth of the time (with an area or a
   direction, about half), and Light Bake about half. Hydraulic Erosion and the nodes that find lakes and
   rivers are a little faster. A build that is finer than its simulations runs each simulation fewer times.
+- **A muted node lets the masks through.** When you delete a node, the masks go to the next node. In a project
+  with a muted node, the maps after it can change.
 - **Node cards have a header in the color of their category,** so you see the type of a node quickly.
 - **Clearer texts for connections.** The tooltip of a port says what the port is for and what to connect.
   Messages about a missing wire, and the notices of Resource Map (Trees) and Plant Cover (Points), say what to
