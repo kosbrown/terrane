@@ -33,7 +33,7 @@ pub const SIZES: [u32; 3] = [512, 1024, 2048];
 /// Sizes above this run only when the size before took less than [`SLOW`].
 const ALWAYS: u32 = 1024;
 const SLOW: Duration = Duration::from_secs(60);
-/// What the first size needs; each next size gets four times what the size before took.
+/// What the first size needs, and the least for the next ones ([`next_need`]).
 const FIRST_NEED: u64 = 512 << 20;
 /// Time between two looks at the memory of the process.
 const SAMPLE: Duration = Duration::from_millis(20);
@@ -274,7 +274,7 @@ pub fn run_with(
             return result;
         }
     };
-    let mut need = FIRST_NEED;
+    let (mut need, mut took) = (FIRST_NEED, 0);
     // from before the first size: what stays of a size belongs to its need too
     let base = resident_memory().unwrap_or(0);
     for res in cfg.sizes.iter().copied() {
@@ -287,7 +287,9 @@ pub fn run_with(
             let r = size(check, &project, res, cfg, board, cancel, memory);
             // the app must not hold the free blocks of a check, and the next size starts without them
             crate::eval::heap::give_back_free_blocks();
-            need = (r.highest.saturating_sub(base) * 4).max(FIRST_NEED);
+            let more = r.highest.saturating_sub(base);
+            need = next_need(took, more);
+            took = more;
             r
         };
         let goes_on = run.end == End::Done;
@@ -307,6 +309,17 @@ impl Drop for SetAtEnd<'_> {
     fn drop(&mut self) {
         self.0.store(true, Ordering::Release);
     }
+}
+
+/// What the next size needs, from what the last two took. A size has four times the pixels of the
+/// size before, but a part of the memory is the same at each size ("Everything": 1.1 GB at 512 px,
+/// 1.7 GB at 1024 px). The run stops when this is too little.
+fn next_need(before: u64, last: u64) -> u64 {
+    let pixels = match before {
+        0 => 0,
+        b => last.saturating_sub(b) * 4,
+    };
+    (last + pixels).max(last * 2).max(FIRST_NEED)
 }
 
 /// The memory that a check never takes.
@@ -570,6 +583,16 @@ mod tests {
                 "  1024 px: Not enough free memory",
             ]
         );
+    }
+
+    #[test]
+    fn the_need_of_a_size_comes_from_the_sizes_before() {
+        const MIB: u64 = 1 << 20;
+        assert_eq!(next_need(0, 100 * MIB), FIRST_NEED);
+        assert_eq!(next_need(0, 1100 * MIB), 2200 * MIB);
+        assert_eq!(next_need(1100 * MIB, 1700 * MIB), 4100 * MIB);
+        // the second size took less: no wrong number
+        assert_eq!(next_need(1700 * MIB, 1100 * MIB), 2200 * MIB);
     }
 
     #[test]
