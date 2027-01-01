@@ -11,7 +11,7 @@ use terrane_app_core::edits::{Edit, NOTE_MAX_CHARS, Transaction};
 use terrane_core::graph::NodeId;
 use terrane_ui_kit::fonts::{self, Weight};
 use terrane_ui_kit::hit::{HitEntry, HitRegistry, HitRole};
-use terrane_ui_kit::theme::tokens;
+use terrane_ui_kit::theme::graph_tokens;
 use terrane_ui_kit::tokens::metrics;
 
 use crate::canvas::PANE;
@@ -64,7 +64,7 @@ pub fn cut_to_fit(text: &str, fits: impl Fn(&str) -> bool) -> String {
 
 /// Draw `note` under the card `card` (screen rect) at zoom `z` and register it.
 pub fn paint(ui: &Ui, painter: &Painter, card: Rect, z: f32, note: &str, node: NodeId) {
-    let t = tokens(ui.ctx());
+    let t = graph_tokens(ui.ctx());
     let font = FontId::new(metrics::TEXT_CAPTION * z, fonts::family(Weight::Regular));
     let width = card.width();
     let shown = cut_to_fit(note, |s| {
@@ -88,7 +88,7 @@ pub fn paint(ui: &Ui, painter: &Painter, card: Rect, z: f32, note: &str, node: N
 /// Draw a short word above the card `card` (a map lesson says there that the map can do without
 /// the node) and register it.
 pub fn paint_caption(ui: &Ui, painter: &Painter, card: Rect, z: f32, word: &str, node: NodeId) {
-    let t = tokens(ui.ctx());
+    let t = graph_tokens(ui.ctx());
     let font = FontId::new(metrics::TEXT_CAPTION * z, fonts::family(Weight::Regular));
     let at = pos2(card.left(), card.top() - NOTE_GAP * z);
     let r = painter.text(at, Align2::LEFT_BOTTOM, word, font, t.text_secondary);

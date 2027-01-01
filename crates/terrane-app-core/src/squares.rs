@@ -24,8 +24,8 @@ use std::time::{Duration, Instant};
 use egui::{Rect, Ui};
 use terrane_core::eval::progress::{NodeProgress, NodeRun};
 use terrane_ui_kit::hit::{HitEntry, HitRegistry, HitRole};
-use terrane_ui_kit::theme::tokens;
-use terrane_ui_kit::tokens::{Category, Tokens};
+use terrane_ui_kit::theme::{graph_tokens, tokens};
+use terrane_ui_kit::tokens::Tokens;
 use terrane_ui_kit::widgets::node_squares::{self, Square, SquaresLayout};
 
 use crate::state::prefs::ProgressPlace;
@@ -156,7 +156,7 @@ pub struct FrameSquares(pub Option<Vec<NodeSquare>>, pub ProgressPlace);
 
 /// The colour of a node's category, as on its card.
 pub fn category_color(t: &Tokens, cat: &str) -> egui::Color32 {
-    Category::of_pack(cat).map_or(t.text_secondary, |c| t.category_color(c))
+    t.pack_color(cat)
 }
 
 fn square(t: &Tokens, (run, cat): NodeSquare) -> Square {
@@ -236,12 +236,14 @@ fn draw(
         return;
     };
     let t = tokens(ui.ctx());
-    let squares: Vec<Square> = nodes.iter().map(|n| square(&t, *n)).collect();
+    let graph = graph_tokens(ui.ctx());
+    let squares: Vec<Square> = nodes.iter().map(|n| square(&graph, *n)).collect();
     let done = nodes.iter().filter(|n| n.0 == NodeRun::Done).count();
     let plate = t.panel.gamma_multiply(PLATE_ALPHA);
     node_squares::paint(
         painter,
         &t,
+        &graph,
         &l,
         &squares,
         now.map(node_squares::pulse),

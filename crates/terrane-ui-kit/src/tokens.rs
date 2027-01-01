@@ -3,6 +3,7 @@
 //! Two token sets with the same structure: [`Tokens::dark`] (the work theme and the default:
 //! deep neutrals with a small blue shift, values exactly as in `docs/mockup/theme.css`) and
 //! [`Tokens::light`] (first cut).
+//! [`Tokens::neon`] is the third set, for the graph only ([`GraphColors::Neon`]).
 //! Sizes, radii and the type scale are in [`metrics`]. Six accent presets ([`AccentPreset`])
 //! replace the accent group of either set. [`contrast_ratio`] and [`Tokens::text_pairs`] back the
 //! 4.5:1 contrast test.
@@ -83,6 +84,246 @@ pub mod metrics {
     pub const UI_SCALE_MAX: f32 = 2.0;
 }
 
+/// How the graph shows its nodes and wires, and the squares of their progress. Each token set has
+/// one, so the drawing code asks for a value and not for the look.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GraphStyle {
+    /// The colors of the categories, in the order of [`Category::ALL`].
+    pub categories: [Color32; 11],
+    /// The color of a node of no category; `None` is the secondary text.
+    pub no_category: Option<Color32>,
+    /// The colors of the data kinds, in the order of [`DataKind::ALL`].
+    pub kinds: [Color32; 6],
+    pub card: CardStyle,
+    pub wire: WireStyle,
+    pub squares: SquareStyle,
+}
+
+/// A node card.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CardStyle {
+    /// The share of the category color in the title band, in the body and in the border.
+    pub band: f32,
+    pub body: f32,
+    pub border: f32,
+    /// Width of the border, pt.
+    pub border_w: f32,
+    /// The title has the text color; else white or black, whichever reads on the band.
+    pub plain_title: bool,
+    /// The names of the ports have the secondary text color.
+    pub quiet_ports: bool,
+    /// A selected card keeps its border, and the ring is so far outside it, pt. 0: the ring
+    /// takes the place of the border.
+    pub ring_gap: f32,
+}
+
+/// A wire.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WireStyle {
+    /// Width, pt.
+    pub width: f32,
+    /// Opacity of a wire that is not selected.
+    pub rest: f32,
+    /// Width and opacity of the soft line under the wire (width 0: none).
+    pub halo_w: f32,
+    pub halo: f32,
+}
+
+/// The squares of a running preview. Pairs are the fill and the line.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SquareStyle {
+    pub waiting: [Color32; 2],
+    /// The dark and the light end of the pulse, and the line.
+    pub running: [Color32; 3],
+    /// The line of a failed square of the full error color; `None`: the error color with a
+    /// darker fill, as a finished square.
+    pub failed_line: Option<Color32>,
+    /// The share of black in the fill of a finished square.
+    pub shade: f32,
+}
+
+const GRAPH_DARK: GraphStyle = GraphStyle {
+    categories: [
+        hex(0x8FB86A),
+        hex(0xD9895B),
+        hex(0x4AA8E8),
+        hex(0xB9C4D6),
+        hex(0xA58F7A),
+        hex(0xC78BF0),
+        hex(0xE5708F),
+        hex(0x58C27D),
+        hex(0xC2378F),
+        hex(0x58C27D),
+        hex(0x9A9EA7),
+    ],
+    no_category: None,
+    kinds: [
+        hex(0xC9CCD3),
+        hex(0x58C27D),
+        hex(0x4AA8E8),
+        hex(0xE58A5A),
+        hex(0xC78BF0),
+        hex(0xE5A73B),
+    ],
+    card: CardStyle {
+        // not quite the full color: the graph stays calmer than the terrain beside it
+        band: 0.78,
+        body: 0.12,
+        border: 0.35,
+        border_w: metrics::BORDER,
+        plain_title: false,
+        quiet_ports: false,
+        ring_gap: 0.0,
+    },
+    wire: WireStyle {
+        width: metrics::WIRE,
+        rest: 0.85,
+        halo_w: 0.0,
+        halo: 0.0,
+    },
+    squares: SquareStyle {
+        waiting: [hex(0x1C2026), hex(0x3B424D)],
+        running: [hex(0x1F5FC0), hex(0x5C9DFD), hex(0x3D8BFD)],
+        // dark red would look like a finished Color node
+        failed_line: Some(Color32::WHITE),
+        shade: 0.3,
+    },
+};
+
+const GRAPH_LIGHT: GraphStyle = GraphStyle {
+    categories: [
+        hex(0x8FB86A),
+        hex(0xD9895B),
+        hex(0x4AA8E8),
+        hex(0x8A97AD),
+        hex(0xA58F7A),
+        hex(0xC78BF0),
+        hex(0xE5708F),
+        hex(0x58C27D),
+        hex(0xB0307A),
+        hex(0x58C27D),
+        hex(0x6E727B),
+    ],
+    kinds: [
+        hex(0x6E727B),
+        hex(0x58C27D),
+        hex(0x4AA8E8),
+        hex(0xE58A5A),
+        hex(0xC78BF0),
+        hex(0xE5A73B),
+    ],
+    card: CardStyle {
+        band: 0.85,
+        ..GRAPH_DARK.card
+    },
+    squares: SquareStyle {
+        // quieter than every finished square, with a clear edge on the bar
+        waiting: [hex(0xB4B8C0), hex(0x7A7F89)],
+        running: [hex(0x1F5FC0), hex(0x5C9DFD), hex(0x0A6CDE)],
+        failed_line: None,
+        shade: 0.3,
+    },
+    ..GRAPH_DARK
+};
+
+const GRAPH_NEON: GraphStyle = GraphStyle {
+    categories: [
+        hex(0xB6FF00),
+        hex(0xFF3DAC),
+        hex(0x5FF5C6),
+        hex(0xCFAEF5),
+        hex(0x8D6BB5),
+        hex(0xD2A8FF),
+        hex(0xFF7AB8),
+        hex(0x7FB800),
+        hex(0xA95CFF),
+        hex(0x7FB800),
+        hex(0xF3E8FF),
+    ],
+    no_category: Some(hex(0x8D6BB5)),
+    kinds: [
+        hex(0xF3E8FF),
+        hex(0xB6FF00),
+        // near the mint of the points, a little deeper
+        hex(0x35D8B8),
+        hex(0xFF7AB8),
+        hex(0xA95CFF),
+        hex(0x5FF5C6),
+    ],
+    card: CardStyle {
+        band: 0.20,
+        body: 0.05,
+        border: 1.0,
+        border_w: 1.2,
+        plain_title: true,
+        quiet_ports: true,
+        ring_gap: 1.0,
+    },
+    wire: WireStyle {
+        width: 2.0,
+        rest: 1.0,
+        halo_w: 7.0,
+        halo: 0.16,
+    },
+    squares: SquareStyle {
+        waiting: [hex(0x13051F), hex(0x4B2B70)],
+        // blue means "calculating now" here too: no category has it
+        running: [hex(0x1766C9), hex(0x4DB8FF), hex(0x38A6FF)],
+        failed_line: Some(Color32::WHITE),
+        shade: 0.0,
+    },
+};
+
+/// Settings > Appearance > Graph colors: the colors of the graph and of the progress squares.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(from = "String", into = "String")]
+pub enum GraphColors {
+    /// The colors of the theme.
+    #[default]
+    Standard,
+    /// Flat and dark with soft neon colors, in both themes ([`Tokens::neon`]).
+    Neon,
+}
+
+impl GraphColors {
+    pub const ALL: [Self; 2] = [Self::Standard, Self::Neon];
+    /// The label of the setting.
+    pub const TITLE: &'static str = "Graph colors";
+    /// The line under the setting.
+    pub const NOTE: &'static str =
+        "Neon shows the graph and the calculation progress in bright colors on a dark background.";
+
+    /// The word on the switch.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Standard => "Standard",
+            Self::Neon => "Neon",
+        }
+    }
+
+    /// The word in the prefs file and in the script probe.
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::Standard => "standard",
+            Self::Neon => "neon",
+        }
+    }
+}
+
+impl From<String> for GraphColors {
+    /// An unknown word is Standard, so that a newer prefs file does not lose the other prefs.
+    fn from(word: String) -> Self {
+        let mut all = Self::ALL.into_iter();
+        all.find(|c| c.id() == word).unwrap_or_default()
+    }
+}
+
+impl From<GraphColors> for String {
+    fn from(c: GraphColors) -> Self {
+        c.id().into()
+    }
+}
+
 /// One complete colour set. Dark and Light share this structure.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Tokens {
@@ -135,6 +376,8 @@ pub struct Tokens {
     /// Fill of the camera gizmo that floats over the 3D view (`--viewport-bar`, translucent;
     /// egui has no backdrop blur).
     pub viewport_bar: Color32,
+    /// The cards and wires of the graph, and the progress squares.
+    pub graph: &'static GraphStyle,
 }
 
 impl Tokens {
@@ -169,6 +412,7 @@ impl Tokens {
             scrim: Color32::from_rgba_premultiplied(0, 0, 0, 0x8C),
             // #0d0f12e0: the window colour at 88 %.
             viewport_bar: Color32::from_rgba_unmultiplied_const(0x0D, 0x0F, 0x12, 0xE0),
+            graph: &GRAPH_DARK,
         }
     }
 
@@ -200,7 +444,52 @@ impl Tokens {
             scrim: Color32::from_rgba_premultiplied(0, 0, 0, 0x59),
             // #f6f6f7eb: the card colour at 92 %.
             viewport_bar: Color32::from_rgba_unmultiplied_const(0xF6, 0xF6, 0xF7, 0xEB),
+            graph: &GRAPH_LIGHT,
         }
+    }
+
+    /// The neon set for the graph area, the same in both themes. It has its own accent.
+    pub const fn neon() -> Self {
+        Self {
+            dark: true,
+            window: hex(0x0A0314),
+            panel: hex(0x1A0A2B),
+            card: hex(0x13051F),
+            row_hover: hex(0x2A1245),
+            field: hex(0x0A0314),
+            canvas: hex(0x0A0314),
+            separator: hex(0x4B2B70),
+            control_border: hex(0x4B2B70),
+            control_border_hover: hex(0x6B449A),
+            text: hex(0xF3E8FF),
+            text_secondary: hex(0xCFAEF5),
+            accent: hex(0xF3E8FF),
+            accent_fill: hex(0x6B35B0),
+            accent_fill_hover: hex(0x5C2C9A),
+            accent_text: hex(0xD2A8FF),
+            on_accent: hex(0xFFFFFF),
+            focus: hex(0xF3E8FF),
+            ok: hex(0x5FF5C6),
+            warn: hex(0xFFC247),
+            error: hex(0xFF6B5E),
+            dot_grid: hex(0x2A1245),
+            graph: &GRAPH_NEON,
+            ..Self::dark()
+        }
+    }
+
+    /// The set of the graph area beside panels of this set.
+    pub const fn for_graph(self, colors: GraphColors) -> Self {
+        match colors {
+            GraphColors::Standard => self,
+            GraphColors::Neon => Self::neon(),
+        }
+    }
+
+    /// The ground that the colors of this set need on a panel of `app`: its own canvas when one
+    /// of them is dark and the other light.
+    pub fn ground_on(&self, app: &Tokens) -> Option<Color32> {
+        (self.dark != app.dark).then_some(self.canvas)
     }
 
     /// The set for a resolved theme.
@@ -275,34 +564,18 @@ impl Tokens {
 
     /// The colour of a data kind (ports, wires, kind chips).
     pub fn kind_color(&self, kind: DataKind) -> Color32 {
-        match (kind, self.dark) {
-            (DataKind::Height, true) => hex(0xC9CCD3),
-            (DataKind::Height, false) => hex(0x6E727B),
-            (DataKind::Mask, _) => hex(0x58C27D),
-            (DataKind::Water, _) => hex(0x4AA8E8),
-            (DataKind::Color, _) => hex(0xE58A5A),
-            (DataKind::Path, _) => hex(0xC78BF0),
-            (DataKind::Points, _) => hex(0xE5A73B),
-        }
+        self.graph.kinds[kind as usize]
     }
 
     /// The colour of a node category (3 px bar on node cards, 8 px square in the library).
     pub fn category_color(&self, category: Category) -> Color32 {
-        match (category, self.dark) {
-            (Category::Landform, _) => hex(0x8FB86A),
-            (Category::Erosion, _) => hex(0xD9895B),
-            (Category::Water, _) => hex(0x4AA8E8),
-            (Category::SnowSand, true) => hex(0xB9C4D6),
-            (Category::SnowSand, false) => hex(0x8A97AD),
-            (Category::Rock, _) => hex(0xA58F7A),
-            (Category::RoutePath, _) => hex(0xC78BF0),
-            (Category::Color, _) => hex(0xE5708F),
-            (Category::Life, _) | (Category::Mask, _) => hex(0x58C27D),
-            (Category::Resources, true) => hex(0xC2378F),
-            (Category::Resources, false) => hex(0xB0307A),
-            (Category::Output, true) => hex(0x9A9EA7),
-            (Category::Output, false) => hex(0x6E727B),
-        }
+        self.graph.categories[category as usize]
+    }
+
+    /// As [`Self::category_color`], for a pack's category string.
+    pub fn pack_color(&self, cat: &str) -> Color32 {
+        let other = self.graph.no_category.unwrap_or(self.text_secondary);
+        Category::of_pack(cat).map_or(other, |c| self.category_color(c))
     }
 
     /// Every text/background pair the kit draws; each must reach 4.5:1 (plan section 4).
@@ -1014,5 +1287,49 @@ mod tests {
         assert_eq!(RADIUS_SURFACE, 6);
         assert_eq!(RADIUS_DIALOG, 8);
         assert_eq!(GRID * 4.0, 16.0);
+    }
+
+    #[test]
+    fn neon_is_readable_and_has_the_approved_colors() {
+        for t in [Tokens::neon(), Tokens::neon().with_increased_contrast()] {
+            for p in t.text_pairs() {
+                let r = p.ratio();
+                assert!(r >= 4.5, "{} on {}: {r:.2}", p.fg_name, p.bg_name);
+            }
+            for p in t.graphic_pairs() {
+                assert!(p.ratio() >= 3.0, "{} on {}", p.fg_name, p.bg_name);
+            }
+            for k in DataKind::ALL {
+                let r = contrast_ratio(t.kind_color(k), t.canvas);
+                assert!(r >= 3.0, "{k:?}: {r:.2}");
+            }
+            // the border of a card
+            for c in Category::ALL {
+                let r = contrast_ratio(t.category_color(c), t.canvas);
+                assert!(r >= 3.0, "{c:?}: {r:.2}");
+            }
+        }
+        let t = Tokens::neon();
+        let is = |cat: &str, want: &str| assert_eq!(to_hex(t.pack_color(cat)), want, "{cat}");
+        is("landform", "#b6ff00");
+        is("erosion", "#ff3dac");
+        is("water", "#5ff5c6");
+        is("life", "#7fb800");
+        is("mask", "#7fb800");
+        is("color", "#ff7ab8");
+        is("resources", "#a95cff");
+        is("route", "#d2a8ff");
+        is("snow", "#cfaef5");
+        is("rock", "#8d6bb5");
+        is("render", "#8d6bb5");
+        is("output", "#f3e8ff");
+    }
+
+    #[test]
+    fn neon_is_the_same_beside_both_themes_and_standard_is_the_theme() {
+        for t in [Tokens::dark(), Tokens::light()] {
+            assert_eq!(t.for_graph(GraphColors::Standard), t);
+            assert_eq!(t.for_graph(GraphColors::Neon), Tokens::neon());
+        }
     }
 }

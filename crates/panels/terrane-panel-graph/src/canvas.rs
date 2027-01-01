@@ -68,7 +68,7 @@ use terrane_core::spec::NodeSpec;
 use terrane_ui_kit::fonts::{self, TextRole, Weight};
 use terrane_ui_kit::hit::{HitEntry, HitRegistry, HitRole};
 use terrane_ui_kit::icons::{self, Icon};
-use terrane_ui_kit::theme::tokens;
+use terrane_ui_kit::theme::graph_tokens;
 use terrane_ui_kit::tokens::{Status, Tokens, metrics};
 use terrane_ui_kit::widgets::context_menu::{
     self, context_menu_at, keyboard_requested, menu_chord_pressed,
@@ -1870,7 +1870,7 @@ impl GraphPanel {
     // ---- painting
 
     fn paint(&mut self, ui: &Ui, rect: Rect, app: &AppState, reg: &Registry) {
-        let t = tokens(ui.ctx());
+        let t = graph_tokens(ui.ctx());
         let painter = ui.painter_at(rect);
         self.why_targets.get_mut().clear();
         painter.rect_filled(rect, 0.0, t.canvas);
@@ -1909,7 +1909,11 @@ impl GraphPanel {
                 .and_then(|n| self.wire_under_node(rect, app, *n, p)),
             _ => None,
         };
-        let width = (metrics::WIRE * self.view.zoom.max(0.75)).max(1.0);
+        let wire = t.graph.wire;
+        let scale = self.view.zoom.max(0.75);
+        let width = (wire.width * scale).max(1.0);
+        // level of detail: no soft line in a small graph
+        let halo = wire.halo_w > 0.0 && self.view.show_text();
         let vis = self.view.visible(rect);
         for (e, route) in self.routes.wires_of(&g.edges) {
             if !in_view(route, vis) {
@@ -1927,7 +1931,7 @@ impl GraphPanel {
             if sel {
                 w += 1.0;
             } else {
-                col = col.gamma_multiply(0.85);
+                col = col.gamma_multiply(wire.rest);
             }
             let points = self.route_screen(rect, route);
             stats.wires += 1;
@@ -1936,6 +1940,10 @@ impl GraphPanel {
                 let stroke = Stroke::new(w, col.gamma_multiply(0.6));
                 painter.extend(Shape::dashed_line(&points, stroke, 6.0, 6.0));
                 continue;
+            }
+            if halo {
+                let soft = Stroke::new(wire.halo_w * scale, col.gamma_multiply(wire.halo));
+                painter.add(Shape::line(points.clone(), soft));
             }
             painter.add(Shape::line(points, Stroke::new(w, col)));
         }
@@ -2304,10 +2312,7 @@ impl GraphPanel {
             };
             (Stroke::new(metrics::FOCUS_RING, t.accent), around)
         } else {
-            (
-                Stroke::new(metrics::BORDER, look.border),
-                StrokeKind::Inside,
-            )
+            (Stroke::new(look.border_w, look.border), StrokeKind::Inside)
         };
         let chrome = z.max(MIN_CHROME_ZOOM);
         let top = Rect::from_min_size(r.min, vec2(r.width(), look.top_h * chrome));
@@ -2458,7 +2463,15 @@ impl GraphPanel {
             }
             painter.circle_filled(at, 3.0, t.status_color(s));
         }
-        painter.rect_stroke(r, radius, border, kind);
+        let gap = t.graph.card.ring_gap;
+        if selected && gap > 0.0 {
+            let own = Stroke::new(look.border_w, look.border);
+            painter.rect_stroke(r, radius, own, StrokeKind::Inside);
+            let ring = CornerRadius::same(rad + gap as u8);
+            painter.rect_stroke(r.expand(gap), ring, border, kind);
+        } else {
+            painter.rect_stroke(r, radius, border, kind);
+        }
         let no_output = self.no_output.shows(c.id, ui.input(|i| i.time));
         if no_output && let Some(at) = no_output::paint(painter, t, r, z, show_text) {
             HitRegistry::register(
@@ -2537,7 +2550,7 @@ impl GraphPanel {
                     anchor,
                     label,
                     FontId::new(metrics::TEXT_CAPTION * z, fonts::family(Weight::Regular)),
-                    t.text.gamma_multiply(strength),
+                    look.ports.gamma_multiply(strength),
                 );
             }
             let hit = Rect::from_center_size(centre, Vec2::splat(metrics::MIN_TARGET));

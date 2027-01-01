@@ -11,7 +11,7 @@ use terrane_core::eval::threads::ThreadSetting;
 use terrane_core::gpu::types::ComputePolicy;
 use terrane_core::project::resources::write_atomic;
 use terrane_ui_kit::theme::{ThemeMode, ThemeSettings};
-use terrane_ui_kit::tokens::AccentPreset;
+use terrane_ui_kit::tokens::{AccentPreset, GraphColors};
 
 use crate::layout::LayoutPrefs;
 
@@ -175,6 +175,8 @@ pub struct UiPrefs {
     pub add_missing: MissingNodes,
     /// Where the squares of a running preview are: `graph_bar` or `status_bar`.
     pub progress_place: ProgressPlace,
+    /// The colors of the graph and of these squares: `standard` or `neon`.
+    pub graph_colors: GraphColors,
     /// The work layout: panel sizes, collapse and maximize states (`crate::layout`). An old
     /// file without the key, or a layout of an unknown version, reads as the defaults.
     #[serde(deserialize_with = "crate::layout::deserialize_layout")]
@@ -193,6 +195,7 @@ impl Default for UiPrefs {
             debug_mode: false,
             add_missing: MissingNodes::Ask,
             progress_place: ProgressPlace::GraphBar,
+            graph_colors: GraphColors::Standard,
             layout: LayoutPrefs::default(),
         }
     }
@@ -235,7 +238,7 @@ impl UiPrefs {
     }
 
     /// `base` with the appearance of these prefs (mode, scale, Reduce motion, Increase
-    /// contrast, accent); without a known accent the accent stays that of `base`.
+    /// contrast, accent, graph colors); without a known accent the accent stays that of `base`.
     pub fn apply_to(&self, base: ThemeSettings) -> ThemeSettings {
         ThemeSettings {
             accent: self.accent_preset().unwrap_or(base.accent),
@@ -243,6 +246,7 @@ impl UiPrefs {
             ui_scale: clamp_scale(self.scale),
             reduce_motion: self.reduce_motion,
             increase_contrast: self.increase_contrast,
+            graph_colors: self.graph_colors,
         }
     }
 }
@@ -522,6 +526,28 @@ mod tests {
             let text = serde_json::to_string(&p).expect("writes");
             assert!(text.contains(place.id()));
             assert_eq!(read(&text), p);
+        }
+    }
+
+    #[test]
+    fn the_graph_colors_are_standard_by_default_and_saved() {
+        let read = |text: &str| serde_json::from_str::<UiPrefs>(text).expect("parses");
+        assert_eq!(read("{}").graph_colors, GraphColors::Standard);
+        let newer = read(r#"{"graph_colors": "sepia", "scale": 1.5}"#);
+        assert_eq!(newer.graph_colors, GraphColors::Standard);
+        assert_eq!(newer.scale, 1.5, "the other prefs stay");
+        for graph_colors in GraphColors::ALL {
+            let p = UiPrefs {
+                graph_colors,
+                ..UiPrefs::default()
+            };
+            let text = serde_json::to_string(&p).expect("writes");
+            assert!(text.contains(graph_colors.id()));
+            assert_eq!(read(&text), p);
+            assert_eq!(
+                p.apply_to(ThemeSettings::default()).graph_colors,
+                graph_colors
+            );
         }
     }
 
