@@ -28,7 +28,7 @@
 //! CPU).
 
 use crate::ctx::{CoarseOutputs, CtxBackend, EvalCtx, LevelInfo, PrepareCtx, Quality};
-use crate::data::{Data, Resource, ResourceId};
+use crate::data::{Data, PortKind, Resource, ResourceId};
 use crate::error::{NodeError, guarded_result};
 use crate::eval::adjust::{self, Adjust};
 use crate::eval::backend::{
@@ -833,7 +833,13 @@ impl<'a> Planner<'a> {
         f: Flags,
     ) -> Result<StepId, EvalError> {
         let mut st = self.base_step(id, spec.type_id, spec.impl_version, StepKind::Bypass, r);
-        if let Some((input, _)) = spec.primary {
+        let masks = bypass_masks(spec).map(|(input, _)| input);
+        for input in spec
+            .primary
+            .map(|(input, _)| input)
+            .into_iter()
+            .chain(masks)
+        {
             let sources = self.sources(id, input, r, f.upstream())?;
             st.inputs.push(InputBinding {
                 input: input.to_string(),
@@ -1598,8 +1604,17 @@ fn run_resample_step(
         .map_err(StepFail::Node)
 }
 
+/// The ports of a node that hands masks on: its masks input and its masks output. A bypassed node
+/// passes them through too, or the nodes after it lose the masks of all nodes before it.
+fn bypass_masks(spec: &NodeSpec) -> Option<(&'static str, &'static str)> {
+    let input = spec.inputs.iter().find(|i| i.kind == PortKind::Masks)?.id;
+    let output = spec.outputs.iter().find(|o| o.kind == PortKind::Masks)?.id;
+    let pair = (input, output);
+    (spec.primary != Some(pair)).then_some(pair)
+}
+
 /// A bypassed step: zero outputs, except the primary output, which passes the primary input
-/// through (cropped to the step's region).
+/// through (cropped to the step's region), and the masks ([`bypass_masks`]).
 fn run_bypass_step(
     spec: &NodeSpec,
     st: &Step,
@@ -1609,9 +1624,11 @@ fn run_bypass_step(
     for o in spec.outputs {
         out.insert(o.id.to_string(), zero_of(o.kind, st.region));
     }
-    if let (Some((_, pout)), Some(b)) = (spec.primary, st.inputs.first())
-        && let Some(s) = b.sources.first()
-    {
+    for (input, pout) in spec.primary.into_iter().chain(bypass_masks(spec)) {
+        let bind = st.inputs.iter().find(|b| b.input == input);
+        let Some(s) = bind.and_then(|b| b.sources.first()) else {
+            continue;
+        };
         let d = outputs_of(slots, s).ok_or_else(|| missing_input(s))?;
         let d = match d {
             Data::Field(f) if f.region != st.region => {
@@ -2563,7 +2580,6 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::data::PortKind;
     use crate::eval::backend::MockExecutor;
     use crate::eval::mask_blend::STRENGTH_PARAM;
     use crate::gpu::cost::StaticCost;
@@ -3268,6 +3284,74 @@ mod tests {
             .unwrap();
         assert_ne!(p1.steps[p1.target].key, p2.steps[p2.target].key);
         assert_eq!(p2.steps[p2.target].kind, StepKind::Bypass);
+    }
+
+    static BAG: NodeSpec = NodeSpec {
+        inputs: &[
+            InputSpec::new("a", "A", PortKind::Height).optional(),
+            InputSpec::new("masks", "Masks", PortKind::Masks).optional(),
+        ],
+        outputs: &[
+            OutputSpec::new("height", "Height", PortKind::Height),
+            OutputSpec::new("masks", "Masks", PortKind::Masks),
+        ],
+        primary: Some(("a", "height")),
+        ..NodeSpec::new("t.bag", "Bag", "t")
+    };
+    /// Adds one mask to the masks of its input: `snow` without an input, else `sand`.
+    struct Bag;
+    impl Node for Bag {
+        fn spec(&self) -> &'static NodeSpec {
+            &BAG
+        }
+        fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError> {
+            let mut set = ctx.masks("masks").cloned().unwrap_or_default();
+            let key = if set.is_empty() { "snow" } else { "sand" };
+            let f = |kind| Field::new(kind, ctx.region());
+            set.insert(key, Arc::new(f(FieldKind::Mask)))?;
+            ctx.set("height", f(FieldKind::Height));
+            ctx.set("masks", set);
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn bypass_hands_the_masks_on() {
+        let mut reg_ = Registry::new();
+        reg_.add(Bag);
+        let engine = Engine::new(Arc::new(reg_), Budget::new(GB));
+        let mut g = GraphDoc::new();
+        let ids: Vec<NodeId> = (0..3).map(|_| g.add_node(NodeDoc::new("t.bag"))).collect();
+        for pair in ids.windows(2) {
+            g.connect(Edge {
+                from: PortRef::new(pair[0], "masks"),
+                to: PortRef::new(pair[1], "masks"),
+                slot: 0,
+            })
+            .unwrap();
+        }
+        let keys = |g: &GraphDoc, node: NodeId| {
+            let port = PortRef::new(node, "masks");
+            let r = reg(1.0, 0, 0, 8, 8);
+            let data = engine.evaluate(
+                &snap(g),
+                &port,
+                r,
+                &EvalOpts::default(),
+                &CancelToken::new(),
+            );
+            let Data::Masks(m) = data.unwrap() else {
+                panic!("masks")
+            };
+            m.keys().map(str::to_string).collect::<Vec<_>>()
+        };
+        assert_eq!(keys(&g, ids[2]), ["sand", "snow"]);
+        g.nodes.get_mut(&ids[1]).unwrap().bypass = true;
+        assert_eq!(keys(&g, ids[1]), ["snow"]);
+        assert_eq!(keys(&g, ids[2]), ["sand", "snow"]);
+        // the first one of the line has nothing to hand on
+        g.nodes.get_mut(&ids[0]).unwrap().bypass = true;
+        assert_eq!(keys(&g, ids[1]), [""; 0]);
     }
 
     #[test]

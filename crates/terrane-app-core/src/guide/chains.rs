@@ -82,6 +82,10 @@ pub struct Chains {
     /// Types whose Masks output leaves out masks of the nodes before them.
     #[serde(default)]
     pub drop_masks: Vec<String>,
+    /// Types that put their own masks in the place of masks that say more: River Channel knows
+    /// only its river, not the lakes and the sea.
+    #[serde(default)]
+    pub replace_masks: Vec<String>,
     /// Inputs that belong to another input of their node.
     #[serde(default)]
     pub follow: Vec<Follow>,
@@ -361,6 +365,11 @@ impl Chains {
             .any(|e| e.type_id == type_id && e.port == port)
     }
 
+    /// True for a type of the list [`Chains::replace_masks`].
+    pub fn replaces_masks(&self, type_id: &str) -> bool {
+        self.replace_masks.iter().any(|t| t == type_id)
+    }
+
     /// False when the same label is no reason for a wire from output `out` of `from` to input
     /// `input` of `to` ([`Chains::no_label`]).
     pub fn by_label(&self, from: &str, out: &str, to: &str, input: &str) -> bool {
@@ -566,6 +575,7 @@ impl Chains {
             .tints
             .iter()
             .chain(&self.drop_masks)
+            .chain(&self.replace_masks)
             .filter(|t| reg.spec(t).is_none())
         {
             errors.push(format!("{t}: no such type"));

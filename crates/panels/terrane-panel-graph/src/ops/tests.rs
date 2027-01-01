@@ -226,6 +226,32 @@ fn delete_bridges_the_primary_chain() {
     assert_eq!(g2.nodes, before.nodes);
 }
 
+/// The masks go past a deleted node too, or the next node loses the lakes and the sea.
+#[test]
+fn delete_bridges_the_masks() {
+    let mut r = Registry::new();
+    terrane_nodes::register_all(&mut r);
+    let mut g = GraphDoc::new();
+    let water = add(&mut g, "water.water_bodies", [0.0, 0.0]);
+    let snow = add(&mut g, "aeolian.snow_cover", [240.0, 0.0]);
+    let plants = add(&mut g, "life.plant_cover", [480.0, 0.0]);
+    let ore = add(&mut g, "resources.mineral_deposits", [720.0, 0.0]);
+    wire(&mut g, water, "height", snow, "height");
+    for (a, b) in [(water, snow), (snow, plants), (plants, ore)] {
+        wire(&mut g, a, "masks", b, "masks");
+    }
+    let p = plan_delete(&g, &r, &BTreeSet::from([snow, plants]));
+    apply(&mut g, &p);
+    assert_eq!(
+        g.edges,
+        [Edge {
+            from: PortRef::new(water, "masks"),
+            to: PortRef::new(ore, "masks"),
+            slot: 0
+        }]
+    );
+}
+
 #[test]
 fn delete_does_not_bridge_kinds_that_do_not_fit_or_nodes_without_a_primary_pair() {
     let r = registry();

@@ -1052,3 +1052,10 @@ PROPOSED: the owner approves these words later. The rules and the sentences are 
 | "Points: too many plants for this world. Set Spacing to {16} m or more." ("rocks" for Fragment Scatter and Rock Scatter) | Notice of Plant Cover, Habitat Layers, Fragment Scatter and Rock Scatter | PROPOSED |
 | "Points: this world is too large for {plants} as points." | The same nodes, when no Spacing is enough | PROPOSED |
 | The new "Connect" sentences of the ports Masks, Soil, Mineral Places, Area, Wetness, Fresh water and Flow | `docs/nodes/resources.md`, `life.md`, `color.md` | PROPOSED |
+
+## Masks that go from node to node (1.2.8)
+
+| Text | Where | Status |
+|---|---|---|
+| "Masks of {Mineral Deposits, Natural Ways}: now from {Plant Cover}." | Message after an added node that goes between the masks and the next nodes | PROPOSED |
+| "{Snow Cover} gets no masks from {Water Bodies}. {Volcano} makes a new ground, and the old masks do not fit it." | Card of Auto connect, a notice | PROPOSED |

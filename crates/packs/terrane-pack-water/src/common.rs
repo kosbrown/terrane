@@ -182,6 +182,8 @@ pub fn mask_set(
         for (k, f) in &m.maps {
             let c = if f.region == r {
                 f.clone()
+            } else if f.region.contains_region(&r) {
+                Arc::new(f.crop(&r)?)
             } else {
                 Arc::new(resample(f, r, Filter::Bilinear))
             };

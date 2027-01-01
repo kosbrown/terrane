@@ -530,7 +530,8 @@ impl Node for WindSand {
         &SPEC
     }
     fn halo_m(&self, _p: &Params, px: f64, input: &str) -> f64 {
-        if input == "height" {
+        // Masks too: on the region of Height, the nodes before this one run only one time
+        if input == "height" || input == "masks" {
             HALO_PX as f64 * px
         } else {
             0.0

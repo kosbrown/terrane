@@ -1193,8 +1193,9 @@ fn connect_types(state: &mut AppState, from: &TypePort, to: &TypePort, add_to: b
         // a script names each node, so no other node comes with it
         let rules = AddRules::wires_only(state.doc.project.world.rect);
         let more = wiring::complete(g, &reg, &patch, to_id, &[from_id], &rules);
-        for e in more.wires {
-            tx.push(Edit::Connect(e));
+        let ops: Vec<GraphOp> = more.ops().collect();
+        if !ops.is_empty() {
+            tx.push(Edit::Graph(GraphPatch { ops }));
         }
         message = more.message;
     }

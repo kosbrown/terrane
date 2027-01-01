@@ -1615,8 +1615,9 @@ impl Node for WaterBodies {
         &SPEC
     }
     fn halo_m(&self, _p: &Params, px: f64, input: &str) -> f64 {
+        // Masks too: on the region of Height, the nodes before this one run only one time
         match input {
-            "height" | "dam" | "flood_mask" | "lava" => halo_px() as f64 * px,
+            "height" | "masks" | "dam" | "flood_mask" | "lava" => halo_px() as f64 * px,
             _ => 0.0,
         }
     }

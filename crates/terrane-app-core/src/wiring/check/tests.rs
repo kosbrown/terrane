@@ -24,7 +24,8 @@ fn applied(g: &GraphDoc, reg: &Registry) -> GraphDoc {
 }
 
 /// The templates are right: no wire of them changes. Two of them have open inputs with a clear
-/// source, which make them better: soil along the streams, and lakes with a color.
+/// source, which make them better: soil along the streams, and lakes with a color. In many of
+/// them the masks can go from node to node.
 #[test]
 fn no_wire_of_a_template_changes() {
     let reg = registry();
@@ -54,13 +55,35 @@ fn no_wire_of_a_template_changes() {
     assert_eq!(
         more,
         [
+            "3d-picture: masks of aeolian.snow_cover",
+            "3d-picture: masks of water.water_bodies",
             "first-village: flow of datamaps.soil_cover",
+            "first-village: masks of water.water_bodies",
+            "glacial-valley: masks of aeolian.snow_cover",
+            "glacial-valley: masks of erosion.thermal_erosion",
+            "glacial-valley: masks of ice.ice_flow",
+            "imported-heightmap: masks of erosion.thermal_erosion",
+            "imported-heightmap: masks of water.water_bodies",
+            "island-and-coast: masks of water.water_bodies",
+            "island-with-climate: masks of aeolian.snow_cover",
+            "island-with-climate: masks of water.water_bodies",
+            "layered-erosion: masks of erosion.hydraulic_erosion",
+            "layered-erosion: masks of erosion.thermal_erosion",
+            "layered-erosion: masks of ice.ice_carve",
             "life-and-civilization: flow of color.palette_map",
             "life-and-civilization: fresh_water of color.palette_map",
             "life-and-civilization: lakes_and_rivers of route.road_network",
+            "life-and-civilization: masks of life.fragment_scatter",
             "life-and-civilization: masks of life.plant_cover",
+            "life-and-civilization: masks of water.water_bodies",
             "life-and-civilization: salt_water of color.palette_map",
             "life-and-civilization: water_depth of color.palette_map",
+            "mountain-range: masks of aeolian.snow_cover",
+            "mountain-range: masks of erosion.thermal_erosion",
+            "river-valley: masks of water.river_channel",
+            "river-valley: masks of water.water_bodies",
+            "topographic-map: masks of water.water_bodies",
+            "volcano-island: masks of water.water_bodies",
         ]
     );
 }
@@ -199,6 +222,8 @@ fn a_graph_with_the_usual_mistakes_is_repaired() {
     assert_eq!(
         notices,
         [
+            "Water Bodies gets no masks from Hydraulic Erosion. Volcano makes a new ground, and \
+             the old masks do not fit it.",
             "Nothing uses the result of Mask Collector. Connect it, or delete the node.",
             "Nothing uses the result of Combine Masks. Connect it, or delete the node.",
         ]
