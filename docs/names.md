@@ -1075,3 +1075,10 @@ click on Build until the build process starts.
 | "The app gives memory to the build. This can take some seconds." | Build tab, below that bar | PROPOSED |
 | "The preview and the cards continue when the build ends." | Build tab, below the progress bar of each step | PROPOSED |
 | "Build cancelled." | Message after Cancel in the first step | PROPOSED |
+
+## Masks that go from node to node (1.2.8)
+
+| Text | Where | Status |
+|---|---|---|
+| "Masks of {Mineral Deposits, Natural Ways}: now from {Plant Cover}." | Message after an added node that goes between the masks and the next nodes | PROPOSED |
+| "{Snow Cover} gets no masks from {Water Bodies}. {Volcano} makes a new ground, and the old masks do not fit it." | Card of Auto connect, a notice | PROPOSED |

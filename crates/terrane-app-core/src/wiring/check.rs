@@ -14,8 +14,9 @@
 //! 3. **Old ground**: a mask from before a new shape (Volcano) for a node that works on the ground
 //!    after it, when a later node gives an output with the same name. Without such a node, the wire
 //!    goes when the input only replaces an estimate from the ground (`estimates`).
-//! 4. **Mask sets**: of the nodes that the table names, the last one of the line has the masks of
-//!    all nodes before it.
+//! 4. **Mask sets**: masks go from node to node along the ground (see `masks.rs`), and of the nodes
+//!    that the table names, the last one of the line has the masks of all nodes before it. Masks
+//!    from before a new ground get no wire, only a notice.
 //! 5. **Open inputs**: a required input, and each other input with one clear source
 //!    ([`Wiring::extra_wires`]).
 //!
@@ -209,7 +210,8 @@ impl<'a> Wiring<'a> {
         if input.kind == PortKind::Color && self.chains.is_tint(spec.type_id) {
             return self.why_of(&e.from, &e.to).is_some();
         }
-        if input.required || self.chains.is_only(spec.type_id, input.id) {
+        let bag = input.kind == PortKind::Masks;
+        if input.required || bag || self.chains.is_only(spec.type_id, input.id) {
             return true;
         }
         if self.chains.is_estimate(spec.type_id, input.id) {
@@ -231,7 +233,7 @@ impl<'a> Wiring<'a> {
         after.any(|n| self.chains.is_tint(self.type_of(*n)))
     }
 
-    fn end(&self, p: &PortRef) -> Option<(&'static NodeSpec, &'static InputSpec)> {
+    pub(super) fn end(&self, p: &PortRef) -> Option<(&'static NodeSpec, &'static InputSpec)> {
         let spec = self.spec(p.node)?;
         Some((spec, all_inputs(spec).find(|i| i.id == p.port)?))
     }
@@ -246,7 +248,7 @@ impl<'a> Wiring<'a> {
         self.fix_wrong(spec, wire)
             .or_else(|| self.fix_tint(wire))
             .or_else(|| self.fix_old_ground(wire))
-            .or_else(|| self.fix_mask_set(spec, wire))
+            .or_else(|| self.fix_mask_set(spec, wire, None))
             .filter(|(new, _)| new.as_ref() != Some(&e.from) && (new.is_some() || !input.required))
     }
 
@@ -257,7 +259,7 @@ impl<'a> Wiring<'a> {
         g
     }
 
-    fn type_of(&self, node: NodeId) -> &str {
+    pub(super) fn type_of(&self, node: NodeId) -> &str {
         self.graph
             .nodes
             .get(&node)
@@ -353,7 +355,7 @@ impl<'a> Wiring<'a> {
     }
 
     /// The nodes that make the ground which `node` works on, the last one too.
-    fn ground_line(&self, node: NodeId) -> BTreeSet<NodeId> {
+    pub(super) fn ground_line(&self, node: NodeId) -> BTreeSet<NodeId> {
         let Some(spec) = self.spec(node) else {
             return BTreeSet::new();
         };
@@ -440,16 +442,20 @@ impl<'a> Wiring<'a> {
     }
 
     /// The nodes whose masks come out of the Masks output of `node`.
-    fn mask_makers(&self, node: NodeId) -> BTreeSet<NodeId> {
+    pub(super) fn mask_makers(&self, node: NodeId) -> BTreeSet<NodeId> {
         let mut makers = BTreeSet::new();
         let mut todo = vec![node];
         while let Some(at) = todo.pop() {
             let type_id = self.type_of(at);
-            if type_id != COLLECTOR && !makers.insert(at) {
-                continue;
-            }
-            if self.chains.drop_masks.iter().any(|t| t == type_id) {
-                continue;
+            // a muted node only hands masks on
+            if !self.graph.nodes.get(&at).is_some_and(|n| n.bypass) {
+                if type_id != COLLECTOR && !makers.insert(at) {
+                    continue;
+                }
+                let some_stop = self.chains.drop_masks.iter().any(|t| t == type_id);
+                if some_stop || self.chains.replaces_masks(type_id) {
+                    continue;
+                }
             }
             let into = self.graph.edges.iter().filter(|e| e.to.node == at);
             let sets =
@@ -459,21 +465,33 @@ impl<'a> Wiring<'a> {
         makers
     }
 
-    /// Rule 4.
-    fn fix_mask_set(&self, spec: &NodeSpec, (e, input): Input<'_>) -> Option<Fix> {
-        if input.kind != PortKind::Masks || !self.chains.is_only(spec.type_id, input.id) {
+    /// Rule 4. `new`: only this node is a source, for a node that was just added.
+    pub(super) fn fix_mask_set(
+        &self,
+        spec: &NodeSpec,
+        (e, input): Input<'_>,
+        new: Option<NodeId>,
+    ) -> Option<Fix> {
+        if self.bag_input(e.to.node).is_none_or(|i| i.id != input.id) {
             return None;
         }
+        let ground = self.mask_ground(e.to.node);
+        let only = self.chains.is_only(spec.type_id, input.id);
         let have = self.mask_makers(e.from.node);
         let after = Links::of(self.graph).all_after(e.to.node);
         let mut better: Vec<(NodeId, BTreeSet<NodeId>)> = Vec::new();
         for (&id, doc) in &self.graph.nodes {
             let from = PortRef::new(id, "masks");
-            let named = self
-                .chains
-                .to(spec.type_id, input.id)
-                .any(|c| c.from.type_id == doc.type_id && c.from.port == from.port);
-            if !named || id == e.from.node || after.contains(&id) || doc.bypass {
+            let named = only
+                && self
+                    .chains
+                    .to(spec.type_id, input.id)
+                    .any(|c| c.from.type_id == doc.type_id && c.from.port == from.port);
+            if id == e.from.node
+                || new.is_some_and(|n| n != id)
+                || after.contains(&id)
+                || !self.can_give(id, &ground, named)
+            {
                 continue;
             }
             let all = self.mask_makers(id);
@@ -531,6 +549,41 @@ impl<'a> Wiring<'a> {
         let out = self.spec(p.node).and_then(|s| s.output(&p.port));
         let label = out.map_or(p.port.as_str(), |o| o.label);
         format!("{label} of {}", self.name(p.node))
+    }
+
+    /// "Masks of Mineral Deposits, Natural Ways: now from Plant Cover."
+    pub(super) fn handed_on_text(&self, node: NodeId, moved: &[(Edge, Edge)]) -> Option<String> {
+        let names: Vec<String> = moved.iter().map(|(_, e)| self.name(e.to.node)).collect();
+        let text = || {
+            format!(
+                "Masks of {}: now from {}.",
+                names.join(", "),
+                self.name(node)
+            )
+        };
+        (!names.is_empty()).then(text)
+    }
+
+    /// Why `node` has no masks: a node after the masks makes a new ground.
+    fn old_masks_text(&self, node: NodeId) -> Option<String> {
+        let input = self.bag_input(node)?;
+        if has_wire(self.graph, node, input.id) {
+            return None;
+        }
+        let old = self.mask_ground(node).old;
+        let gives = |n: &&NodeId| self.gives_masks(**n);
+        let mut all = old.keys().filter(gives);
+        // the last one, which has the masks of the others too
+        let last = all.clone().find(|n| {
+            let after = |m: &NodeId| m != *n && self.graph.upstream(*m).contains(n);
+            !all.any(after)
+        })?;
+        let (from, shape) = (self.name(*last), self.name(old[last]));
+        Some(format!(
+            "{} gets no masks from {from}. {shape} makes a new ground, and the old masks do not \
+             fit it.",
+            self.name(node)
+        ))
     }
 
     fn input_name(&self, p: &PortRef) -> String {
@@ -601,6 +654,7 @@ impl<'a> Wiring<'a> {
                     None => format!("{name} is not connected."),
                 });
             }
+            text.extend(self.old_masks_text(id));
             let into = self.graph.incoming(id).into_iter();
             let old = |e: &Edge| Some((e.from.node, self.new_shape_after(e)?.0));
             // one sentence for all wires from the same node

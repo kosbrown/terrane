@@ -765,12 +765,15 @@ fn check_extra_wires(reg: &Registry, g: &GraphDoc, first: usize, plan: &Plan) ->
             problems.push(format!("{name} is not an input of the new node"));
             continue;
         };
-        // a Masks input takes a wire by itself only when the table names its sources
-        let named = Chains::builtin().is_only(spec.type_id, input.id);
+        // the masks go along the ground, from one Masks output to the Masks input of the next node
+        let bag = input.kind == PortKind::Masks
+            && spec.output("masks").is_some()
+            && e.from.port == "masks";
+        let named = bag || Chains::builtin().is_only(spec.type_id, input.id);
         if input.variadic || (input.kind == PortKind::Masks && !named) {
             problems.push(format!("{name} takes many wires or many masks"));
         }
-        if !input.required && makes_ground(spec) {
+        if !input.required && makes_ground(spec) && !bag {
             problems.push(format!("{name} is a control"));
         }
         if before.edges.iter().any(|x| x.to == e.to) {
@@ -851,7 +854,10 @@ fn a_planted_wire_to_a_control_fails_the_check() {
         .expect("Hydraulic Erosion after Thermal Erosion");
     let first = plan.ops.len();
     ops::connect_inputs(&g, &reg, &mut plan, &[NodeId(2)], &wires_only());
-    assert_eq!(plan.ops.len(), first, "every other input is a control");
+    assert!(
+        matches!(&plan.ops[first..], [GraphOp::Connect(e)] if e.to.port == "masks"),
+        "every other input is a control"
+    );
     plan.ops.push(GraphOp::Connect(Edge {
         from: PortRef::new(NodeId(9), "hardness"),
         to: PortRef::new(NodeId(g.next_id), "hardness"),

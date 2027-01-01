@@ -271,6 +271,7 @@
   ],
   "tints": ["color.water_tint", "color.lava_tint"],
   "drop_masks": ["resources.resource_map", "resources.settlements"],
+  "replace_masks": ["water.river_channel"],
   "follow": [
     {"type": "basic.mask_blend", "port": "mask", "of": "b"},
     {"type": "compose.gradient_blend", "port": "mask", "of": "b"}

@@ -125,8 +125,9 @@ fn check(s: &Graph, d: &Done, name: &str) {
         let out = from.output(&e.from.port).expect("an output");
         let input = to.input(&e.to.port).expect("an input");
         let rank = rank(chains, from, out, to, input).expect("no Convert node");
+        let bag = w.bag_input(e.to.node).is_some_and(|i| i.id == input.id);
         assert!(
-            !chains.is_only(to.type_id, input.id) || rank <= Match::Label,
+            !chains.is_only(to.type_id, input.id) || rank <= Match::Label || bag,
             "{name}: {} takes only an entry of the table",
             input.id
         );

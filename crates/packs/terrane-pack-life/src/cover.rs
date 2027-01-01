@@ -1133,8 +1133,9 @@ impl Inputs {
 }
 
 fn halo(e: Result<Plants, NodeError>, px: f64, input: &str) -> f64 {
+    // Masks too: on the region of Height, the nodes before this one run only one time
     match (e, input) {
-        (Ok(e), "height" | "water") => e.halo_m(px),
+        (Ok(e), "height" | "water" | "masks") => e.halo_m(px),
         _ => 0.0,
     }
 }

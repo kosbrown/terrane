@@ -733,8 +733,9 @@ impl FragmentOp {
 }
 
 fn halo(op: Result<FragmentOp, NodeError>, px: f64, input: &str) -> f64 {
+    // Masks too: on the region of Height, the nodes before this one run only one time
     match (op, input) {
-        (Ok(op), "height") => op.halo_m(px),
+        (Ok(op), "height" | "masks") => op.halo_m(px),
         _ => 0.0,
     }
 }

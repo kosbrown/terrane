@@ -262,8 +262,12 @@ fn water_bodies_gets_the_lava_of_the_lava_flow() {
     );
     is(
         g.add(WATER, HYDRAULIC),
-        &["height <- erosion.hydraulic_erosion:height", lava],
-        Some("Connected: Height, Lava."),
+        &[
+            "height <- erosion.hydraulic_erosion:height",
+            lava,
+            "masks <- erosion.hydraulic_erosion:masks",
+        ],
+        Some("Connected: Height, Lava, Masks."),
     );
     // a crater without lava and the mask of a slope are not lava
     let g = Graph::new(
@@ -623,13 +627,21 @@ fn controls_stay_open() {
         None,
     );
     let g = Graph::lesson_chain();
-    for new in ["aeolian.snow_cover", WATER, THERMAL, "basic.blur"] {
+    for new in ["aeolian.snow_cover", WATER, THERMAL] {
         is(
             g.add(new, THERMAL),
-            &["height <- erosion.thermal_erosion:height"],
-            None,
+            &[
+                "height <- erosion.thermal_erosion:height",
+                "masks <- erosion.thermal_erosion:masks",
+            ],
+            Some("Connected: Height, Masks."),
         );
     }
+    is(
+        g.add("basic.blur", THERMAL),
+        &["height <- erosion.thermal_erosion:height"],
+        None,
+    );
     // a Path node draws its own path; the path of River Channel is not its start
     let g = Graph::new(&["water.river_channel"], &[]);
     is(g.add("path.path", "water.river_channel"), &[], None);
@@ -1085,7 +1097,8 @@ fn settlements_reads_the_nearest_masks_without_a_resource_map() {
         let (wires, _) = s.add(SETTLEMENTS, from);
         into(&wires, &["masks", "mineral_places"])
     };
-    assert_eq!(masks(&s, WATER), ["masks <- water.water_bodies:masks"]);
+    // also after Water Bodies: Plant Cover beside it has the water and the trees
+    assert_eq!(masks(&s, WATER), ["masks <- life.plant_cover:masks"]);
     s.keep(MINERALS, "life.plant_cover");
     assert_eq!(
         masks(&s, MINERALS),
@@ -1185,15 +1198,15 @@ fn a_pulled_score_goes_to_the_input_with_its_name() {
     );
 }
 
-/// Plant Cover hands the water on to the nodes after it. The masks of other nodes stay out, and a
-/// Plant Cover before the water gets no masks.
+/// Plant Cover hands the masks on to the nodes after it.
 #[test]
-fn plant_cover_takes_the_masks_of_water_bodies_only() {
+fn plant_cover_takes_the_nearest_masks() {
     let mut s = Graph::new(&[LANDFORM], &[]);
     let masks = |s: &Graph, from: &str| into(&s.add("life.plant_cover", from).0, &["masks"]);
     assert!(masks(&s, LANDFORM).is_empty());
     s.keep("aeolian.snow_cover", LANDFORM);
-    assert!(masks(&s, "aeolian.snow_cover").is_empty());
+    let snow = ["masks <- aeolian.snow_cover:masks"];
+    assert_eq!(masks(&s, "aeolian.snow_cover"), snow);
     s.keep(WATER, "aeolian.snow_cover");
     assert_eq!(masks(&s, WATER), ["masks <- water.water_bodies:masks"]);
 }

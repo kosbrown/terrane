@@ -1213,7 +1213,11 @@ impl GraphPanel {
                     && let Some(w) = self.wire_under_node(rect, app, n, end)
                 {
                     match ops::plan_insert_on_wire(&app.doc.project.graph, reg, n, &w) {
-                        Ok(plan) => app.queue(Action::Apply(plan.into_tx().coalescing(key))),
+                        Ok(mut plan) => {
+                            let g = &app.doc.project.graph;
+                            ops::connect_masks(g, reg, &mut plan, n);
+                            app.queue(Action::Apply(plan.into_tx().coalescing(key)));
+                        }
                         Err(e) => self.refuse(app, &e),
                     }
                 }
