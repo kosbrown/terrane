@@ -16,6 +16,7 @@ use terrane_core::graph::{NodeId, PortRef};
 use terrane_core::registry::Registry;
 use terrane_panel_graph::ops::{self, Pending, Plan};
 use terrane_panel_sidebar::nodes_tab;
+use terrane_ui_kit::widgets::toast::Toasts;
 
 const WATER: &str = "water.water_bodies";
 const PALETTE: &str = "color.palette_map";
@@ -34,8 +35,12 @@ fn terrain(dir: &Path) -> AppState {
     ] {
         connect_types(&mut s, (from, "height"), (to, "height"));
     }
-    assert_eq!(s.doc.project.graph.edges.len(), 3);
-    assert!(s.pending_toasts().is_empty(), "one wire needs no message");
+    // three Height wires, and the masks from erosion to erosion to water
+    assert_eq!(s.doc.project.graph.edges.len(), 5);
+    let text: Vec<&str> = s.pending_toasts().iter().map(|t| t.1.as_str()).collect();
+    let masks = "Connected: Height, Masks.";
+    assert_eq!(text, [masks; 2], "one wire needs no message");
+    s.drain_toasts_into(&mut Toasts::default());
     s
 }
 
@@ -239,10 +244,10 @@ fn a_node_gets_only_its_first_wire_while_a_lesson_runs() {
     s.selection.select(NodeId(3));
     assert!(nodes_tab::insert(&mut s, PALETTE, None));
     run_queue(&mut s);
-    assert_eq!(s.doc.project.graph.edges.len(), 4);
+    assert_eq!(s.doc.project.graph.edges.len(), 6);
     assert_eq!(dispatch(&mut s, Action::Undo), Outcome::Done);
     connect_types(&mut s, (WATER, "height"), (PALETTE, "value"));
-    assert_eq!(s.doc.project.graph.edges.len(), 4);
+    assert_eq!(s.doc.project.graph.edges.len(), 6);
     assert!(s.pending_toasts().is_empty());
 }
 
