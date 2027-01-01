@@ -6,6 +6,8 @@
 //! grid, the percentage, the notices and the outcome. Both are plain data; the tab draws them.
 
 use serde_json::Value;
+use terrane_core::eval::progress::NodeRun;
+use terrane_core::graph::NodeId;
 
 /// Prefix of the command's log lines about the compute choice (e.g. why "Auto after
 /// benchmark" builds on the CPU); they are shown as notices.
@@ -274,6 +276,8 @@ pub struct BuildProgress {
     pub phase: String,
     /// Empty after a tile until the next node runs.
     pub work: Option<Work>,
+    /// The nodes of the running request, for the squares; kept until the next request.
+    pub nodes: Vec<(NodeId, NodeRun, u8)>,
     /// Why the build did not start, when the memory is the reason.
     pub memory: Option<MemoryProblem>,
     pub threads: Option<u64>,
@@ -308,6 +312,14 @@ impl BuildProgress {
                     nodes: num("nodes"),
                     tiles: num("tiles"),
                 });
+            }
+            Some("nodes") => {
+                let nodes = v.get("nodes").and_then(Value::as_array);
+                let node = |n: &Value| {
+                    let (id, run, percent) = serde_json::from_value(n.clone()).ok()?;
+                    Some((NodeId(id), run, percent))
+                };
+                self.nodes = nodes.into_iter().flatten().filter_map(node).collect();
             }
             Some("memory") => {
                 self.memory = v.get("memory").and_then(MemoryProblem::from_json);
@@ -540,6 +552,14 @@ mod tests {
         );
         assert_eq!(p.work.as_ref().map(|w| w.node.as_str()), Some("Volcano"));
         assert_eq!(p.fraction(), 0.125, "a quarter of 2 of the 4 tiles");
+        let nodes = json!([
+            [7, "done", 100],
+            [3, "running", 40],
+            [1, "no such state", 0]
+        ]);
+        feed(&mut p, json!({"event": "nodes", "nodes": nodes}));
+        let (a, b) = (NodeRun::Done, NodeRun::Running);
+        assert_eq!(p.nodes, [(NodeId(7), a, 100), (NodeId(3), b, 40)]);
         assert_eq!(p.remaining_s(4.0), Some(6.0));
         assert_eq!(p.remaining_s(11.0), None, "longer than the plan");
         feed(

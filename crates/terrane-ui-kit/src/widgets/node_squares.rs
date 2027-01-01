@@ -1,11 +1,12 @@
-//! One small square for each node of a running preview, with "52 of 131 nodes" beside it.
+//! One small square for each node of a running preview or build, with "52 of 131 nodes" beside it.
 //!
 //! Flat design: sharp corners, one solid colour with a 1 pt line inside the edge, no gradient,
 //! no shadow. The line is the colour of the state (grey: not calculated yet, blue: calculating
 //! now, the node's category colour: finished, red: failed or waiting for a failed node); the
 //! fill is a darker tone of it. In the dark theme a failed square is full red with a white line,
 //! because dark red is too near the finished Color nodes. The words beside the squares say how many nodes are finished, so
-//! colour is not the only signal.
+//! colour is not the only signal. The blue of a square that calculates fills it from the bottom to
+//! the top, as far as the node is.
 //!
 //! The place is a pure function of the free space ([`in_bar`], [`in_status`], [`over_view`]). Every edge is on
 //! a whole pixel and the squares are one mesh without smoothing, so they stay crisp at every
@@ -77,8 +78,8 @@ const VIEW_MIN_H: f32 = 192.0;
 pub enum Square {
     /// Not calculated yet.
     Waiting,
-    /// Calculating now.
-    Running,
+    /// Calculating now: the finished part, percent.
+    Running(u8),
     /// Finished: the category colour of the node.
     Done(Color32),
     /// Failed, or waiting for a node that failed.
@@ -89,6 +90,8 @@ pub enum Square {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SquareColors {
     pub fill: Color32,
+    /// The part above the fill of a square that calculates, when it is not the fill.
+    pub rest: Color32,
     pub line: Color32,
 }
 
@@ -97,31 +100,45 @@ pub struct SquareColors {
 /// stays blue with every accent colour of the user.
 pub fn colors(t: &Tokens, s: Square, pulse: Option<f32>) -> SquareColors {
     let style = &t.graph.squares;
-    let darker = |line: Color32| SquareColors {
-        fill: mix(line, Color32::BLACK, style.shade),
+    let flat = |fill: Color32, line: Color32| SquareColors {
+        fill,
+        rest: fill,
         line,
     };
+    let darker = |line: Color32| flat(mix(line, Color32::BLACK, style.shade), line);
     match s {
         Square::Waiting => {
             let [fill, line] = style.waiting;
-            SquareColors { fill, line }
+            flat(fill, line)
         }
-        Square::Running => {
+        Square::Running(_) => {
             let [low, high, line] = style.running;
+            let fill = mix(low, high, pulse.unwrap_or(0.25));
             SquareColors {
-                fill: mix(low, high, pulse.unwrap_or(0.25)),
+                fill,
+                // a dark blue that pulses too: a node that tells nothing still shows that it works
+                rest: mix(style.waiting[0], fill, REST),
                 line,
             }
         }
         Square::Done(c) => darker(c),
         Square::Failed => match style.failed_line {
-            Some(line) => SquareColors {
-                fill: t.error,
-                line,
-            },
+            Some(line) => flat(t.error, line),
             None => darker(t.error),
         },
     }
+}
+
+/// How blue the part above the fill of a square that calculates is.
+const REST: f32 = 0.2;
+
+/// The top of the fill of a square with the inside `r` that is `percent` full, on a whole pixel.
+/// A begun square shows one pixel, and only a finished one is full.
+pub fn fill_top(r: Rect, percent: u8, ppp: f32) -> f32 {
+    let px = (r.height() * ppp).round();
+    let most = (px - 1.0).max(1.0);
+    let full = (px * f32::from(percent.min(100)) / 100.0).round();
+    r.bottom() - full.clamp(f32::from(percent.min(1)), most) / ppp
 }
 
 /// The pulse at time `now` in seconds: 0.9 s to the light end and 0.9 s back.
@@ -379,7 +396,13 @@ pub fn merged(group: &[Square]) -> Square {
         })
         .collect();
     if colors.len() < group.len() {
-        return Square::Running;
+        let part = |s: &Square| match s {
+            Square::Running(p) => usize::from(*p),
+            Square::Done(_) => 100,
+            _ => 0,
+        };
+        let sum: usize = group.iter().map(part).sum();
+        return Square::Running((sum / group.len()) as u8);
     }
     let often = |c: &Color32| colors.iter().filter(|x| *x == c).count();
     let best = colors.iter().rev().max_by_key(|c| often(c));
@@ -418,9 +441,14 @@ pub fn paint(
     let line = line_px(ppp) / ppp;
     let mut mesh = Mesh::default();
     for (i, group) in squares.chunks(l.per.max(1)).enumerate() {
-        let (r, c) = (l.square(i), colors(graph, merged(group), pulse));
+        let (r, s) = (l.square(i), merged(group));
+        let (c, mut inside) = (colors(graph, s, pulse), r.shrink(line));
         mesh.add_colored_rect(r, c.line);
-        mesh.add_colored_rect(r.shrink(line), c.fill);
+        if let Square::Running(percent) = s {
+            mesh.add_colored_rect(inside, c.rest);
+            inside.min.y = fill_top(inside, percent, ppp);
+        }
+        mesh.add_colored_rect(inside, c.fill);
     }
     painter.add(mesh);
     let done = squares
@@ -610,18 +638,18 @@ mod tests {
             let failed = colors(&t, Square::Failed, None);
             assert_eq!(if t.dark { failed.fill } else { failed.line }, t.error);
             assert_eq!(
-                colors(&t, Square::Running, Some(0.0)).fill,
+                colors(&t, Square::Running(50), Some(0.0)).fill,
                 Color32::from_rgb(0x1F, 0x5F, 0xC0)
             );
             assert_eq!(
-                colors(&t, Square::Running, Some(1.0)).fill,
+                colors(&t, Square::Running(50), Some(1.0)).fill,
                 Color32::from_rgb(0x5C, 0x9D, 0xFD)
             );
             // blue is blue with every accent
             let pink = t.with_accent(AccentPreset::Pink);
             assert_eq!(
-                colors(&pink, Square::Running, None),
-                colors(&t, Square::Running, None)
+                colors(&pink, Square::Running(50), None),
+                colors(&t, Square::Running(50), None)
             );
             // a square is visible on the bar by its fill or its line
             let seen = |s| {
@@ -631,7 +659,7 @@ mod tests {
             for s in Category::ALL.map(done) {
                 assert!(seen(s) >= 3.0, "dark {}: {s:?} {:.2}", t.dark, seen(s));
             }
-            assert!(seen(Square::Running) >= 3.0 && seen(Square::Failed) >= 3.0);
+            assert!(seen(Square::Running(50)) >= 3.0 && seen(Square::Failed) >= 3.0);
             // waiting is quieter than finished
             let min = if t.dark { 1.7 } else { 3.0 };
             assert!(seen(Square::Waiting) >= min, "{:.2}", seen(Square::Waiting));
@@ -665,14 +693,18 @@ mod tests {
             for s in Category::ALL.map(done) {
                 assert!(seen(s) >= 3.0, "{s:?} {:.2}", seen(s));
             }
-            assert!(seen(Square::Running) >= 3.0 && seen(Square::Failed) >= 3.0);
+            assert!(seen(Square::Running(50)) >= 3.0 && seen(Square::Failed) >= 3.0);
             assert!(seen(Square::Waiting) >= 1.5, "{:.2}", seen(Square::Waiting));
         }
         // flat: the finished square is the plain color of its card
         let c = t.category_color(Category::Landform);
         assert_eq!(
             colors(&t, Square::Done(c), None),
-            SquareColors { fill: c, line: c }
+            SquareColors {
+                fill: c,
+                rest: c,
+                line: c
+            }
         );
         // the light bar is no ground for the neon colors
         assert_eq!(t.ground_on(&Tokens::light()), Some(t.canvas));
@@ -691,9 +723,52 @@ mod tests {
         let done = Square::Done;
         assert_eq!(merged(&[done(a), done(b), done(b)]), done(b));
         assert_eq!(merged(&[done(a), done(b)]), done(a));
-        assert_eq!(merged(&[done(a), Square::Waiting]), Square::Running);
+        assert_eq!(merged(&[done(a), Square::Waiting]), Square::Running(50));
+        let part = [
+            Square::Running(20),
+            Square::Waiting,
+            done(a),
+            Square::Waiting,
+        ];
+        assert_eq!(merged(&part), Square::Running(30));
         assert_eq!(merged(&[Square::Waiting; 3]), Square::Waiting);
-        assert_eq!(merged(&[Square::Running, Square::Failed]), Square::Failed);
+        assert_eq!(
+            merged(&[Square::Running(50), Square::Failed]),
+            Square::Failed
+        );
         assert_eq!(text(52, 131), "52 of 131 nodes");
+    }
+
+    #[test]
+    fn a_square_fills_from_the_bottom_on_whole_pixels() {
+        for ppp in SCALES {
+            for side in [3.0, 5.0, 10.0] {
+                let side = (side * ppp).round() / ppp;
+                let r = Rect::from_min_size(pos2(8.0, 16.0), vec2(side, side));
+                let tops: Vec<f32> = (0..=100).map(|p| fill_top(r, p, ppp)).collect();
+                assert_eq!(tops[0], r.bottom(), "nothing yet");
+                assert!((r.bottom() - tops[1]) * ppp > 0.99, "begun");
+                assert!(tops.is_sorted_by(|a, b| a >= b), "it only rises");
+                assert!((tops[100] - r.top()) * ppp > 0.99, "full is for finished");
+                assert!(tops.iter().all(|t| whole(*t, ppp)));
+                let half = (r.bottom() - tops[50]) * ppp - side * ppp / 2.0;
+                assert!(half.abs() <= 0.51, "{half}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_part_that_is_not_full_looks_different() {
+        for t in [Tokens::dark(), Tokens::light(), Tokens::neon()] {
+            for pulse in [None, Some(0.0), Some(1.0)] {
+                let c = colors(&t, Square::Running(50), pulse);
+                // in the light theme, at the light end of the pulse, it is blue on grey
+                let min = if t.dark { 1.8 } else { 1.2 };
+                let got = contrast_ratio(c.fill, c.rest);
+                assert!(got >= min, "dark {}: {got:.2} {c:?}", t.dark);
+            }
+            let c = colors(&t, Square::Waiting, None);
+            assert_eq!(c.fill, c.rest);
+        }
     }
 }

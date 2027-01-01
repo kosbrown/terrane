@@ -747,6 +747,7 @@ impl BuildState {
         if b.progress.fraction() > 0.0 {
             cx.app.bridge.set_build_fraction(b.progress.fraction());
         }
+        cx.app.bridge.set_build_nodes(&b.progress.nodes);
         if let Some(d) = &mut cx.app.debug {
             if b.running() {
                 d.build_now(Some(b.now()));

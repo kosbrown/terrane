@@ -1290,16 +1290,16 @@ impl ViewportPanel {
 }
 
 /// The progress line at the bottom edge of the viewport while a build runs: the done part when
-/// it is known, else a moving part (a still line when animations are off). While a preview runs:
-/// its squares, when the bar that the user chose has no place for them (the graph area is closed,
-/// or the bar is narrow). They are above the captions and above the place of the tool's bar, and
-/// beside `others` (the gizmo, the cards of the tools).
+/// it is known, else a moving part (a still line when animations are off). While a preview or a
+/// build runs: its squares, when the bar that the user chose has no place for them (the graph
+/// area is closed, or the bar is narrow). They are above the captions and above the place of the
+/// tool's bar, and beside `others` (the gizmo, the cards of the tools).
 fn progress_ui(ui: &Ui, cx: &mut AppCtx<'_>, f: &FrameInfo, others: &[Rect]) {
+    let bottom = options_bar::bar_rect(f.rect, 0.0).top() - 8.0;
+    let frame = cx.ext.get_or_default::<FrameSquares>();
+    let now = (f.dur > 0.0).then_some(f.now);
+    squares::draw_over_view(ui, frame, f.rect, bottom, others, now);
     if !cx.app.bridge.build_running() {
-        let bottom = options_bar::bar_rect(f.rect, 0.0).top() - 8.0;
-        let frame = cx.ext.get_or_default::<FrameSquares>();
-        let now = (f.dur > 0.0).then_some(f.now);
-        squares::draw_over_view(ui, frame, f.rect, bottom, others, now);
         return;
     }
     let fraction = cx.app.bridge.build_fraction();

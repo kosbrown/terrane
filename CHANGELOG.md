@@ -4,6 +4,14 @@ All notable changes to Terrane are in this file. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The version numbers follow the rule in
 [docs/dev/versions.md](docs/dev/versions.md).
 
+## Unreleased
+
+### Added
+
+- **The squares of the nodes also show during a build**, in the same place and with the same colors as for a
+  preview. Each square fills from the bottom to the top while its node calculates: with the part that the node
+  tells, and with its finished tiles. This is also in the preview.
+
 ## 1.2.8 - 2027-01-01
 
 Terrane uses less memory and works faster, a build does not start when it cannot fit, and Auto connect repairs

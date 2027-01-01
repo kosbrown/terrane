@@ -49,7 +49,7 @@ use crate::eval::budget::Budget;
 use crate::eval::exec::ParallelExecutor;
 use crate::eval::lock_unpoisoned;
 use crate::eval::memory::{Memory, MemoryGuard, MemoryReader, gib, system_memory};
-use crate::eval::progress::{NodeProgress, ProgressHook};
+use crate::eval::progress::{NodeProgress, NodeRun, ProgressHook};
 use crate::eval::request::{CancelToken, EvalError, EvalOpts};
 use crate::eval::threads::{EvalPool, IoThreads, enter_low_priority};
 use crate::eval::tiled::{self, TiledOpts};
@@ -156,9 +156,13 @@ pub enum BuildEvent {
         /// The tiles that the request makes.
         tiles: usize,
     },
+    /// Every node of the running request with its state and its finished part in percent. It
+    /// comes when one of them changes, at most once in each look.
+    Nodes(Vec<(NodeId, NodeRun, u8)>),
 }
 
-/// Receives build events on the driver's thread, and [`BuildEvent::Work`] on one of its own.
+/// Receives build events on the driver's thread, and [`BuildEvent::Work`] and
+/// [`BuildEvent::Nodes`] on one of its own.
 pub type EventSink = Arc<dyn Fn(&BuildEvent) + Send + Sync>;
 
 /// Options of one run of the driver.
@@ -275,11 +279,17 @@ impl WorkView {
         let (stop, gone) = channel();
         let view = self.0.clone();
         let mut last = None;
+        let mut shown = Vec::new();
         let report = move || {
             while let Err(RecvTimeoutError::Timeout) = gone.recv_timeout(WORK_PERIOD) {
                 let Some((progress, tiles)) = lock_unpoisoned(&view).clone() else {
                     continue;
                 };
+                let nodes: Vec<_> = progress.parts().collect();
+                if nodes != shown {
+                    sink(&BuildEvent::Nodes(nodes.clone()));
+                    shown = nodes;
+                }
                 let busy: Vec<NodeId> = progress.busy().collect();
                 // The same node as before while it runs: the line does not jump between two.
                 let same = last.as_ref().and_then(|(node, _)| *node);
@@ -1881,12 +1891,16 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let work = Arc::new(Mutex::new(Vec::new()));
         let seen = work.clone();
+        let states = Arc::new(Mutex::new(Vec::new()));
+        let parts = states.clone();
         let low = BuildOptions {
             memory: Some(computer(8, 1 << 20)),
-            on_event: Some(Arc::new(move |e: &BuildEvent| {
-                if let BuildEvent::Work { node, nodes, .. } = e {
+            on_event: Some(Arc::new(move |e: &BuildEvent| match e {
+                BuildEvent::Work { node, nodes, .. } => {
                     seen.lock().unwrap().push((node.clone(), *nodes));
                 }
+                BuildEvent::Nodes(n) => parts.lock().unwrap().push(n.clone()),
+                _ => {}
             })),
             ..build_opts(&tmp.path().join("a"))
         };
@@ -1897,6 +1911,10 @@ mod tests {
         assert!(why.contains("0.0 GiB of free memory"), "{why}");
         let work = work.lock().unwrap();
         assert!(!work.is_empty(), "the node that runs was told");
+        let states = states.lock().unwrap();
+        let runs = |n: &(NodeId, NodeRun, u8)| n.0 == slow && n.1 == NodeRun::Running;
+        assert!(states.iter().flatten().any(runs), "{states:?}");
+        assert!(states.windows(2).all(|w| w[0] != w[1]), "only changes");
         assert!(
             work.iter().all(|(node, n)| node == "Slow" && *n > 0),
             "{work:?}"

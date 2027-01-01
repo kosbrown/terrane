@@ -1,4 +1,4 @@
-//! The squares of a running preview: which progress they show, when they come and go, and where
+//! The squares of a running preview or build: which progress they show, when they come and go, and where
 //! they are drawn (the bar with the Graph and Stack tabs or the status bar, as
 //! [`ProgressPlace`] says, else over the 3D view).
 //!
@@ -17,6 +17,8 @@
 //! - Squares stay for [`SHOW_AT_LEAST`] from the frame that first showed them, so a request
 //!   that is a little longer than the delay does not flash them. This is only for a window: the
 //!   automation and the tests see the state as it is.
+//!
+//! A build is another process: it sends the states of its nodes, and they show at once.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -144,8 +146,9 @@ impl PreviewSquares {
     }
 }
 
-/// One node of the squares: its state and the category string of its type.
-pub type NodeSquare = (NodeRun, &'static str);
+/// One node of the squares: its state, the category string of its type and its finished part in
+/// percent.
+pub type NodeSquare = (NodeRun, &'static str, u8);
 
 /// The squares of this frame and the bar that the user chose for them. Whoever draws them takes
 /// them out: that bar first, then the 3D view, so they are never in two places. While the graph
@@ -159,10 +162,10 @@ pub fn category_color(t: &Tokens, cat: &str) -> egui::Color32 {
     t.pack_color(cat)
 }
 
-fn square(t: &Tokens, (run, cat): NodeSquare) -> Square {
+fn square(t: &Tokens, (run, cat, percent): NodeSquare) -> Square {
     match run {
         NodeRun::Waiting => Square::Waiting,
-        NodeRun::Running => Square::Running,
+        NodeRun::Running => Square::Running(percent),
         NodeRun::Done => Square::Done(category_color(t, cat)),
         NodeRun::Failed => Square::Failed,
     }

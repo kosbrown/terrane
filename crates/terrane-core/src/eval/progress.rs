@@ -15,11 +15,12 @@ use crate::eval::engine::{Step, StepKind};
 use crate::eval::lock_unpoisoned;
 use crate::graph::NodeId;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
 /// What a node of a running request does.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum NodeRun {
     /// Not calculated yet. Also a node that has made a part of its result (a step at another
     /// resolution) and does not run now.
@@ -33,6 +34,9 @@ pub enum NodeRun {
     Failed,
 }
 
+/// The part of a node that its `prepare` takes, when tiles come after it.
+const PREPARE_PART: f32 = 0.8;
+
 #[derive(Debug)]
 struct Entry {
     node: NodeId,
@@ -44,6 +48,16 @@ struct Entry {
     running: AtomicU32,
     started: AtomicBool,
     failed: AtomicBool,
+    /// Steps of the node in all.
+    steps: u32,
+    /// The part of a running `eval` that the node told, percent.
+    eval: AtomicU8,
+    /// The same of its running `prepare`.
+    prepare: AtomicU8,
+    /// A `prepare` of the node runs or ran in this request.
+    prepares: AtomicBool,
+    /// The highest [`Entry::percent`] so far: a square goes down only when its node starts again.
+    percent: AtomicU8,
 }
 
 impl Entry {
@@ -55,7 +69,36 @@ impl Entry {
             running: AtomicU32::new(0),
             started: AtomicBool::new(false),
             failed: AtomicBool::new(false),
+            steps: left,
+            eval: AtomicU8::new(0),
+            prepare: AtomicU8::new(0),
+            prepares: AtomicBool::new(false),
+            percent: AtomicU8::new(0),
         }
+    }
+
+    /// The finished part of the node, 0 to 100: its finished steps and what its running step
+    /// told ([`NodeProgress::told`]). A `prepare` is most of the work of its node, but it is one
+    /// step beside many tiles, so it has a fixed part.
+    fn percent(&self) -> u8 {
+        let get = |a: &AtomicU8| f32::from(a.load(Ordering::Relaxed)) / 100.0;
+        let left = self.left.load(Ordering::Relaxed);
+        if left == 0 {
+            return 100;
+        }
+        let done = self.steps.saturating_sub(left) as f32;
+        let steps = self.steps.max(1) as f32;
+        let part = if !self.prepares.load(Ordering::Relaxed) {
+            (done + get(&self.eval)) / steps
+        } else if steps < 2.0 || done < 1.0 {
+            let whole = if steps < 2.0 { 1.0 } else { PREPARE_PART };
+            whole * get(&self.prepare)
+        } else {
+            let tiles = (done - 1.0 + get(&self.eval)) / (steps - 1.0);
+            PREPARE_PART + (1.0 - PREPARE_PART) * tiles
+        };
+        let now = (part.clamp(0.0, 1.0) * 100.0) as u8;
+        self.percent.fetch_max(now, Ordering::Relaxed).max(now)
     }
 
     fn state(&self, parts: bool) -> NodeRun {
@@ -102,7 +145,15 @@ impl NodeProgress {
         let mut entries: Vec<Entry> = before
             .iter()
             .flat_map(|b| &b.entries)
-            .map(|e| Entry::new(e.node, count.remove(&e.node).map_or(0, |(n, _)| n), parts))
+            .map(|e| {
+                let left = count.remove(&e.node).map_or(0, |(n, _)| n);
+                let new = Entry::new(e.node, left, parts);
+                // a part of its steps is in the cache: the square keeps its height
+                if left < e.steps {
+                    new.percent.store(e.percent(), Ordering::Relaxed);
+                }
+                new
+            })
             .collect();
         let mut new: Vec<(NodeId, (u32, usize))> = count.into_iter().collect();
         new.sort_by_key(|(_, (_, last))| *last);
@@ -146,6 +197,20 @@ impl NodeProgress {
         self.entries.iter().map(|e| (e.node, e.state(self.parts)))
     }
 
+    /// Every node with its state and its finished part in percent, in the fixed order.
+    pub fn parts(&self) -> impl Iterator<Item = (NodeId, NodeRun, u8)> {
+        let part = |e: &Entry| (e.node, e.state(self.parts), e.percent());
+        self.entries.iter().map(part)
+    }
+
+    /// The running step of `node` has done the part `share` (0 to 1) of its work.
+    pub(crate) fn told(&self, node: NodeId, prepare: bool, share: f32) {
+        if let Some(e) = self.entry(node) {
+            let part = if prepare { &e.prepare } else { &e.eval };
+            part.fetch_max((share.clamp(0.0, 1.0) * 100.0) as u8, Ordering::Relaxed);
+        }
+    }
+
     /// The nodes of which a step runs at this moment, in the fixed order.
     pub fn busy(&self) -> impl Iterator<Item = NodeId> {
         let runs = |e: &&Entry| e.running.load(Ordering::Relaxed) > 0;
@@ -156,9 +221,12 @@ impl NodeProgress {
         self.index.get(&node).and_then(|i| self.entries.get(*i))
     }
 
-    /// A step of `node` starts.
-    pub(crate) fn start(&self, node: NodeId) {
+    /// A step of `node` starts: its `prepare`, or an `eval`.
+    pub(crate) fn start(&self, node: NodeId, prepare: bool) {
         if let Some(e) = self.entry(node) {
+            if prepare {
+                e.prepares.store(true, Ordering::Relaxed);
+            }
             e.started.store(true, Ordering::Relaxed);
             e.running.fetch_add(1, Ordering::Relaxed);
         }
@@ -176,6 +244,8 @@ impl NodeProgress {
         if let Some(e) = self.entry(node) {
             // a step that was planned as a cache hit and ran all the same is not counted
             let later = e.later.load(Ordering::Relaxed);
+            // the next step tells its own part
+            e.eval.store(0, Ordering::Relaxed);
             let _ = e
                 .left
                 .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
@@ -303,7 +373,7 @@ mod tests {
             states(&p),
             vec![(B, NodeRun::Waiting), (A, NodeRun::Waiting)]
         );
-        p.start(A);
+        p.start(A, false);
         assert_eq!(states(&p)[1], (A, NodeRun::Running));
         assert_eq!(p.busy().collect::<Vec<_>>(), [A]);
         p.step_done(A);
@@ -317,7 +387,7 @@ mod tests {
         p.failed(B);
         assert_eq!(states(&p)[0], (B, NodeRun::Failed));
         // a node that is not in the plan is ignored
-        p.start(C);
+        p.start(C, false);
         p.stop(C);
         p.step_done(C);
         p.failed(C);
@@ -340,6 +410,13 @@ mod tests {
         // a node that must run again waits again
         let r = NodeProgress::new([A], false, Some(&q));
         assert_eq!(states(&r)[0], (A, NodeRun::Waiting));
+        // one that keeps a part of its steps keeps its height
+        let p = NodeProgress::new([A, A, B], false, None);
+        p.step_done(A);
+        let q = NodeProgress::new([A, B], false, Some(&p));
+        assert_eq!(q.parts().map(|x| x.2).collect::<Vec<_>>(), [50, 0]);
+        let r = NodeProgress::new([A, A, B], false, Some(&p));
+        assert_eq!(r.parts().map(|x| x.2).collect::<Vec<_>>(), [0, 0]);
     }
 
     #[test]
@@ -355,7 +432,7 @@ mod tests {
         assert!(part.begin_tiled(Vec::new).is_none());
         // the first phase runs one step of A and the one of B
         p.phase_start(&[A, B]);
-        p.start(A);
+        p.start(A, false);
         p.step_done(A);
         p.stop(A);
         p.step_done(A); // a step that nobody planned
@@ -364,7 +441,7 @@ mod tests {
             vec![(B, NodeRun::Waiting), (A, NodeRun::Running)]
         );
         // B is finished before its phase ends
-        p.start(B);
+        p.start(B, false);
         p.step_done(B);
         p.stop(B);
         assert_eq!(states(&p)[0], (B, NodeRun::Done));
@@ -378,5 +455,45 @@ mod tests {
         // a plan that runs no node is not told
         let quiet = ProgressHook::new(|_| panic!("nothing runs"));
         assert!(quiet.begin(std::iter::empty()).is_empty());
+    }
+
+    #[test]
+    fn a_node_tells_how_far_it_is() {
+        let part = |p: &NodeProgress| p.parts().map(|x| x.2).collect::<Vec<_>>();
+        // one step: what the node tells, and it never goes back
+        let p = NodeProgress::new([A, B], false, None);
+        p.start(A, false);
+        assert_eq!(part(&p), [0, 0]);
+        p.told(A, false, 0.5);
+        p.told(A, false, 0.25);
+        assert_eq!(part(&p), [50, 0]);
+        p.told(A, false, 7.0);
+        p.step_done(A);
+        assert_eq!(part(&p), [100, 0]);
+        // four tiles without a word of the node
+        let p = NodeProgress::new([A, A, A, A], false, None);
+        let parts: Vec<u8> = (0..4)
+            .map(|_| {
+                p.start(A, false);
+                p.step_done(A);
+                part(&p)[0]
+            })
+            .collect();
+        assert_eq!(parts, [25, 50, 75, 100]);
+        // a prepare before two tiles has most of the square
+        let p = NodeProgress::new([A, A, A], false, None);
+        p.start(A, true);
+        p.told(A, true, 0.5);
+        assert_eq!(part(&p), [40]);
+        p.step_done(A);
+        assert_eq!(part(&p), [80]);
+        p.start(A, false);
+        p.told(A, false, 0.5);
+        assert_eq!(part(&p), [85]);
+        // a prepare alone has all of it
+        let p = NodeProgress::new([A], false, None);
+        p.start(A, true);
+        p.told(A, true, 0.5);
+        assert_eq!(part(&p), [50]);
     }
 }

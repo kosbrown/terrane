@@ -106,7 +106,7 @@ fn the_squares_count_the_nodes_that_run_and_the_finished_ones() {
         s.len() < 11 && count(s, NodeRun::Done) == 5 && count(s, NodeRun::Running) > 0
     });
     assert_eq!(s.len(), 6, "five results come from the cache");
-    assert!(matches!(s.last(), Some((NodeRun::Running, "output"))));
+    assert!(matches!(s.last(), Some((NodeRun::Running, "output", _))));
     OPEN.store(1000, Ordering::SeqCst);
     assert!(b.wait_idle(WAIT));
     // finished: full for a moment in a window, gone for the automation
@@ -153,4 +153,34 @@ fn the_next_rung_has_squares_of_its_own() {
     OPEN_PX.store(i64::MAX, Ordering::SeqCst);
     assert!(b.wait_idle(WAIT));
     assert_eq!(b.latest().map(|r| r.res), Some(512));
+}
+
+/// A build is another process: it tells its nodes, and they show at once.
+#[test]
+fn a_build_has_squares_too() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    OPEN.store(1000, Ordering::SeqCst);
+    OPEN_PX.store(i64::MAX, Ordering::SeqCst);
+    let mut b = bridge(64);
+    let (g, ids) = gate_nodes::graph(3);
+    let d = doc(g);
+    request(&mut b, &d, ids[2]);
+    assert!(b.wait_idle(WAIT));
+    let now = Instant::now();
+    let nodes = [
+        (ids[0], NodeRun::Done, 100),
+        (ids[1], NodeRun::Running, 40),
+        (ids[2], NodeRun::Waiting, 0),
+    ];
+    b.cancel();
+    b.set_build_nodes(&nodes);
+    assert_eq!(b.node_squares(now, false), None, "no build runs");
+    b.set_build_running(true);
+    assert_eq!(b.node_squares(now, false), None, "not known yet");
+    b.set_build_nodes(&nodes);
+    let s = b.node_squares(now, false).expect("the nodes of the build");
+    assert_eq!((s.len(), (s[1].0, s[1].2)), (3, (NodeRun::Running, 40)));
+    assert!(s.iter().all(|n| !n.1.is_empty()), "each has its category");
+    b.set_build_running(false);
+    assert_eq!(b.node_squares(now, false), None);
 }

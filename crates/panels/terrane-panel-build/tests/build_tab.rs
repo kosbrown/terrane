@@ -55,6 +55,7 @@ echo '{"event":"start","tile":512,"region_px":[1024,1024],"tiles":4,"layers":1,"
 echo 'terrane: compute: no GPU; CPU' >&2
 echo '{"event":"phase","phase":"sweep"}'
 echo '{"event":"work","node":"Volcano","nodes_done":1,"nodes":4,"tiles":4}'
+echo '{"event":"nodes","nodes":[[1,"done",100],[2,"running",40]]}'
 i=0
 while [ $i -lt "${FAKE_STEPS:-5}" ]; do sleep 0.1; i=$((i+1)); done
 echo '{"event":"tile","layer":"h","tx":0,"ty":0,"state":"done","done":1,"total":4}'
@@ -220,6 +221,19 @@ fn a_build_shows_its_node_before_the_first_tile() {
     let p = run_until(&mut core, &ctx, |p| p["build"]["node"] == "Volcano");
     assert_eq!(p["build"]["step"], "prepare");
     assert_eq!(p["build"]["percent"], 25.0);
+    // the squares of its nodes: the lines come one after the other
+    let end = Instant::now() + Duration::from_secs(20);
+    let squares = loop {
+        frame(&mut core, &ctx);
+        let b = &mut core.app_mut().bridge;
+        if let Some(s) = b.node_squares(Instant::now(), false) {
+            break s;
+        }
+        assert!(Instant::now() < end, "no squares");
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    let parts: Vec<u8> = squares.iter().map(|s| s.2).collect();
+    assert_eq!(parts, [100, 40]);
     assert_eq!(core.app().ui.inspector_tab, "build");
     assert!(core.app().ui.inspector_visible);
     core.app_mut().queue(Action::CancelBuild);

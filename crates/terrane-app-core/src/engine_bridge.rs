@@ -44,7 +44,7 @@ use terrane_core::eval::memory::MemoryWatch;
 use terrane_core::eval::preview::{
     DEBOUNCE, PreviewConfig, PreviewEvent, PreviewRequest, PreviewSession, Wake,
 };
-use terrane_core::eval::progress::NodeProgress;
+use terrane_core::eval::progress::{NodeProgress, NodeRun};
 use terrane_core::eval::request::{
     CancelToken, DIRECT_MAX_PX, EvalError, EvalOpts, EvalReport, NodeStatus, ResourceTable,
 };
@@ -570,6 +570,8 @@ pub struct EngineBridge {
     preview_waits: bool,
     /// The done part of the running build (0 to 1), when the build tab knows it.
     build_fraction: Option<f32>,
+    /// The nodes of the running build, for the squares; empty when none runs.
+    build_nodes: Vec<(NodeId, NodeRun, u8)>,
     /// The running request's generation in the session's own count.
     in_flight: Option<u64>,
     /// Added to the session's generations: a new session (another resolution cap, new
@@ -667,6 +669,7 @@ impl EngineBridge {
             work: Vec::new(),
             preview_waits: false,
             build_fraction: None,
+            build_nodes: Vec::new(),
             in_flight: None,
             drag: Vec::new(),
             gen_base: 0,
@@ -1594,6 +1597,7 @@ impl EngineBridge {
             return;
         }
         self.build_fraction = None;
+        self.build_nodes.clear();
         self.build_running = running;
         if running {
             self.preview_waits |= !self.is_idle();
@@ -1636,6 +1640,14 @@ impl EngineBridge {
     pub fn set_build_fraction(&mut self, fraction: f32) {
         if self.build_running {
             self.build_fraction = Some(fraction.clamp(0.0, 1.0));
+        }
+    }
+
+    /// Set the nodes of the running build: state and finished part in percent. Ignored while no
+    /// build runs.
+    pub fn set_build_nodes(&mut self, nodes: &[(NodeId, NodeRun, u8)]) {
+        if self.build_running && self.build_nodes != nodes {
+            self.build_nodes = nodes.to_vec();
         }
     }
 
@@ -1810,24 +1822,21 @@ impl EngineBridge {
         self.in_flight.and_then(|_| self.squares.running())
     }
 
-    /// The nodes that the running preview calculates, for the squares: `None` when there is
-    /// nothing to show (see [`crate::squares`]) and while a build runs (its line at the edge of
-    /// the 3D view shows the build). `linger`: see [`PreviewSquares::at`].
+    /// The nodes that the running preview or the running build calculates, for the squares:
+    /// `None` when there is nothing to show (see [`crate::squares`]). The line at the edge of the
+    /// 3D view shows the tiles of the build. `linger`: see [`PreviewSquares::at`].
     pub fn node_squares(&mut self, now: Instant, linger: bool) -> Option<Vec<NodeSquare>> {
-        if self.build_running {
-            return None;
-        }
         let (registry, types) = (&self.registry, &self.types);
         let category = |id: &NodeId| {
             let spec = registry.spec(types.get(id)?)?;
             Some(spec.category)
         };
-        let nodes = self.squares.at(now, linger)?.states();
-        Some(
-            nodes
-                .map(|(id, run)| (run, category(&id).unwrap_or_default()))
-                .collect(),
-        )
+        let square = |(id, run, percent)| (run, category(&id).unwrap_or_default(), percent);
+        if self.build_running {
+            let nodes = self.build_nodes.iter().copied().map(square);
+            return (!self.build_nodes.is_empty()).then(|| nodes.collect());
+        }
+        Some(self.squares.at(now, linger)?.parts().map(square).collect())
     }
 
     /// Whether results wait that [`EngineBridge::poll`] did not take yet.

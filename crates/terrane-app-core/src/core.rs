@@ -447,7 +447,7 @@ impl AppCore {
         }
     }
 
-    /// The squares of a running preview for this frame, before the first bar that can show them.
+    /// The squares of a running preview or build for this frame, before the first bar that can show them.
     fn frame_squares(&mut self, ctx: &egui::Context) {
         // a script and a dump see the state as it is
         let linger = !self.host.no_animations && !self.host.accesskit;
@@ -456,8 +456,14 @@ impl AppCore {
             .bridge
             .node_squares(std::time::Instant::now(), linger);
         if squares.is_some() {
-            // the squares move, and they can stay a moment after the preview
-            ctx.request_repaint_after(std::time::Duration::from_millis(33));
+            // the squares move, and they can stay a moment after the preview; in a build the
+            // processor is for the build
+            let ms = if self.app.bridge.build_running() {
+                100
+            } else {
+                33
+            };
+            ctx.request_repaint_after(std::time::Duration::from_millis(ms));
         }
         self.ext
             .insert(FrameSquares(squares, self.app.prefs.ui.progress_place));

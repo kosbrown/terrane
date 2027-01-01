@@ -1117,6 +1117,10 @@ struct StepBackend<'a> {
     charged: Cell<u64>,
     failed_alloc: Cell<u64>,
     thread: Option<ThreadId>,
+    /// Who wants to know how far the step is, and its node.
+    progress: Option<(&'a NodeProgress, NodeId)>,
+    /// The step is the `prepare` of its node.
+    prepares: bool,
 }
 
 static NO_FIELDS: [Arc<Field>; 0] = [];
@@ -1244,7 +1248,11 @@ impl CtxBackend for StepBackend<'_> {
     fn cancel_handle(&self) -> Option<Arc<std::sync::atomic::AtomicBool>> {
         Some(self.cancel.flag())
     }
-    fn progress(&self, _f: f32) {}
+    fn progress(&self, f: f32) {
+        if let Some((p, node)) = self.progress {
+            p.told(node, self.prepares, f);
+        }
+    }
     fn discard_outputs(&mut self) {
         self.outputs.clear();
     }
@@ -1295,6 +1303,8 @@ impl<'a> StepBackend<'a> {
             charged: Cell::new(0),
             failed_alloc: Cell::new(0),
             thread: None,
+            progress: run.progress.map(|p| (p, st.node)),
+            prepares: matches!(st.kind, StepKind::Prepare),
         }
     }
 
@@ -2443,7 +2453,7 @@ impl Engine {
         let Some(progress) = run.progress.filter(|_| is_node_work(st)) else {
             return self.run_step_inner(st, slots, run, report);
         };
-        progress.start(st.node);
+        progress.start(st.node, matches!(st.kind, StepKind::Prepare));
         let r = self.run_step_inner(st, slots, run, report);
         match &r {
             Ok(_) => progress.step_done(st.node),

@@ -49,6 +49,7 @@ use terrane_core::build::plan::{BuildInput, BuildPlan, smaller_builds};
 use terrane_core::build::profile::{self, BuildProfile, ProfileCompute};
 use terrane_core::eval::budget::default_limit;
 use terrane_core::eval::memory::{Memory, gib};
+use terrane_core::eval::progress::NodeRun;
 use terrane_core::eval::request::CancelToken;
 use terrane_core::eval::threads::ThreadSetting;
 use terrane_core::gpu::types::ComputePolicy;
@@ -587,6 +588,10 @@ pub fn event_json(e: &BuildEvent) -> Value {
             "nodes": nodes,
             "tiles": tiles,
         }),
+        BuildEvent::Nodes(nodes) => {
+            let node = |(id, run, percent): &(NodeId, NodeRun, u8)| json!([id.0, run, percent]);
+            json!({"event": "nodes", "nodes": nodes.iter().map(node).collect::<Vec<_>>()})
+        }
     }
 }
 
@@ -658,6 +663,7 @@ fn text_sink() -> EventSink {
             nodes,
             ..
         } => eprintln!("terrane: build: {node} ({nodes_done} of {nodes} nodes are ready)"),
+        BuildEvent::Nodes(_) => {}
         BuildEvent::Tile { done, total, .. } => {
             let step = progress_step(*done, *total);
             if last.swap(step, Ordering::Relaxed) != step {
@@ -872,6 +878,14 @@ mod tests {
         assert_eq!(t["event"], "tile");
         assert_eq!(t["state"], "skipped");
         assert_eq!((t["tx"].as_u64(), t["done"].as_u64()), (Some(1), Some(3)));
+        let nodes = vec![
+            (NodeId(3), NodeRun::Running, 40),
+            (NodeId(9), NodeRun::Waiting, 0),
+        ];
+        assert_eq!(
+            event_json(&BuildEvent::Nodes(nodes)),
+            json!({"event": "nodes", "nodes": [[3, "running", 40], [9, "waiting", 0]]})
+        );
         assert_eq!(event_json(&BuildEvent::Phase("sweep"))["phase"], "sweep");
         assert_eq!(event_json(&BuildEvent::Notice("n".into()))["message"], "n");
         assert_eq!(progress_step(0, 10), 0);
