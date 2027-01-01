@@ -188,8 +188,9 @@ impl DebugState {
     }
 
     /// The app ends as it should, also when it does so during a panic: no report at the next start.
+    /// The state file goes now, because a lost display device can stop the end of the app.
     pub fn end_clean(&mut self) {
-        if let Some(w) = &mut self.watch {
+        if let Some(mut w) = self.watch.take() {
             w.end_clean();
         }
     }

@@ -236,7 +236,10 @@ pub fn run(check: &Check, cfg: &Config, board: &Board, cancel: &CancelToken) -> 
     run_with(check, cfg, board, cancel, &Memory::read)
 }
 
-fn run_with(
+/// [`run`] with another source of the free memory, for tests: these must not depend on what else
+/// the computer does.
+#[doc(hidden)]
+pub fn run_with(
     check: &Check,
     cfg: &Config,
     board: &Board,
@@ -272,6 +275,8 @@ fn run_with(
         }
     };
     let mut need = FIRST_NEED;
+    // from before the first size: what stays of a size belongs to its need too
+    let base = resident_memory().unwrap_or(0);
     for res in cfg.sizes.iter().copied() {
         let before = result.runs.last().map_or(0.0, |r| r.total_ms);
         let run = if res > ALWAYS && before > SLOW.as_secs_f64() * 1e3 {
@@ -279,8 +284,9 @@ fn run_with(
         } else if memory().is_some_and(|m| m.available < need.saturating_add(floor(&m))) {
             without(res, End::NoMemory)
         } else {
-            let base = resident_memory().unwrap_or(0);
             let r = size(check, &project, res, cfg, board, cancel, memory);
+            // the app must not hold the free blocks of a check, and the next size starts without them
+            crate::eval::heap::give_back_free_blocks();
             need = (r.highest.saturating_sub(base) * 4).max(FIRST_NEED);
             r
         };
@@ -292,6 +298,15 @@ fn run_with(
         }
     }
     result
+}
+
+/// Sets a flag when it drops.
+struct SetAtEnd<'a>(&'a AtomicBool);
+
+impl Drop for SetAtEnd<'_> {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Release);
+    }
 }
 
 /// The memory that a check never takes.
@@ -341,6 +356,8 @@ fn size(
     let mut times: BTreeMap<NodeId, (Duration, bool)> = BTreeMap::new();
     let start = Instant::now();
     let (end, total) = std::thread::scope(|s| {
+        // also after a panic: the scope waits for the thread below
+        let _end = SetAtEnd(&ended);
         let watch = || {
             while !ended.load(Ordering::Acquire) {
                 highest.fetch_max(resident_memory().unwrap_or(0), Ordering::Relaxed);

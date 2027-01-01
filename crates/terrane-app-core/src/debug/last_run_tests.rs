@@ -243,3 +243,12 @@ fn the_report_about_a_build_names_the_signal_and_the_memory() {
     let text = build_head(&end, &Live::default());
     assert!(text.contains("Likely cause: not known."), "{text}");
 }
+
+#[test]
+fn a_signal_that_the_start_of_the_app_ignores_stays_ignored() {
+    // `nohup`: bit 0 is signal 1
+    let status = "SigBlk:\t0000000000000000\nSigIgn:\t0000000000001001\nSigCgt:\t0\n";
+    assert!(ignored(status, 1) && ignored(status, 13));
+    assert!(!ignored(status, 2) && !ignored(status, 15));
+    assert!(!ignored("", 1));
+}

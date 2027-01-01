@@ -120,10 +120,12 @@ impl BuildRun {
     }
 
     /// For the debug report: the child ended and gave no result (a signal, or a code that the
-    /// command does not use), and the user did not cancel it.
+    /// command does not use), and the user did not cancel it. A child that did not start is not
+    /// lost: its message says why.
     fn lost(&self) -> Option<BuildEnd> {
         let known = self.exit_code.is_some_and(|c| (0..=3).contains(&c));
-        let lost = !self.running() && !known && !self.run.cancel_sent();
+        let started = self.run.pid().is_some();
+        let lost = started && !self.running() && !known && !self.run.cancel_sent();
         lost.then(|| BuildEnd {
             signal: self.signal,
             code: self.exit_code,

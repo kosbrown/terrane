@@ -238,7 +238,8 @@ impl StateFile {
         let name = format!("{PREFIX}{}-{}.json", std::process::id(), nanos.as_nanos());
         let path = dir.join(name);
         let file = log::private_file().write(true).open(&path).ok()?;
-        if file.try_lock().is_err() {
+        // it waits only for the search of another start, which looks at the new file for a moment
+        if file.lock().is_err() {
             let _ = std::fs::remove_file(&path);
             return None;
         }
@@ -267,10 +268,15 @@ struct Writer {
 impl Writer {
     fn run(mut self, rx: &Receiver<Stop>, signals: Option<&Signals>) {
         let mut next = Instant::now();
+        let mut first = true;
         loop {
             if Instant::now() >= next {
                 // a full disk must not stop the app, and nobody can be told here
                 let _ = self.beat();
+                if std::mem::take(&mut first) {
+                    // without this a hard restart soon after the start leaves an empty file
+                    let _ = self.file.file.sync_all();
+                }
                 next = Instant::now() + PERIOD;
             }
             match rx.recv_timeout(LOOK) {
@@ -334,6 +340,13 @@ struct Signals {
     usual: Arc<AtomicBool>,
 }
 
+/// Whether the text of `/proc/self/status` says that the process ignores `signal`.
+fn ignored(status: &str, signal: i32) -> bool {
+    let mask = status.lines().find_map(|l| l.strip_prefix("SigIgn:"));
+    let mask = mask.and_then(|m| u64::from_str_radix(m.trim(), 16).ok());
+    mask.is_some_and(|m| (m >> (signal - 1)) & 1 == 1)
+}
+
 impl Signals {
     fn take() -> Option<Self> {
         static ALL: OnceLock<Option<(Arc<AtomicUsize>, Arc<AtomicBool>)>> = OnceLock::new();
@@ -341,7 +354,12 @@ impl Signals {
             use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
             use signal_hook::flag;
             let (asked, usual) = (Arc::default(), Arc::new(AtomicBool::new(true)));
+            let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
             for s in [SIGTERM, SIGINT, SIGHUP] {
+                // `nohup` and some scripts start the app so that it goes on after this signal
+                if ignored(&status, s) {
+                    continue;
+                }
                 // in this order: the second signal ends the app at once
                 flag::register_conditional_default(s, Arc::clone(&usual)).ok()?;
                 flag::register_usize(s, Arc::clone(&asked), s.unsigned_abs() as usize).ok()?;
@@ -580,7 +598,7 @@ fn log_of(dir: &Path, state: &State) -> Vec<String> {
             let (at, pid) = (v["ts"].as_f64()?, v["pid"].as_u64()?);
             // the log can start a moment before the state file
             (pid == u64::from(state.pid) && at >= state.started - 5.0).then(|| {
-                let at = UNIX_EPOCH + Duration::from_secs_f64(at.max(0.0));
+                let at = UNIX_EPOCH + Duration::from_secs_f64(at.clamp(0.0, 1e11));
                 let word = |k: &str| v[k].as_str().unwrap_or_default().replace('\n', " ");
                 let (level, target, msg) = (word("level"), word("target"), word("msg"));
                 format!("{} {level} {target}: {msg}", utc(at))

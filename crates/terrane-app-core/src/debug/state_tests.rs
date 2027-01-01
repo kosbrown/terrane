@@ -354,6 +354,26 @@ fn a_performance_check_is_in_the_report_and_leaves_the_document_alone() {
 }
 
 #[test]
+fn a_known_end_removes_the_state_file_before_the_app_is_gone() {
+    let d = tempfile::tempdir().expect("a folder");
+    let mut s = app(d.path());
+    s.set_debug(true);
+    let logs = s.log_dir.clone().expect("a log folder");
+    let files = || {
+        let all = std::fs::read_dir(&logs).into_iter().flatten().flatten();
+        all.filter(|e| e.file_name().to_string_lossy().starts_with("running-"))
+            .count()
+    };
+    let end = Instant::now() + WAIT;
+    while files() == 0 && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(files(), 1);
+    s.debug.as_mut().expect("on").end_clean();
+    assert_eq!(files(), 0);
+}
+
+#[test]
 fn a_build_without_a_result_gives_a_report_and_a_log_line() {
     let d = tempfile::tempdir().expect("a folder");
     let mut s = failed(d.path());

@@ -80,6 +80,28 @@ impl Harness {
         })
     }
 
+    /// The texts of a frame, with their places. The part outside the clip area is not seen.
+    fn texts(&mut self) -> Vec<(String, Rect, Rect)> {
+        self.time += 0.1;
+        let raw = RawInput {
+            screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1600.0, 1000.0))),
+            time: Some(self.time),
+            ..RawInput::default()
+        };
+        let core = &mut self.core;
+        let mut out = self.ctx.run_ui(raw, |ui| core.ui(ui, &GpuHandles::none()));
+        out.textures_delta.clear();
+        let text = |s: egui::epaint::ClippedShape| match s.shape {
+            egui::Shape::Text(t) => Some((
+                t.galley.text().to_string(),
+                t.visual_bounding_rect(),
+                s.clip_rect,
+            )),
+            _ => None,
+        };
+        out.shapes.into_iter().filter_map(text).collect()
+    }
+
     fn click(&mut self, label: &str) -> Option<String> {
         let reg = HitRegistry::frame(&self.ctx);
         let entries = reg.all_by_label(label);
@@ -298,4 +320,36 @@ fn a_check_starts_and_stops_with_the_buttons() {
     h.click(CANCEL);
     wait(&mut h, |_| !board.is_running());
     wait(&mut h, |h| shown(h, RUN_ALL));
+}
+
+#[test]
+fn a_table_with_three_sizes_fits_into_the_window() {
+    use terrane_core::perf_check::{CheckResult, End, NodeTime, SizeRun};
+    let d = tempfile::tempdir().unwrap();
+    let mut h = Harness::new(d.path());
+    let node = |id, label: &str| NodeTime {
+        id: terrane_core::graph::NodeId(id),
+        label: label.into(),
+        ms: 123_400.0,
+        gpu: false,
+    };
+    let run = |res| SizeRun {
+        res,
+        end: End::Done,
+        total_ms: 1_234_000.0,
+        highest: 11_500 << 20,
+        nodes: vec![node(1, "Hydraulic Erosion"), node(2, "Mineral Deposits")],
+    };
+    let board = h.core.app().debug.as_ref().unwrap().check.clone();
+    board.results().push(CheckResult {
+        name: "Everything",
+        runs: [512, 1024, 2048].map(run).to_vec(),
+    });
+    h.scroll(5000.0);
+    let texts = h.texts();
+    let cpu: Vec<_> = texts.iter().filter(|(t, ..)| t == "CPU").collect();
+    assert_eq!(cpu.len(), 2, "{texts:?}");
+    for (_, text, seen) in cpu {
+        assert!(text.max.x <= seen.max.x, "{text:?} in {seen:?}");
+    }
 }

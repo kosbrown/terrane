@@ -5,8 +5,9 @@
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use terrane_core::eval::memory::Memory;
 use terrane_core::eval::request::CancelToken;
-use terrane_core::perf_check::{Board, CHECKS, Config, End, SIZES, run};
+use terrane_core::perf_check::{Board, CHECKS, Config, End, SIZES, run_with};
 use terrane_core::registry::Registry;
 
 fn config(sizes: &[u32]) -> Config {
@@ -20,6 +21,13 @@ fn config(sizes: &[u32]) -> Config {
     }
 }
 
+fn plenty() -> Option<Memory> {
+    Some(Memory {
+        total: 1 << 40,
+        available: 1 << 40,
+    })
+}
+
 #[test]
 fn every_check_times_every_node_at_every_size() {
     let cfg = config(&[32, 64]);
@@ -27,7 +35,7 @@ fn every_check_times_every_node_at_every_size() {
     for c in &CHECKS {
         let p = c.project(&cfg.reg).expect(c.name);
         assert!(p.graph.check(&cfg.reg).is_empty(), "{}", c.name);
-        let r = run(c, &cfg, &board, &CancelToken::new());
+        let r = run_with(c, &cfg, &board, &CancelToken::new(), &plenty);
         assert_eq!(r.runs.len(), 2, "{}", r.table());
         for s in &r.runs {
             assert_eq!(s.end, End::Done, "{}", r.table());
@@ -43,7 +51,7 @@ fn every_check_times_every_node_at_every_size() {
     let names: Vec<_> = board.results().iter().map(|r| r.name).collect();
     assert_eq!(names, CHECKS.each_ref().map(|c| c.name));
     // a second run takes the place of the first
-    run(&CHECKS[0], &cfg, &board, &CancelToken::new());
+    run_with(&CHECKS[0], &cfg, &board, &CancelToken::new(), &plenty);
     assert_eq!(board.results().len(), CHECKS.len());
 }
 

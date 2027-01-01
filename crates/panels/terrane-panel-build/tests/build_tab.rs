@@ -517,3 +517,35 @@ fn a_new_size_that_undo_takes_back_leaves_the_profile_unedited() {
     frame(&mut core, &ctx);
     assert_eq!(probe(&mut core)["edited"], false);
 }
+
+#[test]
+fn only_a_build_that_ran_and_gave_no_result_makes_a_debug_report() {
+    let report = |script: &str, mode: u32| {
+        let dir = tempfile::tempdir().unwrap();
+        let cli = dir.path().join("terrane");
+        std::fs::write(&cli, script).unwrap();
+        std::fs::set_permissions(&cli, std::os::unix::fs::PermissionsExt::from_mode(mode)).unwrap();
+        let ctx = Context::default();
+        let mut core = core_for(&ctx, &dir.path().join("out"), &cli);
+        core.app_mut().set_debug(true);
+        core.app_mut().queue(Action::Build);
+        run_until(&mut core, &ctx, |p| p["state"] == "finished");
+        let debug = core.app_mut().debug.as_mut().unwrap();
+        debug.take_build_report()
+    };
+    let killed = report(
+        "#!/bin/sh\necho 'terrane: last words' >&2\nkill -KILL $$\n",
+        0o755,
+    );
+    let killed = killed.expect("a report");
+    assert!(
+        killed.contains("SIGKILL") && killed.contains("last words"),
+        "{killed}"
+    );
+    assert_eq!(
+        report("#!/bin/sh\nexit 1\n", 0o755),
+        None,
+        "it says what is wrong"
+    );
+    assert_eq!(report("no program", 0o644), None, "it did not start");
+}
