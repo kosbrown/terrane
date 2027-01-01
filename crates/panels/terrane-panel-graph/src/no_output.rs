@@ -7,14 +7,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use egui::{Align2, FontId, Painter, Rect, Shape, Stroke, pos2};
+use egui::{Align2, FontId, Painter, Pos2, Rect, Shape, Stroke, pos2};
 use terrane_core::graph::{Edge, GraphDoc, NodeId, links};
 use terrane_core::registry::Registry;
 use terrane_core::spec::NodeSpec;
 use terrane_ui_kit::fonts::{self, Weight};
 use terrane_ui_kit::tokens::{Tokens, metrics};
 
-/// The small label above the card.
+/// The small label on the dashed line.
 pub const LABEL: &str = "No Output";
 /// Its help text, in the tooltip of the card.
 pub const HELP: &str = "This node does not reach an Output. The build does not use it.";
@@ -156,10 +156,39 @@ impl NoOutput {
     }
 }
 
-/// Draw the mark around the card `r` at zoom `z`: a dashed line, and the label above its right
-/// end when the graph shows texts. Returns the place of the label.
-pub fn paint(painter: &Painter, t: &Tokens, r: Rect, z: f32, text: bool) -> Option<Rect> {
-    let line = r.expand(GAP);
+/// [`GAP`] at zoom `z`: smaller with the card, but still outside the ring of a selected card.
+fn gap(z: f32) -> f32 {
+    GAP * z.clamp(0.6, 1.0)
+}
+
+/// The dashed line around the card `r`. With a text line under the card (`note`) the lower side
+/// is on the edge of the card, so that it does not go through the text.
+fn outline(r: Rect, z: f32, note: bool) -> Rect {
+    let mut line = r.expand(gap(z));
+    if note {
+        line.max.y = r.bottom();
+    }
+    line
+}
+
+/// The middle of the right end of the label: on the dashed line, clear of the note line of a card
+/// that is [`crate::tidy::ROW_GAP`] above.
+fn label_at(r: Rect, z: f32) -> Pos2 {
+    pos2(r.right() - gap(z), r.top() - gap(z))
+}
+
+/// Draw the mark around the card `r` at zoom `z`: a dashed line, and the label on its upper side
+/// when the graph shows texts. `note` is for a card with a text line under it. Returns the place
+/// of the label.
+pub fn paint(
+    painter: &Painter,
+    t: &Tokens,
+    r: Rect,
+    z: f32,
+    text: bool,
+    note: bool,
+) -> Option<Rect> {
+    let line = outline(r, z, note);
     let corners = [
         line.left_top(),
         line.right_top(),
@@ -174,13 +203,17 @@ pub fn paint(painter: &Painter, t: &Tokens, r: Rect, z: f32, text: bool) -> Opti
         4.0,
     ));
     text.then(|| {
-        painter.text(
-            pos2(r.right(), line.top() - 2.0 * z),
-            Align2::RIGHT_BOTTOM,
-            LABEL,
-            FontId::new(metrics::TEXT_CAPTION * z, fonts::family(Weight::Medium)),
-            t.warn,
-        )
+        let font = FontId::new(metrics::TEXT_CAPTION * z, fonts::family(Weight::Medium));
+        let g = painter.layout_no_wrap(LABEL.into(), font, t.warn);
+        let at = Align2::RIGHT_CENTER.anchor_size(label_at(r, z), g.size());
+        // the line stops at the label
+        let space = Rect::from_x_y_ranges(
+            at.expand(3.0 * z).x_range(),
+            (line.top() - 1.0)..=(line.top() + 1.0),
+        );
+        painter.rect_filled(space, 0.0, t.canvas);
+        painter.galley(at.min, g, t.warn);
+        at
     })
 }
 
@@ -236,6 +269,19 @@ mod tests {
         g.remove_node(NodeId(2));
         assert_eq!(ids(&g), [0u64; 0]);
         assert_eq!(ids(&GraphDoc::new()), [0u64; 0]);
+    }
+
+    #[test]
+    fn the_mark_is_clear_of_note_lines() {
+        use crate::{note::LINE_H, tidy::ROW_GAP};
+        let upper = Rect::from_min_size(pos2(0.0, 0.0), egui::vec2(168.0, 100.0));
+        let lower = upper.translate(egui::vec2(0.0, 100.0 + ROW_GAP));
+        // the text is in the middle of its line
+        let half = metrics::TEXT_CAPTION / 2.0;
+        let note = upper.bottom() + LINE_H / 2.0;
+        assert!(outline(upper, 1.0, true).bottom() < note - half);
+        assert!(label_at(lower, 1.0).y - half >= note + half - 1.0);
+        assert_eq!(outline(upper, 1.0, false), upper.expand(GAP));
     }
 
     #[test]

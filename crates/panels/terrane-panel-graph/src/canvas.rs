@@ -2460,7 +2460,8 @@ impl GraphPanel {
         }
         painter.rect_stroke(r, radius, border, kind);
         let no_output = self.no_output.shows(c.id, ui.input(|i| i.time));
-        if no_output && let Some(at) = no_output::paint(painter, t, r, z, show_text) {
+        let under = n.note.is_some() || app.ui.node_captions.contains_key(&c.id);
+        if no_output && let Some(at) = no_output::paint(painter, t, r, z, show_text, under) {
             HitRegistry::register(
                 ui.ctx(),
                 HitEntry::new(no_output::LABEL, HitRole::Label, at.intersect(rect))
