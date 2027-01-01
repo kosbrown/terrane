@@ -12,9 +12,19 @@ pub fn rss_of(pid: &str) -> Option<u64> {
     parse_vm_rss(&text)
 }
 
+/// The memory of a process that the system moved out (swap), in bytes.
+pub fn swap_of(pid: &str) -> Option<u64> {
+    let text = std::fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
+    parse_line(&text, "VmSwap:")
+}
+
 /// `VmRSS` of a `/proc/<pid>/status` text in bytes.
 pub fn parse_vm_rss(status: &str) -> Option<u64> {
-    let line = status.lines().find(|l| l.starts_with("VmRSS:"))?;
+    parse_line(status, "VmRSS:")
+}
+
+fn parse_line(status: &str, name: &str) -> Option<u64> {
+    let line = status.lines().find(|l| l.starts_with(name))?;
     let kib: u64 = line.split_whitespace().nth(1)?.parse().ok()?;
     kib.checked_mul(1024)
 }

@@ -23,6 +23,7 @@
 //! Scripts read `/panels/build` (see [`state::BuildState`]) and drag on the area map
 //! ([`tab::AREA_MAP_LABEL`]).
 
+pub mod build_log;
 pub mod child;
 pub mod editor;
 pub mod launch;

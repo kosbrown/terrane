@@ -25,6 +25,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use terrane_app_core::action::Action;
 use terrane_app_core::debug::last_run::{BuildEnd, BuildNow};
+use terrane_app_core::debug::log::{self, Level};
 use terrane_app_core::dispatch::Forwarded;
 use terrane_app_core::file_browser::{FileBrowser, home_dir};
 use terrane_app_core::image_size::{self, ProfileWidth};
@@ -35,6 +36,7 @@ use terrane_core::build::export::{DEFAULT_NAME, OUTPUT_TAG};
 use terrane_core::build::profile::{BuildProfile, DEFAULT_OUT_DIR, ProfileCompute};
 use terrane_core::eval::budget::default_limit;
 use terrane_core::eval::heap::give_back_free_blocks;
+use terrane_core::eval::memory::Memory;
 use terrane_core::eval::threads::available_cores;
 use terrane_core::graph::{NodeDoc, NodeId};
 use terrane_core::image_size::{ImageSize, stored_width};
@@ -45,12 +47,13 @@ use terrane_ui_kit::tokens::Status;
 use terrane_ui_kit::widgets::image_size_field::take_left_behind;
 
 use crate::PANEL_ID;
+use crate::build_log::{self, BuildLog, Sample};
 use crate::child::{ChildEvent, ChildRun, ChildSpec, PROFILE_FILE};
 use crate::editor::{ProfileEditor, budget_text, region_fractions, saved_profiles};
 use crate::launch::{
     AppFacts, ChildMode, ChildSettings, child_args, child_budget, find_cli, resolve_out_dir,
 };
-use crate::memory::{RssPeaks, rss_of};
+use crate::memory::{RssPeaks, rss_of, swap_of};
 use crate::progress::{BuildProgress, Outcome, PlanSummary, SmallerSize};
 use crate::room::{MemoryReader, ROOM_TIME, Room, app_memory};
 use crate::variants::{VariantProgress, Variants};
@@ -179,6 +182,8 @@ pub struct BuildRun {
     /// The signal that ended the child.
     pub signal: Option<i32>,
     pub rss: RssPeaks,
+    /// The lines for the log of debug mode; `None` when it is off.
+    debug_log: Option<BuildLog>,
     /// Longest time between two frames while the child ran.
     pub max_frame_gap: Duration,
     pub elapsed_s: f64,
@@ -650,9 +655,13 @@ impl BuildState {
         };
         cx.app.bridge.keep_cache_small();
         let (out_dir, res) = (child.spec.out_dir.clone(), child.profile.res);
+        let profile = child.profile.clone();
         match child.start(app_rss) {
             Ok((run, threads)) => {
                 self.builds_started += 1;
+                log::line(Level::Info, build_log::TARGET, || {
+                    build_log::start_line(&profile, threads, how.flags(), &memory_sample(None))
+                });
                 self.build = Some(BuildRun {
                     run,
                     progress: BuildProgress::default(),
@@ -667,6 +676,7 @@ impl BuildState {
                     resumed: how.resumes(),
                     signal: None,
                     rss: RssPeaks::new(default_limit()),
+                    debug_log: cx.app.debug.as_ref().map(|_| BuildLog::default()),
                     max_frame_gap: Duration::ZERO,
                     elapsed_s: 0.0,
                 });
@@ -787,14 +797,28 @@ impl BuildState {
                 d.build_now(None);
             }
         }
-        if self.last_rss.is_none_or(|t| now - t >= RSS_INTERVAL) {
+        let sampled = self.last_rss.is_none_or(|t| now - t >= RSS_INTERVAL);
+        if sampled {
             self.last_rss = Some(now);
             b.rss.sample(
                 rss_of("self"),
                 b.run.pid().and_then(|p| rss_of(&p.to_string())),
             );
         }
+        if sampled && let Some(l) = &mut b.debug_log {
+            let now = memory_sample(b.run.pid());
+            let lines = l.follow(b.elapsed_s, &b.progress, now, &|n| node_kind(cx.app, n));
+            write_lines(lines);
+        }
         if !b.running() {
+            if let Some(l) = b.debug_log.take() {
+                let outcome = b
+                    .progress
+                    .outcome
+                    .as_ref()
+                    .map_or("no result", Outcome::name);
+                write_lines(l.end(b.elapsed_s, outcome, &|n| node_kind(cx.app, n)));
+            }
             self.last_frame = None;
             cx.app.bridge.set_build_running(false);
             let (status, text) = outcome_toast(b);
@@ -907,6 +931,35 @@ fn apply_event(b: &mut BuildRun, e: ChildEvent) {
         }
         ChildEvent::Signal(s) => b.signal = Some(s),
         ChildEvent::Started(_) => {}
+    }
+}
+
+/// The memory of the app, of the build `pid` and of the computer now.
+fn memory_sample(pid: Option<u32>) -> Sample {
+    let pid = pid.map(|p| p.to_string());
+    let of = |read: fn(&str) -> Option<u64>| {
+        let build = pid.as_deref().and_then(read).unwrap_or(0);
+        (read("self").unwrap_or(0), build)
+    };
+    let (app, build) = of(rss_of);
+    let (app_out, build_out) = of(swap_of);
+    Sample {
+        app,
+        build,
+        swapped: app_out + build_out,
+        system: Memory::read(),
+    }
+}
+
+/// "erosion.thermal_erosion 2": the type and the number of a node, never its name.
+fn node_kind(app: &AppState, id: NodeId) -> String {
+    let node = app.doc.project.graph.nodes.get(&id);
+    format!("{} {}", node.map_or("?", |n| n.type_id.as_str()), id.0)
+}
+
+fn write_lines(lines: Vec<String>) {
+    for l in lines {
+        log::line(Level::Info, build_log::TARGET, || l);
     }
 }
 
