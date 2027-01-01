@@ -943,5 +943,5 @@ has the rules.
 
 | Name | Where | Status |
 |---|---|---|
-| "No Output" | Small label above the card | PROPOSED |
+| "No Output" | Small label on the dashed line | PROPOSED |
 | "This node does not reach an Output. The build does not use it." | Help text in the tooltip of the card | PROPOSED |
