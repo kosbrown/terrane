@@ -312,8 +312,9 @@ impl Drop for SetAtEnd<'_> {
 }
 
 /// What the next size needs, from what the last two took. A size has four times the pixels of the
-/// size before, but a part of the memory is the same at each size ("Everything": 1.1 GB at 512 px,
-/// 1.7 GB at 1024 px). The run stops when this is too little.
+/// size before, but a part of the memory is the same at each size ("Everything" with little free
+/// memory: 1.1 GB at 512 px, 1.7 GB at 1024 px). With much free memory the cache keeps more, and
+/// both are higher. The run stops when this is too little.
 fn next_need(before: u64, last: u64) -> u64 {
     let pixels = match before {
         0 => 0,
