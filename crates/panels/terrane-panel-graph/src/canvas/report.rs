@@ -69,9 +69,9 @@ pub(super) fn ui(ui: &Ui, canvas: Rect, app: &mut AppState) {
         &ctx,
         HitEntry::new(report.title.as_str(), HitRole::Popover, area.response.rect).with_pane(PANE),
     );
-    // something else on top takes Escape first
-    let top = app.ui.palette_open || app.ui.confirm.is_some();
-    if area.inner || (!top && terrane_ui_kit::escape::closes(&ctx)) {
+    // one Escape closes one thing: a menu or a window over the card goes first
+    let layer = area.response.layer_id;
+    if area.inner || terrane_ui_kit::escape::closes_on_top(&ctx, layer) {
         app.ui.wire_report = None;
     }
 }
