@@ -308,6 +308,8 @@ struct LevelCtx {
     prepare: StepId,
     level: LevelInfo,
     parent: Option<StepId>,
+    /// Pixel size of the level below, also when the node does not read it.
+    parent_px: Option<f64>,
     coarse: Vec<(String, SourceRef)>,
 }
 
@@ -329,6 +331,10 @@ struct Planner<'a> {
     target_nodes: Vec<(NodeId, Region, StepId)>,
     /// True while the companions are planned ([`Planner::mirrored_target_step`]).
     planning_companions: bool,
+    /// True when companions follow the target: they can take the inputs of a level that the
+    /// target itself does not read, so the planner plans these levels too. They run only when a
+    /// companion takes one.
+    companions_follow: bool,
     /// The region of the request.
     view: Region,
     /// The steps that [`Planner::node_at`] has planned already.
@@ -854,11 +860,9 @@ impl<'a> Planner<'a> {
         st.params = params.clone();
         let up = f.upstream();
         // A refine level reads its parent through the `DeltaOf` rules: those inputs also cover
-        // the margin the residual transfer reads, so the levels of every tile agree.
-        let parent_px = global
-            .as_ref()
-            .and_then(|l| l.parent)
-            .map(|p| self.steps[p].region.px);
+        // the margin the residual transfer reads, so the levels of every tile agree. A node that
+        // does not read its parent keeps the same input region, so its result is the same.
+        let parent_px = global.as_ref().and_then(|l| l.parent_px);
         // `input_regions`, `halo_m` and `align_px` are node code: a panic or an absurd region
         // becomes the step's error instead of unwinding through the planner or allocating
         // without bound.
@@ -1013,8 +1017,15 @@ impl<'a> Planner<'a> {
         let prep_id = self.push(prep);
         let chain = level_chain(self.world().px_for_res(s), r.px);
         let regions = level_regions(&chain, r);
+        // Only `ctx.parent` reads a level below the last one.
+        let all_levels = self.companions_follow && !self.planning_companions;
         let mut prev = None;
+        let mut parent_px = None;
         for (l, lr) in chain.iter().zip(regions.iter()) {
+            let below = parent_px.replace(l.px);
+            if !(l.is_final || spec.reads_parent || all_levels) {
+                continue;
+            }
             let level = LevelInfo {
                 ratio_to_parent: l.ratio_to_parent,
                 is_final: l.is_final,
@@ -1029,7 +1040,8 @@ impl<'a> Planner<'a> {
                 Some(LevelCtx {
                     prepare: prep_id,
                     level,
-                    parent: prev,
+                    parent: prev.filter(|_| spec.reads_parent),
+                    parent_px: below,
                     coarse: coarse.clone(),
                 }),
             )?;
@@ -1129,6 +1141,15 @@ impl CtxBackend for StepBackend<'_> {
         self.global.as_ref()
     }
     fn parent(&self, output: &str) -> Option<&Field> {
+        if matches!(self.spec.locality, Locality::Global { .. }) && !self.spec.reads_parent {
+            self.parent_error.borrow_mut().get_or_insert_with(|| {
+                NodeError::Contract(format!(
+                    "{} reads ctx.parent, but its spec does not set reads_parent",
+                    self.spec.type_id
+                ))
+            });
+            return None;
+        }
         let p = self.parents.get(output)?;
         let made = p.layer.get_or_init(|| {
             // counted, but never refused: the step has no result without it
@@ -1904,6 +1925,7 @@ impl Engine {
             budget_limit: self.budget().set_limit_value(),
             target_nodes: Vec::new(),
             planning_companions: false,
+            companions_follow: false,
             view: Region::on_grid(1.0, 0, 0, 0, 0),
             planned: HashMap::new(),
             #[cfg(test)]
@@ -1925,6 +1947,7 @@ impl Engine {
             return Err(EvalError::BadRegion(region));
         }
         self.check_output(g, target)?;
+        p.companions_follow = !companions.is_empty();
         let t = p.node_at(target.node, region, Flags::NORMAL)?;
         p.planning_companions = true;
         p.view = region;
@@ -2744,6 +2767,7 @@ mod tests {
             default_res: 256,
             max_res: 8192,
         },
+        reads_parent: true,
         ..NodeSpec::new("t.sim", "Sim", "t")
     };
     /// Global: prepare = mean of the input; tile phase = input + mean (+ parent detail check).
@@ -2797,6 +2821,7 @@ mod tests {
             default_res: 256,
             max_res: 8192,
         },
+        reads_parent: true,
         ..NodeSpec::new("t.dsim", "Delta sim", "t")
     };
     /// Global with a `DeltaOf("a")` output: the base level writes `sin`-like detail of the input,
@@ -2840,6 +2865,7 @@ mod tests {
             default_res: 256,
             max_res: 8192,
         },
+        reads_parent: true,
         ..NodeSpec::new("t.psim", "Parent sim", "t")
     };
     /// Global: reads its parent layer `reads` times and notes the address of each layer and the

@@ -4,7 +4,8 @@
 //!
 //! For a request finer than the simulation resolution S the evaluator builds levels
 //! S x 4, S x 16 ... below the request resolution R, then the final level at R. Each level's
-//! tile phase reads `ctx.parent(output)`: the level below, upsampled at most 4x. Regions are
+//! tile phase reads `ctx.parent(output)`: the level below, upsampled at most 4x. For a node
+//! without `NodeSpec::reads_parent` only the last level is planned. Regions are
 //! computed from the request backwards: every level covers the next one plus a margin of
 //! [`PARENT_MARGIN_PX`] pixels for the Catmull-Rom taps.
 

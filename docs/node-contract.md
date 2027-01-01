@@ -176,7 +176,7 @@ pub trait Node: Send + Sync + 'static {
 | `paths(id) points(id) masks(id)` | other inputs |
 | `coarse(id)` | whole-world input at the simulation resolution (Global inputs, and the `context_inputs` of any node) |
 | `global::<T>()` | `prepare` result |
-| `parent(output)` | Global nodes: this node's output one refine level below, upsampled onto this region (at most 4x) |
+| `parent(output)` | Global nodes: this node's output one refine level below, upsampled onto this region (at most 4x). Only for a node whose spec sets `reads_parent`; without it, the call fails the step |
 | `level()` | `LevelInfo { ratio_to_parent, is_final }` (`LevelInfo::FINAL` for direct requests) |
 | `fetch(id, r)` | lookup of a region declared in `input_regions`; anything else is `NodeError::Contract` |
 | `resource(id)` | `Option<Arc<Resource>>` |
@@ -350,6 +350,7 @@ Rows 1-7 applied by E1b at the freeze (the requests came from the M0 handoff not
 | 23 | `ConformanceCfg::no_primary: bool` (default `false`): rule 9 gives a note, not a fault, for a node without a primary pair on purpose (its first output is a picture or a new map). Muted, such a node gives zeros, as before. Additive | `node.rs`, `terrane-testkit/src/conformance.rs` | 1.2.7 |
 | 24 | Extra number columns of points: new field `PointSet::extra: PointExtra` (`names`, `values`; -1 = `points::NOT_KNOWN`). `push` and `FromIterator` fill -1; `get` does not read them; `is_consistent` checks them. A node that filters points keeps the columns in step (`PointExtra::select`) or drops all of them. CSV and PLY write them after the known columns; USD leaves them out. A set without extra columns saves and exports the same bytes as before, but for the PLY comment, which now says that the yaw is in degrees. Additive | `points.rs`, `data.rs`, `io/points_out.rs` | 1.2.7 |
 | 25 | `UiHint::LogSlider`: a Float slider with equal steps for equal factors, for a value of a very wide range. The track goes from `soft_min` (above 0) to `soft_max`; when the hard minimum is 0, the first 2 % of the track are 0. A typed number can be anything in the hard range. The field `log` of `ParamKind::Float` is still not read. Additive | `params.rs`, `terrane-ui-kit/src/widgets/slider_field.rs`, `terrane-panel-inspector/src/{model,param_ui}.rs` | 1.2.7 |
+| 26 | `NodeSpec::reads_parent: bool` (default `false`): a Global node sets it when its tile phase reads `ctx.parent`. Without it, a request finer than S runs only the level of the request, not the levels below it; `ctx.parent` then fails the step with `Contract`. Input regions and results stay, also for an output with `DeltaOf`; the cache keys of such a level change. With companions in the request, the planner still plans the levels below, because a companion can read their inputs, but runs only what a companion takes. Of the nodes of the package only the Trial Thermal node sets it | `spec.rs`, `eval/engine.rs` | after 1.2.8 |
 
 Deferred (not contract, or additive later; owners named in the E1b handoff): preview and
 sliding-window changes of the executor (E1c, E1d), one-call reservations in the scheduler and

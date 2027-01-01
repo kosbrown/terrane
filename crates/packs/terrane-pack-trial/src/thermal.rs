@@ -77,6 +77,7 @@ pub static SPEC: NodeSpec = NodeSpec {
         ns_per_px: 40.0,
         mem_layers: 4,
     },
+    reads_parent: true,
     ..NodeSpec::new("trial.thermal", "Trial Thermal", "trial")
 };
 
