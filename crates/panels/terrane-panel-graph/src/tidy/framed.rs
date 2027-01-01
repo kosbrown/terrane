@@ -10,7 +10,9 @@
 //!   frame. That keeps frames narrow.
 //! - A frame inside another frame is a box in a box.
 //! - Two frames that share only a part of their nodes stay together: first the nodes of one
-//!   frame, then the shared nodes, then those of the other. So both can be rectangles.
+//!   frame, then the shared nodes, then those of the other. So both can be rectangles. This works
+//!   for a row of frames too. Three frames that share nodes in a ring have no such order, and one
+//!   of them can cover a node that is not its own.
 //! - Only the list of a frame counts, as when a frame is moved: a node that only lies in the
 //!   rectangle goes outside.
 //! - A frame without nodes stays where it is, and goes under the graph if it is in the way.
@@ -141,13 +143,17 @@ enum Unit<'a> {
 struct Group<'a> {
     units: Vec<Unit<'a>>,
     nodes: BTreeSet<NodeId>,
-    /// A frame, or a part of one: it has a margin and room for a title.
-    framed: bool,
-    /// The place among the parts of frames that share nodes.
-    rank: Option<f32>,
+    /// The frames around it, one in the other: each has a margin and room for a title.
+    framed: usize,
+    /// For a part of frames that share nodes: its place among the parts, and its frames.
+    part: Option<(usize, Vec<usize>)>,
 }
 
+/// A part of frames that share nodes: the frames, and the nodes that are in just these.
+type Part = (Vec<usize>, BTreeSet<NodeId>);
+
 /// A group with the positions of its cards; `top` and `bottom` have the margins in them.
+#[derive(Default)]
 struct Block {
     cards: Vec<(NodeId, f32)>,
     top: f32,
@@ -239,7 +245,7 @@ fn group<'a>(nodes: BTreeSet<NodeId>, sets: &[&NodeSet]) -> Group<'a> {
         let unit = match part.split_first() {
             // the first frame holds all others
             Some((f, inner)) if f.1 == all => Group {
-                framed: true,
+                framed: 1,
                 ..group(all, inner)
             },
             _ => shared(all, &part),
@@ -299,14 +305,25 @@ fn shared<'a>(all: BTreeSet<NodeId>, sets: &[&NodeSet]) -> Group<'a> {
             None => break parts,
         }
     };
-    let units = parts.into_iter().map(|(of, nodes)| {
+    // how many of the frames `of` lie one in the other
+    let levels = |of: &[usize]| {
+        let mut depth: Vec<(&BTreeSet<NodeId>, usize)> = Vec::new();
+        for (_, s) in sets.iter().filter(|(i, _)| of.contains(i)) {
+            let around = depth.iter().filter(|(o, _)| s.is_subset(o)).map(|d| d.1);
+            let d = around.max().unwrap_or(0) + 1;
+            depth.push((s, d));
+        }
+        depth.iter().map(|d| d.1).max().unwrap_or(1)
+    };
+    let units = in_line(parts).into_iter().enumerate();
+    let units = units.map(|(place, (of, nodes))| {
         let inner = sets
             .iter()
             .filter(|(i, s)| !cut.iter().any(|c| c.0 == *i) && s.is_subset(&nodes));
         let inner: Vec<&NodeSet> = inner.copied().collect();
         Unit::Group(Group {
-            framed: true,
-            rank: Some(of.iter().sum::<usize>() as f32 / of.len().max(1) as f32),
+            framed: levels(&of),
+            part: Some((place, of)),
             ..group(nodes, &inner)
         })
     });
@@ -315,6 +332,69 @@ fn shared<'a>(all: BTreeSet<NodeId>, sets: &[&NodeSet]) -> Group<'a> {
         nodes: all,
         ..Group::default()
     }
+}
+
+/// The parts in an order in which those of each frame follow each other, if the frames allow it.
+/// Each part goes to the place where it cuts the fewest frames; of several such places, to the one
+/// where it has the most frames in common with the parts beside it.
+fn in_line(parts: BTreeMap<Vec<usize>, BTreeSet<NodeId>>) -> Vec<Part> {
+    let mut left: Vec<Part> = parts.into_iter().collect();
+    let mut out: Vec<Part> = Vec::new();
+    while !left.is_empty() {
+        let key = |(k, p): &(usize, &Part)| {
+            let near = out.iter().any(|o| o.0.iter().any(|f| p.0.contains(f)));
+            (near, p.0.len(), std::cmp::Reverse(*k))
+        };
+        let next = left.iter().enumerate().max_by_key(key);
+        let part = left.remove(next.map_or(0, |n| n.0));
+        let place = |at: &usize| {
+            let mut line: Vec<&[usize]> = out.iter().map(|o| o.0.as_slice()).collect();
+            line.insert(*at, &part.0);
+            let beside = out[at.saturating_sub(1)..out.len().min(at + 1)].iter();
+            let in_common = |o: &Part| o.0.iter().filter(|f| part.0.contains(f)).count();
+            let common: usize = beside.map(in_common).sum();
+            (cut_frames(&line), std::cmp::Reverse(common))
+        };
+        let at = (0..=out.len()).min_by_key(place).unwrap_or(0);
+        out.insert(at, part);
+    }
+    // the first frame of the document at the top
+    if out.first().map(|p| &p.0) > out.last().map(|p| &p.0) {
+        out.reverse();
+    }
+    out
+}
+
+/// How many parts lie between two parts of a frame that they do not belong to.
+fn cut_frames(line: &[&[usize]]) -> usize {
+    let frames: BTreeSet<usize> = line.iter().flat_map(|p| p.iter().copied()).collect();
+    let foreign = |f: &usize| {
+        let first = line.iter().position(|p| p.contains(f))?;
+        let last = line.iter().rposition(|p| p.contains(f))?;
+        let between = &line[first..=last];
+        Some(between.iter().filter(|p| !p.contains(f)).count())
+    };
+    frames.iter().filter_map(foreign).sum()
+}
+
+/// The place of a part: its frames, its first and last column, and its top and bottom.
+type PartBox<'g> = (&'g [usize], [usize; 2], [f32; 2]);
+
+/// Whether the rectangle around the parts of a frame covers a part that is not of this frame.
+fn covers_foreign(boxes: &[PartBox<'_>]) -> bool {
+    let frames: BTreeSet<usize> = boxes.iter().flat_map(|b| b.0.iter().copied()).collect();
+    frames.iter().any(|f| {
+        let own = boxes.iter().filter(|b| b.0.contains(f));
+        let (mut cols, mut rows) = ([usize::MAX, 0], [f32::MAX, f32::MIN]);
+        for (_, c, r) in own {
+            cols = [cols[0].min(c[0]), cols[1].max(c[1])];
+            rows = [rows[0].min(r[0]), rows[1].max(r[1])];
+        }
+        boxes.iter().any(|(of, c, r)| {
+            let meets = c[0] <= cols[1] && cols[0] <= c[1] && r[0] < rows[1] && rows[0] < r[1];
+            meets && !of.contains(f)
+        })
+    })
 }
 
 impl<'a> Group<'a> {
@@ -373,9 +453,7 @@ impl<'a> Group<'a> {
                 own[1] = own[1].max(m[1]);
             }
         }
-        if self.framed {
-            own = own.map(|m| m + MARGIN);
-        }
+        own = own.map(|m| m + MARGIN * self.framed as f32);
         left[first] = left[first].max(own[0]);
         right[last] = right[last].max(own[1]);
         own
@@ -453,15 +531,33 @@ impl<'a> Stack<'_, 'a> {
                 let r = rows.get(&Item::Slot(*p)).and_then(|r| r.get(nth));
                 r.copied().unwrap_or(0.0)
             }
-            Unit::Group(g) => g.rank.unwrap_or_else(|| {
-                let sum: f32 = g.nodes.iter().filter_map(node).sum();
-                sum / g.nodes.len().max(1) as f32
-            }),
+            Unit::Group(g) => match &g.part {
+                Some((place, _)) => *place as f32,
+                None => {
+                    let sum: f32 = g.nodes.iter().filter_map(node).sum();
+                    sum / g.nodes.len().max(1) as f32
+                }
+            },
         }
     }
 
     /// Stack the units of `group`. The first card of each column is at 0.
     fn place(&self, group: &Group<'a>, rows: &BTreeMap<Item<'a>, Vec<f32>>) -> Block {
+        // parts of frames can stand side by side, but not where a frame would cover another part
+        let side_by_side = self.stack(group, rows, false);
+        side_by_side
+            .or_else(|| self.stack(group, rows, true))
+            .unwrap_or_default()
+    }
+
+    /// [`Self::place`], with each part under the one before it if `below_all`. `None` when a
+    /// frame covers a part that is not of this frame.
+    fn stack(
+        &self,
+        group: &Group<'a>,
+        rows: &BTreeMap<Item<'a>, Vec<f32>>,
+        below_all: bool,
+    ) -> Option<Block> {
         let least = |u: &Unit<'a>| match u {
             Unit::Group(g) => (0, g.nodes.first().copied(), 0),
             Unit::Node(id) => (1, Some(*id), 0),
@@ -472,6 +568,7 @@ impl<'a> Stack<'_, 'a> {
         units.sort_by(|(a, u), (b, v)| a.total_cmp(b).then(least(u).cmp(&least(v))));
         let mut above: Vec<Option<[f32; 2]>> = vec![None; self.flow.columns];
         let mut slots = vec![0usize; self.flow.columns];
+        let mut boxes: Vec<PartBox<'_>> = Vec::new();
         let mut out = Block {
             cards: Vec::new(),
             top: f32::MAX,
@@ -492,7 +589,12 @@ impl<'a> Stack<'_, 'a> {
                 }
                 Unit::Group(g) => {
                     let inner = self.place(g, rows);
-                    let [first, last] = g.span(self.flow);
+                    let span = g.span(self.flow);
+                    let [first, last] = if below_all {
+                        group.span(self.flow)
+                    } else {
+                        span
+                    };
                     let free = (first..=last).filter_map(|ci| {
                         let [card, block] = above[ci]?;
                         let (room, least) = lanes(slots[ci]);
@@ -504,15 +606,19 @@ impl<'a> Stack<'_, 'a> {
                         .extend(inner.cards.iter().map(|(id, c)| (*id, c + y)));
                     out.top = out.top.min(inner.top + y);
                     out.bottom = out.bottom.max(inner.bottom + y);
+                    if let Some((_, of)) = &g.part {
+                        boxes.push((of, span, [inner.top + y, inner.bottom + y]));
+                    }
                     above[first..=last].fill(Some([inner.bottom + y; 2]));
                     slots[first..=last].fill(0);
                 }
             }
         }
-        if group.framed {
-            out.top -= MARGIN + TITLE_H;
-            out.bottom += MARGIN;
+        if !below_all && covers_foreign(&boxes) {
+            return None;
         }
-        out
+        out.top -= (MARGIN + TITLE_H) * group.framed as f32;
+        out.bottom += MARGIN * group.framed as f32;
+        Some(out)
     }
 }

@@ -290,6 +290,70 @@ fn two_frames_with_a_node_in_common_cover_only_their_own_nodes() {
     tidied(&mut g, &mut fr, &reg, &modes, "ring");
 }
 
+/// The frames that share nodes in any way that has a good place: two frames, a chain of frames
+/// in any order in the document, and a small frame over the edge of a larger one.
+#[test]
+fn frames_that_share_nodes_cover_only_their_own_nodes() {
+    let reg = registry(true);
+    let modes = PreviewModes::default();
+    for seed in 1..600u64 {
+        let what = format!("seed {seed}");
+        let mut r = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
+        let mut g = random_graph(&mut r);
+        // a place on a line for each node; each frame has the nodes of a part of the line
+        let count = 2 + r.below(3);
+        let mut lists = vec![Vec::new(); count as usize];
+        for id in g.nodes.keys() {
+            let at = r.below(4 * count + 4);
+            for (k, l) in lists.iter_mut().enumerate() {
+                if (4 * k as u64..4 * k as u64 + 6).contains(&at) {
+                    l.push(id.0);
+                }
+            }
+        }
+        // a frame around the first two of them
+        if r.below(3) == 0 {
+            let both: BTreeSet<u64> = lists[0].iter().chain(&lists[1]).copied().collect();
+            lists.push(both.into_iter().collect());
+        }
+        // the frames in some order
+        for i in (1..lists.len()).rev() {
+            lists.swap(i, r.below(i as u64 + 1) as usize);
+        }
+        let filled = lists.iter().enumerate().filter(|(_, l)| !l.is_empty());
+        let mut fr: Vec<FrameDoc> = filled.map(|(i, l)| frame(i as u64, l)).collect();
+        let what = format!("{what}, {lists:?}");
+        tidied(&mut g, &mut fr, &reg, &modes, &what);
+        check(&g, &fr, &reg, &modes, &what);
+    }
+}
+
+#[test]
+fn a_large_graph_with_many_frames_is_tidy() {
+    let reg = registry(true);
+    let modes = PreviewModes::default();
+    let mut r = Rng(77);
+    let mut g = GraphDoc::new();
+    for i in 0..300u64 {
+        let mut d = NodeDoc::new(if i == 0 { "t.source" } else { "t.var" });
+        d.pos = [r.below(9000) as f32, r.below(5000) as f32];
+        let id = g.add_node(d);
+        for slot in 0..if i == 0 { 0 } else { 1 + r.below(2) } {
+            let from = i - 1 - r.below(i.min(25));
+            let _ = g.connect(Edge {
+                from: PortRef::new(NodeId(from), "height"),
+                to: PortRef::new(id, "items"),
+                slot: slot as u32,
+            });
+        }
+    }
+    let mut fr: Vec<FrameDoc> = (0..25u64)
+        .map(|k| frame(k, &(k * 12..k * 12 + 9).collect::<Vec<u64>>()))
+        .collect();
+    tidied(&mut g, &mut fr, &reg, &modes, "large");
+    check(&g, &fr, &reg, &modes, "large");
+}
+
 #[test]
 fn a_node_in_the_rectangle_only_goes_outside_and_an_empty_frame_out_of_the_way() {
     let reg = registry(true);

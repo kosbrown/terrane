@@ -279,3 +279,47 @@ fn distance(a: egui::Color32, b: egui::Color32) -> i32 {
 fn near(a: egui::Color32, b: egui::Color32) -> bool {
     distance(a, b) <= 6
 }
+
+/// Zoomed out, only a dot shows the state of a card. It must show on a header of its own color.
+#[test]
+fn the_status_dot_shows_on_the_header_of_a_small_card() {
+    let mut app = AppState::new(Arc::new(registry(false)));
+    let mut p = Project::new("Dots");
+    // a type that is not known here is an error
+    let mut node = NodeDoc::new("x.y");
+    node.pos = [32.0, 32.0];
+    let id = p.graph.add_node(node);
+    app.doc = Document::from_project(p, None);
+    let ctx = Context::default();
+    Theme::dark().apply(&ctx);
+    let mut panel = GraphPanel::new();
+    let mut r = soft_render::SoftRenderer::new();
+    let mut last = None;
+    for _ in 0..3 {
+        // in each frame: a document that opens sets a view too
+        panel.set_view(View {
+            pan: vec2(0.0, 0.0),
+            zoom: 0.4,
+        });
+        let raw = RawInput {
+            screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(320.0, 200.0))),
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(raw, |ui| panel.canvas_ui(ui, &mut app));
+        r.handle_delta(&mut out.textures_delta.clone());
+        out.textures_delta.clear();
+        last = Some(out);
+    }
+    let img = r.render(&ctx, &last.expect("a frame")).expect("renders");
+    let card = HitRegistry::frame(&ctx).node(id.0).expect("card").rect;
+    assert!(card.width() < 100.0, "zoomed out: {card:?}");
+    let dot = card.right_top() + vec2(-10.0, 6.0);
+    let px = |x: f32, y: f32| {
+        let p = img.get_pixel(x as u32, y as u32).0;
+        egui::Color32::from_rgb(p[0], p[1], p[2])
+    };
+    let t = Tokens::dark();
+    assert!(near(px(dot.x, dot.y), t.error), "{:?}", px(dot.x, dot.y));
+    let ring = px(dot.x - 4.5, dot.y);
+    assert!(distance(ring, t.card) < 40, "a plate behind it: {ring:?}");
+}

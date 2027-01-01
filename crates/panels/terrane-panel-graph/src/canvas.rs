@@ -2443,12 +2443,13 @@ impl GraphPanel {
                 note::paint(ui, painter, r, z, text, c.id);
             }
         } else if let Some(s) = status {
-            // a status dot at low zoom (the word is in the tooltip and the dump)
-            painter.circle_filled(
-                r.right_top() + vec2(-6.0, 8.0) * z.max(MIN_CHROME_ZOOM),
-                3.0,
-                t.status_color(s),
-            );
+            // a status dot at low zoom (the word is in the tooltip and the dump), left of the ports
+            let at = r.right_top() + vec2(-10.0, 6.0);
+            if look.plate {
+                // a green dot does not show on a green header
+                painter.circle_filled(at, 5.0, plain_card);
+            }
+            painter.circle_filled(at, 3.0, t.status_color(s));
         }
         painter.rect_stroke(r, radius, border, kind);
         let no_output = self.no_output.shows(c.id, ui.input(|i| i.time));
