@@ -554,36 +554,29 @@ pub fn relax_floored(
     area: Option<&[f32]>,
     iterations: u32,
     floor: &[f32],
-    mut flow: Option<&mut [f32]>,
-    mut cancel: impl FnMut(u32) -> Result<(), NodeError>,
+    flow: Option<&mut [f32]>,
+    cancel: impl FnMut(u32) -> Result<(), NodeError>,
 ) -> Result<Vec<f32>, NodeError> {
     if floor.len() != h.len() || area.is_some_and(|a| a.len() != h.len()) {
         return Err(NodeError::Contract("relax_floored: sizes differ".into()));
     }
-    let mut cur = h.to_vec();
-    for it in 0..iterations {
-        let wgt: Vec<f32> = (0..cur.len())
-            .map(|i| {
-                if cur[i] > floor[i] {
-                    area.map_or(1.0, |a| a[i])
-                } else {
-                    0.0
-                }
-            })
-            .collect();
-        cur = crate::talus::relax(
-            g,
-            &cur,
-            talus,
-            rate,
-            Some(&wgt),
-            1,
-            flow.as_deref_mut(),
-            |_| cancel(it),
-        )?;
-        clamp_to_floor(&mut cur, floor);
+    if iterations == 0 {
+        return Ok(h.to_vec());
     }
-    Ok(cur)
+    if h.len() != g.len() {
+        return Err(NodeError::Contract("relax_floored: sizes differ".into()));
+    }
+    crate::talus::relax_steps(
+        g,
+        h,
+        talus,
+        rate,
+        area,
+        Some(floor),
+        iterations,
+        flow,
+        cancel,
+    )
 }
 
 #[cfg(test)]

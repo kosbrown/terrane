@@ -202,6 +202,30 @@ pub fn map_chunks<T: Send>(
         .collect()
 }
 
+/// The values `f(0), f(1), .. f(n - 1)` in index order, written straight into one vector.
+pub fn collect<T: Send>(n: usize, f: impl Fn(usize) -> T + Sync) -> Vec<T> {
+    let f = &f;
+    (0..n)
+        .into_par_iter()
+        .with_min_len(1 << 14)
+        .map(f)
+        .collect()
+}
+
+/// Runs `f(work, i, item)` once per item. An item usually holds the disjoint `&mut` slices of one
+/// piece of a grid. `work` comes from `init` and is used again for several items, so `f` must
+/// not read what an earlier item left in it. Item boundaries must not depend on the thread count.
+pub fn for_each_mut<T: Send, W>(
+    items: &mut [T],
+    init: impl Fn() -> W + Sync + Send,
+    f: impl Fn(&mut W, usize, &mut T) + Sync + Send,
+) {
+    items
+        .par_iter_mut()
+        .enumerate()
+        .for_each_init(init, |w, (i, t)| f(w, i, t));
+}
+
 /// Runs `a` and `b`, possibly in parallel, and returns both results.
 pub fn join<A: Send, B: Send>(
     a: impl FnOnce() -> A + Send,
