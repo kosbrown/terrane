@@ -6,13 +6,18 @@
 //! between two cards. The slots are not stored: [`crate::route`] finds the lanes of the wires
 //! from the positions of the cards alone. The hidden links of Send and Receive nodes count for
 //! the columns and the order, but take no room (they are drawn only while an end is selected).
+//!
+//! With frames ([`tidy_framed`]) the nodes of a frame stay together, and frames stay apart.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use terrane_core::graph::{Edge, NodeId, links};
+use terrane_core::graph::{Edge, GraphDoc, NodeId, links};
 
 use crate::model::{self, CARD_W, Geometry};
 use crate::route;
+
+mod framed;
+pub use framed::{Framed, tidy_framed};
 
 /// Horizontal gap between columns (room for the wires): a card and the gap are 14 steps of the
 /// 16 pt snap grid, so the columns do not move when tidy snaps them.
@@ -33,118 +38,35 @@ enum Item<'a> {
     Slot(Port<'a>),
 }
 
+/// The wires of the laid-out nodes, and the column of each node.
+struct Flow<'a> {
+    ids: Vec<NodeId>,
+    /// The wires inside the laid-out set; true for a drawn wire, false for a hidden link.
+    wires: Vec<(&'a Edge, bool)>,
+    layer: BTreeMap<NodeId, usize>,
+    columns: usize,
+    /// What feeds each node from the column before it: a node there, or the slot there of a port
+    /// further left.
+    feeds: BTreeMap<NodeId, Vec<Item<'a>>>,
+    /// A port has a slot in every column up to its furthest node.
+    last: BTreeMap<Port<'a>, usize>,
+    last_drawn: BTreeMap<Port<'a>, usize>,
+}
+
 /// New positions for the nodes of `only` (every node when `None`); nodes that already sit at
 /// their place are left out. The layout starts at the top-left corner of the nodes laid out.
 /// Cards take the height they have in `geo`, with their previews, open rows and note lines.
+/// Frames are not looked at: see [`tidy_framed`].
 pub fn tidy(geo: &Geometry<'_>, only: Option<&BTreeSet<NodeId>>) -> Vec<(NodeId, [f32; 2])> {
     let g = geo.graph();
-    let ids: Vec<NodeId> = g
-        .nodes
-        .keys()
-        .copied()
-        .filter(|id| only.is_none_or(|o| o.contains(id)))
-        .collect();
-    if ids.is_empty() {
-        return Vec::new();
-    }
-    let set: BTreeSet<NodeId> = ids.iter().copied().collect();
-    let order = g
-        .topo_order()
-        .unwrap_or_else(|_| g.nodes.keys().copied().collect());
     let hidden = links::hidden_edges(g);
-    // the wires inside the laid-out set; true for a drawn wire, false for a hidden link
-    let wires: Vec<(&Edge, bool)> = g
-        .edges
-        .iter()
-        .map(|e| (e, true))
-        .chain(hidden.iter().map(|e| (e, false)))
-        .filter(|(e, _)| set.contains(&e.from.node) && set.contains(&e.to.node))
-        .collect();
-    // longest path from a source, inside the laid-out set
-    let mut layer: BTreeMap<NodeId, usize> = BTreeMap::new();
-    for id in order.iter().filter(|i| set.contains(i)) {
-        let l = wires
-            .iter()
-            .filter(|(e, _)| e.to.node == *id && e.from.node != *id)
-            .filter_map(|(e, _)| layer.get(&e.from.node).map(|l| l + 1))
-            .max()
-            .unwrap_or(0);
-        layer.insert(*id, l);
-    }
-    let column = |id: &NodeId| layer.get(id).copied().unwrap_or(0);
-    let columns = layer.values().copied().max().unwrap_or(0) + 1;
-    // what feeds each node from the column before it: a node there, or the slot there of a port
-    // further left. A port has a slot in every column up to its furthest node.
-    let mut feeds: BTreeMap<NodeId, Vec<Item>> = BTreeMap::new();
-    let mut last: BTreeMap<Port, usize> = BTreeMap::new();
-    let mut last_drawn: BTreeMap<Port, usize> = BTreeMap::new();
-    for (e, drawn) in &wires {
-        let (from, to) = (column(&e.from.node), column(&e.to.node));
-        // only the loop of a damaged document has a wire that does not go to the right
-        if to <= from {
-            continue;
-        }
-        let port: Port = (e.from.node, &e.from.port);
-        feeds.entry(e.to.node).or_default().push(if to == from + 1 {
-            Item::Node(e.from.node)
-        } else {
-            Item::Slot(port)
-        });
-        for (furthest, counts) in [(&mut last, true), (&mut last_drawn, *drawn)] {
-            if counts {
-                let l = furthest.entry(port).or_insert(to);
-                *l = to.max(*l);
-            }
-        }
-    }
+    let Some(mut flow) = Flow::new(g, &hidden, only) else {
+        return Vec::new();
+    };
+    flow.feed();
     let pos = |id: &NodeId| g.nodes.get(id).map_or([0.0, 0.0], |n| n.pos);
-    // first order: current height on the canvas, then id; the slots after the nodes
-    let mut nodes: Vec<Vec<NodeId>> = vec![Vec::new(); columns];
-    for id in &ids {
-        nodes[column(id)].push(*id);
-    }
-    let mut cols: Vec<Vec<Item>> = Vec::with_capacity(columns);
-    for (ci, mut c) in nodes.into_iter().enumerate() {
-        c.sort_by(|a, b| pos(a)[1].total_cmp(&pos(b)[1]).then(a.cmp(b)));
-        let slots = last
-            .iter()
-            .filter(|(p, l)| column(&p.0) < ci && ci < **l)
-            .map(|(p, _)| Item::Slot(*p));
-        cols.push(c.into_iter().map(Item::Node).chain(slots).collect());
-    }
-    // order each column by the mean row of what feeds each place. The first column keeps its
-    // order and a column depends only on the one before it, so one sweep is enough.
-    for ci in 1..cols.len() {
-        let rank: BTreeMap<Item, usize> = cols[ci - 1]
-            .iter()
-            .enumerate()
-            .map(|(i, item)| (*item, i))
-            .collect();
-        let key = |item: &Item, fallback: usize| -> f32 {
-            let mean = |of: &[Item]| {
-                let r: Vec<usize> = of.iter().filter_map(|i| rank.get(i).copied()).collect();
-                (!r.is_empty()).then(|| r.iter().sum::<usize>() as f32 / r.len() as f32)
-            };
-            let row = match item {
-                Item::Node(id) => feeds.get(id).and_then(|f| mean(f)),
-                Item::Slot(p) if column(&p.0) + 1 == ci => mean(&[Item::Node(p.0)]),
-                Item::Slot(_) => mean(&[*item]),
-            };
-            row.unwrap_or(fallback as f32)
-        };
-        let mut keyed: Vec<(f32, usize, Item)> = cols[ci]
-            .iter()
-            .enumerate()
-            .map(|(i, item)| (key(item, i), i, *item))
-            .collect();
-        keyed.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-        cols[ci] = keyed.into_iter().map(|k| k.2).collect();
-    }
-    let origin = ids.iter().fold([f32::MAX, f32::MAX], |o, id| {
-        let p = pos(id);
-        [o[0].min(p[0]), o[1].min(p[1])]
-    });
-    let origin = model::snap(origin);
+    let cols = flow.order(pos);
+    let origin = origin(&flow.ids, pos);
     let mut out = Vec::new();
     for (ci, c) in cols.iter().enumerate() {
         let x = origin[0] + ci as f32 * (CARD_W + COLUMN_GAP);
@@ -155,26 +77,13 @@ pub fn tidy(geo: &Geometry<'_>, only: Option<&BTreeSet<NodeId>>) -> Vec<(NodeId,
             let id = match item {
                 Item::Node(id) => id,
                 Item::Slot(p) => {
-                    slots += usize::from(last_drawn.get(p).is_some_and(|l| ci < *l));
+                    slots += usize::from(flow.passes(p, ci));
                     continue;
                 }
             };
-            let mut p = [x, origin[1]];
             // above the first card there is always room for lanes
-            if let Some([card, block]) = above {
-                let (room, least) = match slots as f32 {
-                    0.0 => (0.0, 0.0),
-                    n => (
-                        n * SLOT_H + route::CLEAR,
-                        (n - 1.0) * route::LANE_GAP + 2.0 * route::CLEAR,
-                    ),
-                };
-                p = model::snap([x, card + ROW_GAP + room]);
-                // the snap must not take the room of the note line and the lanes
-                if p[1] < block + least {
-                    p[1] += model::SNAP;
-                }
-            }
+            let y = above.map_or(origin[1], |a| below(a, slots));
+            let p = [x, y];
             if pos(id) != p {
                 out.push((*id, p));
             }
@@ -187,12 +96,174 @@ pub fn tidy(geo: &Geometry<'_>, only: Option<&BTreeSet<NodeId>>) -> Vec<(NodeId,
     out
 }
 
+/// The top-left corner of the nodes `ids`, on the snap grid.
+fn origin(ids: &[NodeId], pos: impl Fn(&NodeId) -> [f32; 2]) -> [f32; 2] {
+    model::snap(ids.iter().fold([f32::MAX, f32::MAX], |o, id| {
+        let p = pos(id);
+        [o[0].min(p[0]), o[1].min(p[1])]
+    }))
+}
+
+/// The room that `slots` lanes take between two cards, and the least space they need.
+fn lanes(slots: usize) -> (f32, f32) {
+    match slots as f32 {
+        0.0 => (0.0, 0.0),
+        n => (
+            n * SLOT_H + route::CLEAR,
+            (n - 1.0) * route::LANE_GAP + 2.0 * route::CLEAR,
+        ),
+    }
+}
+
+/// The top of a card under a card with the bottom edge `card` and the bottom of its note line
+/// `block`, with room for `slots` lanes between them.
+fn below([card, block]: [f32; 2], slots: usize) -> f32 {
+    let (room, least) = lanes(slots);
+    let y = model::snap([0.0, card + ROW_GAP + room])[1];
+    // the snap must not take the room of the note line and the lanes
+    if y < block + least {
+        y + model::SNAP
+    } else {
+        y
+    }
+}
+
+impl<'a> Flow<'a> {
+    /// The columns of the nodes of `only`: the longest path from a source, inside the laid-out
+    /// set. `None` without nodes.
+    fn new(g: &'a GraphDoc, hidden: &'a [Edge], only: Option<&BTreeSet<NodeId>>) -> Option<Self> {
+        let ids: Vec<NodeId> = g
+            .nodes
+            .keys()
+            .copied()
+            .filter(|id| only.is_none_or(|o| o.contains(id)))
+            .collect();
+        if ids.is_empty() {
+            return None;
+        }
+        let set: BTreeSet<NodeId> = ids.iter().copied().collect();
+        let order = g
+            .topo_order()
+            .unwrap_or_else(|_| g.nodes.keys().copied().collect());
+        let wires: Vec<(&Edge, bool)> = g
+            .edges
+            .iter()
+            .map(|e| (e, true))
+            .chain(hidden.iter().map(|e| (e, false)))
+            .filter(|(e, _)| set.contains(&e.from.node) && set.contains(&e.to.node))
+            .collect();
+        let mut layer: BTreeMap<NodeId, usize> = BTreeMap::new();
+        for id in order.iter().filter(|i| set.contains(i)) {
+            let l = wires
+                .iter()
+                .filter(|(e, _)| e.to.node == *id && e.from.node != *id)
+                .filter_map(|(e, _)| layer.get(&e.from.node).map(|l| l + 1))
+                .max()
+                .unwrap_or(0);
+            layer.insert(*id, l);
+        }
+        let columns = layer.values().copied().max().unwrap_or(0) + 1;
+        Some(Self {
+            ids,
+            wires,
+            layer,
+            columns,
+            feeds: BTreeMap::new(),
+            last: BTreeMap::new(),
+            last_drawn: BTreeMap::new(),
+        })
+    }
+
+    fn column(&self, id: &NodeId) -> usize {
+        self.layer.get(id).copied().unwrap_or(0)
+    }
+
+    /// Whether a drawn wire of port `p` passes column `ci`.
+    fn passes(&self, p: &Port<'_>, ci: usize) -> bool {
+        self.last_drawn.get(p).is_some_and(|l| ci < *l)
+    }
+
+    /// Find what feeds each node, from the columns.
+    fn feed(&mut self) {
+        for (e, drawn) in &self.wires {
+            let (from, to) = (self.column(&e.from.node), self.column(&e.to.node));
+            // only the loop of a damaged document has a wire that does not go to the right
+            if to <= from {
+                continue;
+            }
+            let port: Port = (e.from.node, &e.from.port);
+            let feeds = self.feeds.entry(e.to.node).or_default();
+            feeds.push(if to == from + 1 {
+                Item::Node(e.from.node)
+            } else {
+                Item::Slot(port)
+            });
+            for (furthest, counts) in [(&mut self.last, true), (&mut self.last_drawn, *drawn)] {
+                if counts {
+                    let l = furthest.entry(port).or_insert(to);
+                    *l = to.max(*l);
+                }
+            }
+        }
+    }
+
+    /// The order of each column: the first one by the height on the canvas, each other one by
+    /// the mean row of what feeds each place.
+    fn order(&self, pos: impl Fn(&NodeId) -> [f32; 2]) -> Vec<Vec<Item<'a>>> {
+        let (feeds, last) = (&self.feeds, &self.last);
+        let column = |id: &NodeId| self.column(id);
+        // first order: current height on the canvas, then id; the slots after the nodes
+        let mut nodes: Vec<Vec<NodeId>> = vec![Vec::new(); self.columns];
+        for id in &self.ids {
+            nodes[column(id)].push(*id);
+        }
+        let mut cols: Vec<Vec<Item>> = Vec::with_capacity(self.columns);
+        for (ci, mut c) in nodes.into_iter().enumerate() {
+            c.sort_by(|a, b| pos(a)[1].total_cmp(&pos(b)[1]).then(a.cmp(b)));
+            let slots = last
+                .iter()
+                .filter(|(p, l)| column(&p.0) < ci && ci < **l)
+                .map(|(p, _)| Item::Slot(*p));
+            cols.push(c.into_iter().map(Item::Node).chain(slots).collect());
+        }
+        // order each column by the mean row of what feeds each place. The first column keeps its
+        // order and a column depends only on the one before it, so one sweep is enough.
+        for ci in 1..cols.len() {
+            let rank: BTreeMap<Item, usize> = cols[ci - 1]
+                .iter()
+                .enumerate()
+                .map(|(i, item)| (*item, i))
+                .collect();
+            let key = |item: &Item, fallback: usize| -> f32 {
+                let mean = |of: &[Item]| {
+                    let r: Vec<usize> = of.iter().filter_map(|i| rank.get(i).copied()).collect();
+                    (!r.is_empty()).then(|| r.iter().sum::<usize>() as f32 / r.len() as f32)
+                };
+                let row = match item {
+                    Item::Node(id) => feeds.get(id).and_then(|f| mean(f)),
+                    Item::Slot(p) if column(&p.0) + 1 == ci => mean(&[Item::Node(p.0)]),
+                    Item::Slot(_) => mean(&[*item]),
+                };
+                row.unwrap_or(fallback as f32)
+            };
+            let mut keyed: Vec<(f32, usize, Item)> = cols[ci]
+                .iter()
+                .enumerate()
+                .map(|(i, item)| (key(item, i), i, *item))
+                .collect();
+            keyed.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+            cols[ci] = keyed.into_iter().map(|k| k.2).collect();
+        }
+        cols
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::card_preview::PreviewModes;
     use crate::test_nodes::registry;
-    use terrane_core::graph::{GraphDoc, NodeDoc, PortRef};
+    use terrane_core::graph::{NodeDoc, PortRef};
     use terrane_core::registry::Registry;
 
     fn tidy_all(g: &GraphDoc, r: &Registry) -> Vec<(NodeId, [f32; 2])> {

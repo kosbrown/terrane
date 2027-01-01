@@ -32,6 +32,7 @@ use terrane_panel_graph::card_preview::{HIT_LABEL, PreviewMode, PreviewModes};
 use terrane_panel_graph::model;
 use terrane_panel_graph::ops::Pending;
 use terrane_panel_graph::quick_add::{self, QuickAdd};
+use terrane_panel_graph::tint::{Look, TINT};
 use terrane_panel_graph::view::View;
 use terrane_ui_kit::hit::HitRegistry;
 use terrane_ui_kit::hit::HitRole;
@@ -71,7 +72,12 @@ fn the_canvas_draws_cards_wires_and_ports_in_the_dark_tokens() {
     let noise = reg.node(0).expect("node card").rect;
     let body = noise.center() + egui::vec2(0.0, 6.0);
     let card = px(body.x, body.y);
-    assert!(near(card, t.card), "card {card:?}");
+    let spec = c.app().registry().spec("trial.noise").expect("noise");
+    let look = Look::new(&t, model::category_color(&t, spec.category), TINT, false);
+    assert!(near(card, look.tokens.card), "card {card:?}");
+    // the header has the color of the category
+    let head = px(noise.center().x, noise.top() + 2.0);
+    assert!(near(head, look.top), "header {head:?}");
     // the empty canvas right of the Masks card
     let editor = reg.pane("editor").expect("editor").rect;
     let empty = px(editor.right() - 40.0, editor.center().y + 60.0);

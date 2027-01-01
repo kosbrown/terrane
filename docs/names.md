@@ -934,3 +934,14 @@ with each number and each text is `docs/dev/v127/approve.md`; the owner approved
 | Make a volcano | Lesson (`volcano`); its texts are in `docs/dev/v127/approve.md`, part 10 | approved |
 | Make a color map | Lesson (`color-map`); its texts are in `docs/dev/v127/approve.md`, part 10 | approved |
 | "Nine lessons, about n min." | Caption on the Welcome sheet (before: "Five lessons, about n min.") | approved |
+
+## The mark of a node that no Output uses (version 1.2.8)
+
+PROPOSED: the owner approves these words later. The mark is a dashed line in the warning color
+around the card. It is a hint and is not in the Issues list. `no_output.rs` of the graph panel
+has the rules.
+
+| Name | Where | Status |
+|---|---|---|
+| "No Output" | Small label above the card | PROPOSED |
+| "This node does not reach an Output. The build does not use it." | Help text in the tooltip of the card | PROPOSED |
