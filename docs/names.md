@@ -897,7 +897,7 @@ with each number and each text is `docs/dev/v127/approve.md`; the owner approved
 | "Too many places. Ore amount {x} is used." | Mineral Deposits | approved |
 | "No land, so nobody can live here." | Settlements | approved |
 | "No place is good enough. {Water} is missing." | Settlements | approved |
-| "Resources: estimated from the height. Connect Resource Map for a better result." | Settlements | approved |
+| "Resources: estimated from the height. Connect Masks of Resource Map to Masks for a better result." | Settlements | approved |
 | "Each place stands for about {n} villages, because the world is large." | Settlements | approved |
 | "The limit of {2000} places is reached." | Settlements | approved |
 | "No metal here, so people stay at First farmers. Raise Outside trade, or raise Ore amount in Mineral Deposits." | Settlements | approved |

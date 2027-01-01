@@ -10,6 +10,9 @@ A small update: Terrane uses less memory, and strong graphics cards can do more 
 
 ### Changed
 
+- **Less memory for old results.** Terrane kept the results of old changes until half of the computer's memory
+  was full. Now it keeps the results of your present graph and at most 8 GB of older ones (an eighth of the
+  memory on smaller computers).
 - **Less memory after a preview.** Terrane gives the memory that it does not use back to the computer when a
   preview is complete. When little memory is free, this unused memory goes first, and more finished results
   stay ready for your next change.
@@ -22,6 +25,7 @@ A small update: Terrane uses less memory, and strong graphics cards can do more 
 
 - The GPU report does not show the name of your home folder any more.
 - The debug report hid the names of some nodes. Now it shows them.
+- The notice of Settlements about estimated resources now says which output to connect: Masks of Resource Map.
 
 ## 1.2.7 - 2026-12-31
 

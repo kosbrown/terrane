@@ -207,12 +207,19 @@ impl Inner {
 
     /// Evict the least recently used unpinned entry; its bytes, or `None`.
     fn evict_one(&mut self, budget: &Budget) -> Option<u64> {
-        let key = self
-            .order
-            .values()
-            .find(|k| self.map.get(*k).is_some_and(|e| e.pins == 0))
-            .copied()?;
-        let e = self.remove(&key, budget)?;
+        let (_, key) = self.oldest_unpinned()?;
+        self.evict(&key, budget)
+    }
+
+    /// The least recently used unpinned entry and the time of its last use.
+    fn oldest_unpinned(&self) -> Option<(u64, CacheKey)> {
+        let unpinned = |k: &CacheKey| self.map.get(k).is_some_and(|e| e.pins == 0);
+        let mut oldest = self.order.iter().filter(|(_, k)| unpinned(k));
+        oldest.next().map(|(t, k)| (*t, *k))
+    }
+
+    fn evict(&mut self, key: &CacheKey, budget: &Budget) -> Option<u64> {
+        let e = self.remove(key, budget)?;
         self.evictions += 1;
         Some(e.bytes())
     }
@@ -392,6 +399,32 @@ impl Cache {
                 Some(b) => freed += b,
                 None => break,
             }
+        }
+        freed
+    }
+
+    /// Mark entries used, without a hit or a miss.
+    pub fn touch_all(&self, keys: impl Iterator<Item = CacheKey>) {
+        let mut g = self.lock();
+        for k in keys {
+            g.touch(&k);
+        }
+    }
+
+    /// The time of the last use of any entry, for [`Cache::shrink_old`].
+    pub fn now(&self) -> u64 {
+        self.lock().tick
+    }
+
+    /// Evict unpinned entries that were last used at `since` or before, oldest first, until the
+    /// cache holds at most `bytes`. Newer entries stay, also above `bytes`. Returns the bytes freed.
+    pub fn shrink_old(&self, bytes: u64, since: u64) -> u64 {
+        let mut g = self.lock();
+        let mut freed = 0;
+        while g.bytes > bytes {
+            let oldest = g.oldest_unpinned().filter(|(tick, _)| *tick <= since);
+            let Some((_, key)) = oldest else { break };
+            freed += g.evict(&key, &self.budget).unwrap_or(0);
         }
         freed
     }
@@ -576,6 +609,24 @@ mod tests {
         c.clear();
         assert!(c.is_empty());
         assert_eq!(b.used(), 0);
+    }
+
+    #[test]
+    fn old_results_go_first_and_the_results_in_use_stay() {
+        let c = Cache::new(Budget::new(1000));
+        for i in 1..=4 {
+            c.insert(key(i), outputs(4)); // 64 bytes each
+        }
+        let since = c.now();
+        c.touch_all([key(1), key(9)].into_iter()); // 9 is not stored
+        c.insert(key(5), outputs(4));
+        // one of 2, 3, 4 may stay
+        assert_eq!(c.shrink_old(192, since), 128);
+        assert!(c.contains(&key(1)) && c.contains(&key(4)) && c.contains(&key(5)));
+        // what is in use stays, also above the limit
+        assert_eq!(c.shrink_old(0, since), 64);
+        assert_eq!(c.bytes(), 128);
+        assert_eq!(c.stats().hits + c.stats().misses, 0);
     }
 
     #[test]

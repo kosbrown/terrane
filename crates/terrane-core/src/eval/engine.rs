@@ -1456,6 +1456,10 @@ pub(crate) fn pull_pass(
             needed[d] = true;
         }
     }
+    // The stored inputs of a stored step are results of this graph too: they are in use.
+    if use_cache {
+        cache.touch_all((0..count).filter(|i| !needed[*i]).filter_map(stored_key));
+    }
     (needed, pinned)
 }
 

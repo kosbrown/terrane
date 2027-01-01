@@ -153,6 +153,14 @@ pub struct PreviewConfig {
     /// The user's cap on the ladder.
     pub cap: u32,
     pub debounce: Duration,
+    /// Bytes of older results that stay when a preview is complete, for a change back or an
+    /// undo. The results of the present graph stay in any case. `None`: [`keep_bytes`].
+    pub keep: Option<u64>,
+}
+
+/// An eighth of the computer's memory (the limit of a budget is half of it), 1 to 8 GiB.
+pub fn keep_bytes(limit: u64) -> u64 {
+    (limit / 4).clamp(1 << 30, 8 << 30)
 }
 
 impl Default for PreviewConfig {
@@ -160,6 +168,7 @@ impl Default for PreviewConfig {
         Self {
             cap: 4096,
             debounce: DEBOUNCE,
+            keep: None,
         }
     }
 }
@@ -409,6 +418,7 @@ fn coordinator(
             (&[], &[])
         };
         let rungs = ladder_of(&req.opts.world, cfg.cap, req.dragging);
+        let since = engine.cache().now();
         let job = RungJob {
             engine: &engine,
             req: &req,
@@ -465,6 +475,9 @@ fn coordinator(
         }
         if complete {
             tx.send(PreviewEvent::Finished { generation });
+            let keep = cfg.keep;
+            let keep = keep.unwrap_or_else(|| keep_bytes(engine.budget().set_limit_value()));
+            engine.cache().shrink_old(keep, since);
             // The blocks that the steps freed are of no use while the app waits for the user. The
             // next preview starts soon after a newer request or in a drag, and uses them again; the
             // request after the drag comes here.
@@ -704,6 +717,7 @@ mod tests {
         PreviewConfig {
             cap,
             debounce: DEBOUNCE,
+            keep: None,
         }
     }
 
@@ -751,6 +765,40 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    /// Without room for older results, only those of the last graph stay; a repeat of it takes
+    /// them from the cache.
+    #[test]
+    fn a_complete_preview_drops_older_results() {
+        let mut reg = Registry::new();
+        reg.add(Src);
+        let engine = Arc::new(Engine::new(Arc::new(reg), Budget::new(1 << 30)));
+        let keep = Some(0);
+        let config = PreviewConfig {
+            keep,
+            ..config(512)
+        };
+        let s = PreviewSession::start(engine.clone(), config).unwrap();
+        let run = |v: f64| {
+            let g = s.request(request(v, 0, false).0);
+            assert_eq!(rungs(&collect(&s, g), g), [256, 512]);
+            // the coordinator drops them after the last event
+            let end = Instant::now() + Duration::from_secs(20);
+            while engine.cache().len() > 2 && Instant::now() < end {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            (engine.cache().len(), engine.cache().bytes())
+        };
+        let first = run(1.0);
+        assert_eq!(first.0, 2, "one result for each rung");
+        assert_eq!(run(2.0), first);
+        let hits = engine.cache().stats().hits;
+        assert_eq!(run(2.0), first);
+        assert!(engine.cache().stats().hits > hits);
+        assert_eq!(keep_bytes(2 << 30), 1 << 30);
+        assert_eq!(keep_bytes(16 << 30), 4 << 30);
+        assert_eq!(keep_bytes(64 << 30), 8 << 30);
     }
 
     /// A wake after each rung and after the end, when the event can be taken; none for the

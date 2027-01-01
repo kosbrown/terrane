@@ -186,7 +186,7 @@ Already approved, not asked again: Resource Map, Mineral Deposits, Settlements, 
 | 137 | Mineral Deposits | Too many places. Ore amount {x} is used. (N9) | limit 50,000 |
 | 138 | Settlements | No land, so nobody can live here. (N10) | all water |
 | 139 | Settlements | No place is good enough. {Water} is missing. (N11) | the need that is smallest on most of the land |
-| 140 | Settlements | Resources: estimated from the height. Connect Resource Map for a better result. (N12) | no wire from Resource Map |
+| 140 | Settlements | Resources: estimated from the height. Connect Masks of Resource Map to Masks for a better result. (N12) | no wire from Resource Map |
 | 141 | Settlements | Each place stands for about {n} villages, because the world is large. (N13) | one place stands for more than 1.5 villages |
 | 142 | Settlements | The limit of {2000} places is reached. (N14) | 2,000 places |
 | 143 | Settlements | No metal here, so people stay at First farmers. Raise Outside trade, or raise Ore amount in Mineral Deposits. (N15) | Years is 300 or more, no place is above First farmers, and no copper, tin or iron is on the map |

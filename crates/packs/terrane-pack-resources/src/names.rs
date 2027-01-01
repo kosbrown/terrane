@@ -268,8 +268,8 @@ pub mod notice {
     pub const N6_ORE_OFF: &str = "Ore amount is 0. The map has no ore.";
     pub const N8_NO_ROCK: &str = "This map has no rock for ore. Try another Seed.";
     pub const N10_NO_LAND: &str = "No land, so nobody can live here.";
-    pub const N12_ESTIMATED: &str =
-        "Resources: estimated from the height. Connect Resource Map for a better result.";
+    pub const N12_ESTIMATED: &str = "Resources: estimated from the height. Connect Masks of \
+         Resource Map to Masks for a better result.";
     pub const N15_NO_METAL: &str = "No metal here, so people stay at First farmers. Raise \
          Outside trade, or raise Ore amount in Mineral Deposits.";
     // PROPOSED word: docs/dev/v127/words.md

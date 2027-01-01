@@ -858,6 +858,7 @@ impl EngineBridge {
         let config = PreviewConfig {
             cap,
             debounce: DEBOUNCE,
+            keep: None,
         };
         let slot = self.wake.clone();
         let wake: Wake = Arc::new(move || {
