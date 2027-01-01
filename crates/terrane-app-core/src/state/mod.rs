@@ -30,6 +30,7 @@ use terrane_ui_kit::widgets::toast::{Toast, Toasts};
 use crate::action::{Action, MoveMode, PanelAction, Tool};
 use crate::ctx::GpuHandles;
 use crate::debug::DebugState;
+use crate::debug::last_run::Search;
 use crate::debug::private::{self, SharedPrivate};
 use crate::dispatch::Outcome;
 use crate::edits::{Edit, EditError, Transaction};
@@ -393,6 +394,8 @@ pub struct AppState {
     pub debug: Option<Box<DebugState>>,
     /// The folder for the log file; the host sets it. `None`: debug mode writes no file.
     pub log_dir: Option<PathBuf>,
+    /// The search for a run that did not end as it should ([`AppState::look_for_last_run`]).
+    pub last_run: Option<Search>,
     /// The user knows that the log file cannot be written.
     log_error_told: bool,
     /// The compute choice of the prefs file while this run is on the CPU by itself
@@ -469,6 +472,7 @@ impl AppState {
             private: SharedPrivate::default(),
             debug: None,
             log_dir: None,
+            last_run: None,
             log_error_told: false,
             compute_to_store: None,
             private_revision: 0,
@@ -794,6 +798,13 @@ impl AppState {
                 format!("Cannot write the log file: {reason}"),
             );
         }
+    }
+
+    /// Look for a run that ended without a clean end, and write a report about it. This runs also
+    /// with debug mode off: the run before could have it on.
+    pub fn look_for_last_run(&mut self) {
+        let dir = self.log_dir.clone();
+        self.last_run = dir.and_then(|d| Search::start(d, self.private.clone()));
     }
 
     /// The end of a frame of `ms` milliseconds, for debug mode.

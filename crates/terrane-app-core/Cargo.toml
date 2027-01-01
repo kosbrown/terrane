@@ -18,6 +18,7 @@ terrane-ui-kit.workspace = true
 terrane-pack-import.workspace = true
 glam.workspace = true
 libc.workspace = true
+signal-hook.workspace = true
 egui.workspace = true
 serde.workspace = true
 serde_json.workspace = true

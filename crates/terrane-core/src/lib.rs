@@ -22,6 +22,9 @@ pub mod ops;
 pub mod paint;
 pub mod params;
 pub mod paths;
+// It starts an evaluator and measures it from outside: no thread of it calculates.
+#[allow(clippy::disallowed_methods)]
+pub mod perf_check;
 pub mod points;
 pub mod project;
 pub mod region;

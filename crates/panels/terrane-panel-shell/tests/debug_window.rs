@@ -15,7 +15,9 @@ use terrane_app_core::native_dialog::NativeAnswer;
 use terrane_app_core::state::AppState;
 use terrane_core::graph::NodeDoc;
 use terrane_core::registry::Registry;
-use terrane_panel_shell::debug::{COPY, DebugPanel, FOLDER, PANE, SAVE};
+use terrane_panel_shell::debug::{
+    BUILD_LOST, CANCEL, COPY, DebugPanel, FOLDER, LAST_RUN, PANE, RUN_ALL, SAVE,
+};
 use terrane_ui_kit::hit::HitRegistry;
 
 struct Harness {
@@ -78,6 +80,28 @@ impl Harness {
         })
     }
 
+    /// The texts of a frame, with their places. The part outside the clip area is not seen.
+    fn texts(&mut self) -> Vec<(String, Rect, Rect)> {
+        self.time += 0.1;
+        let raw = RawInput {
+            screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1600.0, 1000.0))),
+            time: Some(self.time),
+            ..RawInput::default()
+        };
+        let core = &mut self.core;
+        let mut out = self.ctx.run_ui(raw, |ui| core.ui(ui, &GpuHandles::none()));
+        out.textures_delta.clear();
+        let text = |s: egui::epaint::ClippedShape| match s.shape {
+            egui::Shape::Text(t) => Some((
+                t.galley.text().to_string(),
+                t.visual_bounding_rect(),
+                s.clip_rect,
+            )),
+            _ => None,
+        };
+        out.shapes.into_iter().filter_map(text).collect()
+    }
+
     fn click(&mut self, label: &str) -> Option<String> {
         let reg = HitRegistry::frame(&self.ctx);
         let entries = reg.all_by_label(label);
@@ -95,6 +119,21 @@ impl Harness {
             copied = self.frame(vec![event]).or(copied);
         }
         copied
+    }
+
+    /// Turn the wheel over the window.
+    fn scroll(&mut self, points: f32) {
+        let reg = HitRegistry::frame(&self.ctx);
+        let window = reg.all_by_label(PANE)[0].rect.center();
+        self.frame(vec![Event::PointerMoved(window)]);
+        self.frame(vec![Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            source: egui::MouseWheelSource::Unknown,
+            delta: vec2(0.0, -points),
+            phase: egui::TouchPhase::Move,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+        (0..20).for_each(|_| drop(self.frame(Vec::new())));
     }
 
     /// Save the report to `path`; returns the message.
@@ -180,4 +219,137 @@ fn a_folder_that_is_not_there_gives_the_reason() {
     let message = h.save(d.path().join("no folder/a.txt"));
     assert!(message.starts_with("Cannot save the report: "), "{message}");
     assert!(!message.contains("os error"), "{message}");
+}
+
+fn wait(h: &mut Harness, mut done: impl FnMut(&mut Harness) -> bool) {
+    for _ in 0..3000 {
+        h.frame(Vec::new());
+        if done(h) {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    panic!("too slow");
+}
+
+fn reports(dir: &Path) -> Vec<String> {
+    let all = std::fs::read_dir(dir.join("logs")).unwrap().flatten();
+    all.filter(|e| {
+        e.file_name()
+            .to_string_lossy()
+            .starts_with("terrane-crash-report-")
+    })
+    .map(|e| std::fs::read_to_string(e.path()).unwrap())
+    .collect()
+}
+
+#[test]
+fn a_lost_run_gives_one_message_whose_button_opens_the_folder() {
+    let d = tempfile::tempdir().unwrap();
+    let logs = d.path().join("logs");
+    std::fs::create_dir_all(&logs).unwrap();
+    std::fs::write(
+        logs.join("running-7-7.json"),
+        r#"{"version":"1.2.8","pid":7}"#,
+    )
+    .unwrap();
+    let mut h = Harness::new(d.path());
+    h.core.app_mut().look_for_last_run();
+    wait(&mut h, |h| !h.core.toasts().items().is_empty());
+    assert_eq!(h.core.toasts().items()[0].text, LAST_RUN);
+    assert_eq!(reports(d.path()).len(), 1);
+    let toast = h.core.toasts().items()[0].id;
+    // the message gets its place in its first frames
+    (0..5).for_each(|_| drop(h.frame(Vec::new())));
+    // the button of the message, not the one of the window
+    let reg = HitRegistry::frame(&h.ctx);
+    let all = reg.all_by_label(FOLDER);
+    let x = |r: egui::Rect| r.center().x;
+    let button = all.iter().max_by(|a, b| x(a.rect).total_cmp(&x(b.rect)));
+    let pos = button.expect("a button").rect.center();
+    for pressed in [true, false] {
+        h.frame(vec![
+            Event::PointerMoved(pos),
+            Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ]);
+    }
+    let opened = d.path().join("opened");
+    wait(&mut h, |_| opened.exists());
+    assert!(h.core.toasts().items().iter().all(|t| t.id != toast));
+}
+
+#[test]
+fn a_lost_build_gives_a_report_of_the_whole_app() {
+    let d = tempfile::tempdir().unwrap();
+    let mut h = Harness::new(d.path());
+    let debug = h.core.app_mut().debug.as_mut().unwrap();
+    debug.build_ended(terrane_app_core::debug::last_run::BuildEnd {
+        signal: Some(9),
+        code: None,
+        lines: Vec::new(),
+    });
+    wait(&mut h, |h| !h.core.toasts().items().is_empty());
+    assert_eq!(h.core.toasts().items()[0].text, BUILD_LOST);
+    let all = reports(d.path());
+    assert_eq!(all.len(), 1);
+    assert!(all[0].starts_with("The build ended without a result."));
+    assert_report(&all[0]);
+}
+
+#[test]
+fn a_check_starts_and_stops_with_the_buttons() {
+    let d = tempfile::tempdir().unwrap();
+    let mut h = Harness::new(d.path());
+    let board = h.core.app().debug.as_ref().unwrap().check.clone();
+    let shown = |h: &Harness, label: &str| {
+        let reg = HitRegistry::frame(&h.ctx);
+        !reg.all_by_label(label).is_empty()
+    };
+    h.scroll(5000.0);
+    assert!(shown(&h, RUN_ALL) && shown(&h, "Everything"));
+    h.click("Everything");
+    wait(&mut h, |h| {
+        h.scroll(5000.0);
+        board.now().is_some() && shown(h, CANCEL)
+    });
+    h.click(CANCEL);
+    wait(&mut h, |_| !board.is_running());
+    wait(&mut h, |h| shown(h, RUN_ALL));
+}
+
+#[test]
+fn a_table_with_three_sizes_fits_into_the_window() {
+    use terrane_core::perf_check::{CheckResult, End, NodeTime, SizeRun};
+    let d = tempfile::tempdir().unwrap();
+    let mut h = Harness::new(d.path());
+    let node = |id, label: &str| NodeTime {
+        id: terrane_core::graph::NodeId(id),
+        label: label.into(),
+        ms: 123_400.0,
+        gpu: false,
+    };
+    let run = |res| SizeRun {
+        res,
+        end: End::Done,
+        total_ms: 1_234_000.0,
+        highest: 11_500 << 20,
+        nodes: vec![node(1, "Hydraulic Erosion"), node(2, "Mineral Deposits")],
+    };
+    let board = h.core.app().debug.as_ref().unwrap().check.clone();
+    board.results().push(CheckResult {
+        name: "Everything",
+        runs: [512, 1024, 2048].map(run).to_vec(),
+    });
+    h.scroll(5000.0);
+    let texts = h.texts();
+    let cpu: Vec<_> = texts.iter().filter(|(t, ..)| t == "CPU").collect();
+    assert_eq!(cpu.len(), 2, "{texts:?}");
+    for (_, text, seen) in cpu {
+        assert!(text.max.x <= seen.max.x, "{text:?} in {seen:?}");
+    }
 }

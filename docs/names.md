@@ -776,7 +776,8 @@ The user approved these words with the plan of version 1.1.4. The texts are in
 | `<path>`, `<removed>` | In place of personal data in the log and the report | approved |
 | `terrane.log`, `terrane.1.log`, `crash.log`, `terrane-debug-report.txt` | File names | approved |
 
-Probe `/panels/debug`: `on`, `open`, `log_path_set`, `errors` (how many) and `slowest_node_type`.
+Probe `/panels/debug`: `on`, `open`, `log_path_set`, `errors` (how many) and `slowest_node_type`, `check_running` and
+`check_results` (how many).
 
 ## Volcano and lava
 
@@ -953,3 +954,25 @@ with each number and each text is `docs/dev/v127/approve.md`; the owner approved
 | "not enough memory: this build needs {12.0 GiB}, and {9.0 GiB} is free. {node} needs the most. This fits: --res {4096} or --context-res {2048}. To build anyway, use --force." | Command line | PROPOSED |
 | "Memory check: must have {n MiB}, free {n MiB}" | Command line, `terrane plan` | PROPOSED |
 | "build: {node} ({3} of {21} nodes are ready)" | Command line, `terrane build` | PROPOSED |
+
+## Words of version 1.2.8: debug mode
+
+The texts are in `crates/panels/terrane-panel-shell/src/debug.rs`,
+`crates/terrane-core/src/perf_check.rs` and `crates/terrane-app-core/src/debug/`.
+
+| Name | Where | Status |
+|---|---|---|
+| Performance check | Section of the Debug window and of the debug report | PROPOSED |
+| "Fixed projects show how fast this computer is. Your project stays as it is. Do not work in Terrane until the check ends." | Line above the buttons of the section | PROPOSED |
+| "Wait until the build ends." | The same line while a build runs; the buttons are disabled | PROPOSED |
+| Noise and landform, Erosion, Water and plants, Settlements and roads, Everything | Names of the checks: buttons, titles of the tables | PROPOSED |
+| Run all, Cancel | Buttons | PROPOSED |
+| "<check>, <n> px", "<n> of <m> nodes" | The line while a check runs | PROPOSED |
+| Node, Total, Highest memory, CPU, GPU | Rows and columns of a table | PROPOSED |
+| "<n> px: Not enough free memory.", "<n> px: Cancelled.", "<n> px: Left out: the size before took more than 1 min.", "<n> px: Failed: <reason>." | Below a table | PROPOSED |
+| "Terrane did not end correctly the last time. A report is in the log folder. It stays on this computer." | Message at the start, with the button Show log folder | PROPOSED |
+| "The build ended without a result. A report is in the log folder. It stays on this computer." | Message after a build that a signal or a crash ended, with the button Show log folder | PROPOSED |
+| `running-<number>.json`, `terrane-crash-report-<time>-<number>.txt` | File names in the log folder | PROPOSED |
+| The lines of the crash report, for example "The last run ended without a clean end.", "This report stays on this computer. Terrane does not send it.", "Likely cause: too little memory. Only 0.3 GB of 31.0 GB was free.", "What ran: Preview 1024 px, 5 of 12 nodes" | `crates/terrane-app-core/src/debug/last_run.rs` | PROPOSED |
+| `--check`; "Run the performance check of debug mode in place of a project: the name of one check, or `all`. Prints a table on stderr and JSON on stdout." | Flag of `terrane bench` and its help | PROPOSED |
+| "no check `<name>`: use all, <names>" | Error of `terrane bench --check` | PROPOSED |

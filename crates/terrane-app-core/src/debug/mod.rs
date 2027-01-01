@@ -3,6 +3,8 @@
 //! - [`private`]: takes personal data out of every text that leaves the app state.
 //! - [`log`]: the log file, while debug mode is on.
 //! - [`crash`]: the crash file, always.
+//! - [`last_run`]: the state file while debug mode is on, and the report about a run that ended
+//!   without a clean end.
 //! - [`DebugState`]: what the Debug window shows; it is there while debug mode is on.
 //! - [`report`]: the text of Copy report and Save report.
 //!
@@ -12,16 +14,18 @@
 //! other code must tell it what happened, and with debug mode off nothing of this runs.
 
 pub mod crash;
+pub mod last_run;
 pub mod log;
 pub mod private;
 pub mod report;
 
 use std::collections::{BTreeMap, VecDeque};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use terrane_core::error::NodeError;
 use terrane_core::graph::NodeId;
+use terrane_core::perf_check::{Board, Check, Config, SIZES};
 use terrane_ui_kit::perf::FrameTimer;
 use terrane_ui_kit::tokens::Status;
 use terrane_ui_kit::widgets::toast::Toast;
@@ -30,6 +34,7 @@ use crate::ctx::GpuHandles;
 use crate::engine_bridge::NodeStatusInfo;
 use crate::failure::{self, FailureInfo};
 use crate::state::AppState;
+use last_run::{BuildEnd, BuildNow, Live, PreviewNow, Watch};
 use log::{Level, LogGuard};
 
 /// Warnings and errors that are kept.
@@ -68,7 +73,12 @@ pub struct Memory {
 impl Memory {
     /// `None` on a system without `/proc`.
     fn read() -> Option<Self> {
-        Self::parse(&std::fs::read_to_string("/proc/self/status").ok()?)
+        Self::of("self")
+    }
+
+    /// The memory of a process: its number or "self".
+    pub(crate) fn of(pid: &str) -> Option<Self> {
+        Self::parse(&std::fs::read_to_string(format!("/proc/{pid}/status")).ok()?)
     }
 
     fn parse(status: &str) -> Option<Self> {
@@ -111,6 +121,20 @@ pub struct DebugState {
     errors: VecDeque<ErrorEntry>,
     memory: Option<(Instant, Option<Memory>)>,
     seen: Seen,
+    /// The performance check: its results, and the run that goes on.
+    pub check: Arc<Board>,
+    live: Arc<Mutex<Live>>,
+    /// When the facts of `live` were made.
+    facts: Option<Instant>,
+    watch: Option<Watch>,
+    /// The start of the report about a build without a result, until the Debug window takes it.
+    build_report: Option<String>,
+}
+
+impl Drop for DebugState {
+    fn drop(&mut self) {
+        self.check.cancel();
+    }
 }
 
 impl DebugState {
@@ -120,11 +144,15 @@ impl DebugState {
             LogGuard::start(app.log_dir.as_deref(), log::MAX_BYTES, app.private.clone());
         // The state of the app that this process is, not one of a test: lines of the host and
         // of the panic hook go to its log too.
-        if Arc::ptr_eq(&app.private, private::process())
-            && let Some(l) = guard.log()
-        {
+        let real = Arc::ptr_eq(&app.private, private::process());
+        if real && let Some(l) = guard.log() {
             log::install(l.clone());
         }
+        let (live, check) = (Arc::default(), Arc::<Board>::default());
+        let watch = app.log_dir.as_deref().and_then(|dir| {
+            let (private, live) = (app.private.clone(), Arc::clone(&live));
+            Watch::start(dir, private, live, check.clone(), real)
+        });
         let debug = Self {
             guard,
             window_open: false,
@@ -132,6 +160,11 @@ impl DebugState {
             errors: VecDeque::new(),
             memory: None,
             seen: Seen::default(),
+            check,
+            live,
+            facts: None,
+            watch,
+            build_report: None,
         };
         (debug, error)
     }
@@ -152,6 +185,102 @@ impl DebugState {
             self.memory = Some((Instant::now(), Memory::read()));
         }
         self.memory.and_then(|(_, m)| m)
+    }
+
+    /// The app ends as it should, also when it does so during a panic: no report at the next start.
+    /// The state file goes now, because a lost display device can stop the end of the app.
+    pub fn end_clean(&mut self) {
+        if let Some(mut w) = self.watch.take() {
+            w.end_clean();
+        }
+    }
+
+    /// Start the performance check of `checks` with an engine of its own. False when one runs.
+    pub fn start_check(
+        &self,
+        checks: Vec<&'static Check>,
+        app: &AppState,
+        gpu: &GpuHandles,
+    ) -> bool {
+        let compute = gpu.compute.as_ref().filter(|c| c.usable());
+        let cfg = Config {
+            reg: app.registry().clone(),
+            threads: app.bridge.configured_threads(),
+            compute: compute.map(|c| c.setup(app.prefs.perf.compute)),
+            sizes: SIZES.to_vec(),
+        };
+        let names: Vec<_> = checks.iter().map(|c| c.name).collect();
+        self.line(
+            Level::Info,
+            &format!("performance check: {}", names.join(", ")),
+        );
+        self.check.start(checks, cfg)
+    }
+
+    /// What the build does now; `None`: no build runs.
+    pub fn build_now(&self, now: Option<BuildNow>) {
+        self.live().build = now;
+    }
+
+    /// The build process ended without a result: log it, and make a report.
+    pub fn build_ended(&mut self, mut end: BuildEnd) {
+        if let Some(l) = self.guard.log() {
+            end.lines = end.lines.iter().map(|t| l.clean(t)).collect();
+        }
+        let head = last_run::build_head(&end, &self.live());
+        let first = head.lines().next().unwrap_or_default();
+        self.line(Level::Error, first);
+        self.build_report = Some(head);
+    }
+
+    /// The start of a report about a build that nobody has written yet.
+    pub fn take_build_report(&mut self) -> Option<String> {
+        self.build_report.take()
+    }
+
+    fn live(&self) -> std::sync::MutexGuard<'_, Live> {
+        self.live.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Put the state of the app where the thread of the state file reads it.
+    fn publish(&mut self, app: &AppState, gpu: &GpuHandles) {
+        let running = app.bridge.running_step();
+        let mut live = self.live();
+        let same = match (&running, &live.preview) {
+            (Some((_, p)), Some(old)) => Arc::ptr_eq(p, &old.progress),
+            (None, None) => true,
+            _ => false,
+        };
+        if !same {
+            live.preview = running.map(|(res, progress)| PreviewNow {
+                res,
+                nodes: Arc::new(
+                    (progress.states())
+                        .map(|(id, _)| (id, node_word(app, id)))
+                        .collect(),
+                ),
+                progress: progress.clone(),
+            });
+        }
+        drop(live);
+        if self.facts.is_none_or(|t| t.elapsed() > last_run::PERIOD) {
+            self.facts = Some(Instant::now());
+            let mut facts = report::program_facts();
+            // the version has its own line
+            facts.remove(0);
+            facts.push(report::thread_fact(app));
+            facts.extend(report::gpu_facts(gpu));
+            facts.push(format!(
+                "Limit for nodes: {}",
+                report::mb(app.bridge.memory_limit())
+            ));
+            facts.push(report::graph_fact(app));
+            self.live().facts = facts;
+        }
+        // the build needs the memory and the processor
+        if app.bridge.build_running() {
+            self.check.cancel();
+        }
     }
 
     fn line(&self, level: Level, text: &str) {
@@ -198,6 +327,7 @@ impl DebugState {
         let issues = self.warnings(app);
         self.toasts(toasts, &issues);
         self.device(gpu);
+        self.publish(app, gpu);
     }
 
     fn actions(&mut self, app: &AppState) {

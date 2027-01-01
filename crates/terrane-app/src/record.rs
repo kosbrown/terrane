@@ -210,6 +210,9 @@ pub fn app_state(registry: Arc<Registry>, args: &Args) -> AppState {
     state.private = terrane_app_core::debug::private::process().clone();
     state.note_private();
     state.log_dir = terrane_app_core::debug::log::default_dir();
+    if !crate::startup::is_automation(args) {
+        state.look_for_last_run();
+    }
     let run = args.debug || debug_env(std::env::var("TERRANE_DEBUG").ok().as_deref());
     if run || state.prefs.ui.debug_mode {
         state.set_debug(true);

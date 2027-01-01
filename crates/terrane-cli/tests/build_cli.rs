@@ -573,6 +573,23 @@ fn bench_times_every_node_on_the_cpu() {
     assert_eq!(bad.status.code(), Some(1));
 }
 
+#[test]
+fn bench_runs_the_performance_check() {
+    let args = ["bench", "--check", "erosion", "--res", "64"];
+    let o = run(&[&args[..], &["--compute", "cpu", "--threads", "2"]].concat());
+    ok(&o);
+    let v = stdout_json(&o);
+    let run0 = &v["checks"][0]["runs"][0];
+    assert_eq!(v["checks"][0]["name"], "Erosion");
+    assert_eq!((&run0["res"], &run0["end"]), (&64.into(), &"Done".into()));
+    assert!(run0["nodes"].as_array().unwrap().len() > 5);
+    let table = String::from_utf8_lossy(&o.stderr).into_owned();
+    assert!(table.contains("Hydraulic Erosion"), "{table}");
+    let bad = run(&["bench", "--check", "nope"]);
+    assert_eq!(bad.status.code(), Some(1));
+    assert_eq!(run(&["bench"]).status.code(), Some(1));
+}
+
 /// `bench` on both backends: lavapipe as a software adapter (needs the feature `gpu` and a
 /// Vulkan loader; `TERRANE_GPU_TESTS=skip` skips it).
 #[cfg(feature = "gpu")]

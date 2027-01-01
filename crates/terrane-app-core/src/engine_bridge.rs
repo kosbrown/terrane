@@ -43,6 +43,7 @@ use terrane_core::eval::memory::MemoryWatch;
 use terrane_core::eval::preview::{
     DEBOUNCE, PreviewConfig, PreviewEvent, PreviewRequest, PreviewSession, Wake,
 };
+use terrane_core::eval::progress::NodeProgress;
 use terrane_core::eval::request::{
     DIRECT_MAX_PX, EvalError, EvalOpts, EvalReport, NodeStatus, ResourceTable,
 };
@@ -1695,6 +1696,11 @@ impl EngineBridge {
     /// No request is running.
     pub fn is_idle(&self) -> bool {
         self.in_flight.is_none()
+    }
+
+    /// The step of the preview that runs now: its size and its nodes.
+    pub fn running_step(&self) -> Option<(u32, &Arc<NodeProgress>)> {
+        self.in_flight.and_then(|_| self.squares.running())
     }
 
     /// The nodes that the running preview calculates, for the squares: `None` when there is

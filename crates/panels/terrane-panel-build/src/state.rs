@@ -20,6 +20,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use terrane_app_core::action::Action;
+use terrane_app_core::debug::last_run::{BuildEnd, BuildNow};
 use terrane_app_core::dispatch::Forwarded;
 use terrane_app_core::engine_bridge::EngineBridge;
 use terrane_app_core::file_browser::{FileBrowser, home_dir};
@@ -101,12 +102,16 @@ pub struct BuildRun {
     pub variant: VariantProgress,
     pub out_dir: PathBuf,
     pub threads: u32,
+    /// Pixels across the world.
+    pub res: u32,
     pub log: Vec<String>,
     pub files_found: Option<Vec<(String, bool)>>,
     pub manifest_complete: Option<bool>,
     pub exit_code: Option<i32>,
     /// Started with Resume.
     pub resumed: bool,
+    /// The signal that ended the child.
+    pub signal: Option<i32>,
     pub rss: RssPeaks,
     /// Longest time between two frames while the child ran.
     pub max_frame_gap: Duration,
@@ -117,6 +122,31 @@ impl BuildRun {
     /// Whether the child still runs.
     pub fn running(&self) -> bool {
         !self.run.finished()
+    }
+
+    /// For the debug report: the child ended and gave no result (a signal, or a code that the
+    /// command does not use), and the user did not cancel it. A child that did not start is not
+    /// lost: its message says why.
+    fn lost(&self) -> Option<BuildEnd> {
+        let known = self.exit_code.is_some_and(|c| (0..=3).contains(&c));
+        let started = self.run.pid().is_some();
+        let lost = started && !self.running() && !known && !self.run.cancel_sent();
+        lost.then(|| BuildEnd {
+            signal: self.signal,
+            code: self.exit_code,
+            lines: self.log.clone(),
+        })
+    }
+
+    /// What the state file of debug mode says about the build.
+    fn now(&self) -> BuildNow {
+        BuildNow {
+            pid: self.run.pid(),
+            res: self.res,
+            phase: self.progress.phase.clone(),
+            done: self.progress.done,
+            total: self.progress.total,
+        }
     }
 
     /// Whether the run ended early with its journal kept (cancelled or stopped), so a resume
@@ -491,11 +521,13 @@ impl BuildState {
             variant: VariantProgress::default(),
             out_dir,
             threads,
+            res: self.editor.profile.res,
             log: Vec::new(),
             files_found: None,
             manifest_complete: None,
             exit_code: None,
             resumed: how == Launch::Resume,
+            signal: None,
             rss: RssPeaks::new(default_limit()),
             max_frame_gap: Duration::ZERO,
             elapsed_s: 0.0,
@@ -571,7 +603,7 @@ impl BuildState {
                     self.plan = PlanState::Failed(m);
                     return;
                 }
-                ChildEvent::Started(_) | ChildEvent::Files(_) => {}
+                ChildEvent::Started(_) | ChildEvent::Files(_) | ChildEvent::Signal(_) => {}
             }
         }
         let Some(code) = exited else { return };
@@ -602,6 +634,16 @@ impl BuildState {
         // Without a fraction the line of the viewport moves, so the user sees that it works.
         if b.progress.fraction() > 0.0 {
             cx.app.bridge.set_build_fraction(b.progress.fraction());
+        }
+        if let Some(d) = &mut cx.app.debug {
+            if b.running() {
+                d.build_now(Some(b.now()));
+            } else {
+                if let Some(end) = b.lost() {
+                    d.build_ended(end);
+                }
+                d.build_now(None);
+            }
         }
         if self.last_rss.is_none_or(|t| now - t >= RSS_INTERVAL) {
             self.last_rss = Some(now);
@@ -720,6 +762,7 @@ fn apply_event(b: &mut BuildRun, e: ChildEvent) {
             push_log(&mut b.log, m.clone());
             b.progress.outcome = Some(Outcome::Failed(m));
         }
+        ChildEvent::Signal(s) => b.signal = Some(s),
         ChildEvent::Started(_) => {}
     }
 }
