@@ -133,6 +133,7 @@ pub const DEFAULT_BINDINGS: &[(&str, &str)] = &[
     ("Ctrl+1", "view.graph"),
     ("Ctrl+2", "view.stack"),
     ("Ctrl+L", "graph.tidy"),
+    ("Ctrl+Shift+L", "graph.auto_connect"),
     ("Ctrl+Alt+S", "view.sidebar"),
     ("Ctrl+Alt+I", "view.inspector"),
     ("Ctrl+Alt+G", "view.graph_panel"),

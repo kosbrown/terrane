@@ -40,7 +40,7 @@ pub struct Private {
     /// Lower case, longest first.
     words: Vec<Vec<char>>,
     known: BTreeSet<String>,
-    /// The words in the names of node types. A node that the user calls "Erosion" says nothing
+    /// The names of node types and the words in them. A node that the user calls "Erosion" says nothing
     /// about the user, and without the word a node type is hard to read.
     program: BTreeSet<String>,
 }
@@ -118,9 +118,12 @@ impl Private {
             let names = specs.map(|s| format!("{} {}", s.type_id, s.label));
             let names = names.collect::<Vec<_>>().join(" ").to_lowercase();
             let words = names.split(|c: char| !c.is_alphanumeric());
+            // a setting of the document can hold a whole type name, such as "color.color_layers"
+            let types = reg.iter().map(|n| n.spec().type_id.to_lowercase());
             self.program = words
                 .filter(|w| !w.is_empty())
                 .map(str::to_string)
+                .chain(types)
                 .collect();
         }
         self.word(doc.name());

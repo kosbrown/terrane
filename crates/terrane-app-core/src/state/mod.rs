@@ -30,6 +30,7 @@ use terrane_ui_kit::widgets::toast::{Toast, Toasts};
 use crate::action::{Action, MoveMode, PanelAction, Tool};
 use crate::ctx::GpuHandles;
 use crate::debug::DebugState;
+use crate::debug::last_run::Search;
 use crate::debug::private::{self, SharedPrivate};
 use crate::dispatch::Outcome;
 use crate::edits::{Edit, EditError, Transaction};
@@ -185,8 +186,21 @@ pub struct UiState {
     /// A lesson of the tutorial is running: a new node then gets only its first wire, because
     /// the lesson shows how to connect the others.
     pub lesson_running: bool,
+    /// What the last Auto connect did; the graph shows it until the user closes it.
+    pub wire_report: Option<WireReport>,
     /// The last drop on a wired input, while the user can still change his mind.
     pub combined: Option<Combined>,
+}
+
+/// The result of Auto connect as texts.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WireReport {
+    /// "Connected 4 wires, changed 2."
+    pub title: String,
+    /// Each change with its reason, then what only the user can decide.
+    pub lines: Vec<String>,
+    /// The document revision after the command: another edit closes the report.
+    pub revision: u64,
 }
 
 /// A drop on an input that had a wire: what it did, and what the other choice needs to know
@@ -233,6 +247,7 @@ impl Default for UiState {
             node_captions: BTreeMap::new(),
             card_failures: BTreeMap::new(),
             lesson_running: false,
+            wire_report: None,
             combined: None,
         }
     }
@@ -393,6 +408,8 @@ pub struct AppState {
     pub debug: Option<Box<DebugState>>,
     /// The folder for the log file; the host sets it. `None`: debug mode writes no file.
     pub log_dir: Option<PathBuf>,
+    /// The search for a run that did not end as it should ([`AppState::look_for_last_run`]).
+    pub last_run: Option<Search>,
     /// The user knows that the log file cannot be written.
     log_error_told: bool,
     /// The compute choice of the prefs file while this run is on the CPU by itself
@@ -469,6 +486,7 @@ impl AppState {
             private: SharedPrivate::default(),
             debug: None,
             log_dir: None,
+            last_run: None,
             log_error_told: false,
             compute_to_store: None,
             private_revision: 0,
@@ -691,7 +709,10 @@ impl AppState {
 
     /// The picture does not show the open document yet, or a node action runs.
     pub fn is_calculating(&self) -> bool {
-        self.preview_pending.is_some() || !self.bridge.is_idle() || !self.jobs.is_empty()
+        self.preview_pending.is_some()
+            || self.bridge.preview_waits()
+            || !self.bridge.is_idle()
+            || !self.jobs.is_empty()
     }
 
     /// A preview, a node action or a file job runs: its result is taken in a later frame.
@@ -767,6 +788,7 @@ impl AppState {
         self.foreign_previews = self.bridge.generation_issued();
         self.history.clear();
         self.selection.clear();
+        self.ui.wire_report = None;
         self.pinned = None;
         self.viewed = None;
         self.action_image = None;
@@ -794,6 +816,13 @@ impl AppState {
                 format!("Cannot write the log file: {reason}"),
             );
         }
+    }
+
+    /// Look for a run that ended without a clean end, and write a report about it. This runs also
+    /// with debug mode off: the run before could have it on.
+    pub fn look_for_last_run(&mut self) {
+        let dir = self.log_dir.clone();
+        self.last_run = dir.and_then(|d| Search::start(d, self.private.clone()));
     }
 
     /// The end of a frame of `ms` milliseconds, for debug mode.
@@ -898,7 +927,15 @@ impl AppState {
         if self.doc.revision() != self.private_revision {
             self.note_private();
         }
-        if let Some(dragging) = self.preview_pending.take() {
+        if self.bridge.build_running() {
+            // The build needs the memory: the preview comes after it, and not as a drag.
+            if self.preview_pending.take().is_some() {
+                self.bridge.hold_preview();
+            }
+            return;
+        }
+        let waited = self.bridge.take_waiting_preview().then_some(false);
+        if let Some(dragging) = self.preview_pending.take().or(waited) {
             let target = self.preview_target();
             self.bridge.request_preview(&self.doc, target, dragging);
         }

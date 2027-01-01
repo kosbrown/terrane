@@ -22,6 +22,9 @@ pub const BLOCK_CELLS: f64 = 96.0;
 /// worlds (or smaller spacings) give an empty point set with a notice.
 pub const MAX_WORLD_CELLS: f64 = (1u64 << 20) as f64;
 
+/// The largest value of the setting Spacing, metres.
+pub const MAX_SPACING_M: f64 = 500.0;
+
 /// The most scatter cells one request's stamping may cover.
 pub const MAX_REQUEST_CELLS: f64 = (1u64 << 25) as f64;
 
@@ -53,6 +56,27 @@ impl MBox {
         let w = (self.x1 - self.x0) as f64 / r_m;
         let h = (self.y1 - self.y0) as f64 / r_m;
         w.max(1.0) * h.max(1.0)
+    }
+
+    /// The notice when the points of the box are too many at every `spacing` like this one: the
+    /// smallest Spacing in whole metres that works. `None` when the points fit.
+    pub fn too_many(&self, things: &str, spacing: f64) -> Option<String> {
+        if self.cells(spacing) <= MAX_WORLD_CELLS {
+            return None;
+        }
+        let area = self.cells(1.0);
+        let mut enough = (area / MAX_WORLD_CELLS).sqrt().ceil();
+        // rounding must not give a value that is a little too small
+        while self.cells(enough) > MAX_WORLD_CELLS {
+            enough += 1.0;
+        }
+        Some(if enough <= MAX_SPACING_M {
+            format!(
+                "Points: too many {things} for this world. Set Spacing to {enough:.0} m or more."
+            )
+        } else {
+            format!("Points: this world is too large for {things} as points.")
+        })
     }
 
     /// True if world point `p` (Q32.32) lies in the box.
@@ -98,6 +122,32 @@ mod tests {
     use glam::DVec2;
     use terrane_core::ops::scatter::scatter;
     use terrane_core::region::Region;
+
+    /// The notice names a spacing that works, and the next smaller one does not.
+    #[test]
+    fn the_notice_names_the_smallest_spacing_that_fits() {
+        for side in [3000.0, 16384.0, 20000.0, 100_000.0] {
+            let b = MBox::around(&DRect::new(DVec2::ZERO, DVec2::splat(side)));
+            let text = b.too_many("plants", 0.5).expect("too many");
+            let value = text
+                .split("Spacing to ")
+                .nth(1)
+                .and_then(|t| t.split(' ').next());
+            let value: f64 = value.and_then(|v| v.parse().ok()).expect("a value");
+            assert_eq!(b.too_many("plants", value), None, "{side}: {text}");
+            assert!(b.too_many("plants", value - 1.0).is_some() || value == 1.0);
+        }
+        let world = MBox::around(&DRect::new(DVec2::ZERO, DVec2::splat(16384.0)));
+        assert_eq!(
+            world.too_many("plants", 8.0).as_deref(),
+            Some("Points: too many plants for this world. Set Spacing to 16 m or more.")
+        );
+        let huge = MBox::around(&DRect::new(DVec2::ZERO, DVec2::splat(1e6)));
+        assert_eq!(
+            huge.too_many("rocks", 500.0).as_deref(),
+            Some("Points: this world is too large for rocks as points.")
+        );
+    }
 
     fn keep(w: WPos) -> f32 {
         // a smooth density in 0..1

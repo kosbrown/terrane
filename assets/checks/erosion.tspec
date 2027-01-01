@@ -1,0 +1,53 @@
+# A fixed project of the performance check (debug mode, `terrane bench --check`). Do not change it
+# without a good reason: times of different versions are compared.
+terrane-spec 1
+name "Erosion"
+world rect 0 0 16384 16384
+world height -600 2600
+world sea 0
+world seed 0
+
+slope: landform.plane
+  level = 75.0
+  tilt = 1.05
+  direction = 0.0
+
+hills: basic.noise
+  seed = 21
+  period = 6500.0
+  octaves = 7
+  amplitude = 460.0
+  base = -215.0
+
+sum: basic.field_math
+
+range: landform.landform
+  kind = range
+  size = 6800.0
+  height = 1300.0
+  irregularity = 0.6
+  irregularity_scale = 2048.0
+  warp_amount = 819.2
+  warp_scale = 3276.8
+  detail_scale = 1489.5
+  skirt = 1024.0
+  seed = 4
+  placement = {"rotate_deg":12.0,"scale":[1.0,0.62],"translate":[1800.0,4600.0]}
+
+rivers: erosion.hydraulic_erosion
+  iterations = 24
+  seed = 2
+
+slopes: erosion.thermal_erosion
+  iterations = 50
+
+height_out: basic.output
+  port = height
+  name = height
+
+slope.height -> sum.a
+hills.height -> sum.b
+sum.height -> range.base
+range.height -> rivers.height
+rivers.height -> slopes.height
+slopes.height -> height_out.height

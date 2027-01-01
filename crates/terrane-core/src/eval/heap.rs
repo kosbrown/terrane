@@ -6,9 +6,11 @@
 //! memory, on top of the memory budget. With a fixed limit, each large block comes from the
 //! system and goes back to it at once.
 //!
-//! Only a process that builds does this: new pages cost some time (about 7 % in a build). The app
-//! empties the heaps only when the computer runs out of memory ([`crate::eval::memory`]). Other
-//! systems than Linux with glibc need no help.
+//! Only a process that builds does this: new pages cost some time (about 7 % in a build, about
+//! 10 % in the previews of the app at 2048 px). The app keeps the heaps while it calculates, and
+//! empties them when a preview is complete ([`crate::eval::preview`]) and when the computer has
+//! little free memory ([`crate::eval::memory`]). Without that, the app held 2 GB
+//! of free blocks after some edits at 2048 px. Other systems than Linux with glibc need no help.
 
 /// Blocks of this size and more go back to the system when they are free (a field of
 /// 512 x 512 pixels has 1 MiB).

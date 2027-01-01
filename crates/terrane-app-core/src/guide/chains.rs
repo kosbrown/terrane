@@ -9,7 +9,8 @@
 //! for a port without an entry of its own, so that every node type has a next step.
 //!
 //! The other lists are for the wires and nodes that the program adds by itself
-//! ([`crate::wiring`]): `only`, `no_label`, `follow` and `moves` limit what an input takes, and `sources`,
+//! ([`crate::wiring`]): `only`, `no_label`, `follow` and `moves` limit what an input takes, `wrong`,
+//! `estimates`, `tints` and `drop_masks` are for [`crate::wiring::Wiring::auto_connect`], and `sources`,
 //! `needs_one`, `never_add`, `set` and `content` say what a node needs to give a result
 //! ([`crate::wiring::Wiring::missing_plan`]). `combine` says what an output holds when two
 //! sources come together on one input ([`crate::wiring::combine`]). A table can leave out each of
@@ -68,6 +69,23 @@ pub struct Chains {
     /// Ways is about waves, not about the sun.
     #[serde(default)]
     pub no_label: Vec<End>,
+    /// Pairs of ports that fit by their kind, but give a wrong result.
+    #[serde(default)]
+    pub wrong: Vec<Wrong>,
+    /// Optional inputs that replace an estimate: without a wire, the node looks at its ground. So
+    /// an open one can be meant, and no map at all is better than a map of an old ground.
+    #[serde(default)]
+    pub estimates: Vec<End>,
+    /// Types that put one more color on the color in their input `color`, such as the water.
+    #[serde(default)]
+    pub tints: Vec<String>,
+    /// Types whose Masks output leaves out masks of the nodes before them.
+    #[serde(default)]
+    pub drop_masks: Vec<String>,
+    /// Types that put their own masks in the place of masks that say more: River Channel knows
+    /// only its river, not the lakes and the sea.
+    #[serde(default)]
+    pub replace_masks: Vec<String>,
     /// Inputs that belong to another input of their node.
     #[serde(default)]
     pub follow: Vec<Follow>,
@@ -94,6 +112,23 @@ pub struct Chains {
     /// Facts about outputs that a second wire needs.
     #[serde(default)]
     pub combine: SourceFacts,
+}
+
+/// A pair of ports that a user connects by mistake.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Wrong {
+    pub from: End,
+    pub to: End,
+    /// The right source. With it, the pair is only wrong while the graph has this source, and
+    /// without it the pair is always wrong.
+    #[serde(default)]
+    pub better: Option<End>,
+    /// The input of the same node that the user meant: a wire that is dropped on the card goes
+    /// there ([`crate::wiring::first_input`]).
+    #[serde(default)]
+    pub instead: Option<String>,
+    /// What the user reads: what is wrong, one or two sentences.
+    pub why: String,
 }
 
 /// An input whose ground comes out of its node in another place, so a mask made before the node
@@ -330,12 +365,41 @@ impl Chains {
             .any(|e| e.type_id == type_id && e.port == port)
     }
 
+    /// True for a type of the list [`Chains::replace_masks`].
+    pub fn replaces_masks(&self, type_id: &str) -> bool {
+        self.replace_masks.iter().any(|t| t == type_id)
+    }
+
     /// False when the same label is no reason for a wire from output `out` of `from` to input
     /// `input` of `to` ([`Chains::no_label`]).
     pub fn by_label(&self, from: &str, out: &str, to: &str, input: &str) -> bool {
         let is = |e: &End, type_id: &str, port: &str| e.type_id == type_id && e.port == port;
         let mut list = self.no_label.iter();
         !list.any(|e| is(e, from, out) || is(e, to, input))
+    }
+
+    /// The entry of [`Chains::wrong`] for output `out` of `from` and input `input` of `to`.
+    pub fn wrong(&self, from: &str, out: &str, to: &str, input: &str) -> Option<&Wrong> {
+        let is = |e: &End, type_id: &str, port: &str| e.type_id == type_id && e.port == port;
+        let mut all = self.wrong.iter();
+        all.find(|w| is(&w.from, from, out) && is(&w.to, to, input))
+    }
+
+    /// True for a pair that is always wrong, so the program never makes or suggests this wire.
+    pub fn is_wrong(&self, from: &str, out: &str, to: &str, input: &str) -> bool {
+        let wrong = self.wrong(from, out, to, input);
+        wrong.is_some_and(|w| w.better.is_none())
+    }
+
+    /// True for an input of the list [`Chains::estimates`].
+    pub fn is_estimate(&self, type_id: &str, port: &str) -> bool {
+        let mut all = self.estimates.iter();
+        all.any(|e| e.type_id == type_id && e.port == port)
+    }
+
+    /// True for a type of the list [`Chains::tints`].
+    pub fn is_tint(&self, type_id: &str) -> bool {
+        self.tints.iter().any(|t| t == type_id)
     }
 
     /// The input that input `port` of `type_id` follows ([`Follow`]).
@@ -481,6 +545,43 @@ impl Chains {
         };
         for e in self.no_label.iter().filter(|e| !known(e) && !is_output(e)) {
             errors.push(format!("no_label {}:{}: no such port", e.type_id, e.port));
+        }
+        for w in &self.wrong {
+            let name = format!(
+                "wrong {}:{} -> {}:{}",
+                w.from.type_id, w.from.port, w.to.type_id, w.to.port
+            );
+            if !is_output(&w.from)
+                || !known(&w.to)
+                || w.better.as_ref().is_some_and(|b| !is_output(b))
+                || w.instead.as_ref().is_some_and(|port| {
+                    let (type_id, port) = (w.to.type_id.clone(), port.clone());
+                    !known(&End { type_id, port })
+                })
+            {
+                errors.push(format!("{name}: no such port"));
+            }
+            if self.chains.iter().any(|c| c.from == w.from && c.to == w.to) && w.better.is_none() {
+                errors.push(format!("{name}: the pair is a good one too"));
+            }
+            let sentences = w.why.split_inclusive(". ").map(str::trim);
+            errors.extend(
+                sentences
+                    .flat_map(check_why)
+                    .map(|e| format!("{name}: {e}")),
+            );
+        }
+        for t in self
+            .tints
+            .iter()
+            .chain(&self.drop_masks)
+            .chain(&self.replace_masks)
+            .filter(|t| reg.spec(t).is_none())
+        {
+            errors.push(format!("{t}: no such type"));
+        }
+        for e in self.estimates.iter().filter(|e| !known(e)) {
+            errors.push(format!("estimate {}:{}: no such input", e.type_id, e.port));
         }
         for f in &self.follow {
             let of = End {

@@ -175,13 +175,15 @@ pub fn crop_vec<T: Copy>(v: &[T], from: Region, to: Region) -> Result<Vec<T>, No
 pub fn mask_set(
     input: Option<&MaskSet>,
     r: Region,
-    extra: Vec<(&'static str, Field)>,
+    extra: Vec<(&'static str, Arc<Field>)>,
 ) -> Result<MaskSet, NodeError> {
     let mut out = MaskSet::default();
     if let Some(m) = input {
         for (k, f) in &m.maps {
             let c = if f.region == r {
                 f.clone()
+            } else if f.region.contains_region(&r) {
+                Arc::new(f.crop(&r)?)
             } else {
                 Arc::new(resample(f, r, Filter::Bilinear))
             };
@@ -189,7 +191,7 @@ pub fn mask_set(
         }
     }
     for (k, f) in extra {
-        out.insert(k, Arc::new(f))?;
+        out.insert(k, f)?;
     }
     Ok(out)
 }

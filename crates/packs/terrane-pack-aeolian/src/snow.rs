@@ -601,7 +601,8 @@ impl Node for SnowCover {
         &SPEC
     }
     fn halo_m(&self, p: &Params, px: f64, input: &str) -> f64 {
-        if input == "height" {
+        // Masks too: on the region of Height, the nodes before this one run only one time
+        if input == "height" || input == "masks" {
             halo_px(detail_of(p)) as f64 * px
         } else {
             0.0

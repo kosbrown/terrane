@@ -97,13 +97,16 @@ fn plan_button(
         [] => {
             let spec = g.nodes.get(&node).and_then(|n| reg.spec(&n.type_id))?;
             let wires = plan.wires.iter().filter(|e| e.to.node == node);
-            let inputs: Vec<&str> = wires
-                .filter_map(|e| spec.input(&e.to.port).map(|i| i.label))
-                .collect();
-            (
-                "Connect".to_string(),
-                format!("Connects {} to nodes in the graph.", inputs.join(", ")),
-            )
+            let text = |e: &Edge| {
+                let from = reg.spec(&g.nodes.get(&e.from.node)?.type_id)?;
+                let (out, input) = (from.output(&e.from.port)?, spec.input(&e.to.port)?);
+                Some(format!(
+                    "Connects {} of {} to {}.",
+                    out.label, from.label, input.label
+                ))
+            };
+            let wires: Vec<String> = wires.filter_map(text).collect();
+            ("Connect".to_string(), wires.join("\n"))
         }
         [one] => (
             format!("Add {one}"),

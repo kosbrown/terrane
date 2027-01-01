@@ -14,7 +14,7 @@
 use egui::{Color32, CornerRadius, Mesh, Painter, Pos2, Rangef, Rect, Vec2, pos2, vec2};
 
 use crate::fonts::TextRole;
-use crate::tokens::{AccentPreset, Tokens, metrics, mix};
+use crate::tokens::{Tokens, metrics, mix};
 
 /// Gap between two squares, and the width of the line inside their edge.
 const LINE: f32 = 1.0;
@@ -96,35 +96,31 @@ pub struct SquareColors {
 /// light); `None` is the still blue without animations. Blue means "calculating now", so it
 /// stays blue with every accent colour of the user.
 pub fn colors(t: &Tokens, s: Square, pulse: Option<f32>) -> SquareColors {
+    let style = &t.graph.squares;
     let darker = |line: Color32| SquareColors {
-        fill: mix(line, Color32::BLACK, 0.3),
+        fill: mix(line, Color32::BLACK, style.shade),
         line,
     };
     match s {
-        Square::Waiting if t.dark => SquareColors {
-            fill: Color32::from_rgb(0x1C, 0x20, 0x26),
-            line: Color32::from_rgb(0x3B, 0x42, 0x4D),
-        },
-        // light theme: quieter than every finished square, with a clear edge on the bar
-        Square::Waiting => SquareColors {
-            fill: Color32::from_rgb(0xB4, 0xB8, 0xC0),
-            line: Color32::from_rgb(0x7A, 0x7F, 0x89),
-        },
-        Square::Running => SquareColors {
-            fill: mix(
-                Color32::from_rgb(0x1F, 0x5F, 0xC0),
-                Color32::from_rgb(0x5C, 0x9D, 0xFD),
-                pulse.unwrap_or(0.25),
-            ),
-            line: AccentPreset::Blue.colors(t.dark).accent,
-        },
+        Square::Waiting => {
+            let [fill, line] = style.waiting;
+            SquareColors { fill, line }
+        }
+        Square::Running => {
+            let [low, high, line] = style.running;
+            SquareColors {
+                fill: mix(low, high, pulse.unwrap_or(0.25)),
+                line,
+            }
+        }
         Square::Done(c) => darker(c),
-        // dark red would look like a finished Color node
-        Square::Failed if t.dark => SquareColors {
-            fill: t.error,
-            line: Color32::WHITE,
+        Square::Failed => match style.failed_line {
+            Some(line) => SquareColors {
+                fill: t.error,
+                line,
+            },
+            None => darker(t.error),
         },
-        Square::Failed => darker(t.error),
     }
 }
 
@@ -166,16 +162,22 @@ impl SquaresLayout {
         Rect::from_min_size(min, Vec2::splat(self.side))
     }
 
-    /// Everything that is drawn.
-    pub fn rect(&self) -> Rect {
-        let grid = Rect::from_min_size(
+    /// The squares without their words.
+    pub fn grid(&self) -> Rect {
+        Rect::from_min_size(
             self.origin,
             vec2(
                 span(self.cols, self.side, self.gap),
                 span(self.rows, self.side, self.gap),
             ),
-        );
-        grid.union(self.text).union(self.plate.unwrap_or(self.text))
+        )
+    }
+
+    /// Everything that is drawn.
+    pub fn rect(&self) -> Rect {
+        self.grid()
+            .union(self.text)
+            .union(self.plate.unwrap_or(self.text))
     }
 }
 
@@ -395,10 +397,12 @@ pub fn words_size(painter: &Painter, nodes: usize) -> Vec2 {
         .size()
 }
 
-/// Draw `squares` (one for each node) at `l`. `plate` is the fill of the plate, if `l` has one.
+/// Draw `squares` (one for each node) at `l`, the squares in the colours of `graph` and the words
+/// in those of `t`. `plate` is the fill of the plate, if `l` has one.
 pub fn paint(
     painter: &Painter,
     t: &Tokens,
+    graph: &Tokens,
     l: &SquaresLayout,
     squares: &[Square],
     pulse: Option<f32>,
@@ -407,11 +411,14 @@ pub fn paint(
     if let Some(r) = l.plate {
         painter.rect_filled(r, CornerRadius::same(metrics::RADIUS_CONTROL), plate);
     }
+    if let Some(ground) = graph.ground_on(t) {
+        painter.rect_filled(l.grid().expand(2.0), 2.0, ground);
+    }
     let ppp = painter.pixels_per_point();
     let line = line_px(ppp) / ppp;
     let mut mesh = Mesh::default();
     for (i, group) in squares.chunks(l.per.max(1)).enumerate() {
-        let (r, c) = (l.square(i), colors(t, merged(group), pulse));
+        let (r, c) = (l.square(i), colors(graph, merged(group), pulse));
         mesh.add_colored_rect(r, c.line);
         mesh.add_colored_rect(r.shrink(line), c.fill);
     }
@@ -435,6 +442,7 @@ pub fn paint(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tokens::AccentPreset;
     use crate::tokens::{Category, contrast_ratio};
 
     const WORDS: Vec2 = vec2(96.0, 14.0);
@@ -643,6 +651,32 @@ mod tests {
         let color = colors(&t, Square::Done(t.category_color(Category::Color)), None);
         assert!(contrast_ratio(failed.fill, color.fill) >= 1.5);
         assert!(contrast_ratio(failed.line, color.line) >= 2.5);
+    }
+
+    #[test]
+    fn the_neon_squares_show_on_their_ground_and_on_the_dark_bar() {
+        let t = Tokens::neon();
+        let done = |c| Square::Done(t.category_color(c));
+        for bg in [t.canvas, Tokens::dark().panel] {
+            let seen = |s| {
+                let c = colors(&t, s, None);
+                contrast_ratio(c.fill, bg).max(contrast_ratio(c.line, bg))
+            };
+            for s in Category::ALL.map(done) {
+                assert!(seen(s) >= 3.0, "{s:?} {:.2}", seen(s));
+            }
+            assert!(seen(Square::Running) >= 3.0 && seen(Square::Failed) >= 3.0);
+            assert!(seen(Square::Waiting) >= 1.5, "{:.2}", seen(Square::Waiting));
+        }
+        // flat: the finished square is the plain color of its card
+        let c = t.category_color(Category::Landform);
+        assert_eq!(
+            colors(&t, Square::Done(c), None),
+            SquareColors { fill: c, line: c }
+        );
+        // the light bar is no ground for the neon colors
+        assert_eq!(t.ground_on(&Tokens::light()), Some(t.canvas));
+        assert_eq!(t.ground_on(&Tokens::dark()), None);
     }
 
     #[test]

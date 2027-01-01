@@ -33,6 +33,7 @@
 mod combine;
 mod fit;
 mod missing;
+mod report;
 mod suggest;
 mod why;
 
@@ -58,7 +59,7 @@ use terrane_app_core::menus::menu_pane;
 use terrane_app_core::new_node_previews;
 use terrane_app_core::panel::{AppCtx, Panel, PanelId, Slot, StatusNotices};
 use terrane_app_core::state::AppState;
-use terrane_app_core::wiring::{AddRules, Group, GroupKind, Suggestion, Wiring};
+use terrane_app_core::wiring::{AUTO_CONNECT, AddRules, Group, GroupKind, Suggestion, Wiring};
 use terrane_core::data::PortKind;
 use terrane_core::graph::{Edge, GraphOp, NodeId, PortRef, links};
 use terrane_core::params::Params;
@@ -67,7 +68,7 @@ use terrane_core::spec::NodeSpec;
 use terrane_ui_kit::fonts::{self, TextRole, Weight};
 use terrane_ui_kit::hit::{HitEntry, HitRegistry, HitRole};
 use terrane_ui_kit::icons::{self, Icon};
-use terrane_ui_kit::theme::tokens;
+use terrane_ui_kit::theme::graph_tokens;
 use terrane_ui_kit::tokens::{Status, Tokens, metrics};
 use terrane_ui_kit::widgets::context_menu::{
     self, context_menu_at, keyboard_requested, menu_chord_pressed,
@@ -81,6 +82,7 @@ use crate::header::{self, HeaderState, Pressed};
 use crate::hints;
 use crate::minimap::{self, MapCard};
 use crate::model::{self, Geometry, Layout, PortShape, Side};
+use crate::no_output::{self, NoOutput};
 use crate::note::{self, NoteEditor, NoteOutcome};
 use crate::ops::{self, Pending};
 use crate::perf::FrameTimer;
@@ -89,6 +91,7 @@ use crate::replace::{self, ParamClipboard};
 use crate::route::{Route, Routes};
 use crate::suggest_area::{self, LineAct};
 use crate::tidy;
+use crate::tint::Looks;
 use crate::view::{self, Framed, View};
 
 /// The id of the graph panel.
@@ -237,6 +240,10 @@ pub struct GraphPanel {
     /// The card previews and their background job (HL19).
     previews: CardPreviews,
     issues: Issues,
+    /// The colors of the cards.
+    looks: RefCell<Looks>,
+    /// The marks of the nodes that no Output uses.
+    no_output: NoOutput,
     timer: FrameTimer,
     stats: DrawStats,
     message: Option<String>,
@@ -328,6 +335,8 @@ impl GraphPanel {
             note_editor: None,
             previews: CardPreviews::default(),
             issues: Issues::default(),
+            looks: RefCell::default(),
+            no_output: NoOutput::default(),
             timer: FrameTimer::new(),
             stats: DrawStats::default(),
             message: None,
@@ -457,6 +466,7 @@ impl GraphPanel {
             self.reveal_new(ui, rect, app, &reg, id, &with);
         }
         self.refresh_issues(app, &reg);
+        self.refresh_no_output(ui, app, &reg);
         self.input(ui, rect, &resp, app, &reg);
         self.paint(ui, rect, app, &reg);
         self.end_choice(app);
@@ -464,6 +474,7 @@ impl GraphPanel {
         self.tooltip(ui, rect, &resp, app);
         self.context_menu(ui, rect, &resp, app, &reg);
         self.why_ui(ui, rect, app);
+        report::ui(ui, rect, app);
         self.quick_add_ui(ui, rect, app, &reg);
         self.rename_ui(ui, rect, app);
         self.note_ui(ui, rect, app);
@@ -626,13 +637,21 @@ impl GraphPanel {
     }
 
     fn tidy(&mut self, app: &mut AppState, only: Option<&BTreeSet<NodeId>>) {
-        let moves = tidy::tidy(&self.geo(app), only);
-        if !moves.is_empty() {
+        // the cards must have the heights that they have after this edit
+        self.previews.read_modes(app);
+        let frames = frames::load(&app.doc.project);
+        let new = tidy::tidy_framed(&self.geo(app), only, &frames);
+        let mut tx = Transaction::new("Tidy layout");
+        if !new.moves.is_empty() {
+            tx.push(Edit::MoveNodes(new.moves));
+        }
+        // the frames go with their nodes in the same step
+        if let Some(f) = new.frames {
+            tx.push(frames::store(&f));
+        }
+        if !tx.edits.is_empty() {
             app.history.seal();
-            app.queue(Action::Apply(
-                Transaction::new("Tidy layout")
-                    .with(terrane_app_core::edits::Edit::MoveNodes(moves)),
-            ));
+            app.queue(Action::Apply(tx));
         }
     }
 
@@ -678,6 +697,18 @@ impl GraphPanel {
                 text: i.msg,
                 cause: i.cause,
             });
+        }
+    }
+
+    /// Find the nodes that no Output uses, and draw again when a new mark has waited enough.
+    fn refresh_no_output(&mut self, ui: &Ui, app: &AppState, reg: &Registry) {
+        let now = ui.input(|i| i.time);
+        let (document, revision) = (app.document_generation(), app.doc.revision());
+        let g = &app.doc.project.graph;
+        self.no_output.update(g, reg, document, revision, now);
+        if let Some(s) = self.no_output.next(now) {
+            let wait = std::time::Duration::from_secs_f64(s);
+            ui.ctx().request_repaint_after(wait);
         }
     }
 
@@ -1182,7 +1213,11 @@ impl GraphPanel {
                     && let Some(w) = self.wire_under_node(rect, app, n, end)
                 {
                     match ops::plan_insert_on_wire(&app.doc.project.graph, reg, n, &w) {
-                        Ok(plan) => app.queue(Action::Apply(plan.into_tx().coalescing(key))),
+                        Ok(mut plan) => {
+                            let g = &app.doc.project.graph;
+                            ops::connect_masks(g, reg, &mut plan, n);
+                            app.queue(Action::Apply(plan.into_tx().coalescing(key)));
+                        }
                         Err(e) => self.refuse(app, &e),
                     }
                 }
@@ -1398,7 +1433,10 @@ impl GraphPanel {
                     .filter(|_| self.previews.modes().get(n).is_some())
                     .and_then(|s| s.picture.as_ref().ok())
                     .map(|p| p.summary.clone());
-                let lines: Vec<String> = [problem, timing, note, preview]
+                let now = ui.input(|i| i.time);
+                let no_output = self.no_output.shows(n, now);
+                let no_output = no_output.then(|| no_output::HELP.to_string());
+                let lines: Vec<String> = [problem, no_output, timing, note, preview]
                     .into_iter()
                     .flatten()
                     .collect();
@@ -1594,6 +1632,11 @@ impl GraphPanel {
             (failure::TITLE, Hit::Node(n) | Hit::Fold(n) | Hit::Port { node: n, .. }) => {
                 self.open_why(*n);
             }
+            (AUTO_CONNECT, Hit::Canvas) => {
+                app.queue(Action::Select(Vec::new()));
+                app.queue(Action::AutoConnect);
+            }
+            (AUTO_CONNECT, _) => app.queue(Action::AutoConnect),
             (MISSING_ITEM, Hit::Node(n) | Hit::Fold(n) | Hit::Port { node: n, .. }) => {
                 app.queue(Action::Select(vec![*n]));
                 app.queue(Action::AddMissing);
@@ -1831,7 +1874,7 @@ impl GraphPanel {
     // ---- painting
 
     fn paint(&mut self, ui: &Ui, rect: Rect, app: &AppState, reg: &Registry) {
-        let t = tokens(ui.ctx());
+        let t = graph_tokens(ui.ctx());
         let painter = ui.painter_at(rect);
         self.why_targets.get_mut().clear();
         painter.rect_filled(rect, 0.0, t.canvas);
@@ -1870,7 +1913,11 @@ impl GraphPanel {
                 .and_then(|n| self.wire_under_node(rect, app, *n, p)),
             _ => None,
         };
-        let width = (metrics::WIRE * self.view.zoom.max(0.75)).max(1.0);
+        let wire = t.graph.wire;
+        let scale = self.view.zoom.max(0.75);
+        let width = (wire.width * scale).max(1.0);
+        // level of detail: no soft line in a small graph
+        let halo = wire.halo_w > 0.0 && self.view.show_text();
         let vis = self.view.visible(rect);
         for (e, route) in self.routes.wires_of(&g.edges) {
             if !in_view(route, vis) {
@@ -1888,7 +1935,7 @@ impl GraphPanel {
             if sel {
                 w += 1.0;
             } else {
-                col = col.gamma_multiply(0.85);
+                col = col.gamma_multiply(wire.rest);
             }
             let points = self.route_screen(rect, route);
             stats.wires += 1;
@@ -1897,6 +1944,10 @@ impl GraphPanel {
                 let stroke = Stroke::new(w, col.gamma_multiply(0.6));
                 painter.extend(Shape::dashed_line(&points, stroke, 6.0, 6.0));
                 continue;
+            }
+            if halo {
+                let soft = Stroke::new(wire.halo_w * scale, col.gamma_multiply(wire.halo));
+                painter.add(Shape::line(points.clone(), soft));
             }
             painter.add(Shape::line(points, Stroke::new(w, col)));
         }
@@ -2252,26 +2303,29 @@ impl GraphPanel {
             0
         };
         let radius = CornerRadius::same(rad);
+        let cat = model::category_color(t, c.spec.map_or("", |s| s.category));
+        let look = self.looks.borrow_mut().of(t, cat, n.bypass);
+        let plain_card = t.card;
+        let t = &look.tokens;
         painter.rect_filled(r, radius, t.card);
-        let border = if selected {
-            Stroke::new(metrics::FOCUS_RING, t.accent)
+        // around the card, so that it also shows beside a header of a like color
+        let (border, kind) = if selected {
+            let ring = Stroke::new(metrics::FOCUS_RING, t.accent);
+            (ring, StrokeKind::Outside)
         } else {
-            Stroke::new(metrics::BORDER, t.control_border)
+            (Stroke::new(look.border_w, look.border), StrokeKind::Inside)
         };
-        let cat = c.spec.map_or("", |s| s.category);
-        let bar = Rect::from_min_size(
-            r.min,
-            vec2(r.width(), metrics::CATEGORY_BAR * z.max(MIN_CHROME_ZOOM)),
-        );
+        let chrome = z.max(MIN_CHROME_ZOOM);
+        let top = Rect::from_min_size(r.min, vec2(r.width(), look.top_h * chrome));
         painter.rect_filled(
-            bar,
+            top,
             CornerRadius {
                 nw: rad,
                 ne: rad,
                 sw: 0,
                 se: 0,
             },
-            model::category_color(t, cat),
+            look.top,
         );
         if n.bypass {
             painter.rect_filled(r, radius, t.canvas.gamma_multiply(0.45));
@@ -2298,6 +2352,15 @@ impl GraphPanel {
                 let font = FontId::new(metrics::TEXT_CAPTION * z, fonts::family(Weight::Medium));
                 let g = painter.layout_no_wrap(w.clone(), font, col);
                 let at = pos2(right - g.size().x, head.center().y - g.size().y / 2.0);
+                if look.plate {
+                    let dot = if status.is_some() { 9.0 * z } else { 0.0 };
+                    let word = Rect::from_min_size(at, g.size());
+                    let plate = Rect::from_min_max(
+                        word.min - vec2(4.0 * z + dot, 1.0 * z),
+                        word.max + vec2(4.0 * z, 1.0 * z),
+                    );
+                    painter.rect_filled(plate, metrics::RADIUS_CONTROL as f32 * z, plain_card);
+                }
                 painter.galley(at, g, col);
                 right = at.x - 4.0 * z;
                 if let Some(st) = status {
@@ -2317,7 +2380,7 @@ impl GraphPanel {
             let clip = painter.with_clip_rect(room.intersect(painter.clip_rect()));
             let tf = FontId::new(metrics::TEXT_LABEL * z, fonts::family(Weight::SemiBold));
             // a long title ends in an ellipsis (the AccessKit name has the full title)
-            let mut job = egui::text::LayoutJob::simple_singleline(title.clone(), tf, t.text);
+            let mut job = egui::text::LayoutJob::simple_singleline(title.clone(), tf, look.title);
             job.wrap = egui::text::TextWrapping {
                 max_width: room.width().max(1.0),
                 max_rows: 1,
@@ -2327,13 +2390,13 @@ impl GraphPanel {
             let tg = painter.layout_job(job);
             let tr =
                 Rect::from_min_size(pos2(left, head.center().y - tg.size().y / 2.0), tg.size());
-            clip.galley(tr.min, tg, t.text);
+            clip.galley(tr.min, tg, look.title);
             if let Some(choice) = c.spec.and_then(|s| model::main_choice(s, n)) {
                 let cf = FontId::new(metrics::TEXT_LABEL * z, fonts::family(Weight::Regular));
-                let cg = painter.layout_no_wrap(format!(" \u{b7} {choice}"), cf, t.text_secondary);
+                let cg = painter.layout_no_wrap(format!(" \u{b7} {choice}"), cf, look.choice);
                 if tr.right() + cg.size().x <= room.right() {
                     let at = pos2(tr.right(), head.center().y - cg.size().y / 2.0);
-                    clip.galley(at, cg, t.text_secondary);
+                    clip.galley(at, cg, look.choice);
                 }
             }
             // the drawn title (HA2: scripts check that titles are readable after frame all);
@@ -2387,14 +2450,33 @@ impl GraphPanel {
                 note::paint(ui, painter, r, z, text, c.id);
             }
         } else if let Some(s) = status {
-            // a status dot at low zoom (the word is in the tooltip and the dump)
-            painter.circle_filled(
-                r.right_top() + vec2(-6.0, 8.0) * z.max(MIN_CHROME_ZOOM),
-                3.0,
-                t.status_color(s),
+            // a status dot at low zoom (the word is in the tooltip and the dump), left of the ports
+            let at = r.right_top() + vec2(-10.0, 6.0);
+            if look.plate {
+                // a green dot does not show on a green header
+                painter.circle_filled(at, 5.0, plain_card);
+            }
+            painter.circle_filled(at, 3.0, t.status_color(s));
+        }
+        let gap = t.graph.card.ring_gap;
+        if selected && gap > 0.0 {
+            let own = Stroke::new(look.border_w, look.border);
+            painter.rect_stroke(r, radius, own, StrokeKind::Inside);
+            let ring = CornerRadius::same(rad + gap as u8);
+            painter.rect_stroke(r.expand(gap), ring, border, kind);
+        } else {
+            painter.rect_stroke(r, radius, border, kind);
+        }
+        let no_output = self.no_output.shows(c.id, ui.input(|i| i.time));
+        let under = n.note.is_some() || app.ui.node_captions.contains_key(&c.id);
+        if no_output && let Some(at) = no_output::paint(painter, t, r, z, show_text, under) {
+            HitRegistry::register(
+                ui.ctx(),
+                HitEntry::new(no_output::LABEL, HitRole::Label, at.intersect(rect))
+                    .with_node(c.id.0)
+                    .with_pane(PANE),
             );
         }
-        painter.rect_stroke(r, radius, border, StrokeKind::Inside);
         self.paint_veil(painter, r, t, c.id, rad);
         // AccessKit: one node per drawn card (no-op unless AccessKit is on)
         let vr = r.intersect(rect);
@@ -2409,6 +2491,8 @@ impl GraphPanel {
                 b.set_value(status_word.clone());
                 if let Some(word) = app.ui.node_captions.get(&c.id) {
                     b.set_description(*word);
+                } else if no_output {
+                    b.set_description(no_output::HELP);
                 }
                 b.set_selected(selected);
                 b.set_bounds(egui::accesskit::Rect {
@@ -2462,7 +2546,7 @@ impl GraphPanel {
                     anchor,
                     label,
                     FontId::new(metrics::TEXT_CAPTION * z, fonts::family(Weight::Regular)),
-                    t.text.gamma_multiply(strength),
+                    look.ports.gamma_multiply(strength),
                 );
             }
             let hit = Rect::from_center_size(centre, Vec2::splat(metrics::MIN_TARGET));
@@ -2743,7 +2827,7 @@ impl GraphPanel {
     }
 
     /// Publish the canvas state for scripts (`/panels/graph/...`).
-    fn publish(&self, cx: &mut AppCtx<'_>) {
+    fn publish(&self, cx: &mut AppCtx<'_>, now: f64) {
         let adapters: Vec<u64> = ops::adapters(&cx.app.doc.project.graph, cx.app.registry())
             .into_iter()
             .map(|n| n.0)
@@ -2776,6 +2860,7 @@ impl GraphPanel {
             "viewed": cx.app.viewed.as_ref().map(|p| p.node.0),
             "pinned": cx.app.pinned.as_ref().map(|p| p.node.0),
             "adapters": adapters,
+            "no_output": self.no_output.shown(now).map(|n| n.0).collect::<Vec<u64>>(),
             "message": self.message,
             "framed": self.framed().map(|f| match f {
                 Framed::Fits => "fits",
@@ -2808,6 +2893,9 @@ impl GraphPanel {
             "combine": self.combine_probe(cx.app),
             "wire_fit": self.held_probe(),
             "failure": self.why_probe(cx.app),
+            "wire_report": cx.app.ui.wire_report.as_ref().map(|r| {
+                json!({"title": &r.title, "lines": &r.lines})
+            }),
             "ui_ms": self.timer.last(),
             "ui_ms_median": self.timer.median(),
         });
@@ -2853,7 +2941,7 @@ impl Panel for GraphPanel {
         self.canvas_ui(ui, cx.app);
         self.missing_file_ui(cx);
         self.missing_toast(ui, cx);
-        self.publish(cx);
+        self.publish(cx, ui.input(|i| i.time));
         // the status bar says when new nodes started without a preview (more than 40 nodes),
         // else (HA2) when frame all could not fit the graph at the title zoom
         let pass = ui.ctx().cumulative_pass_nr();
@@ -2943,6 +3031,7 @@ fn fill_menu(
             } else {
                 m.disabled("Paste", Some("Ctrl+V"));
             }
+            m.item(AUTO_CONNECT, Some("Ctrl+Shift+L"));
             m.item("Tidy", Some("Ctrl+L"));
             m.item("Frame All", Some("F"));
             if state.has_selection {
@@ -3023,6 +3112,7 @@ fn node_menu(
     } else {
         m.disabled(MISSING_ITEM, None);
     }
+    m.item(AUTO_CONNECT, Some("Ctrl+Shift+L"));
     combine::menu(m, &state.combine, combine);
     m.separator();
     m.item("View", Some("Double-click"));

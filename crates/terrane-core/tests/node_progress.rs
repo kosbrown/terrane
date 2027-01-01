@@ -273,6 +273,7 @@ fn a_session_sends_one_progress_for_each_rung_and_none_after_a_cancel() {
         PreviewConfig {
             cap: 512,
             debounce: Duration::from_millis(1),
+            keep: None,
         },
     )
     .unwrap();

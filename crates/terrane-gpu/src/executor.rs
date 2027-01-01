@@ -16,7 +16,7 @@ use crate::device::{GpuDevice, LayoutKey, OpenError, panic_text};
 use crate::error::{scoped, worse};
 use crate::fault::{FaultInjector, FaultKind, FaultSite};
 use crate::pool::{GpuPool, Lease};
-use crate::readback::{read_words, words_to_field};
+use crate::readback::{STAGING_BUFFERS, STAGING_BYTES, read_into};
 use crate::recover::{Action, LostCallback, LostEvent, Recovery};
 use crate::watchdog::Watchdog;
 use std::collections::BTreeMap;
@@ -32,7 +32,7 @@ use terrane_core::field::{Field, FieldKind};
 use terrane_core::gpu::types::{
     GpuBind, GpuBuf, GpuCaps, GpuCtx, GpuError, GpuExecutor, GpuJob, GpuProg, GpuStatus, SelfTest,
 };
-use terrane_core::gpu::wgsl::{DEFAULT_STRIP_ROWS, StripUniform, strips};
+use terrane_core::gpu::wgsl::{DEFAULT_STRIP_ROWS, StripUniform, WORKGROUP};
 use terrane_core::region::Region;
 
 const MIB: u64 = 1 << 20;
@@ -260,12 +260,15 @@ pub struct WgpuExecutor {
     recovery: Mutex<Recovery>,
     lost_callback: Mutex<Option<LostCallback>>,
     strip_rows: AtomicU64,
+    pacing: AtomicBool,
     eval_pool: Option<Arc<EvalPool>>,
     lane: Mutex<()>,
     cancel_requested: AtomicBool,
     selftests: Mutex<BTreeMap<(String, u32), SelfTest>>,
     /// A benchmark report is stored for this adapter and driver (GP2 `calibrate::install`).
     bench_report: AtomicBool,
+    /// The stored benchmark is from an older runtime (`calibrate::install`).
+    outdated_bench: AtomicBool,
     c: Counters,
 }
 
@@ -312,6 +315,7 @@ impl WgpuExecutor {
             .unwrap_or_else(|| auto_budget(dev.caps().device_local_heap_bytes));
         let caps = dev.caps().clone();
         let budget = GpuBudget::new(limit);
+        let pacing = !caps.is_software();
         Ok(Self {
             pool: GpuPool::new(budget.clone(), caps.kind, caps.max_buffer_size),
             watchdog: Watchdog::new(dev.wait_limit()),
@@ -325,11 +329,13 @@ impl WgpuExecutor {
             strip_rows: AtomicU64::new(u64::from(
                 opts.strip_rows.unwrap_or(DEFAULT_STRIP_ROWS).max(1),
             )),
+            pacing: AtomicBool::new(pacing),
             eval_pool: opts.eval_pool,
             lane: Mutex::new(()),
             cancel_requested: AtomicBool::new(false),
             selftests: Mutex::new(BTreeMap::new()),
             bench_report: AtomicBool::new(false),
+            outdated_bench: AtomicBool::new(false),
             c: Counters::default(),
         })
     }
@@ -445,10 +451,22 @@ impl WgpuExecutor {
             .store(u64::from(rows.max(1)), Ordering::Relaxed);
     }
 
+    /// Fit the strip height to the measured time (on for hardware). The strips change only how
+    /// long the card works without a pause, never a result.
+    pub fn set_pacing(&self, on: bool) {
+        self.pacing.store(on, Ordering::Relaxed);
+    }
+
     /// Record whether a benchmark report is stored for this adapter and driver (reported by
     /// `status().bench_report`; set by GP2's `calibrate::install`).
     pub fn set_bench_report(&self, stored: bool) {
         self.bench_report.store(stored, Ordering::Relaxed);
+    }
+
+    /// Record whether the stored benchmark is from an older runtime (reported by
+    /// `status().outdated_bench`; set by `calibrate::install`).
+    pub fn set_outdated_bench(&self, outdated: bool) {
+        self.outdated_bench.store(outdated, Ordering::Relaxed);
     }
 
     /// Store a self-test result (GP2 replaces this with its store).
@@ -552,6 +570,7 @@ impl WgpuExecutor {
             strip_buf,
             last: None,
             staging: Vec::new(),
+            uploads: false,
         };
         let r = catch_unwind(AssertUnwindSafe(|| {
             gx.fault(FaultSite::JobStart)?;
@@ -632,6 +651,7 @@ impl GpuExecutor for WgpuExecutor {
             pool_bytes: self.pool.bytes(),
             budget_bytes: self.pool.limit(),
             bench_report: self.bench_report.load(Ordering::Relaxed),
+            outdated_bench: self.outdated_bench.load(Ordering::Relaxed),
         }
     }
 }
@@ -677,6 +697,26 @@ fn apply_fault(exec: &WgpuExecutor, dev: &GpuDevice, kind: FaultKind) -> Result<
     }
 }
 
+/// The time that a strip should take. Each strip ends with a wait of the processor, so many
+/// short strips waste time; a long one lets the desktop stutter.
+const PACE_US: u64 = 20_000;
+
+/// The strip height after a strip of `ran` rows took `us`. It grows at most to the double, so
+/// one wrong time cannot make a very long strip. A shorter last strip can only lower it.
+fn next_rows(rows: u32, ran: u32, us: u64) -> u32 {
+    let ideal = u64::from(ran) * PACE_US / us.max(1);
+    let most = u64::from(if ran < rows {
+        rows
+    } else {
+        rows.saturating_mul(2)
+    });
+    let next = ideal.min(most).clamp(u64::from(WORKGROUP), 1 << 16) as u32;
+    if ran < rows && us <= PACE_US {
+        return rows;
+    }
+    next / WORKGROUP * WORKGROUP
+}
+
 struct LaneProg {
     id: &'static str,
     hash: [u8; 32],
@@ -695,6 +735,8 @@ struct LaneCtx<'e> {
     last: Option<wgpu::SubmissionIndex>,
     /// GP1b: RAM charges of upload staging, released when the next wait finished.
     staging: Vec<RamGuard>,
+    /// Uploads or clears wait in the queue since the last strip.
+    uploads: bool,
 }
 
 impl Drop for LaneCtx<'_> {
@@ -740,6 +782,7 @@ impl LaneCtx<'_> {
         };
         let lease = exec.pool.acquire(size, &mut alloc)?;
         let buf = lease.buffer().clone();
+        let lease_reused = lease.reused();
         let device = self.dev.device();
         let queue = self.dev.queue();
         let data = init.filter(|d| !d.is_empty());
@@ -762,6 +805,7 @@ impl LaneCtx<'_> {
             return Err(e);
         }
         self.staging.extend(staged);
+        self.uploads |= data.is_some() || lease_reused;
         if let Some(d) = init {
             self.exec.c.up.fetch_add(d.len() as u64, Ordering::Relaxed);
         }
@@ -940,8 +984,20 @@ impl GpuCtx for LaneCtx<'_> {
                 entries: &entries,
             }))
         })?;
-        let rows = self.exec.strip_rows();
-        for s in strips(grid, rows) {
+        // Each dispatch starts at the set height: the settings of a node can make the same program
+        // much slower than it was before.
+        let mut rows = self.exec.strip_rows();
+        let pacing = self.exec.pacing.load(Ordering::Relaxed);
+        let mut row0 = 0;
+        while row0 < grid[1] {
+            let s = StripUniform {
+                grid,
+                row0,
+                rows: rows.min(grid[1] - row0),
+            };
+            row0 += s.rows;
+            // the wait for the first strip is also the wait for the uploads before it
+            let uploads = std::mem::take(&mut self.uploads);
             self.check_cancel()?;
             self.fault(FaultSite::Dispatch)?;
             let t = Instant::now();
@@ -965,10 +1021,12 @@ impl GpuCtx for LaneCtx<'_> {
                 .fetch_max(u64::from(s.rows), Ordering::Relaxed);
             self.last = Some(index);
             self.checkpoint()?;
-            self.exec
-                .c
-                .max_strip_us
-                .fetch_max(t.elapsed().as_micros() as u64, Ordering::Relaxed);
+            let us = t.elapsed().as_micros() as u64;
+            self.exec.c.max_strip_us.fetch_max(us, Ordering::Relaxed);
+            if pacing {
+                let next = next_rows(rows, s.rows, us);
+                rows = if uploads { next.min(rows) } else { next };
+            }
         }
         Ok(())
     }
@@ -1026,12 +1084,15 @@ impl GpuCtx for LaneCtx<'_> {
                 self.dev.queue().write_buffer(&lb.buf, 0, &nan);
             }
         }
-        // GP1b: the MAP_READ staging buffer is host memory, charged while it exists.
-        let _staging = self.exec.pool.staging(lb.words * 4);
-        let words = read_words(&self.dev, &lb.buf, lb.words)?;
+        // GP1b: the MAP_READ staging buffers are host memory, charged while a read uses them.
+        let parts = (lb.words * 4).div_ceil(STAGING_BYTES);
+        let staging = parts.min(STAGING_BUFFERS as u64) * STAGING_BYTES;
+        let _staging = self.exec.pool.staging(staging);
+        let mut out = Field::new(kind, core);
+        read_into(&self.dev, &lb.buf, out.data_mut())?;
         self.exec.c.down.fetch_add(lb.words * 4, Ordering::Relaxed);
         self.exec.watchdog.pet();
-        words_to_field(&words, kind, core)
+        Ok(out)
     }
 }
 
@@ -1039,6 +1100,22 @@ impl GpuCtx for LaneCtx<'_> {
 mod tests {
     use super::*;
     use terrane_core::eval::sched::AtomicCancel;
+
+    #[test]
+    fn the_strips_follow_the_measured_time() {
+        // fast: at most the double; slow: at once down to the time
+        assert_eq!(next_rows(64, 64, 1_000), 128);
+        assert_eq!(next_rows(64, 64, 16_000), 80);
+        assert_eq!(next_rows(1024, 1024, 160_000), 128);
+        // whole workgroups, at least one of them, and no division by zero
+        assert_eq!(next_rows(64, 64, 9_000_000), WORKGROUP);
+        assert_eq!(next_rows(64, 64, 0), 128);
+        assert_eq!(next_rows(100, 100, 20_000), 96);
+        assert_eq!(next_rows(1 << 16, 1 << 16, 1), 1 << 16);
+        // the last strip of a picture is short: it can lower the height, not raise it
+        assert_eq!(next_rows(512, 8, 100), 512);
+        assert_eq!(next_rows(512, 256, 40_000), 128);
+    }
 
     #[test]
     fn auto_and_clamped_budgets() {

@@ -33,7 +33,7 @@ use crate::editor::{
     ProfileEditor, RESOLUTIONS, TILES, auto_budget_text, region_fractions, region_from_fractions,
     save_tx, saved_profiles,
 };
-use crate::progress::{Outcome, PlanSummary, TileState};
+use crate::progress::{BuildProgress, MemoryProblem, Outcome, PlanSummary, SmallerSize, TileState};
 use crate::state::{BuildRun, BuildState, PlanState, auto_mem_budget};
 use crate::variants::VARIANTS_LABEL;
 
@@ -60,29 +60,41 @@ const CHOOSE_FOLDER_HELP: &str = "Choose the folder for the build files.";
 /// Label of the tile grid.
 pub const TILE_GRID_LABEL: &str = "Tile grid";
 
+/// Why an edit changes no picture now.
+const PREVIEW_WAITS: &str = "The preview and the cards continue when the build ends.";
+
 /// Draw the Build tab (it scrolls: the inspector leaves that to its hooked tabs).
 pub fn tab_ui(ui: &mut Ui, cx: &mut AppCtx<'_>) {
     let mut st = cx.ext.remove::<BuildState>().unwrap_or_default();
     st.tab_drawn_at = Some(std::time::Instant::now());
-    egui::ScrollArea::vertical()
+    let mut area = egui::ScrollArea::vertical()
         .id_salt("inspector-build-tab")
-        .auto_shrink([false, false])
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            if let Some(rect) = cx.app.ui.inspector_reveal.take() {
-                scroll_into_view(ui, rect);
-            }
-            tab_contents(ui, cx, &mut st);
-        });
+        .auto_shrink([false, false]);
+    if std::mem::take(&mut st.show_run) {
+        area = area.vertical_scroll_offset(0.0);
+    }
+    area.show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        if let Some(rect) = cx.app.ui.inspector_reveal.take() {
+            scroll_into_view(ui, rect);
+        }
+        tab_contents(ui, cx, &mut st);
+    });
     cx.ext.insert(st);
 }
 
 /// The sections of the tab, top to bottom.
 fn tab_contents(ui: &mut Ui, cx: &mut AppCtx<'_>, st: &mut BuildState) {
     let can_resume = st.can_resume(cx.app);
-    if let Some(b) = &st.build {
-        if run_section(ui, cx, b, can_resume) {
-            st.request_resume();
+    let mut smaller = None;
+    if st.starting() {
+        start_section(ui, cx);
+        ui.add_space(SECTION_GAP);
+    } else if let Some(b) = &st.build {
+        match run_section(ui, cx, b, can_resume) {
+            Some(RunClick::Resume) => st.request_resume(),
+            Some(RunClick::Smaller(size)) => smaller = Some(size),
+            None => {}
         }
         ui.add_space(SECTION_GAP);
     }
@@ -110,7 +122,10 @@ fn tab_contents(ui: &mut Ui, cx: &mut AppCtx<'_>, st: &mut BuildState) {
     output_section(ui, cx, st);
     compute_section(ui, &mut st.editor);
     memory_section(ui, &mut st.editor, fresh_plan.as_ref());
-    estimate_section(ui, &st.plan, current);
+    smaller = estimate_section(ui, &st.plan, current).or(smaller);
+    if let Some(size) = smaller {
+        st.use_smaller(cx.app, size);
+    }
     notices_section(ui, st);
     ui.add_space(SECTION_GAP);
     build_button(ui, cx, st);
@@ -507,7 +522,9 @@ fn output_section(ui: &mut Ui, cx: &mut AppCtx<'_>, st: &mut BuildState) {
     ui.add_space(SECTION_GAP);
 }
 
-fn estimate_section(ui: &mut Ui, plan: &PlanState, current: bool) {
+/// The estimate. Returns the smaller size that the user clicked.
+fn estimate_section(ui: &mut Ui, plan: &PlanState, current: bool) -> Option<SmallerSize> {
+    let mut smaller = None;
     controls::section_header(ui, "Estimate");
     if !current && matches!(plan, PlanState::Ready(..)) {
         caption(
@@ -521,9 +538,44 @@ fn estimate_section(ui: &mut Ui, plan: &PlanState, current: bool) {
         PlanState::Failed(m) => {
             let _ = Banner::new(Status::Error, format!("The plan failed: {m}")).show(ui);
         }
-        PlanState::Ready(s, _) => estimate_rows(ui, s),
+        PlanState::Ready(s, _) => {
+            estimate_rows(ui, s);
+            smaller = s.memory.as_ref().and_then(|m| memory_banner(ui, m));
+        }
     }
     ui.add_space(SECTION_GAP);
+    smaller
+}
+
+/// Why a build does not start with the memory that is free.
+pub(crate) fn memory_text(m: &MemoryProblem) -> String {
+    let mut s = format!(
+        "Not enough memory. This build needs {}, and {} is free.",
+        bytes(m.needed),
+        bytes(m.free)
+    );
+    if !m.node.is_empty() {
+        s.push_str(&format!(" {} needs the most.", m.node));
+    }
+    s.push_str(" Close other programs, or use a smaller size.");
+    s
+}
+
+/// The text and a button for each size that fits. Returns the size that was clicked.
+fn memory_banner(ui: &mut Ui, m: &MemoryProblem) -> Option<SmallerSize> {
+    let _ = Banner::new(Status::Error, memory_text(m)).show(ui);
+    let mut clicked = None;
+    for size in &m.smaller {
+        let label = match size {
+            SmallerSize::Image(px) => format!("Use image width {px} px"),
+            SmallerSize::Context(px) => format!("Use context resolution {px} px"),
+        };
+        if ui.add(Button::new(label).dense(true)).clicked() {
+            clicked = Some(*size);
+        }
+    }
+    ui.add_space(4.0);
+    clicked
 }
 
 fn estimate_rows(ui: &mut Ui, s: &PlanSummary) {
@@ -647,41 +699,99 @@ fn build_button(ui: &mut Ui, cx: &mut AppCtx<'_>, st: &BuildState) {
     }
 }
 
-/// The running or last build: progress, tile grid and its buttons. Returns whether Resume was
-/// clicked.
-fn run_section(ui: &mut Ui, cx: &mut AppCtx<'_>, b: &BuildRun, can_resume: bool) -> bool {
+/// A click in the section of the running or last build.
+enum RunClick {
+    Resume,
+    Smaller(SmallerSize),
+}
+
+/// "Hydraulic Erosion runs now. 3 of 21 nodes are ready."
+fn work_text(p: &BuildProgress) -> Option<String> {
+    let w = p.work.as_ref().filter(|w| !w.node.is_empty())?;
+    Some(format!(
+        "{} runs now. {} of {} nodes are ready.",
+        w.node, w.nodes_done, w.nodes
+    ))
+}
+
+/// "0 of 16 tiles. Elapsed 1:02, remaining 12:00."
+fn time_text(p: &BuildProgress, elapsed_s: f64) -> String {
+    let mut s = String::new();
+    if p.grid.cells() > 0 {
+        s = format!("{} of {} tiles. ", p.grid.finished_tiles(), p.grid.cells());
+    }
+    s.push_str(&format!("Elapsed {}", duration(elapsed_s)));
+    if let Some(left) = p.remaining_s(elapsed_s) {
+        s.push_str(&format!(", remaining {}", duration(left)));
+    }
+    s.push('.');
+    s
+}
+
+/// A build that is about to start: the app makes room in the memory for it.
+fn start_section(ui: &mut Ui, cx: &mut AppCtx<'_>) {
+    controls::section_header(ui, "Build");
+    ui.add(Progress::new(None).label("Building (memory)"));
+    caption(
+        ui,
+        "The app gives memory to the build. This can take some seconds.",
+    );
+    caption(ui, PREVIEW_WAITS);
+    ui.horizontal(|ui| cancel_button(ui, cx));
+}
+
+fn cancel_button(ui: &mut Ui, cx: &mut AppCtx<'_>) {
+    let r = ui.add(
+        Button::new("Cancel")
+            .kind(ButtonKind::Destructive)
+            .dense(true)
+            .shortcut("Ctrl ."),
+    );
+    if r.clicked() {
+        cx.app.queue(Action::CancelBuild);
+    }
+}
+
+/// The running or last build: progress, tile grid and its buttons. Returns what was clicked.
+fn run_section(
+    ui: &mut Ui,
+    cx: &mut AppCtx<'_>,
+    b: &BuildRun,
+    can_resume: bool,
+) -> Option<RunClick> {
     controls::section_header(ui, "Build");
     let p = &b.progress;
-    if let Some(o) = &p.outcome {
+    let mut click = None;
+    if let (Some(m), Some(_)) = (&p.memory, &p.outcome) {
+        click = memory_banner(ui, m).map(RunClick::Smaller);
+    } else if let Some(o) = &p.outcome {
         outcome_banner(ui, b, o);
     } else {
-        let phase = if p.phase.is_empty() {
-            "starting"
+        let fraction = Some(p.fraction()).filter(|f| *f > 0.0);
+        let step = if b.run.cancelling() {
+            "Cancel: the build stops".to_string()
         } else {
-            p.phase.as_str()
+            format!("Building ({})", p.step())
         };
-        ui.add(Progress::new(Some(p.fraction())).label(format!("Building ({phase})")));
-        let remaining = p
-            .remaining_s(b.elapsed_s)
-            .map_or_else(|| "unknown".into(), duration);
-        caption(
-            ui,
-            format!(
-                "{} of {} tiles. Elapsed {}, remaining {}.",
-                p.grid.finished_tiles(),
-                p.grid.cols * p.grid.rows,
-                duration(b.elapsed_s),
-                remaining
-            ),
-        );
+        ui.add(Progress::new(fraction).label(step));
+        if let Some(text) = work_text(p) {
+            caption(ui, text);
+        }
+        if p.step() == "prepare" {
+            caption(ui, "The simulations run first. The tiles come after them.");
+        }
+        caption(ui, time_text(p, b.elapsed_s));
+        caption(ui, PREVIEW_WAITS);
     }
     if let Some(text) = b.variant.label() {
         caption(ui, text);
     }
     tile_grid(ui, b);
-    let resume = run_buttons(ui, cx, b, can_resume);
+    if run_buttons(ui, cx, b, can_resume) {
+        click = Some(RunClick::Resume);
+    }
     log_disclosure(ui, b);
-    resume
+    click
 }
 
 fn outcome_banner(ui: &mut Ui, b: &BuildRun, o: &Outcome) {
@@ -718,15 +828,7 @@ fn run_buttons(ui: &mut Ui, cx: &mut AppCtx<'_>, b: &BuildRun, can_resume: bool)
             resume = r.clicked();
         }
         if b.running() {
-            let r = ui.add(
-                Button::new("Cancel")
-                    .kind(ButtonKind::Destructive)
-                    .dense(true)
-                    .shortcut("Ctrl ."),
-            );
-            if r.clicked() {
-                cx.app.queue(Action::CancelBuild);
-            }
+            cancel_button(ui, cx);
         }
         let r = ui.add(
             Button::new("Open folder")
@@ -870,7 +972,7 @@ pub fn duration(seconds: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::progress::TileGrid;
+    use crate::progress::{TileGrid, Work};
 
     #[test]
     fn sizes_and_durations_read_well() {
@@ -884,6 +986,39 @@ mod tests {
         assert_eq!(duration(0.2), "under 1 s");
         assert_eq!(files_word(1), "1 file");
         assert_eq!(files_word(0), "0 files");
+    }
+
+    #[test]
+    fn a_running_build_names_its_node_and_its_time() {
+        let mut p = BuildProgress {
+            estimate_s: Some(100.0),
+            ..BuildProgress::default()
+        };
+        assert_eq!(time_text(&p, 1.0), "Elapsed 1 s, remaining 1:39.");
+        assert_eq!(work_text(&p), None);
+        p.grid = TileGrid::new([4, 4], 1, 1);
+        p.work = Some(Work {
+            node: "Volcano".into(),
+            nodes_done: 3,
+            nodes: 21,
+            tiles: 4,
+        });
+        assert_eq!(time_text(&p, 200.0), "0 of 16 tiles. Elapsed 3:20.");
+        assert_eq!(
+            work_text(&p).as_deref(),
+            Some("Volcano runs now. 3 of 21 nodes are ready.")
+        );
+        let m = MemoryProblem {
+            needed: 12 << 30,
+            free: 9 << 30,
+            node: "Volcano".into(),
+            smaller: Vec::new(),
+        };
+        assert_eq!(
+            memory_text(&m),
+            "Not enough memory. This build needs 12.0 GiB, and 9.0 GiB is free. Volcano needs \
+             the most. Close other programs, or use a smaller size."
+        );
     }
 
     #[test]

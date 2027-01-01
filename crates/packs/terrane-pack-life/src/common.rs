@@ -211,7 +211,13 @@ pub fn masks_on(ctx: &EvalCtx, id: &str, r: &Region) -> Result<MaskSet, NodeErro
     let mut out = MaskSet::default();
     if let Some(set) = ctx.masks(id) {
         for (k, f) in &set.maps {
-            out.insert(k.clone(), Arc::new(crop(f, r)?))?;
+            let same = f.region == *r;
+            let f = if same {
+                f.clone()
+            } else {
+                Arc::new(crop(f, r)?)
+            };
+            out.insert(k.clone(), f)?;
         }
     }
     Ok(out)

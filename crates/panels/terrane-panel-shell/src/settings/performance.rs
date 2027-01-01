@@ -195,12 +195,15 @@ impl GpuTools {
 
     fn bench_section(&mut self, ui: &mut Ui, prefs: &Prefs, cx: &mut AppCtx<'_>) {
         section_header(ui, "Benchmark");
-        let calibrated = cx
-            .gpu
-            .compute
-            .as_ref()
-            .is_some_and(|c| c.executor.status().bench_report);
-        if !calibrated {
+        let status = cx.gpu.compute.as_ref().map(|c| c.executor.status());
+        let status = status.unwrap_or_default();
+        if status.outdated_bench {
+            note(
+                ui,
+                "The benchmark of this adapter is from an older version of Terrane and is not \
+                 used. Run it again.",
+            );
+        } else if !status.bench_report {
             note(
                 ui,
                 "GPU speed figures are an estimate until a benchmark has calibrated this adapter.",

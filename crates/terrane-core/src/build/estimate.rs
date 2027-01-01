@@ -9,8 +9,10 @@
 //!   node without a calibration keeps its CPU figure and the estimate says so.
 //! - **Workers**: `min(threads, (budget - tile cache - resident prepare states) /
 //!   peak_worker_bytes)`, at least 1.
-//! - **Preflight**: refuse when free disk is under 1.1 x (output + scratch + refine levels).
+//! - **Preflight**: refuse when free disk is under 1.1 x (output + scratch + refine levels), or
+//!   when the build must have more memory than the computer can give ([`memory_check`]).
 
+use crate::eval::memory::Memory;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
@@ -98,6 +100,13 @@ pub struct Estimate {
     /// Estimated peak memory: tile cache + prepare states + workers x peak worker, or more when
     /// the engine can keep results (up to the budget).
     pub peak_bytes: u64,
+    /// Memory that the build must have: the steps that run one after the other, whatever the
+    /// budget and the number of threads are.
+    pub least_bytes: u64,
+    /// Outputs and work of the largest single job.
+    pub largest_job_bytes: u64,
+    /// The node that runs when the build needs `least_bytes`.
+    pub largest_node: String,
 }
 
 impl Estimate {
@@ -190,6 +199,16 @@ pub fn preflight(e: &Estimate, out_dir: &Path, force: bool) -> Preflight {
     }
 }
 
+/// The memory that a build needs against what the computer has: refused when it must
+/// have more than [`Memory::room`], unless forced. An unknown memory passes.
+pub fn memory_check(e: &Estimate, memory: Option<Memory>, force: bool) -> Preflight {
+    let needed = e.least_bytes;
+    match memory.map(|m| m.room()) {
+        Some(free) if free < needed && !force => Preflight::Refused { needed, free },
+        free => Preflight::Ok { needed, free },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
@@ -260,6 +279,37 @@ mod tests {
             ..Estimate::default()
         };
         assert_eq!(e.disk_bytes(), 6);
+    }
+
+    #[test]
+    fn a_build_that_the_memory_cannot_hold_is_refused() {
+        let computer = |available: u64| {
+            Some(Memory {
+                total: 16 * GIB,
+                available,
+            })
+        };
+        let e = Estimate {
+            least_bytes: 10 * GIB,
+            ..Estimate::default()
+        };
+        let needed = 10 * GIB;
+        // the last GiB is not for the build
+        assert_eq!(
+            memory_check(&e, computer(10 * GIB), false),
+            Preflight::Refused {
+                needed,
+                free: 9 * GIB
+            }
+        );
+        for (memory, force) in [
+            (computer(11 * GIB), false),
+            (computer(GIB), true),
+            (None, false),
+        ] {
+            let got = memory_check(&e, memory, force);
+            assert!(matches!(got, Preflight::Ok { .. }), "{got:?}");
+        }
     }
 
     #[test]

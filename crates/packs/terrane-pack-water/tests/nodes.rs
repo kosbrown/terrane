@@ -515,6 +515,27 @@ fn golden_run() -> Run {
     run
 }
 
+/// A map that is an output and also a mask of the set is one map in memory, not two.
+#[test]
+fn the_mask_set_shares_the_maps_of_the_outputs() {
+    let run = golden_run();
+    let b = run.eval(&run.prepare(), Region::on_grid(8.0, 0, 0, 32, 32));
+    let Some(Data::Masks(m)) = b.output("masks") else {
+        panic!("no masks");
+    };
+    for id in [
+        "water",
+        "water_depth",
+        "fresh_water",
+        "salt_water",
+        "sea",
+        "flow",
+    ] {
+        let (a, b) = (b.output_field(id).unwrap(), m.get(id).unwrap());
+        assert!(Arc::ptr_eq(a, b), "{id}");
+    }
+}
+
 #[test]
 fn default_flood_keeps_the_old_bits() {
     let run = golden_run();

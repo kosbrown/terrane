@@ -25,7 +25,9 @@ use crate::node_actions::{self, ActionRequest, Applied};
 use crate::panel::PanelId;
 use crate::state::document::Document;
 use crate::state::prefs::{MissingNodes, PREVIEW_RES_RANGE, UI_SCALE_STEP, clamp_scale};
-use crate::state::{AppState, Combined, Confirm, ConfirmThen, FileRequest, IoJob, PANES};
+use crate::state::{
+    AppState, Combined, Confirm, ConfirmThen, FileRequest, IoJob, PANES, WireReport,
+};
 use crate::wiring::{self, AddRules, Choice, Wiring};
 
 /// Clipboard format id of copied nodes.
@@ -136,7 +138,7 @@ pub fn is_enabled(state: &AppState, id: &str) -> bool {
         "edit.cut" | "edit.copy" | "edit.duplicate" | "edit.delete" | "graph.bypass"
         | "graph.reset" => has_sel,
         "edit.paste" => state.clipboard.is_some(),
-        "edit.select_all" => !state.doc.project.graph.nodes.is_empty(),
+        "edit.select_all" | "graph.auto_connect" => !state.doc.project.graph.nodes.is_empty(),
         "graph.pin" => has_sel || state.pinned.is_some(),
         "graph.add_missing" => state.selection.primary().is_some_and(|n| {
             let w = Wiring::new(&state.doc.project.graph, state.registry());
@@ -510,6 +512,7 @@ fn graph_action(state: &mut AppState, action: Action) -> Routed {
         InsertComplete { type_id, pos } => insert_node(state, &type_id, pos, true),
         ConnectTypes { from, to, add_to } => connect_types(state, &from, &to, add_to),
         AddMissing => add_missing(state),
+        AutoConnect => auto_connect(state),
         ToggleBypass => edit_selected_nodes(state, "Bypass", |id, n| {
             vec![Edit::SetBypass {
                 node: id,
@@ -1190,8 +1193,9 @@ fn connect_types(state: &mut AppState, from: &TypePort, to: &TypePort, add_to: b
         // a script names each node, so no other node comes with it
         let rules = AddRules::wires_only(state.doc.project.world.rect);
         let more = wiring::complete(g, &reg, &patch, to_id, &[from_id], &rules);
-        for e in more.wires {
-            tx.push(Edit::Connect(e));
+        let ops: Vec<GraphOp> = more.ops().collect();
+        if !ops.is_empty() {
+            tx.push(Edit::Graph(GraphPatch { ops }));
         }
         message = more.message;
     }
@@ -1250,6 +1254,41 @@ fn add_missing(state: &mut AppState) -> Outcome {
         }
     }
     outcome
+}
+
+/// `graph.auto_connect`: [`Wiring::auto_connect`] for the selected nodes, or for all nodes, in one
+/// undo step. The graph shows what changed and why; without a graph on the screen a toast has
+/// the numbers.
+fn auto_connect(state: &mut AppState) -> Outcome {
+    let reg = state.registry().clone();
+    let g = &state.doc.project.graph;
+    let wiring = Wiring::new(g, &reg);
+    let found = wiring.auto_connect(state.selection.nodes());
+    let changes = found.changes.iter().map(|c| wiring.change_text(c));
+    let lines: Vec<String> = changes.chain(found.notices.iter().cloned()).collect();
+    let title = found.summary();
+    if !found.changes.is_empty() {
+        state.history.seal();
+        let tx = graph_tx(wiring::AUTO_CONNECT, found.patch().ops);
+        let outcome = tx_outcome(state, tx);
+        if outcome != Outcome::Done {
+            return outcome;
+        }
+    }
+    if lines.is_empty() || !state.ui.canvas_drawn("editor") {
+        state.toast(Status::Info, title.clone());
+    }
+    if lines.is_empty() {
+        state.ui.wire_report = None;
+        return Outcome::Done;
+    }
+    // without the graph on the screen, the reasons wait there for the user
+    state.ui.wire_report = Some(WireReport {
+        title,
+        lines,
+        revision: state.doc.revision(),
+    });
+    Outcome::Done
 }
 
 fn delete_nodes(state: &mut AppState, ids: Vec<NodeId>, label: &str) -> Outcome {
@@ -1730,6 +1769,57 @@ mod tests {
     }
 
     #[test]
+    fn auto_connect_is_one_undo_step_and_a_second_one_changes_nothing() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let mut r = Registry::new();
+        terrane_nodes::register_all(&mut r);
+        let mut s = AppState::new(Arc::new(r)).with_config_dir(Some(dir.path().join("config")));
+        assert!(!is_enabled(&s, "graph.auto_connect"), "an empty graph");
+        for (i, t) in ["landform.landform", "water.water_bodies"]
+            .iter()
+            .enumerate()
+        {
+            let mut n = NodeDoc::new(t);
+            n.pos = [240.0 * i as f32, 0.0];
+            let id = NodeId(i as u64);
+            let add = Transaction::new("Add").with(Edit::AddNode { id, node: n });
+            s.commit(add).expect("a node");
+        }
+        s.selection.clear();
+        assert!(is_enabled(&s, "graph.auto_connect"));
+        let before = s.doc.project.graph.edges.clone();
+        assert_eq!(dispatch(&mut s, Action::AutoConnect), Outcome::Done);
+        assert_eq!(s.doc.project.graph.edges.len(), before.len() + 1);
+        let report = s.ui.wire_report.clone().expect("a report");
+        assert_eq!(report.title, "Connected 1 wire.");
+        assert_eq!(
+            report.lines[0],
+            "Connected Height of Landform to Height of Water Bodies. This is the last ground \
+             before the node."
+        );
+
+        let revision = s.doc.revision();
+        assert_eq!(dispatch(&mut s, Action::AutoConnect), Outcome::Done);
+        assert_eq!(s.doc.revision(), revision);
+        let toast = s.pending_toasts().last().expect("a message").1.clone();
+        assert_eq!(toast, "No wires changed.");
+        assert_eq!(s.ui.wire_report, None);
+
+        assert_eq!(dispatch(&mut s, Action::Undo), Outcome::Done);
+        assert_eq!(s.doc.project.graph.edges, before);
+
+        // the Stack has no card: a message, and the reasons are there when the graph shows again
+        s.ui.editor_tab = "stack";
+        assert_eq!(dispatch(&mut s, Action::AutoConnect), Outcome::Done);
+        let toast = s.pending_toasts().last().expect("a message").1.clone();
+        assert_eq!(toast, "Connected 1 wire.");
+        assert!(s.ui.wire_report.is_some());
+        // another project has the same numbers of edits, but not the same wires
+        s.replace_document(Document::default());
+        assert_eq!(s.ui.wire_report, None);
+    }
+
+    #[test]
     fn add_missing_says_which_input_the_user_must_connect() {
         let dir = tempfile::tempdir().expect("tmp");
         let mut r = Registry::new();
@@ -1746,7 +1836,7 @@ mod tests {
         assert_eq!(dispatch(&mut s, Action::AddMissing), Outcome::Done);
         assert_eq!((s.history.can_undo(), s.doc.revision()), (undo, revision));
         let toast = s.pending_toasts().last().expect("a message").1.clone();
-        assert_eq!(toast, "Not connected: Path.");
+        assert_eq!(toast, "Not connected: Path. Connect Path of Path to Path.");
     }
 
     /// Lesson 4 wires Landform and Noise into the one Layers input of Layer Stack.

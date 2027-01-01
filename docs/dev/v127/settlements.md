@@ -335,7 +335,7 @@ One notice at a time, the first that fits:
 
 1. "No land, so nobody can live here."
 2. "No place is good enough. {Need} is missing." It names the need that is smallest on most of the land.
-3. "Resources: estimated from the height. Connect Resource Map for a better result."
+3. "Resources: estimated from the height. Connect Masks of Resource Map to Masks for a better result."
 4. "Each place stands for about {n} villages, because the world is large."
 5. "The limit of 2000 places is reached."
 6. "No metal here. Places stay First farmers. Raise Outside trade or Ore amount."

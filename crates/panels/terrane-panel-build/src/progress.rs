@@ -37,6 +37,50 @@ pub struct PlanSummary {
     /// `(node label, backend)` in graph order.
     pub backends: Vec<(String, String)>,
     pub notices: Vec<String>,
+    /// Set when the computer has too little free memory for the build.
+    pub memory: Option<MemoryProblem>,
+}
+
+/// A build that needs more memory than is free.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MemoryProblem {
+    pub needed: u64,
+    pub free: u64,
+    /// The node that needs the most.
+    pub node: String,
+    pub smaller: Vec<SmallerSize>,
+}
+
+/// A setting with which the build fits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SmallerSize {
+    /// The image width in pixels.
+    Image(u32),
+    Context(u32),
+}
+
+impl MemoryProblem {
+    /// The `memory` object of the command; `None` when the memory is enough.
+    pub fn from_json(v: &Value) -> Option<Self> {
+        if v.get("refused").and_then(Value::as_bool) != Some(true) {
+            return None;
+        }
+        let num = |k: &str| v.get(k).and_then(Value::as_u64).unwrap_or(0);
+        let smaller = |f: &Value| {
+            let px = |k: &str| u32::try_from(f.get(k)?.as_u64()?).ok();
+            match f.get("changes")?.as_str()? {
+                "res" => px("res").map(SmallerSize::Image),
+                _ => px("context_res").map(SmallerSize::Context),
+            }
+        };
+        let forms = v.get("smaller").and_then(Value::as_array);
+        Some(Self {
+            needed: num("needed"),
+            free: num("free"),
+            node: text(v, "node"),
+            smaller: forms.into_iter().flatten().filter_map(smaller).collect(),
+        })
+    }
 }
 
 impl PlanSummary {
@@ -81,6 +125,7 @@ impl PlanSummary {
                 .map(|n| (text(n, "label"), backend_word(&text(n, "backend"))))
                 .collect(),
             notices: strings(v.get("notices")),
+            memory: v.get("memory").and_then(MemoryProblem::from_json),
         })
     }
 
@@ -172,6 +217,11 @@ impl TileGrid {
         (tx < self.cols && ty < self.rows).then(|| ty as usize * self.cols as usize + tx as usize)
     }
 
+    /// The number of tiles.
+    pub fn cells(&self) -> u64 {
+        u64::from(self.cols) * u64::from(self.rows)
+    }
+
     /// One layer of a tile is finished (written or taken from the journal).
     pub fn finish(&mut self, tx: u32, ty: u32, skipped: bool) {
         if let Some(i) = self.index(tx, ty) {
@@ -207,11 +257,25 @@ impl TileGrid {
     }
 }
 
+/// What the running request does now.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Work {
+    pub node: String,
+    pub nodes_done: u64,
+    pub nodes: u64,
+    /// The tiles that the request makes.
+    pub tiles: u64,
+}
+
 /// The progress of one build, from its JSON lines and log.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct BuildProgress {
-    /// The last phase (plan, sweep, export, done).
+    /// The last phase (load, plan, sweep, export, done).
     pub phase: String,
+    /// Empty after a tile until the next node runs.
+    pub work: Option<Work>,
+    /// Why the build did not start, when the memory is the reason.
+    pub memory: Option<MemoryProblem>,
     pub threads: Option<u64>,
     pub backend: Option<String>,
     pub out_dir: Option<String>,
@@ -236,6 +300,18 @@ impl BuildProgress {
         match v.get("event").and_then(Value::as_str) {
             Some("phase") => self.phase = text(&v, "phase"),
             Some("start") => self.start(&v),
+            Some("work") => {
+                let num = |k: &str| v.get(k).and_then(Value::as_u64).unwrap_or(0);
+                self.work = Some(Work {
+                    node: text(&v, "node"),
+                    nodes_done: num("nodes_done"),
+                    nodes: num("nodes"),
+                    tiles: num("tiles"),
+                });
+            }
+            Some("memory") => {
+                self.memory = v.get("memory").and_then(MemoryProblem::from_json);
+            }
             Some("notice") => self.notice(text(&v, "message")),
             Some("tile") => self.tile(&v),
             Some("done") => self.finish(&v),
@@ -275,25 +351,37 @@ impl BuildProgress {
         });
     }
 
-    /// Fraction of finished tile layers, 0 ... 1.
-    pub fn fraction(&self) -> f32 {
-        if self.total == 0 {
-            return if self.outcome == Some(Outcome::Complete) {
-                1.0
-            } else {
-                0.0
-            };
+    /// The present step in a word.
+    pub fn step(&self) -> &'static str {
+        match self.phase.as_str() {
+            "plan" => "plan",
+            "sweep" if self.done == 0 => "prepare",
+            "sweep" => "tiles",
+            "export" | "done" => "files",
+            _ => "start",
         }
-        (self.done as f64 / self.total as f64).clamp(0.0, 1.0) as f32
     }
 
-    /// Seconds left: from the speed so far, else the plan's estimate.
+    /// The finished part, 0 ... 1: the tile layers, and of the request that runs its nodes.
+    pub fn fraction(&self) -> f32 {
+        if self.outcome == Some(Outcome::Complete) && self.total == 0 {
+            return 1.0;
+        }
+        let layers = u64::from(self.grid.layers) * self.grid.cells();
+        let total = if self.total > 0 { self.total } else { layers };
+        let part = |w: &Work| w.tiles as f64 * w.nodes_done as f64 / w.nodes.max(1) as f64;
+        let done = self.done as f64 + self.work.as_ref().map_or(0.0, part);
+        (done / total.max(1) as f64).clamp(0.0, 1.0) as f32
+    }
+
+    /// Seconds left: from the speed of the tiles so far, else the plan's estimate. `None` when
+    /// nothing is known, also when the build takes longer than its plan.
     pub fn remaining_s(&self, elapsed_s: f64) -> Option<f64> {
         if self.done > 0 && self.total > 0 {
             let per = elapsed_s / self.done as f64;
             return Some(per * self.total.saturating_sub(self.done) as f64);
         }
-        self.estimate_s.map(|e| (e - elapsed_s).max(0.0))
+        self.estimate_s.map(|e| e - elapsed_s).filter(|s| *s > 0.0)
     }
 
     fn start(&mut self, v: &Value) {
@@ -335,6 +423,7 @@ impl BuildProgress {
             let skipped = v.get("state").and_then(Value::as_str) == Some("skipped");
             self.grid.finish(tx, ty, skipped);
         }
+        self.work = None;
         self.done = v.get("done").and_then(Value::as_u64).unwrap_or(self.done);
         self.total = v.get("total").and_then(Value::as_u64).unwrap_or(self.total);
     }
@@ -429,6 +518,58 @@ mod tests {
         assert_eq!(p.files, ["h.png"]);
         assert_eq!(p.notices, ["Blur ran on the CPU", "n"]);
         assert_eq!(p.fallbacks, 1);
+    }
+
+    /// The time before the first tile can be long: the node that runs counts.
+    #[test]
+    fn the_nodes_that_run_before_the_first_tile_are_shown() {
+        let mut p = BuildProgress::default();
+        assert_eq!(p.step(), "start");
+        feed(&mut p, json!({"event": "phase", "phase": "plan"}));
+        assert_eq!(p.step(), "plan");
+        feed(
+            &mut p,
+            json!({"event": "start", "tile": 512, "region_px": [1024, 1024], "tiles": 4,
+                "layers": 1, "estimate_seconds": 10.0}),
+        );
+        feed(&mut p, json!({"event": "phase", "phase": "sweep"}));
+        assert_eq!((p.step(), p.fraction()), ("prepare", 0.0));
+        feed(
+            &mut p,
+            json!({"event": "work", "node": "Volcano", "nodes_done": 5, "nodes": 20, "tiles": 2}),
+        );
+        assert_eq!(p.work.as_ref().map(|w| w.node.as_str()), Some("Volcano"));
+        assert_eq!(p.fraction(), 0.125, "a quarter of 2 of the 4 tiles");
+        assert_eq!(p.remaining_s(4.0), Some(6.0));
+        assert_eq!(p.remaining_s(11.0), None, "longer than the plan");
+        feed(
+            &mut p,
+            json!({"event": "tile", "tx": 0, "ty": 0, "state": "done", "done": 1, "total": 4}),
+        );
+        assert_eq!((p.step(), p.fraction()), ("tiles", 0.25));
+        feed(&mut p, json!({"event": "phase", "phase": "export"}));
+        assert_eq!(p.step(), "files");
+    }
+
+    #[test]
+    fn a_build_without_enough_memory_names_the_sizes_that_fit() {
+        let memory = json!({"refused": true, "needed": 12, "free": 9, "node": "Volcano",
+        "smaller": [
+            {"res": 4096, "context_res": 4096, "changes": "res"},
+            {"res": 8192, "context_res": 2048, "changes": "context_res"}
+        ]});
+        let mut p = BuildProgress::default();
+        feed(&mut p, json!({"event": "memory", "memory": memory.clone()}));
+        let m = p.memory.expect("a problem");
+        assert_eq!((m.needed, m.free, m.node.as_str()), (12, 9, "Volcano"));
+        assert_eq!(
+            m.smaller,
+            [SmallerSize::Image(4096), SmallerSize::Context(2048)]
+        );
+        let plan = json!({"nodes": [], "memory": memory});
+        assert!(PlanSummary::from_json(&plan).is_some_and(|s| s.memory.is_some()));
+        let enough = json!({"nodes": [], "memory": {"refused": false, "needed": 1}});
+        assert!(PlanSummary::from_json(&enough).is_some_and(|s| s.memory.is_none()));
     }
 
     #[test]

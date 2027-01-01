@@ -23,6 +23,9 @@
 //! [`PreviewKey`] (what the node computes, the world, the mode), makes each thumbnail of at most
 //! [`THUMB_PX`] px and sends it back; the UI thread only uploads the small texture.
 //!
+//! While a build runs no job runs: the build needs the memory. The shown pictures stay, and the
+//! jobs start again when the build ends.
+//!
 //! **When there is no picture.** A failed node says why in place of its picture. The job keeps the
 //! error as it is, and [`terrane_app_core::failure`] makes the text, the same as in the properties.
 //! The text goes as soon as the node changes. After each new request of the main preview ("Try
@@ -242,6 +245,8 @@ struct Job {
 #[derive(Default)]
 pub struct CardPreviews {
     modes: PreviewModes,
+    /// The document of all below, counted by [`AppState::document_generation`].
+    document: u64,
     /// Document revision the modes were read at.
     modes_revision: Option<u64>,
     /// Document revision the failures were compared with.
@@ -266,6 +271,13 @@ impl CardPreviews {
         self.shown.get(&id)
     }
 
+    /// Read the modes of the document now. An opened document can have the revision of the
+    /// document before it, and then [`Self::update`] reads them only after the first edit.
+    pub(crate) fn read_modes(&mut self, app: &AppState) {
+        self.modes = PreviewModes::load(&app.doc.project);
+        self.modes_revision = Some(app.doc.revision());
+    }
+
     /// Whether a job is running.
     pub fn busy(&self) -> bool {
         self.job.is_some()
@@ -276,9 +288,16 @@ impl CardPreviews {
     /// runs (`gesture`). Never evaluates and never waits.
     pub fn update(&mut self, ctx: &Context, app: &mut AppState, gesture: bool) {
         let revision = app.doc.revision();
+        if self.document != app.document_generation() {
+            // another document can have the same revision and the same node numbers
+            self.cancel();
+            *self = Self {
+                document: app.document_generation(),
+                ..Self::default()
+            };
+        }
         if self.modes_revision != Some(revision) {
-            self.modes = PreviewModes::load(&app.doc.project);
-            self.modes_revision = Some(revision);
+            self.read_modes(app);
         }
         let mut changed = self.collect(ctx, app);
         let modes = &self.modes;
@@ -296,13 +315,17 @@ impl CardPreviews {
             self.job_revision = None;
             return;
         }
+        // The start of a build has stopped the job.
+        if app.bridge.build_running() {
+            return;
+        }
         let generation = app.bridge.generation_issued();
         let again = self.job_generation != generation && self.failures().next().is_some();
         if self.job_revision == Some(revision) && !again {
             return;
         }
         self.cancel();
-        if !gesture && app.bridge.is_idle() {
+        if !gesture && app.bridge.is_idle() && !app.bridge.preview_waits() {
             self.start(ctx, app);
             self.job_revision = Some(revision);
             self.job_generation = generation;
@@ -398,6 +421,10 @@ impl CardPreviews {
                 }
                 Err(TryRecvError::Empty) => return any,
                 Err(TryRecvError::Disconnected) => {
+                    // A build stopped it: the same job starts again later.
+                    if job.cancel.is_cancelled() {
+                        self.job_revision = None;
+                    }
                     self.job = None;
                     return any;
                 }
@@ -411,15 +438,16 @@ impl CardPreviews {
         if items.is_empty() {
             return;
         }
+        let cancel = CancelToken::new();
         let work = JobWork {
             engine: app.bridge.engine().clone(),
             snapshot: app.doc.snapshot(),
             region: preview_region(&app.doc.project.world, PREVIEW_RES),
             opts: job_opts(app.bridge.opts(&app.doc), app.prefs.preview.res_cap),
             items,
+            _held: app.bridge.lease_work(&cancel),
         };
         let (tx, rx) = channel();
-        let cancel = CancelToken::new();
         let token = cancel.clone();
         let repaint = ctx.clone();
         let spawned = std::thread::Builder::new()
@@ -481,6 +509,8 @@ struct JobWork {
     region: Region,
     opts: EvalOpts,
     items: Vec<Item>,
+    /// A build waits for this, so it is the last one that drops.
+    _held: Arc<()>,
 }
 
 impl JobWork {

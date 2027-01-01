@@ -1758,10 +1758,10 @@ fn eval_impl(ctx: &mut EvalCtx) -> Result<(), NodeError> {
     for q in &px {
         dir.extend_from_slice(&q.dir);
     }
-    let water = field_of(FieldKind::Mask, r, col(&|q| q.water))?;
-    let depth = field_of(FieldKind::Height, r, col(&|q| q.depth))?;
-    let wear_f = field_of(FieldKind::Mask, r, wear)?;
-    let dep_f = field_of(FieldKind::Mask, r, deposit)?;
+    let water = Arc::new(field_of(FieldKind::Mask, r, col(&|q| q.water))?);
+    let depth = Arc::new(field_of(FieldKind::Height, r, col(&|q| q.depth))?);
+    let wear_f = Arc::new(field_of(FieldKind::Mask, r, wear)?);
+    let dep_f = Arc::new(field_of(FieldKind::Mask, r, deposit)?);
     let masks = mask_set(
         ctx.masks("masks"),
         r,

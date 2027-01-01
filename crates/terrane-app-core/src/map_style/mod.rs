@@ -636,7 +636,9 @@ impl Builder {
         node.note = Some("The sea, lakes and rivers for the map colours.".into());
         let id = self.add_node(node);
         self.connect(height.clone(), PortRef::new(id, "height"))?;
-        for wire in Wiring::new(&self.graph, reg).extra_wires(id, &[]) {
+        let wires = Wiring::new(&self.graph, reg).extra_wires(id, &[]);
+        // a style reads the outputs of the water, not its Masks
+        for wire in wires.into_iter().filter(|w| w.to.port != "masks") {
             self.connect(wire.from, wire.to)?;
         }
         self.added.push(id);

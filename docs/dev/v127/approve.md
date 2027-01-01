@@ -304,7 +304,7 @@ A word in { } changes with the map.
 | 196 | Mineral Deposits | Too many places. Ore amount {100} is used. |
 | 197 | Settlements | No land, so nobody can live here. |
 | 198 | Settlements | No place is good enough. {Water} is missing. |
-| 199 | Settlements | Resources: estimated from the height. Connect Resource Map for a better result. |
+| 199 | Settlements | Resources: estimated from the height. Connect Masks of Resource Map to Masks for a better result. |
 | 200 | Settlements | Each place stands for about {n} villages, because the world is large. |
 | 201 | Settlements | The limit of {2000} places is reached. |
 | 202 | Settlements | No metal here, so people stay at First farmers. Raise Outside trade, or raise Ore amount in Mineral Deposits. |

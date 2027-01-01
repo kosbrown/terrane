@@ -126,6 +126,8 @@ struct Caches {
     modules: HashMap<[u8; 32], wgpu::ShaderModule>,
     layouts: HashMap<LayoutKey, (wgpu::BindGroupLayout, wgpu::PipelineLayout)>,
     pipelines: HashMap<PipeKey, wgpu::ComputePipeline>,
+    /// The unmapped staging buffers of the readback ([`crate::readback::read_into`]).
+    staging: Vec<wgpu::Buffer>,
 }
 
 /// Why a [`poll`] did not finish.
@@ -306,6 +308,17 @@ impl GpuDevice {
     /// The drop of this device waits `wait` and then panics (fault injection for tests).
     pub fn panic_in_drop(&self, wait: Duration) {
         *self.drop_fault.lock().unwrap_or_else(|p| p.into_inner()) = wait;
+    }
+
+    /// The staging buffers of the readback, for one read ([`GpuDevice::put_staging`]).
+    pub(crate) fn take_staging(&self) -> Vec<wgpu::Buffer> {
+        let mut c = self.caches.lock().unwrap_or_else(|p| p.into_inner());
+        std::mem::take(&mut c.staging)
+    }
+
+    pub(crate) fn put_staging(&self, free: Vec<wgpu::Buffer>) {
+        let mut c = self.caches.lock().unwrap_or_else(|p| p.into_inner());
+        c.staging = free;
     }
 
     /// Longest wait for one submission on this adapter.

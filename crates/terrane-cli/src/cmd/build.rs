@@ -17,14 +17,15 @@
 //! re-plans the prepared build for each variant ([`replan`]) and runs it with [`run_one`].
 //!
 //! Progress: with `--progress json` every driver event is one JSON object per line on stdout
-//! ([`event_json`]: `start`, `phase`, `tile`, `notice`, then `done` or `error`); without it a
+//! ([`event_json`]: `start`, `phase`, `work`, `tile`, `notice`, then `done` or `error`); without it a
 //! percentage line goes to stderr and the summary JSON to stdout. Log lines (threads, backend)
 //! always go to stderr.
 //!
 //! Cancel: SIGINT and SIGTERM set the build's cancel flag (no handler thread: the signal sets
 //! the token's `AtomicBool` directly). The driver stops between requests and inside nodes and
 //! leaves a resumable journal. Exit codes (plan 5): 0 done, 1 error (also a GPU stop), 2
-//! cancelled, 3 preflight refused (not enough disk; `--force` builds anyway).
+//! cancelled, 3 preflight refused (not enough disk or memory; `--force` builds anyway). A build
+//! that the memory cannot hold names the largest sizes that fit ([`memory_json`]).
 //!
 //! Compute: a profile with "Auto after benchmark" uses the GPU only when a `terrane gpu bench`
 //! report is stored for the adapter; otherwise the build runs on the CPU with one log line.
@@ -42,10 +43,12 @@ use terrane_core::build::driver::{
     BuildError, BuildEvent, BuildOptions, BuildOutcome, BuildReport, EventSink, TileState,
     run_build,
 };
+use terrane_core::build::estimate::{Preflight, memory_check, preflight};
 use terrane_core::build::export::OUTPUT_TAG;
-use terrane_core::build::plan::{BuildInput, BuildPlan};
+use terrane_core::build::plan::{BuildInput, BuildPlan, smaller_builds};
 use terrane_core::build::profile::{self, BuildProfile, ProfileCompute};
 use terrane_core::eval::budget::default_limit;
+use terrane_core::eval::memory::{Memory, gib};
 use terrane_core::eval::request::CancelToken;
 use terrane_core::eval::threads::ThreadSetting;
 use terrane_core::gpu::types::ComputePolicy;
@@ -96,7 +99,8 @@ pub struct ProfileArgs {
     long_about = "Build a project's Output nodes to files.\n\nTiled above the tile size, with a \
     journal so that --resume continues after a cancel (Ctrl-C) or a crash. Progress goes to \
     stderr, or as JSON lines to stdout with --progress json. The summary is JSON on stdout.\n\n\
-    Exit codes: 0 done, 1 error, 2 cancelled, 3 preflight refused (not enough disk; use --force)."
+    Exit codes: 0 done, 1 error, 2 cancelled, 3 preflight refused (not enough disk or memory; use \
+    --force)."
 )]
 pub struct BuildArgs {
     /// The project file (`.terrane`).
@@ -106,7 +110,7 @@ pub struct BuildArgs {
     /// Continue from the journal of an earlier run in the same output folder.
     #[arg(long)]
     pub resume: bool,
-    /// Build even when the disk preflight refuses.
+    /// Build even when the check of the free disk and memory refuses.
     #[arg(long)]
     pub force: bool,
     /// Progress format: `json` prints one JSON object per event on stdout.
@@ -148,13 +152,28 @@ pub fn main(a: &BuildArgs) -> Result<(), CliError> {
 }
 
 fn build(a: &BuildArgs, json: bool) -> Result<(), CliError> {
+    let cancel = CancelToken::new();
+    cancel_on_signals(&cancel)?;
+    let sink = if json { json_sink() } else { text_sink() };
+    sink(&BuildEvent::Phase("load"));
     let p = prepare(&a.project, &a.profile, &a.flags, a.low_priority)?;
     for n in &p.setup.notes {
         eprintln!("terrane: {n}");
     }
-    let cancel = CancelToken::new();
-    cancel_on_signals(&cancel)?;
-    let sink = if json { json_sink() } else { text_sink() };
+    if cancel.is_cancelled() {
+        return Err(CliError::Cancelled);
+    }
+    // Too little disk space is refused by the driver; a smaller size for the memory does not help.
+    let disk = preflight(&p.plan.estimate, &p.out_dir, a.force);
+    if !a.force && matches!(disk, Preflight::Ok { .. }) {
+        let memory = memory_json(&p);
+        if memory["refused"] == true {
+            if json {
+                print_line(&json!({"event": "memory", "memory": memory}));
+            }
+            return Err(CliError::Refused(memory_text(&memory)));
+        }
+    }
     if let Some(count) = a.variants.variants {
         let mut p = p;
         return build_variants(&mut p, a, count, &sink, json, &cancel);
@@ -194,6 +213,7 @@ pub fn run_one(
         accept_driver_change: a.accept_driver_change,
         keep_scratch: false,
         on_event: Some(sink.clone()),
+        memory: None,
     };
     run_build(&p.setup.exec, &p.graph, &p.plan, &opts, cancel).map_err(build_error)
 }
@@ -247,9 +267,20 @@ fn plan_project(
     project_path: &Path,
 ) -> Result<(GraphSnapshot, BuildPlan), CliError> {
     let graph = GraphSnapshot::new(project.graph.clone(), 0);
-    let plan = BuildPlan::new(&BuildInput {
+    let plan = BuildPlan::new(&build_input(project, &graph, profile, setup))
+        .map_err(|e| CliError::Usage(format!("{}: {e}", project_path.display())))?;
+    Ok((graph, plan))
+}
+
+fn build_input<'a>(
+    project: &Project,
+    graph: &'a GraphSnapshot,
+    profile: &'a BuildProfile,
+    setup: &'a Setup,
+) -> BuildInput<'a> {
+    BuildInput {
         engine: setup.exec.engine(),
-        graph: &graph,
+        graph,
         world: project.world.clone(),
         resources: project.resource_table(),
         profile,
@@ -257,9 +288,60 @@ fn plan_project(
         compute: setup.compute.clone(),
         budget: build_budget(profile),
         variant: 0,
+    }
+}
+
+/// The memory check of a planned build: what it needs, what is free, and when that is too little
+/// the largest sizes that fit (`smaller`).
+pub fn memory_json(p: &Prepared) -> Value {
+    let e = &p.plan.estimate;
+    let (needed, free, refused) = match memory_check(e, Memory::read(), false) {
+        Preflight::Ok { needed, free } => (needed, free, false),
+        Preflight::Refused { needed, free } => (needed, Some(free), true),
+    };
+    let smaller = match free.filter(|_| refused) {
+        Some(room) => smaller_builds(
+            &build_input(&p.project, &p.graph, &p.profile, &p.setup),
+            room,
+        ),
+        None => Vec::new(),
+    };
+    json!({
+        "needed": needed,
+        "free": free,
+        "refused": refused,
+        "node": e.largest_node,
+        "smaller": smaller.iter().map(|s| json!({
+            "res": s.res,
+            "context_res": s.context_res,
+            "needed": s.least_bytes,
+            "changes": if s.res == p.profile.res { "context_res" } else { "res" },
+        })).collect::<Vec<_>>(),
     })
-    .map_err(|e| CliError::Usage(format!("{}: {e}", project_path.display())))?;
-    Ok((graph, plan))
+}
+
+/// The refused check of [`memory_json`] for people.
+pub fn memory_text(v: &Value) -> String {
+    let size = |key: &str| gib(v[key].as_u64().unwrap_or(0));
+    let mut s = format!(
+        "not enough memory: this build needs {}, and {} is free. {} needs the most.",
+        size("needed"),
+        size("free"),
+        v["node"].as_str().unwrap_or("One node"),
+    );
+    let forms: Vec<String> = (v["smaller"].as_array().into_iter().flatten())
+        .map(|f| match f["changes"] == "res" {
+            true => format!("--res {}", f["res"]),
+            false => format!("--context-res {}", f["context_res"]),
+        })
+        .collect();
+    if forms.is_empty() {
+        s.push_str(" Close other programs.");
+    } else {
+        s.push_str(&format!(" This fits: {}.", forms.join(" or ")));
+    }
+    s.push_str(" To build anyway, use --force.");
+    s
 }
 
 /// Plans `project` (a seed variant of the prepared one) with the prepared profile and setup,
@@ -445,7 +527,9 @@ fn cancel_on_signals(cancel: &CancelToken) -> Result<(), CliError> {
 /// Maps a driver error to a CLI error: a refused preflight is exit code 3.
 pub fn build_error(e: BuildError) -> CliError {
     match e {
-        BuildError::Preflight { .. } => CliError::Refused(e.to_string()),
+        BuildError::Preflight { .. } | BuildError::Memory { .. } => {
+            CliError::Refused(e.to_string())
+        }
         other => CliError::Failed(other.to_string()),
     }
 }
@@ -491,6 +575,18 @@ pub fn event_json(e: &BuildEvent) -> Value {
             "total": total,
         }),
         BuildEvent::Notice(m) => json!({"event": "notice", "message": m}),
+        BuildEvent::Work {
+            node,
+            nodes_done,
+            nodes,
+            tiles,
+        } => json!({
+            "event": "work",
+            "node": node,
+            "nodes_done": nodes_done,
+            "nodes": nodes,
+            "tiles": tiles,
+        }),
     }
 }
 
@@ -556,6 +652,12 @@ fn text_sink() -> EventSink {
     Arc::new(move |e: &BuildEvent| match e {
         BuildEvent::Phase(p) => eprintln!("terrane: build: {p}"),
         BuildEvent::Notice(m) => eprintln!("terrane: {m}"),
+        BuildEvent::Work {
+            node,
+            nodes_done,
+            nodes,
+            ..
+        } => eprintln!("terrane: build: {node} ({nodes_done} of {nodes} nodes are ready)"),
         BuildEvent::Tile { done, total, .. } => {
             let step = progress_step(*done, *total);
             if last.swap(step, Ordering::Relaxed) != step {
@@ -574,6 +676,28 @@ pub fn progress_step(done: u64, total: u64) -> u64 {
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
+
+    #[test]
+    fn a_refused_build_says_what_fits() {
+        let gib = |n: u64| n << 30;
+        let mut v = json!({"needed": gib(12), "free": gib(9), "node": "Volcano", "smaller": [
+            {"res": 4096, "context_res": 4096, "changes": "res"},
+            {"res": 8192, "context_res": 2048, "changes": "context_res"}
+        ]});
+        let start = "not enough memory: this build needs 12.0 GiB, and 9.0 GiB is free. Volcano \
+                     needs the most.";
+        assert_eq!(
+            memory_text(&v),
+            format!(
+                "{start} This fits: --res 4096 or --context-res 2048. To build anyway, use --force."
+            )
+        );
+        v["smaller"] = json!([]);
+        assert_eq!(
+            memory_text(&v),
+            format!("{start} Close other programs. To build anyway, use --force.")
+        );
+    }
 
     fn project_with_saved(profiles: Value) -> Project {
         let mut p = Project::default();

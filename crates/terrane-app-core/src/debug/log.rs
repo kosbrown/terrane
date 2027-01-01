@@ -1,7 +1,8 @@
 //! The log file of debug mode: `$XDG_STATE_HOME/terrane/logs/terrane.log`.
 //!
 //! Each line is one JSON object, as the app writes them with `--log-json`: `{"ts": <unix
-//! seconds>, "level": "debug"|"info"|"warn"|"error", "target": "...", "msg": "..."}`. Personal
+//! seconds>, "level": "debug"|"info"|"warn"|"error", "target": "...", "msg": "..."}`, and the number of the process
+//! in `pid`, because two windows write to the same file. Personal
 //! data is taken out before a line leaves the caller ([`super::private`]), so the file and the
 //! report hold the same clean text.
 //!
@@ -67,6 +68,13 @@ pub fn json_line(level: Level, target: &str, msg: &str, ts: f64) -> String {
         "msg": msg,
     })
     .to_string()
+}
+
+/// A line for the file: [`json_line`] and the number of this process.
+fn file_line(level: Level, target: &str, msg: &str, ts: f64) -> String {
+    let mut line = json_line(level, target, msg, ts);
+    line.pop();
+    line + &format!(",\"pid\":{}}}", std::process::id())
 }
 
 /// Now, in Unix seconds.
@@ -199,7 +207,7 @@ impl Log {
         }
         let at = now();
         if let Some(q) = &self.queue
-            && let Err(TrySendError::Full(_)) = q.try_send(json_line(level, target, &msg, at))
+            && let Err(TrySendError::Full(_)) = q.try_send(file_line(level, target, &msg, at))
         {
             self.dropped.fetch_add(1, Ordering::Relaxed);
         }
@@ -266,7 +274,7 @@ impl Writer {
             let lost = self.dropped.swap(0, Ordering::Relaxed);
             if lost > 0 {
                 let text = format!("{lost} lines were dropped");
-                let _ = self.write(&json_line(Level::Warn, "terrane-log", &text, now()));
+                let _ = self.write(&file_line(Level::Warn, "terrane-log", &text, now()));
             }
         }
         let _ = self.out.flush();
@@ -354,6 +362,7 @@ mod tests {
         assert_eq!(lines[0]["level"], "warn");
         assert_eq!(lines[0]["target"], TARGET);
         assert_eq!(lines[0]["msg"], "a \"b\"\nof <removed> in <path>.png");
+        assert_eq!(lines[0]["pid"], std::process::id());
         assert!(lines[0]["ts"].as_f64().expect("a time") > 1e9);
         let long = lines[1]["msg"].as_str().expect("a text");
         assert_eq!(long.chars().count(), MAX_CHARS + 3);

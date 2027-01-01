@@ -18,7 +18,7 @@
 //!    returned as a failure instead.
 
 use crate::ctx::{CoarseOutputs, CtxBackend, EvalCtx, LevelInfo, Quality};
-use crate::data::{Data, Resource, ResourceId};
+use crate::data::{Data, PortKind, Resource, ResourceId};
 use crate::error::{NodeError, guarded_result, panic_message};
 use crate::field::{Field, FieldKind};
 use crate::gpu::types::{
@@ -449,14 +449,7 @@ impl BackendSnapshot {
         }
         if setup.policy == ComputePolicy::Auto {
             let px = self.largest.px();
-            let field_inputs = q
-                .spec
-                .inputs
-                .iter()
-                .filter(|i| i.kind.field_kind().is_some())
-                .count() as u64;
-            let up = bytes * field_inputs;
-            let down = bytes * q.wanted.len() as u64;
+            let (up, down) = transfer_bytes(q.spec, self.largest, q.wanted);
             if !setup.cost.prefers_gpu(ks, px, up, down) {
                 return BackendDecision::cpu(CpuReason::Cost);
             }
@@ -481,6 +474,19 @@ fn max_channels(spec: &NodeSpec) -> u8 {
         .map(FieldKind::channels)
         .max()
         .unwrap_or(1)
+}
+
+/// Bytes that a job of `size` uploads and reads back: each field input and each output in
+/// `wanted` with its own channels. The benchmark takes the time of these bytes out of a measured
+/// job and the planner adds it again, so both must count here.
+pub fn transfer_bytes(spec: &NodeSpec, size: JobSize, wanted: &[&str]) -> (u64, u64) {
+    let bytes = |kind: PortKind| {
+        kind.field_kind()
+            .map_or(0, |k| size.buffer_bytes(k.channels()))
+    };
+    let up = spec.inputs.iter().map(|i| bytes(i.kind)).sum();
+    let outputs = wanted.iter().filter_map(|o| spec.output(o));
+    (up, outputs.map(|o| bytes(o.kind)).sum())
 }
 
 /// GPU memory a job reserves: `(field inputs + wanted outputs + scratch_layers) x` the bytes of
@@ -1042,7 +1048,6 @@ impl GpuCtx for MockGpuCtx<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::data::PortKind;
     use crate::gpu::cost::StaticCost;
     use crate::gpu::registry::GpuRegistry;
     use crate::gpu::types::{AdapterKind, GpuOutput, GpuTol, TolScale};
@@ -1099,6 +1104,11 @@ mod tests {
         let r = Region::on_grid(1.0, 0, 0, 10, 10);
         // (1 field input + 1 wanted + 2 scratch) x 100 px x 4 ch x 4 bytes
         assert_eq!(reserve_bytes(&SPEC, &KSPEC, r, 1), 4 * 1600);
+        // a colour goes up, and each output comes back with its own channel
+        let size = JobSize::new(10, 10);
+        assert_eq!(transfer_bytes(&SPEC, size, &["height"]), (1600, 400));
+        assert_eq!(transfer_bytes(&SPEC, size, &["height", "id"]), (1600, 800));
+        assert_eq!(transfer_bytes(&SPEC, size, &["nothing"]), (1600, 0));
     }
 
     #[test]

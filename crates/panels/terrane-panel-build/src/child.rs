@@ -10,13 +10,16 @@
 //!
 //! Cancel sends SIGINT (`kill -INT`), which the command turns into its build cancel: the
 //! journal stays resumable and the manifest says `"complete": false` (exit code 2, plan 5).
+//! A cancel before the child runs is sent when it does. A child that has not ended
+//! [`KILL_AFTER`] the cancel is stopped with SIGKILL: the journal also survives that. But not
+//! while it writes the files: a half file would take the place of a good one.
 //! Dropping a run that is still going cancels it the same way.
 
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 use terrane_core::project::format::SaveJob;
@@ -30,6 +33,9 @@ pub const ERR_THREAD: &str = "terrane-build-e";
 pub const PROFILE_FILE: &str = "profile.json";
 /// File name of the build manifest in the output folder (B2).
 pub const MANIFEST_FILE: &str = "manifest.json";
+
+/// The time a child has to end after a cancel.
+pub const KILL_AFTER: Duration = Duration::from_secs(5);
 
 /// What the runner reports to the UI thread.
 #[derive(Clone, Debug, PartialEq)]
@@ -48,6 +54,8 @@ pub enum ChildEvent {
         code: Option<i32>,
         manifest_complete: Option<bool>,
     },
+    /// This signal ended the child; [`ChildEvent::Exited`] follows.
+    Signal(i32),
     /// The child could not be started or its output could not be read.
     Failed(String),
 }
@@ -72,7 +80,12 @@ pub struct ChildRun {
     pid: Option<u32>,
     started: Instant,
     finished: bool,
+    /// When the cancel was asked for.
+    cancel_asked: Option<Instant>,
     cancel_sent: bool,
+    killed: bool,
+    /// The child writes the output files.
+    exporting: bool,
 }
 
 impl ChildRun {
@@ -88,7 +101,10 @@ impl ChildRun {
             pid: None,
             started: Instant::now(),
             finished: false,
+            cancel_asked: None,
             cancel_sent: false,
+            killed: false,
+            exporting: false,
         })
     }
 
@@ -100,6 +116,11 @@ impl ChildRun {
                 Ok(e) => {
                     match &e {
                         ChildEvent::Started(pid) => self.pid = Some(*pid),
+                        ChildEvent::Line(l) => {
+                            if let Some(phase) = phase_of(l) {
+                                self.exporting = phase == "export";
+                            }
+                        }
                         ChildEvent::Exited { .. } | ChildEvent::Failed(_) => self.finished = true,
                         _ => {}
                     }
@@ -115,7 +136,23 @@ impl ChildRun {
                 }
             }
         }
+        self.follow_cancel();
         out
+    }
+
+    /// Sends a cancel that came before the child ran, and ends a child that does not stop.
+    fn follow_cancel(&mut self) {
+        let (Some(asked), Some(pid)) = (self.cancel_asked, self.pid) else {
+            return;
+        };
+        if self.finished {
+            return;
+        }
+        if !self.cancel_sent {
+            self.cancel_sent = signal("-INT", pid);
+        } else if !self.killed && !self.exporting && asked.elapsed() >= KILL_AFTER {
+            self.killed = signal("-KILL", pid);
+        }
     }
 
     /// The child's process id once it runs.
@@ -138,12 +175,19 @@ impl ChildRun {
         self.cancel_sent
     }
 
-    /// Ask the child to stop (SIGINT). Returns false when there is no child to ask yet.
+    /// Whether a cancel was asked for.
+    pub fn cancelling(&self) -> bool {
+        self.cancel_asked.is_some()
+    }
+
+    /// Ask the child to stop (SIGINT). Returns false when there is no child to ask yet: it gets
+    /// the cancel when it starts.
     pub fn cancel(&mut self) -> bool {
-        let Some(pid) = self.pid.filter(|_| !self.finished) else {
+        if self.finished {
             return false;
-        };
-        self.cancel_sent = interrupt(pid);
+        }
+        self.cancel_asked.get_or_insert_with(Instant::now);
+        self.follow_cancel();
         self.cancel_sent
     }
 }
@@ -156,10 +200,10 @@ impl Drop for ChildRun {
     }
 }
 
-/// Send SIGINT to `pid` through the system's `kill` command (no unsafe code in the app).
-fn interrupt(pid: u32) -> bool {
+/// Send a signal to `pid` through the system's `kill` command (no unsafe code in the app).
+fn signal(name: &str, pid: u32) -> bool {
     Command::new("kill")
-        .arg("-INT")
+        .arg(name)
         .arg(pid.to_string())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -192,7 +236,12 @@ fn run(spec: ChildSpec, tx: &Sender<ChildEvent>) {
             let _ = tx.send(ChildEvent::Line(line));
         }
     }
-    let code = child.wait().ok().and_then(|s| s.code());
+    let status = child.wait().ok();
+    let signal = status.and_then(|s| std::os::unix::process::ExitStatusExt::signal(&s));
+    if let Some(s) = signal {
+        let _ = tx.send(ChildEvent::Signal(s));
+    }
+    let code = status.and_then(|s| s.code());
     if let Some(h) = err_reader {
         let _ = h.join();
     }
@@ -243,6 +292,12 @@ fn read_log(
             }
         })
         .ok()
+}
+
+/// The phase of a `phase` progress line.
+fn phase_of(line: &str) -> Option<String> {
+    let v: Value = serde_json::from_str(line).ok()?;
+    Some(v.get("phase")?.as_str()?.to_string())
 }
 
 /// The `files` of a `done` progress line.
@@ -319,6 +374,17 @@ mod tests {
     }
 
     #[test]
+    fn a_child_that_a_signal_ends_says_which_one() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let program = script(dir.path(), "kill -KILL $$");
+        let mut run = ChildRun::start(spec(dir.path(), program)).expect("start");
+        let all = finish(&mut run);
+        assert!(all.contains(&ChildEvent::Signal(9)), "{all:?}");
+        let last = all.last();
+        assert!(matches!(last, Some(ChildEvent::Exited { code: None, .. })));
+    }
+
+    #[test]
     fn the_runner_reports_lines_logs_files_and_the_manifest() {
         let dir = tempfile::tempdir().expect("tmp");
         let out = dir.path().join("out");
@@ -382,6 +448,45 @@ echo '{"event":"done","outcome":"complete","files":["a.png","b.png"]}'"#,
             "{ev:?}"
         );
         assert!(run.elapsed_s() < 15.0);
+    }
+
+    /// A cancel that comes before the child runs is not lost, and a child that does not listen is
+    /// stopped.
+    #[test]
+    fn an_early_cancel_ends_a_child_that_does_not_listen() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let program = script(dir.path(), "trap '' INT\nexec sleep 60");
+        let mut run = ChildRun::start(spec(dir.path(), program)).expect("start");
+        run.cancel();
+        assert!(run.cancelling());
+        let ev = finish(&mut run);
+        assert!(run.cancel_sent());
+        assert!(
+            matches!(ev.last(), Some(ChildEvent::Exited { code: None, .. })),
+            "{ev:?}"
+        );
+        assert!(run.elapsed_s() < KILL_AFTER.as_secs_f64() + 10.0);
+    }
+
+    /// A child that writes its files when the cancel comes can end the file.
+    #[test]
+    fn a_child_that_writes_files_is_not_killed() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let program = script(
+            dir.path(),
+            "trap '' INT\necho '{\"event\":\"phase\",\"phase\":\"export\"}'\nsleep 7\nexit 2",
+        );
+        let mut run = ChildRun::start(spec(dir.path(), program)).expect("start");
+        while !run.exporting {
+            run.poll();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        run.cancel();
+        let ev = finish(&mut run);
+        assert!(
+            matches!(ev.last(), Some(ChildEvent::Exited { code: Some(2), .. })),
+            "{ev:?}"
+        );
     }
 
     #[test]

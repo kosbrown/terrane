@@ -174,8 +174,9 @@ fn the_port_tooltip_says_the_kind_and_the_common_chains() {
     assert_eq!(
         hints(&mut c)["tooltip"],
         json!(
-            "Height output. Heights in metres.\n\
-             Connect to: Hydraulic Erosion, Field Math, Surface Style."
+            "Height output. The ground with the landform on it.\n\
+             Connect it to Height of Hydraulic Erosion, A of Field Math or Height of Surface \
+             Style."
         )
     );
     // hints off: the first line only
@@ -183,7 +184,10 @@ fn the_port_tooltip_says_the_kind_and_the_common_chains() {
     hover(&ctx, &mut c, port);
     let h = hints(&mut c);
     assert_eq!(h["on"], json!(false));
-    assert_eq!(h["tooltip"], json!("Height output. Heights in metres."));
+    assert_eq!(
+        h["tooltip"],
+        json!("Height output. The ground with the landform on it.")
+    );
 }
 
 #[test]

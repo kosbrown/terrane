@@ -12,7 +12,7 @@ use egui::{Align2, FontFamily, FontId, Painter, Pos2, Rect, Ui};
 use terrane_app_core::engine_bridge::{NodeStatusInfo, short_time};
 use terrane_core::graph::NodeId;
 use terrane_ui_kit::hit::{HitEntry, HitRegistry, HitRole};
-use terrane_ui_kit::theme::tokens;
+use terrane_ui_kit::theme::graph_tokens;
 use terrane_ui_kit::tokens::metrics;
 
 use crate::canvas::PANE;
@@ -85,7 +85,7 @@ pub fn paint(
         Align2::RIGHT_CENTER,
         &text,
         FontId::new(metrics::TEXT_CAPTION * z, FontFamily::Monospace),
-        tokens(ui.ctx()).text_secondary,
+        graph_tokens(ui.ctx()).text_secondary,
     );
     let visible = drawn.intersect(painter.clip_rect());
     if visible.is_positive() {

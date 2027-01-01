@@ -3,7 +3,8 @@
 //!
 //! Owner: B2. [`run_build`] executes a [`BuildPlan`]:
 //!
-//! 1. **Preflight**: free disk against 1.1 x (output + scratch + refine levels), unless forced.
+//! 1. **Preflight**: free disk against 1.1 x (output + scratch + refine levels), and free memory
+//!    against what the build must have, unless forced.
 //! 2. **Journal and store**: a fresh scratch folder (`<out>/.terrane-build`), or on resume the
 //!    old one. A resume checks the build key, the device (another adapter or driver stops with a
 //!    message unless the change is accepted or the build runs CPU only) and the backends: a node
@@ -25,11 +26,16 @@
 //!    backend of every node and the fallbacks. Thread counts and times are not in the manifest,
 //!    so it is the same for every thread count.
 //!
+//! While the sweep runs, a second thread reports the node that runs now ([`BuildEvent::Work`]):
+//! the simulations of a large build can take a long time before the first tile. A
+//! [`MemoryGuard`] stops the build when the computer runs out of memory; the journal stays
+//! resumable.
+//!
 //! Cancel: the token is checked by every node at least once per band (rule 5); the driver checks
 //! it between requests and returns [`BuildOutcome::Cancelled`] with a resumable journal and
 //! `"complete": false` in the manifest.
 
-use crate::build::estimate::{Estimate, Preflight, preflight};
+use crate::build::estimate::{Estimate, Preflight, memory_check, preflight};
 use crate::build::export::{
     ExportError, ExportSource, OutputInputs, PlannedOutput, WrittenFile, export_output_with,
 };
@@ -41,7 +47,10 @@ use crate::build::profile::OnGpuFailure;
 use crate::data::Data;
 use crate::eval::budget::Budget;
 use crate::eval::exec::ParallelExecutor;
-use crate::eval::request::{CancelToken, EvalError};
+use crate::eval::lock_unpoisoned;
+use crate::eval::memory::{Memory, MemoryGuard, MemoryReader, gib, system_memory};
+use crate::eval::progress::{NodeProgress, ProgressHook};
+use crate::eval::request::{CancelToken, EvalError, EvalOpts};
 use crate::eval::threads::{EvalPool, IoThreads, enter_low_priority};
 use crate::eval::tiled::{self, TiledOpts};
 use crate::field::{Field, FieldKind};
@@ -57,7 +66,8 @@ use crate::tile::store::{LayerSpec, StoreManifest, StoreOptions, TileError, Tile
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use thiserror::Error;
 
@@ -73,6 +83,12 @@ pub const SCRATCH_CODEC: Codec = Codec::F32Lz4;
 pub enum BuildError {
     #[error("not enough disk: {needed} bytes needed, {free} free (use force to build anyway)")]
     Preflight { needed: u64, free: u64 },
+    #[error(
+        "not enough memory: this build needs {}, and {} is free (use force to build anyway)",
+        gib(*needed),
+        gib(*free)
+    )]
+    Memory { needed: u64, free: u64 },
     #[error(
         "the journal belongs to another build (the project or profile changed); build again without resume"
     )]
@@ -104,7 +120,8 @@ fn journal_error(e: std::io::Error) -> BuildError {
 pub enum BuildOutcome {
     Complete,
     Cancelled,
-    /// Stopped by the GPU failure rule; the message gives the recompute cost.
+    /// Stopped by the GPU failure rule (the message gives the recompute cost), or because the
+    /// computer had too little free memory.
     Stopped(String),
 }
 
@@ -129,9 +146,19 @@ pub enum BuildEvent {
         total: u64,
     },
     Notice(String),
+    /// What the running request does now. It comes when the node changes.
+    Work {
+        /// The label of a node that runs at this moment.
+        node: String,
+        /// Finished nodes of the request, and all of them.
+        nodes_done: usize,
+        nodes: usize,
+        /// The tiles that the request makes.
+        tiles: usize,
+    },
 }
 
-/// Receives build events on the driver's thread.
+/// Receives build events on the driver's thread, and [`BuildEvent::Work`] on one of its own.
 pub type EventSink = Arc<dyn Fn(&BuildEvent) + Send + Sync>;
 
 /// Options of one run of the driver.
@@ -147,6 +174,8 @@ pub struct BuildOptions {
     /// Keep the scratch folder after a complete build.
     pub keep_scratch: bool,
     pub on_event: Option<EventSink>,
+    /// Where the free memory is read; `None`: from this computer.
+    pub memory: Option<MemoryReader>,
 }
 
 /// What a run did.
@@ -188,10 +217,94 @@ pub fn run_build(
     let _limit = EngineLimit::set(
         exec.engine().budget(),
         engine_limit(&plan.estimate, block_copies(plan)),
+        plan.estimate.least_bytes,
     );
-    let mut run = Run::start(exec, graph, plan, opts, cancel)?;
-    let outcome = run.sweep()?;
-    run.finish(outcome)
+    let memory = opts.memory.clone().unwrap_or_else(system_memory);
+    if let Some((m, _)) = memory() {
+        let budget = exec.engine().budget();
+        budget.set_step_limit(m.room().saturating_add(budget.used()));
+    }
+    let mut run = Run::start(exec, graph, plan, opts, cancel, &memory)?;
+    let guard = MemoryGuard::start(cancel, memory);
+    let reporter = run.work.start(opts.on_event.clone(), plan);
+    let ended = run.sweep().and_then(|outcome| match outcome {
+        BuildOutcome::Complete => run.export_all(),
+        other => Ok(other),
+    });
+    drop(reporter);
+    let low = guard.and_then(|g| g.stopped());
+    let Some(m) = low.filter(|_| !matches!(ended, Ok(BuildOutcome::Complete))) else {
+        return run.finish(ended?);
+    };
+    let msg = format!(
+        "The computer had only {} of free memory left. Close other programs, or build a smaller image.",
+        gib(m.available)
+    );
+    run.stopped(msg.clone())?;
+    run.finish(BuildOutcome::Stopped(msg))
+}
+
+/// The time between two looks at the node that runs.
+const WORK_PERIOD: Duration = Duration::from_millis(250);
+
+/// The progress of the running request, and the number of its tiles.
+type RunningRequest = Arc<Mutex<Option<(Arc<NodeProgress>, usize)>>>;
+
+/// What the running request does, for the reporter thread.
+#[derive(Clone, Default)]
+struct WorkView(RunningRequest);
+
+impl WorkView {
+    /// The options of a request that makes `tiles` tiles.
+    fn watched(&self, opts: &EvalOpts, tiles: usize) -> EvalOpts {
+        let view = self.0.clone();
+        let hook = move |p| *lock_unpoisoned(&view) = Some((p, tiles));
+        EvalOpts {
+            progress: Some(ProgressHook::new(hook)),
+            ..opts.clone()
+        }
+    }
+
+    /// Report to `sink` until the sender drops.
+    #[allow(clippy::disallowed_methods)] // it only looks at the progress, it makes no result
+    fn start(&self, sink: Option<EventSink>, plan: &BuildPlan) -> Option<Sender<()>> {
+        let sink = sink?;
+        let labels: BTreeMap<NodeId, String> = (plan.nodes.iter())
+            .map(|(id, n)| (*id, n.label.clone()))
+            .collect();
+        let (stop, gone) = channel();
+        let view = self.0.clone();
+        let mut last = None;
+        let report = move || {
+            while let Err(RecvTimeoutError::Timeout) = gone.recv_timeout(WORK_PERIOD) {
+                let Some((progress, tiles)) = lock_unpoisoned(&view).clone() else {
+                    continue;
+                };
+                let busy: Vec<NodeId> = progress.busy().collect();
+                // The same node as before while it runs: the line does not jump between two.
+                let same = last.as_ref().and_then(|(node, _)| *node);
+                let same = same.filter(|n| busy.contains(n));
+                let node = same.or_else(|| busy.first().copied());
+                let now = (node, progress.done());
+                if node.is_none() || last == Some(now) {
+                    continue;
+                }
+                last = Some(now);
+                let label = node.and_then(|n| labels.get(&n)).cloned();
+                sink(&BuildEvent::Work {
+                    node: label.unwrap_or_default(),
+                    nodes_done: now.1,
+                    nodes: progress.len(),
+                    tiles,
+                });
+            }
+        };
+        std::thread::Builder::new()
+            .name("terrane-work".into())
+            .spawn(report)
+            .ok()
+            .map(|_| stop)
+    }
 }
 
 /// Memory inside the nodes that the engine does not count (450 MiB measured with 4 workers).
@@ -227,18 +340,19 @@ fn engine_limit(e: &Estimate, block_copies: u64) -> u64 {
         .max(least.min(e.budget))
 }
 
-/// The lower limit of the engine's budget while a build runs.
+/// The limit of the engine's budget while a build runs.
 struct EngineLimit {
     budget: Budget,
     before: u64,
 }
 
 impl EngineLimit {
-    /// Never raises the limit that the process was given.
-    fn set(budget: &Budget, limit: u64) -> Self {
+    /// Raises the limit that the process was given only to `least`, which the build must have and
+    /// which the memory check found free: with less, a node fails in the middle of the build.
+    fn set(budget: &Budget, limit: u64, least: u64) -> Self {
         // not the cap: it is low only while the computer has little free memory
         let before = budget.set_limit_value();
-        budget.set_limit(limit.min(before));
+        budget.set_limit(limit.min(before).max(least));
         Self {
             budget: budget.clone(),
             before,
@@ -249,6 +363,7 @@ impl EngineLimit {
 impl Drop for EngineLimit {
     fn drop(&mut self) {
         self.budget.set_limit(self.before);
+        self.budget.set_step_limit(0);
     }
 }
 
@@ -268,6 +383,7 @@ struct Run<'a> {
     devices: Vec<DeviceInfo>,
     report: BuildReport,
     t0: Instant,
+    work: WorkView,
 }
 
 impl<'a> Run<'a> {
@@ -277,6 +393,7 @@ impl<'a> Run<'a> {
         plan: &'a BuildPlan,
         opts: &'a BuildOptions,
         cancel: &'a CancelToken,
+        memory: &MemoryReader,
     ) -> Result<Self, BuildError> {
         let t0 = Instant::now();
         if plan.profile.low_priority {
@@ -286,6 +403,15 @@ impl<'a> Run<'a> {
             preflight(&plan.estimate, &opts.out_dir, opts.force)
         {
             return Err(BuildError::Preflight { needed, free });
+        }
+        // The engine gives results of an earlier build back when this one needs the room.
+        let free = memory().map(|(m, _)| Memory {
+            available: (m.available).saturating_add(exec.engine().budget().used()),
+            ..m
+        });
+        if let Preflight::Refused { needed, free } = memory_check(&plan.estimate, free, opts.force)
+        {
+            return Err(BuildError::Memory { needed, free });
         }
         let scratch = scratch_dir(&opts.out_dir);
         let state = if opts.resume {
@@ -324,6 +450,7 @@ impl<'a> Run<'a> {
                 elapsed: Duration::ZERO,
             },
             t0,
+            work: WorkView::default(),
         };
         if opts.resume {
             run.check_resume(&state)?;
@@ -514,7 +641,7 @@ impl<'a> Run<'a> {
             .iter()
             .find(|l| l.layer == layer)
             .map_or_else(|| PortRef::new(out.node, "height"), |l| l.target(out.node));
-        let answer = self.evaluate_field(&target, region);
+        let answer = self.evaluate_field(&target, region, missing.len());
         let field = match answer {
             Answer::Field(f) => f,
             Answer::Cancelled => return Ok(Step::End(BuildOutcome::Cancelled)),
@@ -533,7 +660,7 @@ impl<'a> Run<'a> {
     }
 
     /// One request of the sweep.
-    fn evaluate_field(&mut self, target: &PortRef, region: Region) -> Answer {
+    fn evaluate_field(&mut self, target: &PortRef, region: Region, tiles: usize) -> Answer {
         self.report.requests += 1;
         let topts = TiledOpts {
             tile_px: self.plan.tile_px,
@@ -546,7 +673,7 @@ impl<'a> Run<'a> {
             self.graph,
             target,
             region,
-            &self.plan.opts,
+            &self.work.watched(&self.plan.opts, tiles),
             &topts,
             self.cancel,
         );
@@ -661,14 +788,17 @@ impl<'a> Run<'a> {
                     "A GPU kernel failed ({}). Recomputing {affected} finished tiles on the CPU takes about {secs:.0} s; the build stopped. Resume to continue on the CPU.",
                     types.iter().cloned().collect::<Vec<_>>().join(", ")
                 );
-                self.journal
-                    .append_synced(&Record::Stopped {
-                        reason: msg.clone(),
-                    })
-                    .map_err(journal_error)?;
+                self.stopped(msg.clone())?;
                 Ok(Step::End(BuildOutcome::Stopped(msg)))
             }
         }
+    }
+
+    /// The journal gets the reason of a stop.
+    fn stopped(&mut self, reason: String) -> Result<(), BuildError> {
+        self.journal
+            .append_synced(&Record::Stopped { reason })
+            .map_err(journal_error)
     }
 
     /// Seconds to compute `tiles` tiles again, by the plan's time per tile.
@@ -713,9 +843,7 @@ impl<'a> Run<'a> {
     // ---- points, export, manifest ----
 
     fn finish(mut self, outcome: BuildOutcome) -> Result<BuildReport, BuildError> {
-        if outcome == BuildOutcome::Complete {
-            self.export_all()?;
-        } else if outcome == BuildOutcome::Cancelled {
+        if outcome == BuildOutcome::Cancelled {
             self.journal
                 .append_synced(&Record::Cancelled)
                 .map_err(journal_error)?;
@@ -735,7 +863,17 @@ impl<'a> Run<'a> {
         Ok(self.report)
     }
 
-    fn export_all(&mut self) -> Result<(), BuildError> {
+    /// Writes the files. A cancel stops between two outputs, never inside a file.
+    fn export_all(&mut self) -> Result<BuildOutcome, BuildError> {
+        match self.write_outputs() {
+            Err(BuildError::Eval { error, .. }) if error.is_cancelled() => {
+                Ok(BuildOutcome::Cancelled)
+            }
+            other => other,
+        }
+    }
+
+    fn write_outputs(&mut self) -> Result<BuildOutcome, BuildError> {
         self.emit(BuildEvent::Phase("export"));
         let points = self.evaluate_points()?;
         let scenes = self.evaluate_usd_sources()?;
@@ -759,6 +897,9 @@ impl<'a> Run<'a> {
         };
         let mut files = Vec::new();
         for out in &self.plan.outputs {
+            if self.cancel.is_cancelled() {
+                return Ok(BuildOutcome::Cancelled);
+            }
             let scene = scenes.get(&out.node);
             let inputs = OutputInputs {
                 points: points
@@ -772,7 +913,7 @@ impl<'a> Run<'a> {
             files.extend(export_output_with(&src, out, &inputs)?);
         }
         self.report.files = files;
-        Ok(())
+        Ok(BuildOutcome::Complete)
     }
 
     /// Point outputs: one direct request each on the points region.
@@ -1013,7 +1154,7 @@ pub fn store_manifest(plan: &BuildPlan) -> StoreManifest {
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
     use super::*;
-    use crate::build::plan::{BuildInput, KeyMarks, build_key};
+    use crate::build::plan::{BuildInput, KeyMarks, build_key, smaller_builds};
     use crate::build::profile::BuildProfile;
     use crate::ctx::EvalCtx;
     use crate::ctx::PrepareCtx;
@@ -1035,7 +1176,7 @@ mod tests {
     use crate::spec::{InputSpec, Locality, NodeSpec, OutputSpec};
     use crate::world::WorldInfo;
     use std::sync::Mutex;
-    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
     const GB: u64 = 1 << 30;
 
@@ -1428,8 +1569,32 @@ mod tests {
 
     // ---- rig ----
 
+    static SLOW: NodeSpec = NodeSpec {
+        outputs: &[OutputSpec::new("height", "Height", PortKind::Height)],
+        ..NodeSpec::new("t.slow", "Slow", "t")
+    };
+    /// Works for 0.8 s.
+    struct Slow;
+    impl Node for Slow {
+        fn spec(&self) -> &'static NodeSpec {
+            &SLOW
+        }
+        fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError> {
+            for _ in 0..80 {
+                ctx.cancelled()?;
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            ctx.set(
+                "height",
+                Field::filled(FieldKind::Height, ctx.region(), 7.0),
+            );
+            Ok(())
+        }
+    }
+
     fn executor() -> ParallelExecutor {
         let mut reg = Registry::new();
+        reg.add(Slow);
         reg.add(Konst);
         reg.add(Blur);
         reg.add(Pts);
@@ -1561,22 +1726,222 @@ mod tests {
 
         let b = Budget::new(1000);
         {
-            let _l = EngineLimit::set(&b, 700);
+            let _l = EngineLimit::set(&b, 700, 0);
             assert_eq!(b.limit(), 700);
         }
         assert_eq!(b.limit(), 1000);
-        let _l = EngineLimit::set(&b, 2000);
-        assert_eq!(b.limit(), 1000, "never raised");
+        {
+            let _l = EngineLimit::set(&b, 2000, 900);
+            assert_eq!(b.limit(), 1000, "not raised");
+        }
+        {
+            let _l = EngineLimit::set(&b, 700, 1500);
+            assert_eq!(b.limit(), 1500, "what the build must have");
+        }
+        assert_eq!(b.limit(), 1000);
 
         // a low cap at the start of a build is not the limit after it
         let b = Budget::new(1000);
         b.set_cap(100);
         {
-            let _l = EngineLimit::set(&b, 700);
+            let _l = EngineLimit::set(&b, 700, 0);
             assert_eq!((b.limit(), b.set_limit_value()), (100, 700));
         }
         b.set_cap(u64::MAX);
         assert_eq!(b.limit(), 1000);
+    }
+
+    /// Konst -> `n` times Blur -> Output.
+    fn blurs(n: usize) -> GraphSnapshot {
+        let mut g = GraphDoc::new();
+        let mut from = g.add_node(NodeDoc::new("t.konst"));
+        for _ in 0..n {
+            let mut b = NodeDoc::new("t.blur");
+            b.params.set("r", ParamValue::Float(8.0));
+            let b = g.add_node(b);
+            wire(&mut g, from, "height", b, "a");
+            from = b;
+        }
+        let out = output(&mut g, "blurred", &[]);
+        wire(&mut g, from, "height", out, "height");
+        GraphSnapshot::new(g, 1)
+    }
+
+    /// A result goes after its last reader, so a longer chain does not need more memory. The
+    /// plan of 1.2.7 counted all nodes at once.
+    #[test]
+    fn the_needed_memory_is_not_the_sum_of_all_nodes() {
+        let ex = executor();
+        let least = |n: usize| {
+            let e = plan_for(&ex, &blurs(n), &profile(256, 256), 2, None).estimate;
+            assert!(e.largest_job_bytes > 0 && e.largest_job_bytes <= e.least_bytes);
+            assert!(!e.largest_node.is_empty());
+            e.least_bytes as f64
+        };
+        let (short, long) = (least(3), least(12));
+        // the padding of the first nodes grows a little with the length
+        assert!(long < 2.0 * short, "{short} {long}");
+    }
+
+    #[test]
+    fn the_largest_sizes_that_fit_are_offered() {
+        let ex = executor();
+        let g = blurs(2);
+        let profile = profile(4096, 512);
+        let input = BuildInput {
+            engine: ex.engine(),
+            graph: &g,
+            world: WorldInfo::default(),
+            resources: Arc::new(ResourceTable::new()),
+            profile: &profile,
+            threads: 2,
+            compute: None,
+            budget: GB,
+            variant: 0,
+        };
+        let at = |res: u32| {
+            let smaller = BuildProfile {
+                res,
+                ..profile.clone()
+            };
+            let input = BuildInput {
+                profile: &smaller,
+                ..input.clone()
+            };
+            BuildPlan::new(&input).unwrap().estimate.least_bytes
+        };
+        let got = smaller_builds(&input, at(1024));
+        assert_eq!(got[0].res, 1024, "{got:?}");
+        assert_eq!(got[0].context_res, profile.context_res);
+        assert!(got.iter().all(|s| s.least_bytes <= at(1024)));
+        assert!(smaller_builds(&input, 1).is_empty());
+    }
+
+    /// A computer of 16 GiB with `free` GiB after the first `reads` looks, and 8 GiB before.
+    fn computer(reads: usize, free: u64) -> MemoryReader {
+        let n = AtomicUsize::new(0);
+        Arc::new(move || {
+            let early = n.fetch_add(1, Ordering::SeqCst) < reads;
+            let available = if early { 8 * GB } else { free };
+            let total = 16 * GB;
+            Some((Memory { total, available }, 4 * GB))
+        })
+    }
+
+    /// The memory budget is below what the build must have: the check of the free memory decides,
+    /// and no node fails in the middle for lack of budget.
+    #[test]
+    fn a_budget_below_the_need_does_not_stop_a_build() {
+        let ex = ParallelExecutor::new(Arc::new(Engine::new(
+            executor().engine().registry().clone(),
+            Budget::new(1 << 20),
+        )));
+        let g = blurs(2);
+        let plan = plan_for(&ex, &g, &profile(512, 512), 2, None);
+        assert!(plan.estimate.least_bytes > 1 << 20);
+        let tmp = tempfile::tempdir().unwrap();
+        let opts = build_opts(tmp.path());
+        let report = run_build(&ex, &g, &plan, &opts, &CancelToken::new()).unwrap();
+        assert_eq!(report.outcome, BuildOutcome::Complete);
+        assert_eq!(ex.engine().budget().set_limit_value(), 1 << 20);
+    }
+
+    #[test]
+    fn a_build_without_enough_memory_does_not_start() {
+        let ex = executor();
+        let g = GraphSnapshot::new(graph(), 1);
+        let plan = plan_for(&ex, &g, &profile(128, 32), 2, None);
+        assert!(plan.estimate.least_bytes > 0);
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("out");
+        let mut opts = BuildOptions {
+            force: false,
+            memory: Some(computer(0, GB)),
+            ..build_opts(&dir)
+        };
+        let err = run_build(&ex, &g, &plan, &opts, &CancelToken::new()).unwrap_err();
+        assert!(matches!(err, BuildError::Memory { free: 0, .. }), "{err}");
+        assert!(!dir.exists(), "nothing was written");
+        opts.force = true;
+        let report = run_build(&ex, &g, &plan, &opts, &CancelToken::new()).unwrap();
+        assert_eq!(report.outcome, BuildOutcome::Complete);
+    }
+
+    /// The memory gets low in a build: it stops with the reason, and a resume ends it with the
+    /// same files as a build without a stop.
+    #[test]
+    fn a_build_stops_when_the_memory_gets_low_and_resumes() {
+        let ex = executor();
+        let mut doc = GraphDoc::new();
+        let slow = doc.add_node(NodeDoc::new("t.slow"));
+        let out = output(&mut doc, "plain", &[("format", "raw"), ("depth", "f32")]);
+        wire(&mut doc, slow, "height", out, "height");
+        let g = GraphSnapshot::new(doc, 1);
+        let plan = plan_for(&ex, &g, &profile(128, 32), 2, None);
+        let tmp = tempfile::tempdir().unwrap();
+        let work = Arc::new(Mutex::new(Vec::new()));
+        let seen = work.clone();
+        let low = BuildOptions {
+            memory: Some(computer(8, 1 << 20)),
+            on_event: Some(Arc::new(move |e: &BuildEvent| {
+                if let BuildEvent::Work { node, nodes, .. } = e {
+                    seen.lock().unwrap().push((node.clone(), *nodes));
+                }
+            })),
+            ..build_opts(&tmp.path().join("a"))
+        };
+        let report = run_build(&ex, &g, &plan, &low, &CancelToken::new()).unwrap();
+        let BuildOutcome::Stopped(why) = &report.outcome else {
+            panic!("{:?}", report.outcome);
+        };
+        assert!(why.contains("0.0 GiB of free memory"), "{why}");
+        let work = work.lock().unwrap();
+        assert!(!work.is_empty(), "the node that runs was told");
+        assert!(
+            work.iter().all(|(node, n)| node == "Slow" && *n > 0),
+            "{work:?}"
+        );
+        let again = BuildOptions {
+            resume: true,
+            ..build_opts(&tmp.path().join("a"))
+        };
+        let whole = build_opts(&tmp.path().join("b"));
+        for opts in [&again, &whole] {
+            let report = run_build(&ex, &g, &plan, opts, &CancelToken::new()).unwrap();
+            assert_eq!(report.outcome, BuildOutcome::Complete);
+        }
+        let values = raw_values(&tmp.path().join("a"));
+        assert_eq!(values, raw_values(&tmp.path().join("b")));
+        assert!(values.iter().all(|v| *v == 7.0));
+    }
+
+    /// A cancel when the files are written is a cancel, not a failure, and a resume ends it.
+    #[test]
+    fn a_cancel_in_the_export_is_resumable() {
+        let ex = executor();
+        let g = GraphSnapshot::new(graph(), 1);
+        let plan = plan_for(&ex, &g, &profile(128, 32), 2, None);
+        let tmp = tempfile::tempdir().unwrap();
+        let cancel = CancelToken::new();
+        let c = cancel.clone();
+        let opts = BuildOptions {
+            on_event: Some(Arc::new(move |e: &BuildEvent| {
+                if matches!(e, BuildEvent::Phase("export")) {
+                    c.cancel();
+                }
+            })),
+            ..build_opts(tmp.path())
+        };
+        let report = run_build(&ex, &g, &plan, &opts, &cancel).unwrap();
+        assert_eq!(report.outcome, BuildOutcome::Cancelled);
+        assert!(!ExportManifest::read(tmp.path()).unwrap().complete);
+        let again = BuildOptions {
+            resume: true,
+            ..build_opts(tmp.path())
+        };
+        let report = run_build(&ex, &g, &plan, &again, &CancelToken::new()).unwrap();
+        assert_eq!(report.outcome, BuildOutcome::Complete);
+        assert_eq!(report.tiles_skipped, report.tiles_total);
     }
 
     #[test]
@@ -1591,8 +1956,11 @@ mod tests {
             .values()
             .find(|n| n.type_id == "t.konst")
             .unwrap();
-        assert!(konst.padding > 1.0, "halo padding {}", konst.padding);
         assert!(konst.materialised, "two consumers");
+        assert_eq!(
+            konst.padding, 1.0,
+            "its tiles are stored, each is made once"
+        );
         let tmp = tempfile::tempdir().unwrap();
         let events = Arc::new(Mutex::new(Vec::new()));
         let sink = events.clone();

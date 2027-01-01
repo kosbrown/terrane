@@ -1148,9 +1148,9 @@ fn eval_impl(ctx: &mut EvalCtx) -> Result<(), NodeError> {
     let wetted: Vec<f32> = max_depth.data().iter().map(|d| mask(*d)).collect();
     let surface: Vec<f32> = ground.iter().zip(&depth).map(|(g, d)| g + d).collect();
     let velocity = sample(&st.velocity, r);
-    let water_f = field_of(FieldKind::Mask, r, water)?;
+    let water_f = Arc::new(field_of(FieldKind::Mask, r, water)?);
     let wetted_f = field_of(FieldKind::Mask, r, wetted)?;
-    let depth_f = field_of(FieldKind::Height, r, depth)?;
+    let depth_f = Arc::new(field_of(FieldKind::Height, r, depth)?);
     let masks = mask_set(
         None,
         r,

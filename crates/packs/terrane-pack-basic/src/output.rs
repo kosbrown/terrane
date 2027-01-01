@@ -38,7 +38,6 @@
 //! [`ExportSettings::problems`] lists combinations that cannot be written (for example a WebP
 //! height, or tiles of a mesh); the node shows them as notices and the build refuses them.
 
-use crate::common::on_region;
 use std::sync::Arc;
 use terrane_core::ctx::EvalCtx;
 use terrane_core::data::PortKind;
@@ -813,14 +812,16 @@ impl Node for Output {
         ctx.cancelled()?;
         let r = ctx.region();
         let s = ExportSettings::from_params(ctx.p())?;
-        let mut fields: Vec<(&str, Field)> = Vec::new();
+        let mut fields: Vec<(&str, Arc<Field>)> = Vec::new();
         for (id, kind) in FIELD_PORTS {
             if !ctx.wants(id) {
                 continue;
             }
-            let f = match ctx.field(id) {
-                Some(f) => on_region(f, &r)?.into_owned(),
-                None => Field::new(kind, r),
+            let f = match ctx.fields(id).first() {
+                // the same map, not a copy
+                Some(f) if f.region == r => f.clone(),
+                Some(f) => Arc::new(f.crop(&r)?),
+                None => Arc::new(Field::new(kind, r)),
             };
             fields.push((id, f));
         }
@@ -905,6 +906,23 @@ mod tests {
             not_connected_warning(&s, Some(Port::Color)),
             "Output writes Height but nothing is connected there. \
              Below Write in the inspector, click Color."
+        );
+    }
+
+    #[test]
+    fn a_map_of_the_region_goes_through_without_a_copy() {
+        let r = Region::on_grid(1.0, 0, 0, 8, 8);
+        let part = Region::on_grid(1.0, 2, 2, 4, 4);
+        let height = Arc::new(Field::filled(FieldKind::Height, r, 5.0));
+        let mut b = MemBackend::new(&SPEC, r).input("height", height.clone());
+        b.run(&Output).unwrap();
+        assert!(Arc::ptr_eq(b.output_field("height").unwrap(), &height));
+        let mut b = MemBackend::new(&SPEC, r).input("height", height.clone());
+        b.set_region(part);
+        b.run(&Output).unwrap();
+        assert_eq!(
+            **b.output_field("height").unwrap(),
+            height.crop(&part).unwrap()
         );
     }
 

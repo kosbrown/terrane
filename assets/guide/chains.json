@@ -140,7 +140,10 @@
     {"from": {"type": "datamaps.coastal_fetch", "port": "exposure"}, "to": {"type": "resources.natural_ways", "port": "exposure"}, "why": "Calm shore makes a good harbour."},
     {"from": {"type": "resources.settlements", "port": "places"}, "to": {"type": "route.road_network", "port": "towns"}, "why": "Roads connect the places."},
     {"from": {"type": "resources.settlements", "port": "trade_links"}, "to": {"type": "route.road_network", "port": "trade_links"}, "why": "Roads connect the places."},
-    {"from": {"type": "water.water_bodies", "port": "water"}, "to": {"type": "route.road_network", "port": "lakes_and_rivers"}, "why": "Roads go around lakes."}
+    {"from": {"type": "water.water_bodies", "port": "water"}, "to": {"type": "route.road_network", "port": "lakes_and_rivers"}, "why": "Roads go around lakes."},
+    {"from": {"type": "water.water_bodies", "port": "fresh_water"}, "to": {"type": "life.plant_cover", "port": "water"}, "why": "Plants grow well near lakes and rivers."},
+    {"from": {"type": "color.water_tint", "port": "color"}, "to": {"type": "color.color_layers", "port": "base"}, "why": "The ground with its water is the lowest color layer."},
+    {"from": {"type": "resources.settlements", "port": "town_layer"}, "to": {"type": "color.color_layers", "port": "layers"}, "why": "The villages go on top of the ground colors."}
   ],
   "defaults": {
     "Height": [
@@ -224,6 +227,51 @@
     {"type": "resources.natural_ways", "port": "exposure"},
     {"type": "life.plant_cover", "port": "masks"}
   ],
+  "wrong": [
+    {"from": {"type": "water.water_bodies", "port": "water"}, "to": {"type": "life.plant_cover", "port": "wetness"}, "instead": "water", "why": "Water is not wet ground. Without this wire, flat ground is wet."},
+    {"from": {"type": "water.water_bodies", "port": "lakes"}, "to": {"type": "life.plant_cover", "port": "wetness"}, "instead": "water", "why": "Water is not wet ground. Without this wire, flat ground is wet."},
+    {"from": {"type": "water.water_bodies", "port": "sea"}, "to": {"type": "life.plant_cover", "port": "wetness"}, "why": "Water is not wet ground. Without this wire, flat ground is wet."},
+    {"from": {"type": "water.water_bodies", "port": "streams"}, "to": {"type": "life.plant_cover", "port": "wetness"}, "instead": "water", "why": "Water is not wet ground. Without this wire, flat ground is wet."},
+    {"from": {"type": "water.water_bodies", "port": "fresh_water"}, "to": {"type": "life.plant_cover", "port": "wetness"}, "instead": "water", "why": "Water is not wet ground. Without this wire, flat ground is wet."},
+    {"from": {"type": "water.water_bodies", "port": "salt_water"}, "to": {"type": "life.plant_cover", "port": "wetness"}, "why": "Water is not wet ground. Without this wire, flat ground is wet."},
+    {"from": {"type": "water.water_bodies", "port": "water"}, "to": {"type": "life.habitat_layers", "port": "wetness"}, "instead": "water", "why": "Water is not wet ground. Without this wire, flat ground is wet."},
+    {"from": {"type": "water.water_bodies", "port": "lakes"}, "to": {"type": "life.habitat_layers", "port": "wetness"}, "instead": "water", "why": "Water is not wet ground. Without this wire, flat ground is wet."},
+    {"from": {"type": "water.water_bodies", "port": "sea"}, "to": {"type": "life.habitat_layers", "port": "wetness"}, "why": "Water is not wet ground. Without this wire, flat ground is wet."},
+    {"from": {"type": "water.water_bodies", "port": "streams"}, "to": {"type": "life.habitat_layers", "port": "wetness"}, "instead": "water", "why": "Water is not wet ground. Without this wire, flat ground is wet."},
+    {"from": {"type": "water.water_bodies", "port": "fresh_water"}, "to": {"type": "life.habitat_layers", "port": "wetness"}, "instead": "water", "why": "Water is not wet ground. Without this wire, flat ground is wet."},
+    {"from": {"type": "water.water_bodies", "port": "salt_water"}, "to": {"type": "life.habitat_layers", "port": "wetness"}, "why": "Water is not wet ground. Without this wire, flat ground is wet."},
+    {"from": {"type": "life.plant_cover", "port": "density"}, "to": {"type": "resources.resource_map", "port": "soil"}, "why": "Plants are not soil."},
+    {"from": {"type": "resources.resource_map", "port": "land"}, "to": {"type": "resources.settlements", "port": "area"}, "why": "Masks has this map already, so it counted two times."},
+    {"from": {"type": "resources.resource_map", "port": "total"}, "to": {"type": "resources.settlements", "port": "area"}, "why": "Masks has this map already, so it counted two times."},
+    {"from": {"type": "life.plant_cover", "port": "masks"}, "to": {"type": "resources.settlements", "port": "masks"}, "better": {"type": "resources.resource_map", "port": "masks"}, "why": "Settlements needs the map of Resource Map. Without it, the resources are only estimated."},
+    {"from": {"type": "resources.mineral_deposits", "port": "masks"}, "to": {"type": "resources.settlements", "port": "masks"}, "better": {"type": "resources.resource_map", "port": "masks"}, "why": "Settlements needs the map of Resource Map. Without it, the resources are only estimated."},
+    {"from": {"type": "resources.natural_ways", "port": "masks"}, "to": {"type": "resources.settlements", "port": "masks"}, "better": {"type": "resources.resource_map", "port": "masks"}, "why": "Settlements needs the map of Resource Map. Without it, the resources are only estimated."},
+    {"from": {"type": "water.water_bodies", "port": "masks"}, "to": {"type": "resources.settlements", "port": "masks"}, "better": {"type": "resources.resource_map", "port": "masks"}, "why": "Settlements needs the map of Resource Map. Without it, the resources are only estimated."},
+    {"from": {"type": "life.mask_collector", "port": "masks"}, "to": {"type": "resources.settlements", "port": "masks"}, "better": {"type": "resources.resource_map", "port": "masks"}, "why": "Settlements needs the map of Resource Map. Without it, the resources are only estimated."},
+    {"from": {"type": "water.water_bodies", "port": "salt_water"}, "to": {"type": "color.palette_map", "port": "fresh_water"}, "why": "The sea is not fresh water."},
+    {"from": {"type": "water.water_bodies", "port": "sea"}, "to": {"type": "color.palette_map", "port": "fresh_water"}, "why": "The sea is not fresh water."},
+    {"from": {"type": "water.water_bodies", "port": "water"}, "to": {"type": "color.palette_map", "port": "fresh_water"}, "why": "Water has the sea too, so the sea got the wrong color."},
+    {"from": {"type": "water.water_bodies", "port": "water"}, "to": {"type": "color.palette_map", "port": "salt_water"}, "why": "Water has the lakes too, so the lakes got the wrong color."},
+    {"from": {"type": "water.water_bodies", "port": "fresh_water"}, "to": {"type": "color.palette_map", "port": "salt_water"}, "why": "Lakes and rivers are not salt water."},
+    {"from": {"type": "water.water_bodies", "port": "water_surface"}, "to": {"type": "color.palette_map", "port": "water_depth"}, "why": "The surface is the level of the water, not its depth."},
+    {"from": {"type": "water.water_bodies", "port": "salt_water"}, "to": {"type": "color.photo_gradient", "port": "fresh_water"}, "why": "The sea is not fresh water."},
+    {"from": {"type": "water.water_bodies", "port": "sea"}, "to": {"type": "color.photo_gradient", "port": "fresh_water"}, "why": "The sea is not fresh water."},
+    {"from": {"type": "water.water_bodies", "port": "water"}, "to": {"type": "color.photo_gradient", "port": "fresh_water"}, "why": "Water has the sea too, so the sea got the wrong color."},
+    {"from": {"type": "water.water_bodies", "port": "water"}, "to": {"type": "color.photo_gradient", "port": "salt_water"}, "why": "Water has the lakes too, so the lakes got the wrong color."},
+    {"from": {"type": "water.water_bodies", "port": "fresh_water"}, "to": {"type": "color.photo_gradient", "port": "salt_water"}, "why": "Lakes and rivers are not salt water."},
+    {"from": {"type": "water.water_bodies", "port": "water_surface"}, "to": {"type": "color.photo_gradient", "port": "water_depth"}, "why": "The surface is the level of the water, not its depth."},
+    {"from": {"type": "water.water_bodies", "port": "water_surface"}, "to": {"type": "color.water_tint", "port": "water_depth"}, "why": "The surface is the level of the water, not its depth."},
+    {"from": {"type": "water.water_bodies", "port": "height"}, "to": {"type": "color.water_tint", "port": "water_depth"}, "why": "The height of the ground is not the depth of the water."},
+    {"from": {"type": "water.water_bodies", "port": "water"}, "to": {"type": "color.water_tint", "port": "water_depth"}, "why": "Water says where the water is, not how deep it is."},
+    {"from": {"type": "datamaps.sun_exposure", "port": "mask"}, "to": {"type": "resources.natural_ways", "port": "exposure"}, "why": "This input is for waves, not for the sun."}
+  ],
+  "estimates": [
+    {"type": "datamaps.soil_cover", "port": "sediment"},
+    {"type": "datamaps.soil_cover", "port": "soil_flow"}
+  ],
+  "tints": ["color.water_tint", "color.lava_tint"],
+  "drop_masks": ["resources.resource_map", "resources.settlements"],
+  "replace_masks": ["water.river_channel"],
   "follow": [
     {"type": "basic.mask_blend", "port": "mask", "of": "b"},
     {"type": "compose.gradient_blend", "port": "mask", "of": "b"}

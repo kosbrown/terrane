@@ -153,7 +153,8 @@ fn names_match(a: &str, b: &str) -> bool {
 /// The fixed rule of the first wire: of the ports of `spec` on the far side that take the wire,
 /// the primary port ranks first; then, for a wire from an output, the port of the chains table
 /// and a port with the same label; then a port of exactly the wire's kind, then any other fitting
-/// port. Ties go to the first in card order. `None` when no port fits.
+/// port. Ties go to the first in card order. `None` when no port fits. A known mistake goes to the
+/// input that the table names instead: water goes to Fresh water, not to Wetness.
 fn rule_port(spec: &NodeSpec, drag: &Drag) -> Option<&'static str> {
     let side = drag.far_side();
     let primary = spec
@@ -178,7 +179,17 @@ fn rule_port(spec: &NodeSpec, drag: &Drag) -> Option<&'static str> {
             };
             (rank, *card_row)
         })
-        .map(|(_, p)| p.id)
+        .map(|(_, p)| match side {
+            Side::In => meant(spec, drag, p.id),
+            Side::Out => p.id,
+        })
+}
+
+fn meant(spec: &NodeSpec, drag: &Drag, port: &'static str) -> &'static str {
+    let (from, out) = (drag.source.type_id, drag.port.id);
+    let wrong = Chains::builtin().wrong(from, out, spec.type_id, port);
+    let input = wrong.and_then(|w| spec.input(w.instead.as_ref()?));
+    input.map_or(port, |i| i.id)
 }
 
 /// Problems of the offer for `drag`: a node offered that does not fit, a fitting node not
@@ -754,12 +765,15 @@ fn check_extra_wires(reg: &Registry, g: &GraphDoc, first: usize, plan: &Plan) ->
             problems.push(format!("{name} is not an input of the new node"));
             continue;
         };
-        // a Masks input takes a wire by itself only when the table names its sources
-        let named = Chains::builtin().is_only(spec.type_id, input.id);
+        // the masks go along the ground, from one Masks output to the Masks input of the next node
+        let bag = input.kind == PortKind::Masks
+            && spec.output("masks").is_some()
+            && e.from.port == "masks";
+        let named = bag || Chains::builtin().is_only(spec.type_id, input.id);
         if input.variadic || (input.kind == PortKind::Masks && !named) {
             problems.push(format!("{name} takes many wires or many masks"));
         }
-        if !input.required && makes_ground(spec) {
+        if !input.required && makes_ground(spec) && !bag {
             problems.push(format!("{name} is a control"));
         }
         if before.edges.iter().any(|x| x.to == e.to) {
@@ -840,7 +854,10 @@ fn a_planted_wire_to_a_control_fails_the_check() {
         .expect("Hydraulic Erosion after Thermal Erosion");
     let first = plan.ops.len();
     ops::connect_inputs(&g, &reg, &mut plan, &[NodeId(2)], &wires_only());
-    assert_eq!(plan.ops.len(), first, "every other input is a control");
+    assert!(
+        matches!(&plan.ops[first..], [GraphOp::Connect(e)] if e.to.port == "masks"),
+        "every other input is a control"
+    );
     plan.ops.push(GraphOp::Connect(Edge {
         from: PortRef::new(NodeId(9), "hardness"),
         to: PortRef::new(NodeId(g.next_id), "hardness"),

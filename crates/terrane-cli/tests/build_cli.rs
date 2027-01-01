@@ -287,6 +287,49 @@ fn preflight_refusal_exits_3_and_plan_says_so() {
     assert_eq!(v["tiles"], 256);
 }
 
+/// Simulations of 8192 px need about 20 GiB. On a computer without that the build does not start
+/// (exit code 3) and the message names the sizes that fit.
+#[test]
+fn a_build_without_enough_memory_exits_3_and_names_a_size_that_fits() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = with_output(dir.path(), "alpine", "Hydraulic Erosion");
+    let args = [
+        "--res",
+        "16384",
+        "--context-res",
+        "8192",
+        "--compute",
+        "cpu",
+    ];
+    let plan = run(&[&["plan", &s(&project), "--json"], &args[..]].concat());
+    ok(&plan);
+    let plan = stdout_json(&plan);
+    let memory = plan["memory"].clone();
+    assert!(memory["needed"].as_u64().unwrap() > 8 << 30, "{memory}");
+    if memory["refused"] != true || plan["preflight"]["refused"] == true {
+        // a large computer (`run_build` has its own test with numbers), or a full disk, which is
+        // told first
+        return;
+    }
+    assert!(memory["needed"].as_u64() > memory["free"].as_u64());
+    for size in memory["smaller"].as_array().unwrap() {
+        assert!(size["needed"].as_u64() <= memory["free"].as_u64(), "{size}");
+    }
+    let out = dir.path().join("out");
+    let o = build(
+        &project,
+        &out,
+        &[&args[..], &["--progress", "json"]].concat(),
+    );
+    assert_eq!(o.status.code(), Some(3), "{}", stderr(&o));
+    assert!(stderr(&o).contains("not enough memory"), "{}", stderr(&o));
+    let lines = json_lines(&o);
+    assert_eq!(lines[0], json!({"event": "phase", "phase": "load"}));
+    assert!(lines.iter().any(|l| l["event"] == "memory"), "{lines:?}");
+    assert_eq!(lines.last().unwrap()["exit_code"], 3);
+    assert!(!out.exists());
+}
+
 /// The largest build of this file (4608 px, about 85 MiB a layer): run the tests under
 /// `flock /tmp/terrane-bigeval.lock` on the shared dev machine.
 #[test]
@@ -531,6 +574,23 @@ fn bench_times_every_node_on_the_cpu() {
     assert!(ids.contains(&10) && !ids.contains(&12), "{ids:?}");
     let bad = run(&["bench", &p, "--node", "Nope", "--compute", "cpu"]);
     assert_eq!(bad.status.code(), Some(1));
+}
+
+#[test]
+fn bench_runs_the_performance_check() {
+    let args = ["bench", "--check", "erosion", "--res", "64"];
+    let o = run(&[&args[..], &["--compute", "cpu", "--threads", "2"]].concat());
+    ok(&o);
+    let v = stdout_json(&o);
+    let run0 = &v["checks"][0]["runs"][0];
+    assert_eq!(v["checks"][0]["name"], "Erosion");
+    assert_eq!((&run0["res"], &run0["end"]), (&64.into(), &"Done".into()));
+    assert!(run0["nodes"].as_array().unwrap().len() > 5);
+    let table = String::from_utf8_lossy(&o.stderr).into_owned();
+    assert!(table.contains("Hydraulic Erosion"), "{table}");
+    let bad = run(&["bench", "--check", "nope"]);
+    assert_eq!(bad.status.code(), Some(1));
+    assert_eq!(run(&["bench"]).status.code(), Some(1));
 }
 
 /// `bench` on both backends: lavapipe as a software adapter (needs the feature `gpu` and a

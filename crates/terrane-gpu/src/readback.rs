@@ -8,6 +8,8 @@
 use crate::device::GpuDevice;
 use crate::error::{from_map, scoped};
 use bytemuck::{Pod, Zeroable};
+use std::collections::VecDeque;
+use std::sync::mpsc::{Receiver, channel};
 use terrane_core::field::{Field, FieldKind};
 use terrane_core::gpu::types::{GpuBind, GpuBuf, GpuCtx, GpuError};
 use terrane_core::gpu::wgsl;
@@ -58,68 +60,105 @@ pub fn expected_words(kind: FieldKind, core: &Region) -> u64 {
     core.pixel_count() * u64::from(kind.channels())
 }
 
-/// The read-back words as a field of `kind` on `core` (bits kept).
-pub fn words_to_field(words: &[u32], kind: FieldKind, core: Region) -> Result<Field, GpuError> {
-    if words.len() as u64 != expected_words(kind, &core) {
-        return Err(GpuError::Validation(format!(
-            "readback: buffer holds {} values, the core region {}x{} of {kind:?} needs {} (crop first)",
-            words.len(),
-            core.w,
-            core.h,
-            expected_words(kind, &core)
-        )));
-    }
-    let data: &[f32] = bytemuck::cast_slice(words);
-    Field::from_vec(kind, core, kind.channels(), data)
-        .map_err(|e| GpuError::Validation(format!("readback: {e}")))
+/// Bytes of one staging buffer. A larger read goes through [`STAGING_BUFFERS`] of them in turn.
+pub const STAGING_BYTES: u64 = 8 << 20;
+/// While the processor copies one part, the card fills the next one.
+pub const STAGING_BUFFERS: usize = 2;
+
+/// One part of a read: its place in the source and the wait for its copy.
+struct Part {
+    staging: wgpu::Buffer,
+    at: u64,
+    bytes: u64,
+    index: wgpu::SubmissionIndex,
+    mapped: Receiver<Result<(), wgpu::BufferAsyncError>>,
 }
 
-/// Copy `words` values of `src` into a `MAP_READ` staging buffer, map it and return the words.
-/// Runs on the lane; waits for the copy.
-pub fn read_words(dev: &GpuDevice, src: &wgpu::Buffer, words: u64) -> Result<Vec<u32>, GpuError> {
-    if words == 0 {
-        return Ok(Vec::new());
+/// Read the first `out.len()` values of `src` into `out`. Runs on the lane; waits for the
+/// copies. The staging buffers stay with the device for the next read: a new one of the size of
+/// the field, and a second copy of the values, cost more than the way over the bus.
+pub fn read_into(dev: &GpuDevice, src: &wgpu::Buffer, out: &mut [f32]) -> Result<(), GpuError> {
+    let out: &mut [u8] = bytemuck::cast_slice_mut(out);
+    let total = out.len() as u64;
+    let mut free = dev.take_staging();
+    let mut parts: VecDeque<Part> = VecDeque::new();
+    let mut sent = 0;
+    while sent < total || !parts.is_empty() {
+        while sent < total && parts.len() < STAGING_BUFFERS {
+            let bytes = (total - sent).min(STAGING_BYTES);
+            parts.push_back(start_part(dev, src, free.pop(), sent, bytes)?);
+            sent += bytes;
+        }
+        if let Some(p) = parts.pop_front() {
+            let to = &mut out[p.at as usize..(p.at + p.bytes) as usize];
+            free.push(finish_part(dev, p, to)?);
+        }
     }
-    let bytes = words * 4;
+    // after an error the buffers are dropped: one of them can still be mapped
+    dev.put_staging(free);
+    Ok(())
+}
+
+fn start_part(
+    dev: &GpuDevice,
+    src: &wgpu::Buffer,
+    staging: Option<wgpu::Buffer>,
+    at: u64,
+    bytes: u64,
+) -> Result<Part, GpuError> {
     let device = dev.device();
     let (staging, index) = scoped(device, || {
-        let staging = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("terrane-readback"),
-            size: bytes,
-            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
+        let staging = staging.unwrap_or_else(|| {
+            device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("terrane-readback"),
+                size: STAGING_BYTES,
+                usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            })
         });
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        enc.copy_buffer_to_buffer(src, 0, &staging, 0, bytes);
+        enc.copy_buffer_to_buffer(src, at, &staging, 0, bytes);
         let index = dev.queue().submit([enc.finish()]);
         Ok((staging, index))
     })?;
-    let (tx, rx) = std::sync::mpsc::channel();
-    staging.map_async(wgpu::MapMode::Read, .., move |r| {
+    let (tx, mapped) = channel();
+    staging.map_async(wgpu::MapMode::Read, ..bytes, move |r| {
         let _ = tx.send(r);
     });
-    dev.wait(Some(index))?;
-    match rx.try_recv() {
-        Ok(Ok(())) => {}
-        Ok(Err(e)) => return Err(map_error(dev, &e)),
+    Ok(Part {
+        staging,
+        at,
+        bytes,
+        index,
+        mapped,
+    })
+}
+
+/// Wait for a part, copy it to `to` and give its staging buffer back.
+fn finish_part(dev: &GpuDevice, p: Part, to: &mut [u8]) -> Result<wgpu::Buffer, GpuError> {
+    dev.wait(Some(p.index))?;
+    let mapped = match p.mapped.try_recv() {
         Err(_) => {
             // the callback runs inside poll; make sure it had its chance
             dev.wait(None)?;
-            match rx.try_recv() {
-                Ok(Ok(())) => {}
-                Ok(Err(e)) => return Err(map_error(dev, &e)),
-                Err(_) => return Err(GpuError::Validation("readback: map not finished".into())),
-            }
+            p.mapped.try_recv()
         }
-    }
-    let out = {
-        let view = staging
-            .get_mapped_range(..)
-            .map_err(|e| GpuError::Validation(format!("readback: {e}")))?;
-        bytemuck::pod_collect_to_vec::<u8, u32>(&view)
+        ok => ok,
     };
-    staging.unmap();
-    Ok(out)
+    match mapped {
+        Ok(Ok(())) => {}
+        Ok(Err(e)) => return Err(map_error(dev, &e)),
+        Err(_) => return Err(GpuError::Validation("readback: map not finished".into())),
+    }
+    {
+        let view = p
+            .staging
+            .get_mapped_range(..p.bytes)
+            .map_err(|e| GpuError::Validation(format!("readback: {e}")))?;
+        to.copy_from_slice(&view);
+    }
+    p.staging.unmap();
+    Ok(p.staging)
 }
 
 /// A failed map: on a lost device that is the loss, not a fault of the kernel.
@@ -222,23 +261,10 @@ mod tests {
     }
 
     #[test]
-    fn expected_words_and_words_to_field() {
+    fn expected_words_of_a_region() {
         let r = Region::on_grid(1.0, -3, 5, 3, 2);
         assert_eq!(expected_words(FieldKind::Height, &r), 6);
         assert_eq!(expected_words(FieldKind::Color, &r), 24);
-        let words: Vec<u32> = (0..6u32).map(|i| (i as f32 * 1.5).to_bits()).collect();
-        let f = words_to_field(&words, FieldKind::Height, r).unwrap();
-        assert_eq!(f.region, r);
-        assert_eq!(f.get(1, 1, 0), Some(6.0));
-        // NaN payloads survive
-        let nan = [0x7fc0_1234u32, 0xffff_ffff, 1, 2, 3, 4];
-        let f = words_to_field(&nan, FieldKind::Scalar, r).unwrap();
-        let back: Vec<u32> = f.data().iter().map(|v| v.to_bits()).collect();
-        assert_eq!(back, nan);
-        assert!(matches!(
-            words_to_field(&words[..5], FieldKind::Height, r),
-            Err(GpuError::Validation(_))
-        ));
     }
 
     #[test]

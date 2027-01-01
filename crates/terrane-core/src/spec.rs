@@ -248,6 +248,10 @@ pub struct NodeSpec {
     /// preview and a build prepare from slightly different numbers. A node that places things
     /// turns it on: its places then stay where they are (contract change log, row 22).
     pub plain_prepare: bool,
+    /// Global nodes: the tile phase reads `ctx.parent`, so a request finer than S also runs each
+    /// level below it. Off (the default), only the level of the request runs, and a call of
+    /// `ctx.parent` fails the step.
+    pub reads_parent: bool,
 }
 
 impl NodeSpec {
@@ -272,6 +276,7 @@ impl NodeSpec {
             detail: false,
             output_adjust: true,
             plain_prepare: false,
+            reads_parent: false,
         }
     }
 
@@ -373,6 +378,9 @@ impl NodeSpec {
             && !(base_res > 0 && base_res <= default_res && default_res <= max_res)
         {
             e.push("Global resolutions must satisfy 0 < base_res <= default_res <= max_res".into());
+        }
+        if self.reads_parent && !matches!(self.locality, Locality::Global { .. }) {
+            e.push("reads_parent is only for a Global node".into());
         }
         for p in self.params {
             if let ParamKind::LayerList { inputs, .. } = p.kind {
@@ -514,6 +522,11 @@ mod tests {
             ..GOOD
         };
         assert!(global.validate().is_err());
+        let parent = NodeSpec {
+            reads_parent: true,
+            ..GOOD
+        };
+        assert!(parent.validate().is_err());
         let mask_np = NodeSpec {
             primary: None,
             ..GOOD

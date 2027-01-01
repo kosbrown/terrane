@@ -34,6 +34,16 @@ Connect nodes, and see the land change in 3D. Then build it to files, from 1K up
 |:-:|:-:|:-:|
 | <img src="https://raw.githubusercontent.com/kosbrown/terrane/gh-pages/readme/natural.webp" width="280" alt="Green land in a dark blue sea"> | <img src="https://raw.githubusercontent.com/kosbrown/terrane/gh-pages/readme/oldmap.webp" width="280" alt="The same land in brown ink on paper"> | <img src="https://raw.githubusercontent.com/kosbrown/terrane/gh-pages/readme/inverse.webp" width="280" alt="The same land in dark grey with light rivers"> |
 
+## New in 1.2.8: less memory, more help
+
+- **Auto connect** (**Ctrl+Shift+L**) connects open inputs and repairs wrong wires. It tells you what it
+  changed and why. One undo takes it back.
+- **Masks go from node to node by themselves.** Put a node in the middle, and it hands the masks on.
+- **Less memory.** Old results go when the preview is complete. A build that does not fit into the memory does
+  not start, and Terrane offers a size that fits.
+- **Faster, with the same results.** Thermal Erosion and Light Bake gain the most.
+- **Neon** is a second look for the graph: **Settings > Appearance > Graph colors**.
+
 ## New in 1.2.7: First Settlers
 
 **Villages that grow where people can live.** Four new nodes: Mineral Deposits, Natural Ways, Resource
@@ -155,8 +165,8 @@ Contents: [Install](#install) · [Quick start](#quick-start) · [Command-line ex
 ### From the tar.gz (the guaranteed package)
 
 ```bash
-tar -xzf terrane-1.2.7-linux-x86_64.tar.gz
-cd terrane-1.2.7-linux-x86_64
+tar -xzf terrane-1.2.8-linux-x86_64.tar.gz
+cd terrane-1.2.8-linux-x86_64
 ./bin/terrane-app                 # run in place, or:
 ./install.sh                      # links terrane and terrane-app into ~/.local/bin, adds the menu entry
 ./install.sh --uninstall          # removes the links, the menu entry and the icon again
@@ -164,18 +174,18 @@ cd terrane-1.2.7-linux-x86_64
 
 The package holds `bin/terrane` (command line), `bin/terrane-app` (the app), `assets/templates`,
 `assets/examples` and `assets/tour` (share data the app reads next to `bin/`), the menu entry and icon under
-`share/`, the Blender add-on `share/terrane/blender/terrane_live_link-1.2.7.zip` (install it in
+`share/`, the Blender add-on `share/terrane/blender/terrane_live_link-1.2.8.zip` (install it in
 Blender with Install from Disk; see [`tools/blender-addon`](tools/blender-addon/README.md)),
 `install.sh`, this README, `LICENSE`, `THIRD-PARTY.md` and the licence texts of every bundled
 component under `licenses/`. `install.sh` copies nothing out of the folder: keep the folder
-where it is. Check the download with `sha256sum -c terrane-1.2.7-linux-x86_64.tar.gz.sha256`.
+where it is. Check the download with `sha256sum -c terrane-1.2.8-linux-x86_64.tar.gz.sha256`.
 
 ### AppImage (best effort)
 
 `packaging/appimage.sh <package .tar.gz> [out dir]` makes an AppDir from the tar.gz and, when
-`appimagetool` is installed, `Terrane-1.2.7-x86_64.AppImage`. The AppImage starts the app; give
+`appimagetool` is installed, `Terrane-1.2.8-x86_64.AppImage`. The AppImage starts the app; give
 `terrane` as the first argument to run the command-line tool
-(`./Terrane-1.2.7-x86_64.AppImage terrane info my.terrane`). The tar.gz is the tested package; the
+(`./Terrane-1.2.8-x86_64.AppImage terrane info my.terrane`). The tar.gz is the tested package; the
 AppImage is not part of the definition of done.
 
 ### Updates
@@ -267,7 +277,7 @@ label you gave the node, or a type id that only one node of the graph has; the n
 templates have no labels and more than one Output node, so name those by id.
 `--threads N|auto`, `--compute auto|cpu|gpu` and `--gpu-adapter NAME|INDEX` work on every command
 that evaluates. Exit codes: 0 done, 1 error, 2 cancelled, 3 refused by a preflight check (for
-example not enough disk).
+example not enough disk or memory).
 
 ## Sizes and speed
 
@@ -507,6 +517,7 @@ video: [`docs/dev/layout`](docs/dev/layout/README.md).
 | The app is slow on a machine without GPU | It draws with lavapipe on the processor. Lower the preview resolution in the toolbar; the app leaves one core for the window. |
 | A build is killed or the system swaps | The build used more memory than you have (the budget is not a hard limit for heavy chains). Lower the resolution or the context (simulation) resolution (`--context-res`), lower `--mem-budget`, close the app's preview, or build a region. Check first with `terrane plan`. |
 | "refused by the disk preflight" (exit code 3) | Not enough free disk for the build's output and scratch. Free disk, choose another `--out`, or use `--force`. |
+| "not enough memory" (exit code 3) | The build needs more memory than is free. The message names an image width and a context resolution that fit. Close other programs, use one of them, or use `--force`. |
 | `terrane gpu info` says "No usable GPU" | No Vulkan driver for a card was found; everything runs on the CPU. A line `(software: ...)` is lavapipe/llvmpipe, which is not used for compute. |
 | GPU results differ a little from CPU results | Expected within the tolerances above. For bit-exact files use Compute **CPU only** (`--compute cpu`). |
 | The templates are missing in the Templates tab | The app reads them from `assets/templates` next to its `bin/` folder. Keep the package folder together, or set `TERRANE_ASSETS` to the `assets` folder. |

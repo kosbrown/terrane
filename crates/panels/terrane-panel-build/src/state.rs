@@ -9,19 +9,23 @@
 //! - polls the plan and build children ([`crate::child::ChildRun`]) and folds their output into
 //!   [`PlanSummary`] and [`BuildProgress`];
 //! - re-plans a while after the profile or the document changed, when the tab is shown;
-//! - while a build runs: keeps the app's limits on (`EngineBridge::set_build_running`: preview
-//!   on one evaluation thread, cache 1 GiB, GPU pool 256 MiB), samples the resident memory of
+//! - starts a build in two steps: first the app stops its preview and its cards and gives its
+//!   memory back ([`crate::room`]), then the child starts with what is free;
+//! - while a build runs: keeps the app's limits on (`EngineBridge::set_build_running`: no
+//!   preview, cache 1 GiB, GPU pool 256 MiB), samples the resident memory of
 //!   the app and the child, and the longest gap between two frames (the app stays responsive);
 //! - publishes `/panels/build` for scripts.
 
 use std::collections::{HashMap, HashSet};
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use terrane_app_core::action::Action;
+use terrane_app_core::debug::last_run::{BuildEnd, BuildNow};
 use terrane_app_core::dispatch::Forwarded;
-use terrane_app_core::engine_bridge::EngineBridge;
 use terrane_app_core::file_browser::{FileBrowser, home_dir};
 use terrane_app_core::image_size::{self, ProfileWidth};
 use terrane_app_core::panel::AppCtx;
@@ -30,6 +34,7 @@ use terrane_app_core::state::AppState;
 use terrane_core::build::export::{DEFAULT_NAME, OUTPUT_TAG};
 use terrane_core::build::profile::{BuildProfile, DEFAULT_OUT_DIR, ProfileCompute};
 use terrane_core::eval::budget::default_limit;
+use terrane_core::eval::heap::give_back_free_blocks;
 use terrane_core::eval::threads::available_cores;
 use terrane_core::graph::{NodeDoc, NodeId};
 use terrane_core::image_size::{ImageSize, stored_width};
@@ -46,7 +51,8 @@ use crate::launch::{
     AppFacts, ChildMode, ChildSettings, child_args, child_budget, find_cli, resolve_out_dir,
 };
 use crate::memory::{RssPeaks, rss_of};
-use crate::progress::{BuildProgress, Outcome, PlanSummary};
+use crate::progress::{BuildProgress, Outcome, PlanSummary, SmallerSize};
+use crate::room::{MemoryReader, ROOM_TIME, Room, app_memory};
 use crate::variants::{VariantProgress, Variants};
 
 /// Wait after the last change before the estimate is planned again.
@@ -57,6 +63,8 @@ pub const TAB_SHOWN_FOR: Duration = Duration::from_millis(500);
 pub const RSS_INTERVAL: Duration = Duration::from_millis(250);
 /// Frames are asked for at least this often while a child runs (progress, cancel).
 pub const REPAINT_WHILE_RUNNING: Duration = Duration::from_millis(200);
+/// The same while a build waits for its room.
+const REPAINT_WHILE_STARTING: Duration = Duration::from_millis(30);
 /// Log lines kept (the newest).
 pub const LOG_LINES: usize = 400;
 /// Folder under the system's temporary folder for the document snapshots.
@@ -70,6 +78,9 @@ const OUTPUT_NAME_PARAM: &str = "name";
 /// The tag of the output folder's file question.
 const OUT_DIR_TAG: &str = "build.out_dir";
 
+/// Exit code of the command when a check before the start refused the build.
+const EXIT_REFUSED: i32 = 3;
+
 /// How a build child starts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Launch {
@@ -77,6 +88,45 @@ enum Launch {
     Fresh,
     /// Continue the journal of a cancelled or stopped build.
     Resume,
+}
+
+/// A child that can start: only the memory for it is not known yet.
+struct Prepared {
+    mode: ChildMode,
+    facts: AppFacts,
+    profile: BuildProfile,
+    /// The document snapshot.
+    project: PathBuf,
+    /// The arguments after the usual ones.
+    extra: Vec<OsString>,
+    spec: ChildSpec,
+}
+
+impl Prepared {
+    /// Start the child while the app holds `app_rss` bytes. Returns its threads too.
+    fn start(mut self, app_rss: u64) -> Result<(ChildRun, u32), String> {
+        self.facts.app_rss = app_rss;
+        let p = &self.profile;
+        let inherit = p.compute == ProfileCompute::Inherit;
+        let settings = ChildSettings::resolve(&self.facts, p.threads, inherit, p.mem_budget);
+        let spec = &mut self.spec;
+        spec.args = child_args(
+            self.mode,
+            &self.project,
+            &spec.profile_path,
+            &spec.out_dir,
+            &settings,
+        );
+        spec.args.append(&mut self.extra);
+        Ok((ChildRun::start(self.spec)?, settings.threads))
+    }
+}
+
+/// A build that waits until the app has made room for it.
+struct Starting {
+    room: Room,
+    child: Prepared,
+    how: Launch,
 }
 
 /// The estimate shown in the tab.
@@ -98,10 +148,16 @@ pub struct BuildRun {
     pub variant: VariantProgress,
     pub out_dir: PathBuf,
     pub threads: u32,
+    /// Pixels across the world.
+    pub res: u32,
     pub log: Vec<String>,
     pub files_found: Option<Vec<(String, bool)>>,
     pub manifest_complete: Option<bool>,
     pub exit_code: Option<i32>,
+    /// Started with Resume.
+    pub resumed: bool,
+    /// The signal that ended the child.
+    pub signal: Option<i32>,
     pub rss: RssPeaks,
     /// Longest time between two frames while the child ran.
     pub max_frame_gap: Duration,
@@ -114,14 +170,42 @@ impl BuildRun {
         !self.run.finished()
     }
 
+    /// For the debug report: the child ended and gave no result (a signal, or a code that the
+    /// command does not use), and the user did not cancel it. A child that did not start is not
+    /// lost: its message says why.
+    fn lost(&self) -> Option<BuildEnd> {
+        let known = self.exit_code.is_some_and(|c| (0..=3).contains(&c));
+        let started = self.run.pid().is_some();
+        let lost = started && !self.running() && !known && !self.run.cancel_sent();
+        lost.then(|| BuildEnd {
+            signal: self.signal,
+            code: self.exit_code,
+            lines: self.log.clone(),
+        })
+    }
+
+    /// What the state file of debug mode says about the build.
+    fn now(&self) -> BuildNow {
+        BuildNow {
+            pid: self.run.pid(),
+            res: self.res,
+            phase: self.progress.phase.clone(),
+            done: self.progress.done,
+            total: self.progress.total,
+        }
+    }
+
     /// Whether the run ended early with its journal kept (cancelled or stopped), so a resume
-    /// can continue it (plan 2.5 "Journal and resume").
+    /// can continue it (plan 2.5 "Journal and resume"). A resume that the command refused (too
+    /// little free memory or disk) did not touch the journal: the user can try again.
     pub fn resumable(&self) -> bool {
+        let refused = self.resumed && self.exit_code == Some(EXIT_REFUSED);
         !self.running()
-            && matches!(
-                self.progress.outcome,
-                Some(Outcome::Cancelled | Outcome::Stopped(_))
-            )
+            && match self.progress.outcome {
+                Some(Outcome::Cancelled | Outcome::Stopped(_)) => true,
+                Some(Outcome::Failed(_)) => refused,
+                _ => false,
+            }
     }
 }
 
@@ -133,6 +217,10 @@ pub struct BuildState {
     pub variants: Variants,
     pub plan: PlanState,
     pub build: Option<BuildRun>,
+    /// The next build, before its child starts.
+    starting: Option<Starting>,
+    /// Reads the memory of the app before a build.
+    memory: Option<MemoryReader>,
     /// Builds started in this session.
     pub builds_started: u64,
     /// The toolbar's profile choice seen last.
@@ -150,6 +238,8 @@ pub struct BuildState {
     last_rss: Option<Instant>,
     /// Resume was asked for (the tab's button); taken by the next tick.
     resume_requested: bool,
+    /// A build was started: the tab goes to its top, where the progress is.
+    pub(crate) show_run: bool,
     /// A message for the tab (a refusal or a start failure).
     pub message: Option<(Status, String)>,
     /// The `terrane` command, looked up once.
@@ -172,12 +262,15 @@ impl BuildState {
         self.take_out_dir_choice(cx);
         if !click_pending(ctx) {
             self.poll_plan();
+            self.poll_starting(cx);
             self.poll_build(cx);
         }
         self.maybe_replan(cx);
         let busy = self.build.as_ref().is_some_and(BuildRun::running)
             || matches!(self.plan, PlanState::Running(..));
-        if busy {
+        if self.starting.is_some() {
+            ctx.request_repaint_after(REPAINT_WHILE_STARTING);
+        } else if busy {
             ctx.request_repaint_after(REPAINT_WHILE_RUNNING);
         }
         let probe = self.probe(cx.app);
@@ -196,6 +289,11 @@ impl BuildState {
         self.cli = Some(cli);
     }
 
+    /// Read the memory of the app with `read` before a build (tests).
+    pub fn set_memory_reader(&mut self, read: MemoryReader) {
+        self.memory = Some(read);
+    }
+
     /// Whether the estimate is for the edited profile and the document as it is now.
     pub fn plan_is_current(&self, revision: u64) -> bool {
         self.planned_for
@@ -203,9 +301,14 @@ impl BuildState {
             .is_some_and(|(r, p)| *r == revision && *p == self.editor.profile)
     }
 
-    /// Whether a build child runs.
+    /// Whether the app makes room for a build that starts then.
+    pub fn starting(&self) -> bool {
+        self.starting.is_some()
+    }
+
+    /// Whether a build child runs or is about to start.
     pub fn building(&self) -> bool {
-        self.build.as_ref().is_some_and(BuildRun::running)
+        self.starting() || self.build.as_ref().is_some_and(BuildRun::running)
     }
 
     /// Load entry `index` of the profile pop-up.
@@ -234,9 +337,11 @@ impl BuildState {
     /// Whether the last build of this session can be resumed: it was cancelled or stopped, no
     /// build runs and the edited profile still writes into its output folder.
     pub fn can_resume(&self, app: &AppState) -> bool {
-        self.build
-            .as_ref()
-            .is_some_and(|b| b.resumable() && b.out_dir == self.out_dir(app))
+        !self.starting()
+            && self
+                .build
+                .as_ref()
+                .is_some_and(|b| b.resumable() && b.out_dir == self.out_dir(app))
     }
 
     /// Ask for [`Self::resume_build`] on the next frame (the tab's Resume button).
@@ -258,22 +363,26 @@ impl BuildState {
     }
 
     fn launch(&mut self, cx: &mut AppCtx<'_>, how: Launch) {
-        match self.launch_build(cx, how) {
-            Ok(run) => {
-                self.builds_started += 1;
-                self.build = Some(run);
+        self.show_run = true;
+        cx.app.ui.inspector_visible = true;
+        cx.app.ui.inspector_tab = "build";
+        match self.begin(cx, how) {
+            Ok(starting) => {
+                self.starting = Some(starting);
                 self.message = None;
             }
-            Err(msg) => {
-                cx.app.toast(Status::Error, msg.clone());
-                self.message = Some((Status::Error, msg));
-            }
+            Err(msg) => self.refuse(cx, msg),
         }
     }
 
-    /// Cancel the running build.
-    pub fn cancel_build(&mut self) {
-        if let Some(b) = self.build.as_mut().filter(|b| b.running()) {
+    /// Cancel the running build, or the one that is about to start: then the last build of this
+    /// session stays as it is.
+    pub fn cancel_build(&mut self, cx: &mut AppCtx<'_>) {
+        if self.starting.take().is_some() {
+            cx.app.bridge.set_build_running(false);
+            cx.app
+                .toast(Status::Warning, "Build cancelled.".to_string());
+        } else if let Some(b) = self.build.as_mut().filter(|b| b.running()) {
             b.run.cancel();
         }
     }
@@ -283,8 +392,9 @@ impl BuildState {
         let revision = cx.app.doc.revision();
         self.planned_for = Some((revision, self.editor.profile.clone()));
         self.changed_at = None;
-        self.plan = match self.spawn_child(cx, ChildMode::Plan, Launch::Fresh) {
-            Ok((run, _, _)) => PlanState::Running(run, Vec::new(), Vec::new()),
+        let plan = self.prepare(cx, ChildMode::Plan, Launch::Fresh);
+        self.plan = match plan.and_then(|p| p.start(rss_of("self").unwrap_or(0))) {
+            Ok((run, _)) => PlanState::Running(run, Vec::new(), Vec::new()),
             Err(msg) => PlanState::Failed(msg),
         };
     }
@@ -369,6 +479,25 @@ impl BuildState {
         self.seen_choice = Some(choice);
     }
 
+    /// Use a size with which the build fits into the memory (one undo step for the image).
+    pub fn use_smaller(&mut self, app: &mut AppState, size: SmallerSize) {
+        match size {
+            SmallerSize::Image(width) => {
+                let world = &app.doc.project.world;
+                let width = ImageSize::nearest(world, width).map_or(width, |s| s.width);
+                if let Err(e) = app.commit(image_size::set_width(width)) {
+                    app.toast(Status::Error, e.to_string());
+                    return;
+                }
+            }
+            SmallerSize::Context(px) => self.editor.profile.context_res = px,
+        }
+        // The refused build is of no use any more.
+        if !self.building() {
+            self.build = None;
+        }
+    }
+
     /// The user picked a profile: a project that has its own image size takes the width of the
     /// profile, as from the menu of presets (one undo step). When the height for this width is
     /// outside the limits, the width is the nearest one that is possible with the shape. A project
@@ -433,7 +562,7 @@ impl BuildState {
             };
             match f.action {
                 Action::Build => self.start_build(cx),
-                Action::CancelBuild => self.cancel_build(),
+                Action::CancelBuild => self.cancel_build(cx),
                 Action::BuildPlan => self.start_plan(cx),
                 Action::OpenBuildFolder => self.open_folder(cx),
                 _ => {}
@@ -441,7 +570,9 @@ impl BuildState {
         }
     }
 
-    fn launch_build(&mut self, cx: &mut AppCtx<'_>, how: Launch) -> Result<BuildRun, String> {
+    /// Stop the other work of the app and make room in the memory; the build child starts when
+    /// that is done ([`Self::poll_starting`]).
+    fn begin(&mut self, cx: &mut AppCtx<'_>, how: Launch) -> Result<Starting, String> {
         if self.building() {
             return Err("A build is already running.".into());
         }
@@ -452,45 +583,92 @@ impl BuildState {
         if Self::output_nodes(cx.app).is_empty() {
             return Err("The document has no Output node. Add one to choose what to build.".into());
         }
-        let (run, out_dir, threads) = self.spawn_child(cx, ChildMode::Build, how)?;
-        Ok(BuildRun {
-            run,
-            progress: BuildProgress::default(),
-            variant: VariantProgress::default(),
-            out_dir,
-            threads,
-            log: Vec::new(),
-            files_found: None,
-            manifest_complete: None,
-            exit_code: None,
-            rss: RssPeaks::new(default_limit()),
-            max_frame_gap: Duration::ZERO,
-            elapsed_s: 0.0,
-        })
+        let child = self.prepare(cx, ChildMode::Build, how)?;
+        cx.app.bridge.set_build_running(true);
+        let check = cx.app.debug.as_ref().map(|d| d.check.clone());
+        if let Some(c) = &check {
+            c.cancel();
+        }
+        let work = Arc::new(cx.app.bridge.app_work());
+        let cache = work.clone();
+        let room = Room::start(
+            move || work.busy() || check.as_ref().is_some_and(|c| c.is_running()),
+            move || {
+                cache.shrink_cache();
+                give_back_free_blocks();
+            },
+            self.memory.get_or_insert_with(app_memory).clone(),
+            ROOM_TIME,
+        );
+        match room {
+            Ok(room) => Ok(Starting { room, child, how }),
+            Err(e) => {
+                cx.app.bridge.set_build_running(false);
+                Err(e)
+            }
+        }
     }
 
-    /// Start a plan or build child: the snapshot, the profile file and the command line.
-    fn spawn_child(
+    /// Start the build child when the room for it is made.
+    fn poll_starting(&mut self, cx: &mut AppCtx<'_>) {
+        let Some(app_rss) = self.starting.as_ref().and_then(|s| s.room.ready()) else {
+            return;
+        };
+        let Some(Starting { child, how, .. }) = self.starting.take() else {
+            return;
+        };
+        cx.app.bridge.keep_cache_small();
+        let (out_dir, res) = (child.spec.out_dir.clone(), child.profile.res);
+        match child.start(app_rss) {
+            Ok((run, threads)) => {
+                self.builds_started += 1;
+                self.build = Some(BuildRun {
+                    run,
+                    progress: BuildProgress::default(),
+                    variant: VariantProgress::default(),
+                    out_dir,
+                    threads,
+                    res,
+                    log: Vec::new(),
+                    files_found: None,
+                    manifest_complete: None,
+                    exit_code: None,
+                    resumed: how == Launch::Resume,
+                    signal: None,
+                    rss: RssPeaks::new(default_limit()),
+                    max_frame_gap: Duration::ZERO,
+                    elapsed_s: 0.0,
+                });
+            }
+            Err(msg) => {
+                cx.app.bridge.set_build_running(false);
+                self.refuse(cx, msg);
+            }
+        }
+    }
+
+    /// The build does not start: say why.
+    fn refuse(&mut self, cx: &mut AppCtx<'_>, msg: String) {
+        cx.app.toast(Status::Error, msg.clone());
+        self.message = Some((Status::Error, msg));
+    }
+
+    /// Everything that a plan or build child needs, as the document and the profile are now.
+    fn prepare(
         &mut self,
         cx: &mut AppCtx<'_>,
         mode: ChildMode,
         how: Launch,
-    ) -> Result<(ChildRun, PathBuf, u32), String> {
+    ) -> Result<Prepared, String> {
         let program = self.cli().ok_or_else(|| {
             format!(
                 "The terrane command was not found next to the app. Set {} to its path.",
                 crate::launch::CLI_ENV
             )
         })?;
-        let facts = app_facts(cx);
-        let p = &self.editor.profile;
-        let settings = ChildSettings::resolve(
-            &facts,
-            p.threads,
-            p.compute == ProfileCompute::Inherit,
-            p.mem_budget,
-        );
-        let out_dir = self.out_dir(cx.app);
+        let profile = self.editor.profile.clone();
+        let profile_json = serde_json::to_string_pretty(&profile)
+            .map_err(|e| format!("The build profile could not be written: {e}"))?;
         let dir = snapshot_dir(mode);
         let project = dir.join(format!("{}.terrane", file_stem(cx.app.doc.name())));
         let snapshot = cx
@@ -499,29 +677,28 @@ impl BuildState {
             .project
             .save_job(project.clone())
             .map_err(|e| format!("The document could not be prepared for the build: {e}"))?;
-        let profile_json = serde_json::to_string_pretty(p)
-            .map_err(|e| format!("The build profile could not be written: {e}"))?;
-        let profile_path = dir.join(PROFILE_FILE);
-        let mut args = child_args(mode, &project, &profile_path, &out_dir, &settings);
+        let mut extra = Vec::new();
         if mode == ChildMode::Build {
-            args.extend(self.variants.args());
+            extra.extend(self.variants.args());
             if how == Launch::Resume {
-                args.push(RESUME_FLAG.into());
+                extra.push(RESUME_FLAG.into());
             }
         }
-        let spec = ChildSpec {
-            program,
-            args,
-            snapshot,
-            profile_path,
-            profile_json,
-            out_dir: out_dir.clone(),
-        };
-        let run = match mode {
-            ChildMode::Build => with_room(&mut cx.app.bridge, || ChildRun::start(spec))?,
-            ChildMode::Plan => ChildRun::start(spec)?,
-        };
-        Ok((run, out_dir, settings.threads))
+        Ok(Prepared {
+            mode,
+            facts: app_facts(cx),
+            profile,
+            project,
+            extra,
+            spec: ChildSpec {
+                program,
+                args: Vec::new(),
+                snapshot,
+                profile_path: dir.join(PROFILE_FILE),
+                profile_json,
+                out_dir: self.out_dir(cx.app),
+            },
+        })
     }
 
     fn poll_plan(&mut self) {
@@ -538,7 +715,7 @@ impl BuildState {
                     self.plan = PlanState::Failed(m);
                     return;
                 }
-                ChildEvent::Started(_) | ChildEvent::Files(_) => {}
+                ChildEvent::Started(_) | ChildEvent::Files(_) | ChildEvent::Signal(_) => {}
             }
         }
         let Some(code) = exited else { return };
@@ -566,7 +743,20 @@ impl BuildState {
             apply_event(b, e);
         }
         b.elapsed_s = b.run.elapsed_s();
-        cx.app.bridge.set_build_fraction(b.progress.fraction());
+        // Without a fraction the line of the viewport moves, so the user sees that it works.
+        if b.progress.fraction() > 0.0 {
+            cx.app.bridge.set_build_fraction(b.progress.fraction());
+        }
+        if let Some(d) = &mut cx.app.debug {
+            if b.running() {
+                d.build_now(Some(b.now()));
+            } else {
+                if let Some(end) = b.lost() {
+                    d.build_ended(end);
+                }
+                d.build_now(None);
+            }
+        }
         if self.last_rss.is_none_or(|t| now - t >= RSS_INTERVAL) {
             self.last_rss = Some(now);
             b.rss.sample(
@@ -611,6 +801,7 @@ impl BuildState {
             .map(|r| region_fractions(&app.doc.project.world.rect, &r));
         json!({
             "state": match &self.build {
+                _ if self.starting() => "starting",
                 Some(b) if b.running() => "running",
                 Some(_) => "finished",
                 None => "idle",
@@ -634,7 +825,7 @@ impl BuildState {
             "plan": plan_probe(&self.plan),
             "plan_current": self.plan_is_current(app.doc.revision()),
             "can_resume": self.can_resume(app),
-            "build": self.build.as_ref().map(build_probe),
+            "build": self.build.as_ref().filter(|_| !self.starting()).map(build_probe),
             "app_eval_threads": app.bridge.effective_threads(),
             "app_build_mode": app.bridge.build_running(),
         })
@@ -673,6 +864,10 @@ fn apply_event(b: &mut BuildRun, e: ChildEvent) {
         } => {
             b.exit_code = code;
             b.manifest_complete = manifest_complete;
+            // A child that did not stop in time was ended by a signal.
+            if code.is_none() && b.run.cancel_sent() && b.progress.outcome.is_none() {
+                b.progress.outcome = Some(Outcome::Cancelled);
+            }
             let reason = b.log.last().cloned();
             b.progress.exited(code, reason.as_deref());
         }
@@ -680,6 +875,7 @@ fn apply_event(b: &mut BuildRun, e: ChildEvent) {
             push_log(&mut b.log, m.clone());
             b.progress.outcome = Some(Outcome::Failed(m));
         }
+        ChildEvent::Signal(s) => b.signal = Some(s),
         ChildEvent::Started(_) => {}
     }
 }
@@ -712,7 +908,10 @@ fn outcome_toast(b: &BuildRun) -> (Status, String) {
                 .into(),
         ),
         Some(Outcome::Stopped(m)) => (Status::Warning, format!("Build stopped: {m}")),
-        Some(Outcome::Failed(m)) => (Status::Error, format!("Build failed: {m}")),
+        Some(Outcome::Failed(m)) => match &b.progress.memory {
+            Some(problem) => (Status::Error, crate::tab::memory_text(problem)),
+            None => (Status::Error, format!("Build failed: {m}")),
+        },
         None => (Status::Error, "Build ended without a result.".into()),
     }
 }
@@ -729,6 +928,7 @@ fn plan_probe(p: &PlanState) -> Value {
             "disk_bytes": s.disk_bytes(),
             "peak_bytes": s.peak_bytes,
             "refused": s.disk_refused,
+            "memory_refused": s.memory.is_some(),
             "backends": s.backends.len(),
             "gpu_nodes": s.gpu_nodes(),
             "notices": s.notices,
@@ -746,6 +946,9 @@ fn build_probe(b: &BuildRun) -> Value {
     json!({
         "running": b.running(),
         "phase": p.phase,
+        "step": p.step(),
+        "node": p.work.as_ref().map(|w| w.node.as_str()),
+        "memory_refused": p.memory.is_some(),
         "done": p.done,
         "total": p.total,
         "percent": (p.fraction() * 100.0).round(),
@@ -787,21 +990,7 @@ fn last_reason(log: &[String], text: &str) -> String {
         })
 }
 
-/// Starts a build after the app has made room for it: the child looks at the free memory when it
-/// starts. The app takes its limits back when the start fails.
-fn with_room<T>(
-    bridge: &mut EngineBridge,
-    start: impl FnOnce() -> Result<T, String>,
-) -> Result<T, String> {
-    bridge.set_build_running(true);
-    let started = start();
-    if started.is_err() {
-        bridge.set_build_running(false);
-    }
-    started
-}
-
-/// The facts of the app for the child settings.
+/// The facts of the app for the child settings; its memory comes later ([`Prepared::start`]).
 fn app_facts(cx: &AppCtx<'_>) -> AppFacts {
     let compute = cx.gpu.compute.as_ref().filter(|c| c.usable());
     AppFacts {
@@ -812,7 +1001,7 @@ fn app_facts(cx: &AppCtx<'_>) -> AppFacts {
         allow_software: compute.is_some_and(|c| c.executor.caps().allow_software),
         gpu_mem_pref_mib: cx.app.prefs.perf.gpu_mem_budget,
         total_budget: default_limit(),
-        app_rss: rss_of("self").unwrap_or(0),
+        app_rss: 0,
     }
 }
 
@@ -915,36 +1104,6 @@ fn file_stem(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Arc;
-    use terrane_app_core::ctx::ComputeHandles;
-    use terrane_app_core::engine_bridge::BUILD_GPU_BYTES;
-    use terrane_core::eval::backend::MockExecutor;
-    use terrane_core::gpu::registry::GpuRegistry;
-    use terrane_core::gpu::types::GpuExecutor;
-
-    #[test]
-    fn the_app_makes_room_before_a_build_starts_and_takes_it_back_when_it_does_not() {
-        let mut app = AppState::default();
-        let (seen, limits) = std::sync::mpsc::channel();
-        let exec = Arc::new(MockExecutor::discrete());
-        let compute = ComputeHandles::new(exec.clone(), Arc::new(GpuRegistry::default()));
-        app.bridge.set_compute(Some(&compute));
-        let start = |ok: Result<(), String>| {
-            let (seen, exec) = (seen.clone(), exec.clone());
-            move || {
-                let _ = seen.send(exec.status().budget_bytes);
-                ok
-            }
-        };
-        assert!(with_room(&mut app.bridge, start(Err("no thread".into()))).is_err());
-        assert_eq!(limits.try_recv(), Ok(BUILD_GPU_BYTES));
-        assert!(!app.bridge.build_running());
-        assert_eq!(exec.status().budget_bytes, u64::MAX);
-        assert!(with_room(&mut app.bridge, start(Ok(()))).is_ok());
-        assert_eq!(limits.try_recv(), Ok(BUILD_GPU_BYTES));
-        assert!(app.bridge.build_running());
-        assert_eq!(exec.status().budget_bytes, BUILD_GPU_BYTES);
-    }
 
     #[test]
     fn document_names_become_safe_file_names() {

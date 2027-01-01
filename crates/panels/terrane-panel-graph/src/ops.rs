@@ -155,7 +155,7 @@ fn convert_pos(g: &GraphDoc, reg: &Registry, from: &PortRef, to: &PortRef) -> [f
 
 /// Delete nodes and bridge the gap: the source of a deleted node's primary input is wired to every
 /// consumer of its primary output that stays (through chains of deleted nodes), when the kinds fit
-/// without a Convert node. One undo step.
+/// without a Convert node. The same for its Masks. One undo step.
 pub fn plan_delete(g: &GraphDoc, reg: &Registry, ids: &BTreeSet<NodeId>) -> Plan {
     let mut plan = Plan::new("Delete");
     let ids: BTreeSet<NodeId> = ids
@@ -167,14 +167,12 @@ pub fn plan_delete(g: &GraphDoc, reg: &Registry, ids: &BTreeSet<NodeId>) -> Plan
         plan.ops.push(GraphOp::RemoveNode { id: *id });
     }
     let mut bridges: Vec<Edge> = Vec::new();
-    for id in &ids {
-        let Some(spec) = spec_of(g, reg, *id) else {
+    let pairs: [PairOf; 2] = [|s| s.primary, masks_pair];
+    for (id, pair) in ids.iter().flat_map(|id| pairs.map(|p| (id, p))) {
+        let Some((_, pout)) = spec_of(g, reg, *id).and_then(pair) else {
             continue;
         };
-        let Some((_, pout)) = spec.primary else {
-            continue;
-        };
-        let Some(src) = primary_source(g, reg, *id, &ids) else {
+        let Some(src) = passed_source(g, reg, *id, &ids, pair) else {
             continue;
         };
         let Some(src_kind) = port_kind(g, reg, &src, Side::Out) else {
@@ -204,12 +202,25 @@ pub fn plan_delete(g: &GraphDoc, reg: &Registry, ids: &BTreeSet<NodeId>) -> Plan
     plan
 }
 
-/// The output feeding the primary input of `id`, followed upstream through deleted nodes.
-fn primary_source(
+/// The input and the output of a node that the same data goes through.
+type PairOf = fn(&NodeSpec) -> Option<(&'static str, &'static str)>;
+
+/// The Masks input and output of a node that hands masks on, next to its primary pair.
+fn masks_pair(spec: &NodeSpec) -> Option<(&'static str, &'static str)> {
+    let input = spec.input("masks").filter(|i| i.kind == PortKind::Masks)?;
+    let output = spec.output("masks").filter(|o| o.kind == PortKind::Masks)?;
+    let pair = (input.id, output.id);
+    (spec.primary != Some(pair)).then_some(pair)
+}
+
+/// The output feeding the input of `pair` (primary or Masks) of `id`, followed upstream through
+/// deleted nodes.
+fn passed_source(
     g: &GraphDoc,
     reg: &Registry,
     id: NodeId,
     deleted: &BTreeSet<NodeId>,
+    pair: PairOf,
 ) -> Option<PortRef> {
     let mut cur = id;
     let mut seen = BTreeSet::new();
@@ -217,7 +228,7 @@ fn primary_source(
         if !seen.insert(cur) {
             return None;
         }
-        let (pin, _) = spec_of(g, reg, cur)?.primary?;
+        let (pin, _) = pair(spec_of(g, reg, cur)?)?;
         let e = g
             .edges
             .iter()
@@ -226,9 +237,9 @@ fn primary_source(
         if !deleted.contains(&e.from.node) {
             return Some(e.from.clone());
         }
-        // a deleted node in between: continue only through its primary output
+        // a deleted node in between: continue only through the output of its pair
         let ps = spec_of(g, reg, e.from.node)?;
-        if ps.primary.map(|p| p.1) != Some(e.from.port.as_str()) {
+        if pair(ps).map(|p| p.1) != Some(e.from.port.as_str()) {
             return None;
         }
         cur = e.from.node;
@@ -446,6 +457,15 @@ pub fn connect_inputs(
         plan.label = format!("{} and missing nodes", plan.label);
     }
     (added, more.message)
+}
+
+/// Put the masks through node `n`, which `plan` puts into a wire, in the same undo step
+/// ([`wiring::connect_masks`]).
+pub fn connect_masks(g: &GraphDoc, reg: &Registry, plan: &mut Plan, n: NodeId) {
+    let patch = GraphPatch {
+        ops: plan.ops.clone(),
+    };
+    plan.ops.extend(wiring::connect_masks(g, reg, &patch, n));
 }
 
 /// Add a node of `type_id` at `pos` (snapped) and wire `from` (an output) to its input

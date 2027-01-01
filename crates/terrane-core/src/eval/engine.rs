@@ -28,7 +28,7 @@
 //! CPU).
 
 use crate::ctx::{CoarseOutputs, CtxBackend, EvalCtx, LevelInfo, PrepareCtx, Quality};
-use crate::data::{Data, Resource, ResourceId};
+use crate::data::{Data, PortKind, Resource, ResourceId};
 use crate::error::{NodeError, guarded_result};
 use crate::eval::adjust::{self, Adjust};
 use crate::eval::backend::{
@@ -37,6 +37,7 @@ use crate::eval::backend::{
 };
 use crate::eval::budget::{Budget, BudgetGuard};
 use crate::eval::cache::{Cache, CacheKey, CacheValue, KeyHasher, Messages, Outputs};
+use crate::eval::exec::{PlanNeed, plan_need};
 use crate::eval::fuse::fuse;
 use crate::eval::global::{prepare_region, sim_res, supersample};
 use crate::eval::levels::{cover, level_chain, level_regions};
@@ -203,6 +204,20 @@ impl Plan {
         step == self.target || self.roots.iter().any(|(r, _)| *r == step)
     }
 
+    /// The steps that the target and the companions read, directly or through other steps. The
+    /// others do not run (levels of a simulation that no companion takes).
+    pub fn needed(&self) -> Vec<bool> {
+        let mut needed = vec![false; self.steps.len()];
+        let mut stack: Vec<StepId> = self.roots.iter().map(|(r, _)| *r).collect();
+        stack.push(self.target);
+        while let Some(i) = stack.pop() {
+            if !std::mem::replace(&mut needed[i], true) {
+                stack.extend(self.steps[i].deps());
+            }
+        }
+        needed
+    }
+
     /// The consumer steps of every step (sorted, without repeats).
     pub fn consumers(&self) -> Vec<Vec<StepId>> {
         let mut c = vec![Vec::new(); self.steps.len()];
@@ -308,6 +323,8 @@ struct LevelCtx {
     prepare: StepId,
     level: LevelInfo,
     parent: Option<StepId>,
+    /// Pixel size of the level below, also when the node does not read it.
+    parent_px: Option<f64>,
     coarse: Vec<(String, SourceRef)>,
 }
 
@@ -329,6 +346,10 @@ struct Planner<'a> {
     target_nodes: Vec<(NodeId, Region, StepId)>,
     /// True while the companions are planned ([`Planner::mirrored_target_step`]).
     planning_companions: bool,
+    /// True when companions follow the target: they can take the inputs of a level that the
+    /// target itself does not read, so the planner plans these levels too. They run only when a
+    /// companion takes one.
+    companions_follow: bool,
     /// The region of the request.
     view: Region,
     /// The steps that [`Planner::node_at`] has planned already.
@@ -826,7 +847,13 @@ impl<'a> Planner<'a> {
         f: Flags,
     ) -> Result<StepId, EvalError> {
         let mut st = self.base_step(id, spec.type_id, spec.impl_version, StepKind::Bypass, r);
-        if let Some((input, _)) = spec.primary {
+        let masks = bypass_masks(spec).map(|(input, _)| input);
+        for input in spec
+            .primary
+            .map(|(input, _)| input)
+            .into_iter()
+            .chain(masks)
+        {
             let sources = self.sources(id, input, r, f.upstream())?;
             st.inputs.push(InputBinding {
                 input: input.to_string(),
@@ -854,11 +881,9 @@ impl<'a> Planner<'a> {
         st.params = params.clone();
         let up = f.upstream();
         // A refine level reads its parent through the `DeltaOf` rules: those inputs also cover
-        // the margin the residual transfer reads, so the levels of every tile agree.
-        let parent_px = global
-            .as_ref()
-            .and_then(|l| l.parent)
-            .map(|p| self.steps[p].region.px);
+        // the margin the residual transfer reads, so the levels of every tile agree. A node that
+        // does not read its parent keeps the same input region, so its result is the same.
+        let parent_px = global.as_ref().and_then(|l| l.parent_px);
         // `input_regions`, `halo_m` and `align_px` are node code: a panic or an absurd region
         // becomes the step's error instead of unwinding through the planner or allocating
         // without bound.
@@ -1013,8 +1038,15 @@ impl<'a> Planner<'a> {
         let prep_id = self.push(prep);
         let chain = level_chain(self.world().px_for_res(s), r.px);
         let regions = level_regions(&chain, r);
+        // Only `ctx.parent` reads a level below the last one.
+        let all_levels = self.companions_follow && !self.planning_companions;
         let mut prev = None;
+        let mut parent_px = None;
         for (l, lr) in chain.iter().zip(regions.iter()) {
+            let below = parent_px.replace(l.px);
+            if !(l.is_final || spec.reads_parent || all_levels) {
+                continue;
+            }
             let level = LevelInfo {
                 ratio_to_parent: l.ratio_to_parent,
                 is_final: l.is_final,
@@ -1029,7 +1061,8 @@ impl<'a> Planner<'a> {
                 Some(LevelCtx {
                     prepare: prep_id,
                     level,
-                    parent: prev,
+                    parent: prev.filter(|_| spec.reads_parent),
+                    parent_px: below,
                     coarse: coarse.clone(),
                 }),
             )?;
@@ -1129,6 +1162,15 @@ impl CtxBackend for StepBackend<'_> {
         self.global.as_ref()
     }
     fn parent(&self, output: &str) -> Option<&Field> {
+        if matches!(self.spec.locality, Locality::Global { .. }) && !self.spec.reads_parent {
+            self.parent_error.borrow_mut().get_or_insert_with(|| {
+                NodeError::Contract(format!(
+                    "{} reads ctx.parent, but its spec does not set reads_parent",
+                    self.spec.type_id
+                ))
+            });
+            return None;
+        }
         let p = self.parents.get(output)?;
         let made = p.layer.get_or_init(|| {
             // counted, but never refused: the step has no result without it
@@ -1456,6 +1498,10 @@ pub(crate) fn pull_pass(
             needed[d] = true;
         }
     }
+    // The stored inputs of a stored step are results of this graph too: they are in use.
+    if use_cache {
+        cache.touch_all((0..count).filter(|i| !needed[*i]).filter_map(stored_key));
+    }
     (needed, pinned)
 }
 
@@ -1572,8 +1618,17 @@ fn run_resample_step(
         .map_err(StepFail::Node)
 }
 
+/// The ports of a node that hands masks on: its masks input and its masks output. A bypassed node
+/// passes them through too, or the nodes after it lose the masks of all nodes before it.
+fn bypass_masks(spec: &NodeSpec) -> Option<(&'static str, &'static str)> {
+    let input = spec.inputs.iter().find(|i| i.kind == PortKind::Masks)?.id;
+    let output = spec.outputs.iter().find(|o| o.kind == PortKind::Masks)?.id;
+    let pair = (input, output);
+    (spec.primary != Some(pair)).then_some(pair)
+}
+
 /// A bypassed step: zero outputs, except the primary output, which passes the primary input
-/// through (cropped to the step's region).
+/// through (cropped to the step's region), and the masks ([`bypass_masks`]).
 fn run_bypass_step(
     spec: &NodeSpec,
     st: &Step,
@@ -1583,9 +1638,11 @@ fn run_bypass_step(
     for o in spec.outputs {
         out.insert(o.id.to_string(), zero_of(o.kind, st.region));
     }
-    if let (Some((_, pout)), Some(b)) = (spec.primary, st.inputs.first())
-        && let Some(s) = b.sources.first()
-    {
+    for (input, pout) in spec.primary.into_iter().chain(bypass_masks(spec)) {
+        let bind = st.inputs.iter().find(|b| b.input == input);
+        let Some(s) = bind.and_then(|b| b.sources.first()) else {
+            continue;
+        };
         let d = outputs_of(slots, s).ok_or_else(|| missing_input(s))?;
         let d = match d {
             Data::Field(f) if f.region != st.region => {
@@ -1851,6 +1908,22 @@ impl Engine {
         self.in_pool(opts, || self.plan_with(g, target, region, opts, &snap))?
     }
 
+    /// The memory that a direct request of `target` and `companions` must have.
+    pub fn need(
+        &self,
+        g: &GraphSnapshot,
+        target: &PortRef,
+        companions: &[PortRef],
+        region: Region,
+        opts: &EvalOpts,
+    ) -> Result<PlanNeed, EvalError> {
+        let snap = Self::snapshot(opts, region);
+        let plan = self.in_pool(opts, || {
+            self.plan_with_companions(g, target, companions, region, opts, &snap)
+        })??;
+        Ok(plan_need(&self.reg, &plan.0, &[]))
+    }
+
     /// Plan a request against a given backend snapshot.
     pub fn plan_with(
         &self,
@@ -1900,6 +1973,7 @@ impl Engine {
             budget_limit: self.budget().set_limit_value(),
             target_nodes: Vec::new(),
             planning_companions: false,
+            companions_follow: false,
             view: Region::on_grid(1.0, 0, 0, 0, 0),
             planned: HashMap::new(),
             #[cfg(test)]
@@ -1921,6 +1995,7 @@ impl Engine {
             return Err(EvalError::BadRegion(region));
         }
         self.check_output(g, target)?;
+        p.companions_follow = !companions.is_empty();
         let t = p.node_at(target.node, region, Flags::NORMAL)?;
         p.planning_companions = true;
         p.view = region;
@@ -2519,7 +2594,6 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::data::PortKind;
     use crate::eval::backend::MockExecutor;
     use crate::eval::mask_blend::STRENGTH_PARAM;
     use crate::gpu::cost::StaticCost;
@@ -2740,6 +2814,7 @@ mod tests {
             default_res: 256,
             max_res: 8192,
         },
+        reads_parent: true,
         ..NodeSpec::new("t.sim", "Sim", "t")
     };
     /// Global: prepare = mean of the input; tile phase = input + mean (+ parent detail check).
@@ -2793,6 +2868,7 @@ mod tests {
             default_res: 256,
             max_res: 8192,
         },
+        reads_parent: true,
         ..NodeSpec::new("t.dsim", "Delta sim", "t")
     };
     /// Global with a `DeltaOf("a")` output: the base level writes `sin`-like detail of the input,
@@ -2836,6 +2912,7 @@ mod tests {
             default_res: 256,
             max_res: 8192,
         },
+        reads_parent: true,
         ..NodeSpec::new("t.psim", "Parent sim", "t")
     };
     /// Global: reads its parent layer `reads` times and notes the address of each layer and the
@@ -3221,6 +3298,74 @@ mod tests {
             .unwrap();
         assert_ne!(p1.steps[p1.target].key, p2.steps[p2.target].key);
         assert_eq!(p2.steps[p2.target].kind, StepKind::Bypass);
+    }
+
+    static BAG: NodeSpec = NodeSpec {
+        inputs: &[
+            InputSpec::new("a", "A", PortKind::Height).optional(),
+            InputSpec::new("masks", "Masks", PortKind::Masks).optional(),
+        ],
+        outputs: &[
+            OutputSpec::new("height", "Height", PortKind::Height),
+            OutputSpec::new("masks", "Masks", PortKind::Masks),
+        ],
+        primary: Some(("a", "height")),
+        ..NodeSpec::new("t.bag", "Bag", "t")
+    };
+    /// Adds one mask to the masks of its input: `snow` without an input, else `sand`.
+    struct Bag;
+    impl Node for Bag {
+        fn spec(&self) -> &'static NodeSpec {
+            &BAG
+        }
+        fn eval(&self, ctx: &mut EvalCtx) -> Result<(), NodeError> {
+            let mut set = ctx.masks("masks").cloned().unwrap_or_default();
+            let key = if set.is_empty() { "snow" } else { "sand" };
+            let f = |kind| Field::new(kind, ctx.region());
+            set.insert(key, Arc::new(f(FieldKind::Mask)))?;
+            ctx.set("height", f(FieldKind::Height));
+            ctx.set("masks", set);
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn bypass_hands_the_masks_on() {
+        let mut reg_ = Registry::new();
+        reg_.add(Bag);
+        let engine = Engine::new(Arc::new(reg_), Budget::new(GB));
+        let mut g = GraphDoc::new();
+        let ids: Vec<NodeId> = (0..3).map(|_| g.add_node(NodeDoc::new("t.bag"))).collect();
+        for pair in ids.windows(2) {
+            g.connect(Edge {
+                from: PortRef::new(pair[0], "masks"),
+                to: PortRef::new(pair[1], "masks"),
+                slot: 0,
+            })
+            .unwrap();
+        }
+        let keys = |g: &GraphDoc, node: NodeId| {
+            let port = PortRef::new(node, "masks");
+            let r = reg(1.0, 0, 0, 8, 8);
+            let data = engine.evaluate(
+                &snap(g),
+                &port,
+                r,
+                &EvalOpts::default(),
+                &CancelToken::new(),
+            );
+            let Data::Masks(m) = data.unwrap() else {
+                panic!("masks")
+            };
+            m.keys().map(str::to_string).collect::<Vec<_>>()
+        };
+        assert_eq!(keys(&g, ids[2]), ["sand", "snow"]);
+        g.nodes.get_mut(&ids[1]).unwrap().bypass = true;
+        assert_eq!(keys(&g, ids[1]), ["snow"]);
+        assert_eq!(keys(&g, ids[2]), ["sand", "snow"]);
+        // the first one of the line has nothing to hand on
+        g.nodes.get_mut(&ids[0]).unwrap().bypass = true;
+        assert_eq!(keys(&g, ids[1]), [""; 0]);
     }
 
     #[test]

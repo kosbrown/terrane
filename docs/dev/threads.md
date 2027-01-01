@@ -60,11 +60,15 @@ code lives.
 | IO | `terrane-io-0`, `terrane-io-1` | 2 | `IoThreads::start` |
 | UI, coordinator, GPU lane | `terrane-ui`, `terrane-coord`, `terrane-gpu` | owned by the app, the scheduler and the GPU runtime |
 | Build child runner (app only, while a plan or build child runs) | `terrane-build-o` (starts the child, reads its output), `terrane-build-e` (reads its error output) | 2 per child (at most a plan and a build child at once), end with it | `terrane-panel-build` `child::ChildRun::start` (A9) |
+| Room for a build (app only, between Build and the start of the child) | `terrane-build-r` (waits until the preview and the cards ended, gives memory back) | 1, at most about 10 s | `terrane-panel-build` `room::Room::start` |
 | GPU self-test (app, at start, only when the executor may be used) | `terrane-gpu-selftest` (shows as `terrane-gpu-sel`) | 0 or 1, ends when the probes are done | `terrane-app` `gpu::open_compute`, `terrane_gpu::selftest::spawn_background` |
 | Input histogram of a range node (app, HL12; the evaluation itself runs on the evaluation pool) | `terrane-histogram` (shows as `terrane-histogr`) | 0 or 1 (a cancelled job ends at its next cancel check) | `terrane-panel-inspector` `input_histogram::InputHistograms` |
 | Card previews of the graph (app, HL19; evaluates on the 1-thread evaluation pool at nice +5) | `terrane-card-preview` (shows as `terrane-card-pr`) | 0 or 1 (a cancelled job ends at its next cancel check) | `terrane-panel-graph` `card_preview::CardPreviews` |
 | Live link to Blender (app, HL31; converts and writes each frame, sends it to the socket's clients) | `terrane-live-link` (shows as `terrane-live-li`), `terrane-live-accept` (shows as `terrane-live-ac`; accepts clients and checks their token) | 0 or 1 each: the first while a folder or a socket is on (it stays until the app ends), the second while the socket is on | `terrane-app` `live_link::worker::Worker`, `live_link::server::Server` |
 | File dialog of the desktop (app, window only) | `terrane-file-dialog` (shows as `terrane-file-di`); `zbus` starts a helper thread for its connection | 1 for each open dialog, ends with its answer or a cancel in the app (after at most 3 s when the portal does not answer) | `terrane-app` `native_dialog::NativeDialogs::open` |
+| State file of debug mode (app, while debug mode is on) | `terrane-state` (writes what runs now, and the free memory, every 2 s) | 1, ends with debug mode | `terrane-app-core` `debug::last_run::Watch` |
+| Search for a run that did not end correctly (app, at start) | `terrane-last-run` (shows as `terrane-last-ru`) | 0 or 1, ends when the folder is read | `terrane-app-core` `debug::last_run::Search` |
+| Performance check (app in debug mode, `terrane bench --check`) | `terrane-check` (app only; waits for the engine of the check, which has its own evaluation pool), `terrane-check-m` (measures the memory) | 0 or 1 each, end with the check | `terrane-core` `perf_check` |
 
 Evaluation threads have 8 MB stacks. A test (`only_named_threads_exist`) checks that a process
 running pools, a stray `ops::par` call and IO writes has no thread without a `terrane-` name. The

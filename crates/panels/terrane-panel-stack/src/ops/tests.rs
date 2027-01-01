@@ -343,7 +343,9 @@ fn a_new_step_gets_its_side_inputs_from_the_steps_below() {
     let mut p = plan_add(&g, &reg, &s, Place::Below(0), "basic.blur").expect("fits");
     assert_eq!(
         connect_inputs(&g, &reg, &mut p, &rules).as_deref(),
-        Some("Not connected: Height.")
+        Some(
+            "Not connected: Height. Connect Height of Field Math or Height of Landform to Height."
+        )
     );
     assert_eq!(
         order(&apply(&g, &p).expect("applies"), &reg, blur),
