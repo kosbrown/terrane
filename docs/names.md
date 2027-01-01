@@ -1052,3 +1052,15 @@ PROPOSED: the owner approves these words later. The rules and the sentences are 
 | "Points: too many plants for this world. Set Spacing to {16} m or more." ("rocks" for Fragment Scatter and Rock Scatter) | Notice of Plant Cover, Habitat Layers, Fragment Scatter and Rock Scatter | PROPOSED |
 | "Points: this world is too large for {plants} as points." | The same nodes, when no Spacing is enough | PROPOSED |
 | The new "Connect" sentences of the ports Masks, Soil, Mineral Places, Area, Wetness, Fresh water and Flow | `docs/nodes/resources.md`, `life.md`, `color.md` | PROPOSED |
+
+## The memory for a build (version 1.2.8)
+
+The texts are in `crates/panels/terrane-panel-build/src/tab.rs` and `state.rs`. They show from the
+click on Build until the build process starts.
+
+| Text | Where | Status |
+|---|---|---|
+| "Building (memory)" | Build tab, the first step of a build, on the progress bar | PROPOSED |
+| "The app gives memory to the build. This can take some seconds." | Build tab, below that bar | PROPOSED |
+| "The preview and the cards continue when the build ends." | Build tab, below the progress bar of each step | PROPOSED |
+| "Build cancelled." | Message after Cancel in the first step | PROPOSED |

@@ -60,6 +60,7 @@ code lives.
 | IO | `terrane-io-0`, `terrane-io-1` | 2 | `IoThreads::start` |
 | UI, coordinator, GPU lane | `terrane-ui`, `terrane-coord`, `terrane-gpu` | owned by the app, the scheduler and the GPU runtime |
 | Build child runner (app only, while a plan or build child runs) | `terrane-build-o` (starts the child, reads its output), `terrane-build-e` (reads its error output) | 2 per child (at most a plan and a build child at once), end with it | `terrane-panel-build` `child::ChildRun::start` (A9) |
+| Room for a build (app only, between Build and the start of the child) | `terrane-build-r` (waits until the preview and the cards ended, gives memory back) | 1, at most about 10 s | `terrane-panel-build` `room::Room::start` |
 | GPU self-test (app, at start, only when the executor may be used) | `terrane-gpu-selftest` (shows as `terrane-gpu-sel`) | 0 or 1, ends when the probes are done | `terrane-app` `gpu::open_compute`, `terrane_gpu::selftest::spawn_background` |
 | Input histogram of a range node (app, HL12; the evaluation itself runs on the evaluation pool) | `terrane-histogram` (shows as `terrane-histogr`) | 0 or 1 (a cancelled job ends at its next cancel check) | `terrane-panel-inspector` `input_histogram::InputHistograms` |
 | Card previews of the graph (app, HL19; evaluates on the 1-thread evaluation pool at nice +5) | `terrane-card-preview` (shows as `terrane-card-pr`) | 0 or 1 (a cancelled job ends at its next cancel check) | `terrane-panel-graph` `card_preview::CardPreviews` |

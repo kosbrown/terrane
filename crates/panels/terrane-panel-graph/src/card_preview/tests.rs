@@ -325,3 +325,34 @@ fn a_new_request_runs_the_failed_cards_again() {
     previews.update(&ctx, &mut app, false);
     assert!(!previews.busy(), "one time for each request");
 }
+
+/// A build stops the job, the pictures stay, and the job starts again when the build ends.
+#[test]
+fn a_build_stops_the_job_and_its_end_starts_it_again() {
+    let (mut app, ids) = trial_app();
+    let (ctx, mut previews) = (Context::default(), CardPreviews::default());
+    run_until_ready(&mut previews, &ctx, &mut app, &BTreeMap::new());
+    let first = keys(&previews);
+    app.commit(Transaction::new("Radius").with(Edit::SetParam {
+        node: ids[1],
+        param: "radius".into(),
+        value: Some(ParamValue::Float(400.0)),
+    }))
+    .expect("edit");
+    previews.update(&ctx, &mut app, false);
+    assert!(previews.busy());
+    app.bridge.set_build_running(true);
+    let work = app.bridge.app_work();
+    let end = Instant::now() + Duration::from_secs(JOB_TIMEOUT_S);
+    while previews.busy() || work.busy() {
+        previews.update(&ctx, &mut app, false);
+        assert!(Instant::now() < end, "the job goes on");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    previews.update(&ctx, &mut app, false);
+    assert!(!previews.busy(), "no job while a build runs");
+    assert_eq!(keys(&previews).len(), 2, "the pictures stay");
+    app.bridge.set_build_running(false);
+    let before = first.into_iter().filter(|(id, _)| *id == ids[1]).collect();
+    run_until_ready(&mut previews, &ctx, &mut app, &before);
+}

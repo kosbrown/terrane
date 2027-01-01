@@ -60,6 +60,9 @@ const CHOOSE_FOLDER_HELP: &str = "Choose the folder for the build files.";
 /// Label of the tile grid.
 pub const TILE_GRID_LABEL: &str = "Tile grid";
 
+/// Why an edit changes no picture now.
+const PREVIEW_WAITS: &str = "The preview and the cards continue when the build ends.";
+
 /// Draw the Build tab (it scrolls: the inspector leaves that to its hooked tabs).
 pub fn tab_ui(ui: &mut Ui, cx: &mut AppCtx<'_>) {
     let mut st = cx.ext.remove::<BuildState>().unwrap_or_default();
@@ -84,7 +87,10 @@ pub fn tab_ui(ui: &mut Ui, cx: &mut AppCtx<'_>) {
 fn tab_contents(ui: &mut Ui, cx: &mut AppCtx<'_>, st: &mut BuildState) {
     let can_resume = st.can_resume(cx.app);
     let mut smaller = None;
-    if let Some(b) = &st.build {
+    if st.starting() {
+        start_section(ui, cx);
+        ui.add_space(SECTION_GAP);
+    } else if let Some(b) = &st.build {
         match run_section(ui, cx, b, can_resume) {
             Some(RunClick::Resume) => st.request_resume(),
             Some(RunClick::Smaller(size)) => smaller = Some(size),
@@ -722,6 +728,30 @@ fn time_text(p: &BuildProgress, elapsed_s: f64) -> String {
     s
 }
 
+/// A build that is about to start: the app makes room in the memory for it.
+fn start_section(ui: &mut Ui, cx: &mut AppCtx<'_>) {
+    controls::section_header(ui, "Build");
+    ui.add(Progress::new(None).label("Building (memory)"));
+    caption(
+        ui,
+        "The app gives memory to the build. This can take some seconds.",
+    );
+    caption(ui, PREVIEW_WAITS);
+    ui.horizontal(|ui| cancel_button(ui, cx));
+}
+
+fn cancel_button(ui: &mut Ui, cx: &mut AppCtx<'_>) {
+    let r = ui.add(
+        Button::new("Cancel")
+            .kind(ButtonKind::Destructive)
+            .dense(true)
+            .shortcut("Ctrl ."),
+    );
+    if r.clicked() {
+        cx.app.queue(Action::CancelBuild);
+    }
+}
+
 /// The running or last build: progress, tile grid and its buttons. Returns what was clicked.
 fn run_section(
     ui: &mut Ui,
@@ -751,6 +781,7 @@ fn run_section(
             caption(ui, "The simulations run first. The tiles come after them.");
         }
         caption(ui, time_text(p, b.elapsed_s));
+        caption(ui, PREVIEW_WAITS);
     }
     if let Some(text) = b.variant.label() {
         caption(ui, text);
@@ -797,15 +828,7 @@ fn run_buttons(ui: &mut Ui, cx: &mut AppCtx<'_>, b: &BuildRun, can_resume: bool)
             resume = r.clicked();
         }
         if b.running() {
-            let r = ui.add(
-                Button::new("Cancel")
-                    .kind(ButtonKind::Destructive)
-                    .dense(true)
-                    .shortcut("Ctrl ."),
-            );
-            if r.clicked() {
-                cx.app.queue(Action::CancelBuild);
-            }
+            cancel_button(ui, cx);
         }
         let r = ui.add(
             Button::new("Open folder")

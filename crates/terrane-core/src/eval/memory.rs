@@ -19,6 +19,7 @@ use crate::eval::budget::Budget;
 use crate::eval::cache::Cache;
 use crate::eval::request::CancelToken;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::{Duration, Instant};
@@ -272,6 +273,8 @@ fn group_path_v1(cgroup: &str) -> Option<PathBuf> {
 pub struct MemoryWatch {
     /// The thread ends when this side is gone.
     _stop: Sender<()>,
+    /// The cap is never above this ([`MemoryWatch::set_most`]).
+    most: Arc<AtomicU64>,
 }
 
 impl MemoryWatch {
@@ -288,23 +291,30 @@ impl MemoryWatch {
         read: impl Fn() -> Option<Memory> + Send + 'static,
     ) -> Option<Self> {
         let (stop, gone) = channel();
+        let most = Arc::new(AtomicU64::new(u64::MAX));
         // The first look is now: a request can start before the thread does.
         if let Some(m) = read() {
-            apply(cache, &m);
+            apply(cache, &m, &most);
         }
-        let weak = Arc::downgrade(cache);
+        let (weak, top) = (Arc::downgrade(cache), most.clone());
         std::thread::Builder::new()
             .name("terrane-memory".into())
-            .spawn(move || run(&weak, &gone, period, read))
+            .spawn(move || run(&weak, &gone, period, read, &top))
             .ok()?;
-        Some(Self { _stop: stop })
+        Some(Self { _stop: stop, most })
+    }
+
+    /// From now on the cap is at most `most` (`u64::MAX`: only the free memory counts). The next
+    /// look sets it.
+    pub fn set_most(&self, most: u64) {
+        self.most.store(most, Ordering::Release);
     }
 }
 
 /// Set the cap for the memory `m` and evict what is above it. The bytes evicted.
-fn apply(cache: &Cache, m: &Memory) -> u64 {
+fn apply(cache: &Cache, m: &Memory, most: &AtomicU64) -> u64 {
     let budget: &Budget = cache.budget();
-    budget.set_cap(m.cap(budget.used()));
+    budget.set_cap(m.cap(budget.used()).min(most.load(Ordering::Acquire)));
     cache.evict_to_limit()
 }
 
@@ -313,6 +323,7 @@ fn run(
     gone: &Receiver<()>,
     period: Duration,
     read: impl Fn() -> Option<Memory>,
+    most: &AtomicU64,
 ) {
     let mut trimmed: Option<Instant> = None;
     while let Err(RecvTimeoutError::Timeout) = gone.recv_timeout(period) {
@@ -326,7 +337,7 @@ fn run(
             trimmed = Some(Instant::now());
             m = read().unwrap_or(m);
         }
-        apply(&cache, &m);
+        apply(&cache, &m, most);
     }
 }
 
@@ -337,7 +348,6 @@ mod tests {
     use crate::eval::cache::{CacheValue, KeyHasher, Outputs};
     use crate::field::{Field, FieldKind};
     use crate::region::Region;
-    use std::sync::atomic::{AtomicU64, Ordering};
 
     const MIB: u64 = 1 << 20;
 
@@ -525,6 +535,20 @@ mod tests {
             std::thread::sleep(Duration::from_millis(2));
         }
         assert_eq!(cache.budget().limit(), 20 * MIB, "the limit is back");
+        // a build runs: the cache stays small, also when the memory is free
+        let wait_for = |limit: u64| {
+            while cache.budget().limit() != limit && Instant::now() < end {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            assert_eq!(cache.budget().limit(), limit);
+        };
+        watch.set_most(5 * MIB);
+        wait_for(5 * MIB);
+        std::thread::sleep(Duration::from_millis(20));
+        assert_eq!(cache.bytes(), 5 * MIB);
+        assert_eq!(cache.budget().limit(), 5 * MIB);
+        watch.set_most(u64::MAX);
+        wait_for(20 * MIB);
         drop(watch);
     }
 }
