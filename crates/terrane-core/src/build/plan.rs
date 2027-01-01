@@ -32,7 +32,7 @@ use crate::data::PortKind;
 use crate::eval::backend::{BackendSnapshot, BackendTag, JobSize};
 use crate::eval::cache::CacheKey;
 use crate::eval::engine::{Engine, Plan, StepKind};
-use crate::eval::exec::job_bytes;
+use crate::eval::exec::{MASK_SET_MAPS, StepUse, context_closure, job_bytes, plan_need};
 use crate::eval::request::{EvalOpts, ResourceTable};
 use crate::eval::tiled::WORLD_FIELD_MAX_RES;
 use crate::field::FieldKind;
@@ -41,6 +41,7 @@ use crate::graph::{GraphSnapshot, NodeId, PortRef};
 use crate::maskset::key_problem;
 use crate::params::{ParamValue, Params};
 use crate::region::Region;
+use crate::registry::Registry;
 use crate::spec::{Locality, NodeSpec, OutputSpec, Upsample};
 use crate::world::WorldInfo;
 use serde::{Deserialize, Serialize};
@@ -108,10 +109,6 @@ impl NodeClass {
     }
 }
 
-/// Maps that the estimate counts for one mask set output. A node says only at run time how many
-/// maps it writes; the erosion and snow nodes write one to three.
-const MASK_SET_MAPS: u32 = 3;
-
 /// What the plan knows about one node.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct NodePlan {
@@ -121,7 +118,7 @@ pub struct NodePlan {
     /// Pixels a tile of this node computes per pixel of the tile (halo padding).
     pub padding: f64,
     /// Pixels computed once per build off the request grid: context passes (the inputs of
-    /// `prepare` at S) and refine levels.
+    /// `prepare` at S) and refine levels, the sum of all sizes.
     pub context_px: u64,
     pub materialised: bool,
     /// Simulation resolution S of a Global node (pixels across the world width).
@@ -129,6 +126,10 @@ pub struct NodePlan {
     /// Pixels of the simulation grid (0 for a node without one).
     #[serde(default)]
     pub sim_px: u64,
+    /// How many times the simulation runs: with other inputs (a simulation reads its inputs at
+    /// twice its size) it runs again.
+    #[serde(default)]
+    pub sim_runs: u32,
     /// Refine levels between S and the build resolution (resolutions across the world).
     pub refine_levels: Vec<u32>,
     /// The backend of the node's tile phase for the whole build (`cpu` or `gpu/<kv>/<device>`).
@@ -175,6 +176,7 @@ pub struct DeviceInfo {
 }
 
 /// Everything a build needs besides the profile.
+#[derive(Clone)]
 pub struct BuildInput<'a> {
     pub engine: &'a Engine,
     pub graph: &'a GraphSnapshot,
@@ -270,11 +272,12 @@ impl BuildPlan {
             Region::on_grid(region.px, 0, 0, largest.w, largest.h),
         );
         let reference = reference_tile(&tiles);
-        let (nodes, mut marks) =
-            plan_nodes(input, &outputs, &opts, &snap, reference, &mut notices)?;
+        let view = TileView { reference, direct };
+        let (nodes, mut marks, need) =
+            plan_nodes(input, &outputs, &opts, &snap, view, &mut notices)?;
         wrong_mask_key(input.graph, &nodes)?;
         let device = device_info(input.compute.as_ref());
-        let estimate = estimate_build(input, &region, &tiles, tile_px, &outputs, &nodes);
+        let estimate = estimate_build(input, &region, &tiles, tile_px, &outputs, &nodes, need);
         marks.climate = (nodes.values()).any(|n| CLIMATE_NODES.contains(&n.type_id.as_str()));
         marks.lake_deposits = nodes.values().any(|n| n.type_id == HYDRAULIC);
         marks.bicubic_import = (nodes.iter())
@@ -337,6 +340,53 @@ impl BuildPlan {
         s.insert(node);
         s
     }
+}
+
+/// A smaller form of a build that is too large for the memory.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SmallerBuild {
+    /// Pixels across the world width.
+    pub res: u32,
+    pub context_res: u32,
+    /// [`Estimate::least_bytes`] of this form.
+    pub least_bytes: u64,
+}
+
+/// The smallest context resolution that [`smaller_builds`] tries, and that the Build tab has.
+const MIN_CONTEXT_RES: u32 = 512;
+/// Image widths and context resolutions that [`smaller_builds`] tries.
+const SMALLER_RES: [u32; 10] = [
+    131_072, 65_536, 32_768, 16_384, 8192, 4096, 2048, 1024, 512, 256,
+];
+
+/// The forms of a build that need at most `room` bytes, each with the largest size that fits:
+/// first a smaller image, then the same image with a smaller context resolution. Each form is
+/// planned in full. Empty when nothing fits.
+pub fn smaller_builds(input: &BuildInput<'_>, room: u64) -> Vec<SmallerBuild> {
+    let (res, context) = (input.profile.res, input.profile.context_res);
+    let try_form = |res: u32, context_res: u32| {
+        let profile = BuildProfile {
+            res,
+            context_res,
+            ..input.profile.clone()
+        };
+        let plan = BuildPlan::new(&BuildInput {
+            profile: &profile,
+            ..input.clone()
+        });
+        let least_bytes = plan.ok()?.estimate.least_bytes;
+        (least_bytes <= room).then_some(SmallerBuild {
+            res,
+            context_res,
+            least_bytes,
+        })
+    };
+    let below = |top: u32| SMALLER_RES.into_iter().filter(move |r| *r < top);
+    let image = below(res).find_map(|r| try_form(r, context));
+    let simulation = below(context.min(res))
+        .filter(|c| *c >= MIN_CONTEXT_RES)
+        .find_map(|c| try_form(res, c));
+    image.into_iter().chain(simulation).collect()
 }
 
 /// The region of a build: the whole world at `res`, or the profile region snapped to that grid.
@@ -599,6 +649,72 @@ fn points_region(region: &Region, outputs: &[PlannedOutput], notices: &mut Vec<S
     }
 }
 
+/// The tile that stands for all tiles of a build.
+#[derive(Clone, Copy)]
+struct TileView {
+    reference: Region,
+    /// One direct request gives the whole build ([`BuildPlan::direct`]).
+    direct: bool,
+}
+
+/// The memory that the requests of a build must have, whatever the budget is.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct BuildNeed {
+    /// One request with everything that its simulations read.
+    request: u64,
+    /// The node that runs when `request` is reached.
+    node: Option<NodeId>,
+    /// One tile, when the results of the simulations are there.
+    tile: u64,
+    /// Outputs and work of the largest single job.
+    largest_job: u64,
+    /// Pixels that one tile of a node computes for each pixel of the tile.
+    padding: BTreeMap<NodeId, f64>,
+}
+
+impl BuildNeed {
+    /// Counts the plan of one tile of `node`. `stored` has the nodes whose tiles the request
+    /// keeps, so a tile of another node reads them and does not make them again.
+    fn add(&mut self, reg: &Registry, plan: &Plan, stored: &BTreeSet<NodeId>) {
+        let simulated = context_closure(plan);
+        let own = plan.steps[plan.target].node;
+        let mut uses = vec![StepUse::Skip; plan.steps.len()];
+        let mut open = vec![plan.target];
+        while let Some(i) = open.pop() {
+            if uses[i] != StepUse::Skip {
+                continue;
+            }
+            let s = &plan.steps[i];
+            let read = s.node != own
+                && stored.contains(&s.node)
+                && s.region.same_grid(&plan.region)
+                && !simulated.contains(&i);
+            uses[i] = if read { StepUse::Read } else { StepUse::Run };
+            if !read {
+                open.extend(s.deps());
+            }
+        }
+        let tile_px = plan.region.pixel_count().max(1) as f64;
+        for (s, u) in plan.steps.iter().zip(&uses) {
+            let tiled = s.kind == StepKind::Eval && s.region.same_grid(&plan.region);
+            if *u == StepUse::Run && tiled {
+                let pad = self.padding.entry(s.node).or_default();
+                *pad = pad.max(s.region.pixel_count() as f64 / tile_px);
+            }
+        }
+        let all = plan_need(reg, plan, &uses);
+        if all.bytes > self.request {
+            self.request = all.bytes;
+            self.node = all.step.map(|i| plan.steps[i].node);
+        }
+        self.largest_job = self.largest_job.max(all.largest_job);
+        for i in simulated {
+            uses[i] = StepUse::Skip;
+        }
+        self.tile = self.tile.max(plan_need(reg, plan, &uses).bytes);
+    }
+}
+
 /// Collects node facts from the plans of one reference tile per raster layer (and the points
 /// region for point outputs). The second value says what the nodes enlarge ([`enlarges`]).
 fn plan_nodes(
@@ -606,13 +722,16 @@ fn plan_nodes(
     outputs: &[PlannedOutput],
     opts: &EvalOpts,
     snap: &BackendSnapshot,
-    reference: Region,
+    view: TileView,
     notices: &mut Vec<String>,
-) -> Result<(BTreeMap<NodeId, NodePlan>, KeyMarks), PlanError> {
+) -> Result<(BTreeMap<NodeId, NodePlan>, KeyMarks, BuildNeed), PlanError> {
+    let reference = view.reference;
+    let reg = input.engine.registry();
     let mut nodes = BTreeMap::new();
     let mut marks = KeyMarks::default();
     let mut seen_steps = BTreeSet::new();
     let mut seen_notices = BTreeSet::new();
+    let mut plans = Vec::new();
     for out in outputs {
         let targets: Vec<(PortRef, Region)> = if out.is_points() {
             vec![(PortRef::new(out.node, "points"), reference)]
@@ -644,11 +763,27 @@ fn plan_nodes(
                 enlarges(input, &plan, |o| o.upsample == Upsample::SmoothFromZero);
             merge_plan(input, &plan, &reference, &mut nodes);
             add_world_fields(input, &plan, &reference, &mut nodes, &mut seen_steps);
+            plans.push(plan);
         }
     }
     mark_materialised(input, outputs, &mut nodes);
-    add_world_fields_of_tiles(input, opts, snap, reference, &mut nodes, &mut seen_steps);
-    Ok((nodes, marks))
+    plans.extend(plans_of_tiles(input, opts, snap, reference, &nodes));
+    let stored: BTreeSet<NodeId> = nodes
+        .iter()
+        .filter(|(_, n)| !view.direct && n.materialised && n.class != NodeClass::Vector)
+        .map(|(id, _)| *id)
+        .collect();
+    let mut need = BuildNeed::default();
+    for plan in &plans {
+        add_world_fields(input, plan, &reference, &mut nodes, &mut seen_steps);
+        need.add(reg, plan, &stored);
+    }
+    for (id, pad) in &need.padding {
+        if let Some(n) = nodes.get_mut(id) {
+            n.padding = *pad;
+        }
+    }
+    Ok((nodes, marks, need))
 }
 
 /// True when a step of the plan brings an output that `which` names from larger to smaller
@@ -667,8 +802,8 @@ fn enlarges(input: &BuildInput<'_>, plan: &Plan, which: fn(&OutputSpec) -> bool)
     })
 }
 
-/// Adds the results off the request grid that the engine keeps after a plan. `seen` holds the
-/// steps of the plans before: two outputs share the results of a step.
+/// Adds the work off the request grid of a plan, and the results of it that the engine keeps.
+/// `seen` holds the steps of the plans before: two outputs share the results of a step.
 fn add_world_fields(
     input: &BuildInput<'_>,
     plan: &Plan,
@@ -678,10 +813,19 @@ fn add_world_fields(
 ) {
     let reg = input.engine.registry();
     for step in &plan.steps {
-        if !step.store || step.region.same_grid(reference) || !seen.insert(step.key) {
+        let simulation = step.kind == StepKind::Prepare;
+        if (step.region.same_grid(reference) && !simulation) || !seen.insert(step.key) {
             continue;
         }
-        if let Some(n) = nodes.get_mut(&step.node) {
+        let Some(n) = nodes.get_mut(&step.node) else {
+            continue;
+        };
+        match step.kind {
+            StepKind::Prepare => n.sim_runs += 1,
+            StepKind::Eval => n.context_px += step.region.pixel_count(),
+            _ => {}
+        }
+        if step.store && !step.region.same_grid(reference) {
             n.world_field_bytes += job_bytes(reg.spec(&step.type_id), step).output
                 + step.region.pixel_count() * 4 * u64::from(n.mask_maps);
         }
@@ -690,14 +834,13 @@ fn add_world_fields(
 
 /// The tiles of a materialised node are planned by themselves, and each of these plans reads
 /// world fields of its own size.
-fn add_world_fields_of_tiles(
+fn plans_of_tiles(
     input: &BuildInput<'_>,
     opts: &EvalOpts,
     snap: &BackendSnapshot,
     reference: Region,
-    nodes: &mut BTreeMap<NodeId, NodePlan>,
-    seen: &mut BTreeSet<CacheKey>,
-) {
+    nodes: &BTreeMap<NodeId, NodePlan>,
+) -> Vec<Plan> {
     let doc = input.graph.doc();
     let ports: BTreeSet<PortRef> = nodes
         .iter()
@@ -705,15 +848,13 @@ fn add_world_fields_of_tiles(
         .flat_map(|(id, _)| doc.outgoing(*id))
         .map(|e| e.from.clone())
         .collect();
-    for port in ports {
-        // An estimate only: a real problem of the node was found in the plans of the outputs.
-        if let Ok(plan) = input
-            .engine
-            .plan_with(input.graph, &port, reference, opts, snap)
-        {
-            add_world_fields(input, &plan, &reference, nodes, seen);
-        }
-    }
+    // An estimate only: a real problem of the node was found in the plans of the outputs.
+    (ports.iter())
+        .filter_map(|port| {
+            let plan = (input.engine).plan_with(input.graph, port, reference, opts, snap);
+            plan.ok()
+        })
+        .collect()
 }
 
 /// Adds the steps of one reference plan to the node table.
@@ -746,9 +887,6 @@ fn merge_plan(
                 entry.padding = entry.padding.max(pad);
                 entry.backend = step.backend.tag.to_string();
             }
-            StepKind::Eval => {
-                entry.context_px = entry.context_px.max(step.region.pixel_count());
-            }
             _ => {}
         }
     }
@@ -774,6 +912,7 @@ fn new_node_plan(input: &BuildInput<'_>, id: NodeId, spec: &NodeSpec) -> NodePla
         materialised: false,
         sim_res: None,
         sim_px: 0,
+        sim_runs: 0,
         refine_levels: Vec::new(),
         backend: String::new(),
         ns_per_px: f64::from(spec.cost.ns_per_px),
@@ -885,6 +1024,7 @@ fn estimate_build(
     tile_px: u32,
     outputs: &[PlannedOutput],
     nodes: &BTreeMap<NodeId, NodePlan>,
+    need: BuildNeed,
 ) -> Estimate {
     let px = region.pixel_count();
     // The largest tile: a build that is smaller than a tile has no full one.
@@ -913,7 +1053,7 @@ fn estimate_build(
     });
     let block_side = u64::from((BLOCK_PX / tile_px.max(1)).max(1));
     let block_px = (block_side * block_side * tile_area).min(px);
-    let live_scratch = nodes
+    let live_scratch: u64 = nodes
         .values()
         .filter(|n| n.materialised)
         .map(|n| block_px * 4 * u64::from(n.channels))
@@ -923,10 +1063,23 @@ fn estimate_build(
         .map(|n| n.sim_px * 4 * (u64::from(n.mem_layers) + u64::from(n.channels)))
         .sum();
     let refine = refine_bytes(nodes, &input.world, region_share(input, region));
-    let peak_worker = peak_worker_bytes(nodes, tile_area);
     let budget = input.profile.mem_budget.unwrap_or(input.budget);
     let tile_cache = tile_cache_bytes(budget);
-    let workers = estimate::workers(input.threads, budget, tile_cache, prepare, peak_worker);
+    let stored = tile_cache.min(scratch);
+    // A tiled request keeps the tiles of its stored nodes until the last tile has read them.
+    let kept_tiles = if tiles.len() > 1 { live_scratch } else { 0 };
+    let peak_worker = need.tile;
+    let workers = estimate::workers(
+        input.threads,
+        budget.saturating_sub(kept_tiles),
+        tile_cache,
+        prepare,
+        peak_worker,
+    );
+    let with_workers = |n: u32| {
+        let tiles = kept_tiles.saturating_add(u64::from(n).saturating_mul(peak_worker));
+        stored.saturating_add(need.request.max(tiles))
+    };
     Estimate {
         seconds,
         cpu_seconds,
@@ -945,9 +1098,16 @@ fn estimate_build(
         workers,
         peak_bytes: peak_bytes(
             budget,
-            tile_cache + prepare + u64::from(workers) * peak_worker,
-            kept_bytes(nodes, px) + tile_cache.min(scratch) + prepare + peak_worker,
+            with_workers(workers),
+            kept_bytes(nodes, px) + stored + prepare + peak_worker,
         ),
+        least_bytes: with_workers(1),
+        largest_job_bytes: need.largest_job,
+        largest_node: need
+            .node
+            .and_then(|id| nodes.get(&id))
+            .map(|n| n.label.clone())
+            .unwrap_or_default(),
     }
 }
 
@@ -974,18 +1134,6 @@ fn peak_bytes(budget: u64, needs: u64, with_kept: u64) -> u64 {
     needs.max(with_kept.min(budget))
 }
 
-/// One tile worker: the outputs and scratch layers of every node on its padded tile (an upper
-/// bound: not every layer is alive at once).
-fn peak_worker_bytes(nodes: &BTreeMap<NodeId, NodePlan>, tile_area: u64) -> u64 {
-    nodes
-        .values()
-        .map(|n| {
-            let padded = (tile_area as f64 * n.padding.max(1.0)) as u64;
-            padded * 4 * (u64::from(n.channels) + u64::from(n.mem_layers))
-        })
-        .sum()
-}
-
 fn node_time(
     input: &BuildInput<'_>,
     n: &NodePlan,
@@ -995,7 +1143,7 @@ fn node_time(
 ) -> NodeTime {
     const NS: f64 = 1e-9;
     let tile_phase = n.ns_per_px * px as f64 * n.padding.max(1.0) * NS;
-    let prepare = n.ns_per_px * n.sim_px as f64 * NS;
+    let prepare = n.ns_per_px * (n.sim_px * u64::from(n.sim_runs)) as f64 * NS;
     let context = n.ns_per_px * n.context_px as f64 * NS;
     let gpu_seconds = n
         .backend

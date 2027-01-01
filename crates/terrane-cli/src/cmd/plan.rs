@@ -11,7 +11,7 @@
 //! Without a stored GPU calibration the nodes planned on the GPU are counted with their CPU
 //! figure and the GPU time is marked as an estimate. `--json` prints the same as one JSON object.
 
-use crate::cmd::build::{Prepared, ProfileArgs, prepare};
+use crate::cmd::build::{Prepared, ProfileArgs, memory_json, memory_text, prepare};
 use crate::{CliError, EvalFlags, emit};
 use clap::Args;
 use serde_json::{Value, json};
@@ -106,8 +106,11 @@ pub fn plan_json(p: &Prepared) -> Value {
             "peak_worker": e.peak_worker_bytes,
             "tile_cache": e.tile_cache_bytes,
             "peak": e.peak_bytes,
+            "least": e.least_bytes,
+            "largest_job": e.largest_job_bytes,
             "budget": e.budget,
         },
+        "memory": memory_json(p),
         "preflight": {"needed": needed, "free": free, "refused": refused},
         "seconds": {
             "total": e.seconds,
@@ -175,6 +178,20 @@ pub fn plan_text(v: &Value) -> String {
         mib(&b["prepare"]),
         mib(&b["peak_worker"])
     );
+    let m = &v["memory"];
+    let _ = writeln!(
+        s,
+        "Memory check: must have {}, free {}",
+        mib(&m["needed"]),
+        if m["free"].is_null() {
+            "unknown".into()
+        } else {
+            mib(&m["free"])
+        }
+    );
+    if m["refused"] == true {
+        let _ = writeln!(s, "Memory: {}", memory_text(m));
+    }
     let pf = &v["preflight"];
     let _ = writeln!(
         s,

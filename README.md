@@ -267,7 +267,7 @@ label you gave the node, or a type id that only one node of the graph has; the n
 templates have no labels and more than one Output node, so name those by id.
 `--threads N|auto`, `--compute auto|cpu|gpu` and `--gpu-adapter NAME|INDEX` work on every command
 that evaluates. Exit codes: 0 done, 1 error, 2 cancelled, 3 refused by a preflight check (for
-example not enough disk).
+example not enough disk or memory).
 
 ## Sizes and speed
 
@@ -507,6 +507,7 @@ video: [`docs/dev/layout`](docs/dev/layout/README.md).
 | The app is slow on a machine without GPU | It draws with lavapipe on the processor. Lower the preview resolution in the toolbar; the app leaves one core for the window. |
 | A build is killed or the system swaps | The build used more memory than you have (the budget is not a hard limit for heavy chains). Lower the resolution or the context (simulation) resolution (`--context-res`), lower `--mem-budget`, close the app's preview, or build a region. Check first with `terrane plan`. |
 | "refused by the disk preflight" (exit code 3) | Not enough free disk for the build's output and scratch. Free disk, choose another `--out`, or use `--force`. |
+| "not enough memory" (exit code 3) | The build needs more memory than is free. The message names an image width and a context resolution that fit. Close other programs, use one of them, or use `--force`. |
 | `terrane gpu info` says "No usable GPU" | No Vulkan driver for a card was found; everything runs on the CPU. A line `(software: ...)` is lavapipe/llvmpipe, which is not used for compute. |
 | GPU results differ a little from CPU results | Expected within the tolerances above. For bit-exact files use Compute **CPU only** (`--compute cpu`). |
 | The templates are missing in the Templates tab | The app reads them from `assets/templates` next to its `bin/` folder. Keep the package folder together, or set `TERRANE_ASSETS` to the `assets` folder. |

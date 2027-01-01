@@ -18,6 +18,7 @@ use terrane_app_core::state::AppState;
 use terrane_app_core::state::document::Document;
 use terrane_core::project::format::Project;
 use terrane_core::registry::Registry;
+use terrane_panel_build::progress::SmallerSize;
 use terrane_panel_build::{BuildPanel, BuildState};
 
 /// The fake command: `plan` prints a plan object; `build` prints progress, writes the output
@@ -43,10 +44,17 @@ if [ "$cmd" = "plan" ]; then
 fi
 mkdir -p "$out"
 trap 'echo "{\"complete\": false}" > "$out/manifest.json"; echo "{\"event\":\"error\",\"message\":\"cancelled\",\"exit_code\":2}"; exit 2' INT
+echo '{"event":"phase","phase":"load"}'
+if [ -n "$FAKE_LOW_MEMORY" ]; then
+  echo '{"event":"memory","memory":{"refused":true,"needed":12884901888,"free":9663676416,"node":"Volcano","smaller":[{"res":512,"context_res":1024,"changes":"res"},{"res":1024,"context_res":512,"changes":"context_res"}]}}'
+  echo '{"event":"error","message":"not enough memory","exit_code":3}'
+  exit 3
+fi
 echo '{"event":"phase","phase":"plan"}'
 echo '{"event":"start","tile":512,"region_px":[1024,1024],"tiles":4,"layers":1,"threads":3,"backend":"cpu","out_dir":"o","estimate_seconds":1.0}'
 echo 'terrane: compute: no GPU; CPU' >&2
 echo '{"event":"phase","phase":"sweep"}'
+echo '{"event":"work","node":"Volcano","nodes_done":1,"nodes":4,"tiles":4}'
 i=0
 while [ $i -lt "${FAKE_STEPS:-5}" ]; do sleep 0.1; i=$((i+1)); done
 echo '{"event":"tile","layer":"h","tx":0,"ty":0,"state":"done","done":1,"total":4}'
@@ -190,6 +198,72 @@ fn cancel_build_stops_the_child_and_leaves_an_incomplete_manifest() {
         "cancel within the run"
     );
     assert_eq!(done["app_build_mode"], false);
+}
+
+/// The user sees the build and the node that runs before the first tile, also when another tab
+/// was open.
+#[test]
+fn a_build_shows_its_node_before_the_first_tile() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("out");
+    let ctx = Context::default();
+    let mut core = core_for(&ctx, &out, &write_fake_cli(dir.path(), 300));
+    core.app_mut().ui.inspector_tab = "view";
+    core.app_mut().ui.inspector_visible = false;
+    core.app_mut().queue(Action::Build);
+    let p = run_until(&mut core, &ctx, |p| p["build"]["node"] == "Volcano");
+    assert_eq!(p["build"]["step"], "prepare");
+    assert_eq!(p["build"]["percent"], 25.0);
+    assert_eq!(core.app().ui.inspector_tab, "build");
+    assert!(core.app().ui.inspector_visible);
+    core.app_mut().queue(Action::CancelBuild);
+    run_until(&mut core, &ctx, |p| p["state"] == "finished");
+}
+
+/// A cancel in the frame of the start is not lost.
+#[test]
+fn a_cancel_right_after_the_start_ends_the_build() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("out");
+    let ctx = Context::default();
+    let mut core = core_for(&ctx, &out, &write_fake_cli(dir.path(), 300));
+    core.app_mut().queue(Action::Build);
+    core.app_mut().queue(Action::CancelBuild);
+    let p = run_until(&mut core, &ctx, |p| p["state"] == "finished");
+    assert_eq!(p["build"]["outcome"], "cancelled");
+    assert!(p["build"]["elapsed_s"].as_f64().unwrap() < 10.0);
+}
+
+/// The sizes of a refused build become the settings with one click.
+#[test]
+fn a_refused_build_offers_sizes_that_fit() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("out");
+    let ctx = Context::default();
+    let cli = write_fake_cli(dir.path(), 1);
+    let low = dir.path().join("low");
+    let body = format!(
+        "#!/bin/sh\nFAKE_LOW_MEMORY=1 exec \"{}\" \"$@\"\n",
+        cli.display()
+    );
+    std::fs::write(&low, body).unwrap();
+    std::fs::set_permissions(&low, std::fs::metadata(&cli).unwrap().permissions()).unwrap();
+    let mut core = core_for(&ctx, &out, &low);
+    core.app_mut().queue(Action::Build);
+    let p = run_until(&mut core, &ctx, |p| p["state"] == "finished");
+    assert_eq!(p["build"]["outcome"], "failed");
+    assert_eq!(p["build"]["memory_refused"], true);
+    assert_eq!(p["can_resume"], false);
+    frame(&mut core, &ctx);
+    let mut st = core.extensions().remove::<BuildState>().unwrap();
+    st.use_smaller(core.app_mut(), SmallerSize::Context(512));
+    assert_eq!(st.editor.profile.context_res, 512);
+    st.use_smaller(core.app_mut(), SmallerSize::Image(512));
+    core.extensions().insert(st);
+    frame(&mut core, &ctx);
+    let st = core.extensions().get_or_default::<BuildState>();
+    assert_eq!(st.editor.profile.res, 512);
+    assert_eq!(st.editor.profile.context_res, 512);
 }
 
 #[test]

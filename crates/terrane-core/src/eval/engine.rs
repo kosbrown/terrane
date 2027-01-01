@@ -37,6 +37,7 @@ use crate::eval::backend::{
 };
 use crate::eval::budget::{Budget, BudgetGuard};
 use crate::eval::cache::{Cache, CacheKey, CacheValue, KeyHasher, Messages, Outputs};
+use crate::eval::exec::{PlanNeed, plan_need};
 use crate::eval::fuse::fuse;
 use crate::eval::global::{prepare_region, sim_res, supersample};
 use crate::eval::levels::{cover, level_chain, level_regions};
@@ -1853,6 +1854,22 @@ impl Engine {
     ) -> Result<Plan, EvalError> {
         let snap = Self::snapshot(opts, region);
         self.in_pool(opts, || self.plan_with(g, target, region, opts, &snap))?
+    }
+
+    /// The memory that a direct request of `target` and `companions` must have.
+    pub fn need(
+        &self,
+        g: &GraphSnapshot,
+        target: &PortRef,
+        companions: &[PortRef],
+        region: Region,
+        opts: &EvalOpts,
+    ) -> Result<PlanNeed, EvalError> {
+        let snap = Self::snapshot(opts, region);
+        let plan = self.in_pool(opts, || {
+            self.plan_with_companions(g, target, companions, region, opts, &snap)
+        })??;
+        Ok(plan_need(&self.reg, &plan.0, &[]))
     }
 
     /// Plan a request against a given backend snapshot.

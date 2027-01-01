@@ -10,12 +10,17 @@
 //! least recently used results. When the memory is free again, the cap rises to the limit.
 //!
 //! The watch changes only what the cache keeps, never a result.
+//!
+//! When that is not enough, a [`MemoryGuard`] stops the work: below [`Memory::critical`] the
+//! system soon swaps or stops programs, and then the computer does not answer. The decision is a
+//! function of numbers only ([`Memory::pressure`]).
 
 use crate::eval::budget::Budget;
 use crate::eval::cache::Cache;
+use crate::eval::request::CancelToken;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
 const GIB: u64 = 1 << 30;
@@ -25,6 +30,11 @@ const PERIOD: Duration = Duration::from_millis(250);
 const TRIM_PERIOD: Duration = Duration::from_secs(5);
 /// The cap is never below this, so a preview still runs on a full computer.
 const MIN_CAP: u64 = GIB;
+/// Time between two looks of a [`MemoryGuard`]. A few threads can fill about 2 GiB in a second.
+const GUARD_PERIOD: Duration = Duration::from_millis(50);
+/// So long the free memory can be below [`Memory::critical`] before the work stops: the cache
+/// gives its results back in this time.
+const PATIENCE: Duration = Duration::from_secs(1);
 
 /// The memory of the computer, or of the group of processes that this process is in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -107,6 +117,111 @@ impl Memory {
         used.saturating_add(self.available)
             .saturating_sub(self.reserve())
             .max(MIN_CAP.min(self.total / 4))
+    }
+
+    /// Below this the system soon swaps or stops programs: a sixteenth of the memory, 512 MiB to
+    /// 2 GiB, and at most an eighth on a small computer.
+    pub fn critical(&self) -> u64 {
+        (self.total / 16)
+            .clamp(GIB / 2, 2 * GIB)
+            .min(self.total / 8)
+    }
+
+    /// The bytes that work which starts now can take.
+    pub fn room(&self) -> u64 {
+        self.available.saturating_sub(self.critical())
+    }
+
+    /// What a program must do that holds `own` bytes, when the free memory has been below
+    /// [`Memory::critical`] for `low_for`.
+    pub fn pressure(&self, own: u64, low_for: Duration) -> Pressure {
+        let critical = self.critical();
+        if self.available >= self.reserve() {
+            Pressure::Free
+        } else if self.available >= critical || own < critical {
+            // A small program that stops does not help: the others use the memory.
+            Pressure::BackOff
+        } else if self.available < critical / 2 || low_for >= PATIENCE {
+            Pressure::Stop
+        } else {
+            Pressure::BackOff
+        }
+    }
+}
+
+/// "12.3 GiB".
+pub fn gib(bytes: u64) -> String {
+    format!("{:.1} GiB", bytes as f64 / (1u64 << 30) as f64)
+}
+
+/// What the free memory of the computer permits ([`Memory::pressure`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pressure {
+    /// Work on.
+    Free,
+    /// Give the cache back and run fewer jobs at the same time ([`MemoryWatch`] does both).
+    BackOff,
+    /// Stop the work.
+    Stop,
+}
+
+/// The memory of the computer, and the bytes that this process holds.
+pub type MemoryReader = Arc<dyn Fn() -> Option<(Memory, u64)> + Send + Sync>;
+
+/// The [`MemoryReader`] of this computer.
+pub fn system_memory() -> MemoryReader {
+    Arc::new(|| Some((Memory::read()?, own_bytes())))
+}
+
+/// The resident memory of this process. All of the memory when it cannot be read.
+fn own_bytes() -> u64 {
+    let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+    crate::eval::budget::parse_mem_line(&status, "VmRSS:").unwrap_or(u64::MAX)
+}
+
+/// Cancels work when the free memory of the computer gets too low, until it drops.
+#[derive(Debug)]
+pub struct MemoryGuard {
+    /// The thread ends when this side is gone.
+    _stop: Sender<()>,
+    hit: Arc<OnceLock<Memory>>,
+}
+
+impl MemoryGuard {
+    /// Cancel `work` when `read` says [`Pressure::Stop`]. `None` when the memory of this system
+    /// cannot be read.
+    pub fn start(work: &CancelToken, read: MemoryReader) -> Option<Self> {
+        read()?;
+        let (stop, gone) = channel();
+        let hit = Arc::new(OnceLock::new());
+        let (work, seen) = (work.clone(), hit.clone());
+        std::thread::Builder::new()
+            .name("terrane-guard".into())
+            .spawn(move || guard(&work, &gone, &read, &seen))
+            .ok()?;
+        Some(Self { _stop: stop, hit })
+    }
+
+    /// The memory at the moment when the guard stopped the work.
+    pub fn stopped(&self) -> Option<Memory> {
+        self.hit.get().copied()
+    }
+}
+
+fn guard(work: &CancelToken, gone: &Receiver<()>, read: &MemoryReader, hit: &OnceLock<Memory>) {
+    let mut low_since: Option<Instant> = None;
+    while let Err(RecvTimeoutError::Timeout) = gone.recv_timeout(GUARD_PERIOD) {
+        let Some((m, own)) = read() else { continue };
+        if m.available >= m.critical() {
+            low_since = None;
+            continue;
+        }
+        let low_for = low_since.get_or_insert_with(Instant::now).elapsed();
+        if m.pressure(own, low_for) == Pressure::Stop && !work.is_cancelled() {
+            let _ = hit.set(m);
+            work.cancel();
+            return;
+        }
     }
 }
 
@@ -260,6 +375,55 @@ mod tests {
         assert_eq!(mem(total, 0).cap(0), GIB);
         // a small computer keeps a smaller reserve
         assert_eq!(mem(2 * GIB, 0).reserve(), GIB / 2);
+    }
+
+    /// A build that is as large as its budget (half of the memory) goes on while the desktop has
+    /// its usual share; only the last sixteenth of the memory stops it.
+    #[test]
+    fn work_stops_only_when_the_computer_is_in_danger() {
+        let no_time = Duration::ZERO;
+        for (total, desktop) in [(8, 2), (16, 4), (32, 6)] {
+            let (total, build) = (total * GIB, total * GIB / 2);
+            let m = mem(total, total - build - desktop * GIB);
+            assert_eq!(m.pressure(build, PATIENCE), Pressure::Free, "{m:?}");
+        }
+        let m = |available| mem(16 * GIB, available);
+        assert_eq!(m(0).critical(), GIB);
+        assert_eq!(mem(8 * GIB, 0).critical(), GIB / 2);
+        assert_eq!(mem(64 * GIB, 0).critical(), 2 * GIB);
+        assert_eq!(mem(2 * GIB, 0).critical(), GIB / 4);
+        assert_eq!(m(2 * GIB).pressure(9 * GIB, PATIENCE), Pressure::BackOff);
+        // the cache gets a second to give its results back
+        let low = m(GIB - 1);
+        assert_eq!(low.pressure(9 * GIB, no_time), Pressure::BackOff);
+        assert_eq!(low.pressure(9 * GIB, PATIENCE), Pressure::Stop);
+        // no time for that
+        assert_eq!(m(GIB / 4).pressure(9 * GIB, no_time), Pressure::Stop);
+        // the other programs use the memory
+        assert_eq!(m(0).pressure(GIB / 2, PATIENCE), Pressure::BackOff);
+        assert_eq!(m(5 * GIB).room(), 4 * GIB);
+        assert_eq!(m(GIB / 2).room(), 0);
+    }
+
+    #[test]
+    fn the_guard_cancels_the_work_and_tells_why() {
+        let free = Arc::new(AtomicU64::new(8 * GIB));
+        let f = free.clone();
+        let read: MemoryReader =
+            Arc::new(move || Some((mem(16 * GIB, f.load(Ordering::SeqCst)), 9 * GIB)));
+        let work = CancelToken::new();
+        let guard = MemoryGuard::start(&work, read).unwrap();
+        std::thread::sleep(3 * GUARD_PERIOD);
+        assert!(!work.is_cancelled() && guard.stopped().is_none());
+        free.store(MIB, Ordering::SeqCst);
+        let end = Instant::now() + Duration::from_secs(20);
+        while !work.is_cancelled() && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert_eq!(guard.stopped().map(|m| m.available), Some(MIB));
+        #[cfg(target_os = "linux")]
+        assert!(system_memory()().is_some_and(|(m, own)| own > 0 && own < m.total));
+        assert!(MemoryGuard::start(&work, Arc::new(|| None)).is_none());
     }
 
     #[test]

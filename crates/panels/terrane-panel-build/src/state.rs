@@ -46,7 +46,7 @@ use crate::launch::{
     AppFacts, ChildMode, ChildSettings, child_args, child_budget, find_cli, resolve_out_dir,
 };
 use crate::memory::{RssPeaks, rss_of};
-use crate::progress::{BuildProgress, Outcome, PlanSummary};
+use crate::progress::{BuildProgress, Outcome, PlanSummary, SmallerSize};
 use crate::variants::{VariantProgress, Variants};
 
 /// Wait after the last change before the estimate is planned again.
@@ -150,6 +150,8 @@ pub struct BuildState {
     last_rss: Option<Instant>,
     /// Resume was asked for (the tab's button); taken by the next tick.
     resume_requested: bool,
+    /// A build was started: the tab goes to its top, where the progress is.
+    pub(crate) show_run: bool,
     /// A message for the tab (a refusal or a start failure).
     pub message: Option<(Status, String)>,
     /// The `terrane` command, looked up once.
@@ -258,6 +260,9 @@ impl BuildState {
     }
 
     fn launch(&mut self, cx: &mut AppCtx<'_>, how: Launch) {
+        self.show_run = true;
+        cx.app.ui.inspector_visible = true;
+        cx.app.ui.inspector_tab = "build";
         match self.launch_build(cx, how) {
             Ok(run) => {
                 self.builds_started += 1;
@@ -367,6 +372,25 @@ impl BuildState {
             }
         }
         self.seen_choice = Some(choice);
+    }
+
+    /// Use a size with which the build fits into the memory (one undo step for the image).
+    pub fn use_smaller(&mut self, app: &mut AppState, size: SmallerSize) {
+        match size {
+            SmallerSize::Image(width) => {
+                let world = &app.doc.project.world;
+                let width = ImageSize::nearest(world, width).map_or(width, |s| s.width);
+                if let Err(e) = app.commit(image_size::set_width(width)) {
+                    app.toast(Status::Error, e.to_string());
+                    return;
+                }
+            }
+            SmallerSize::Context(px) => self.editor.profile.context_res = px,
+        }
+        // The refused build is of no use any more.
+        if !self.building() {
+            self.build = None;
+        }
     }
 
     /// The user picked a profile: a project that has its own image size takes the width of the
@@ -566,7 +590,10 @@ impl BuildState {
             apply_event(b, e);
         }
         b.elapsed_s = b.run.elapsed_s();
-        cx.app.bridge.set_build_fraction(b.progress.fraction());
+        // Without a fraction the line of the viewport moves, so the user sees that it works.
+        if b.progress.fraction() > 0.0 {
+            cx.app.bridge.set_build_fraction(b.progress.fraction());
+        }
         if self.last_rss.is_none_or(|t| now - t >= RSS_INTERVAL) {
             self.last_rss = Some(now);
             b.rss.sample(
@@ -673,6 +700,10 @@ fn apply_event(b: &mut BuildRun, e: ChildEvent) {
         } => {
             b.exit_code = code;
             b.manifest_complete = manifest_complete;
+            // A child that did not stop in time was ended by a signal.
+            if code.is_none() && b.run.cancel_sent() && b.progress.outcome.is_none() {
+                b.progress.outcome = Some(Outcome::Cancelled);
+            }
             let reason = b.log.last().cloned();
             b.progress.exited(code, reason.as_deref());
         }
@@ -712,7 +743,10 @@ fn outcome_toast(b: &BuildRun) -> (Status, String) {
                 .into(),
         ),
         Some(Outcome::Stopped(m)) => (Status::Warning, format!("Build stopped: {m}")),
-        Some(Outcome::Failed(m)) => (Status::Error, format!("Build failed: {m}")),
+        Some(Outcome::Failed(m)) => match &b.progress.memory {
+            Some(problem) => (Status::Error, crate::tab::memory_text(problem)),
+            None => (Status::Error, format!("Build failed: {m}")),
+        },
         None => (Status::Error, "Build ended without a result.".into()),
     }
 }
@@ -729,6 +763,7 @@ fn plan_probe(p: &PlanState) -> Value {
             "disk_bytes": s.disk_bytes(),
             "peak_bytes": s.peak_bytes,
             "refused": s.disk_refused,
+            "memory_refused": s.memory.is_some(),
             "backends": s.backends.len(),
             "gpu_nodes": s.gpu_nodes(),
             "notices": s.notices,
@@ -746,6 +781,9 @@ fn build_probe(b: &BuildRun) -> Value {
     json!({
         "running": b.running(),
         "phase": p.phase,
+        "step": p.step(),
+        "node": p.work.as_ref().map(|w| w.node.as_str()),
+        "memory_refused": p.memory.is_some(),
         "done": p.done,
         "total": p.total,
         "percent": (p.fraction() * 100.0).round(),

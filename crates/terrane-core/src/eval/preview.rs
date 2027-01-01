@@ -16,6 +16,10 @@
 //! not sent. A drag request also waits for the debounce time only once, from the first request
 //! that waits. Every other request cancels at once, and so does the end of a drag.
 //!
+//! A rung that the free memory of the computer cannot hold is not started: the picture stays at
+//! the last good rung, and one notice says why. A [`MemoryGuard`] stops a large rung that runs
+//! when the memory gets too low. Small rungs (below [`CHECKED_RES`]) always run.
+//!
 //! Rungs above 4096 run tiled (plan 2.4) through E1c's `tiled.rs`: every finished tile of such a
 //! rung is sent at once as a [`PreviewEvent::Tile`] (so the viewport fills page by page), then the
 //! assembled result as the rung (added by A7).
@@ -26,6 +30,7 @@ use crate::eval::engine::Engine;
 use crate::eval::exec::ParallelExecutor;
 use crate::eval::heap;
 use crate::eval::lock_unpoisoned;
+use crate::eval::memory::{MemoryGuard, MemoryReader, gib, system_memory};
 use crate::eval::progress::{NodeProgress, ProgressHook};
 use crate::eval::request::{CancelToken, DIRECT_MAX_PX, EvalError, EvalOpts, EvalReport};
 use crate::eval::tiled::{self, TileReady, TiledOpts};
@@ -44,6 +49,8 @@ pub const LADDER: [u32; 6] = [256, 512, 1024, 2048, 4096, 8192];
 pub const DRAG_MAX: u32 = 512;
 /// Debounce of edits.
 pub const DEBOUNCE: Duration = Duration::from_millis(30);
+/// Rungs from this size on are checked against the free memory.
+pub const CHECKED_RES: u32 = 1024;
 /// Name of the coordinator thread.
 pub const COORD_THREAD: &str = "terrane-coord";
 
@@ -279,6 +286,16 @@ impl PreviewSession {
         cfg: PreviewConfig,
         wake: Option<Wake>,
     ) -> Result<Self, EvalError> {
+        Self::start_with_memory(engine, cfg, wake, system_memory())
+    }
+
+    /// [`PreviewSession::start_with_wake`]; `memory` reads the free memory.
+    pub fn start_with_memory(
+        engine: Arc<Engine>,
+        cfg: PreviewConfig,
+        wake: Option<Wake>,
+        memory: MemoryReader,
+    ) -> Result<Self, EvalError> {
         let (tx, rx) = unbounded();
         let (etx, events) = unbounded();
         let etx = EventSender { tx: etx, wake };
@@ -291,7 +308,7 @@ impl PreviewSession {
         let sh = shared.clone();
         let handle = std::thread::Builder::new()
             .name(COORD_THREAD.into())
-            .spawn(move || coordinator(engine, cfg, rx, etx, sh))
+            .spawn(move || coordinator(engine, cfg, rx, etx, sh, memory))
             .map_err(|e| EvalError::Threads(e.to_string()))?;
         Ok(Self {
             tx,
@@ -384,8 +401,11 @@ fn coordinator(
     rx: Receiver<Cmd>,
     tx: EventSender,
     sh: Arc<Shared>,
+    memory: MemoryReader,
 ) {
     let mut pending: Option<Pending> = None;
+    // The rung of the last notice about the memory: each edit would bring it again.
+    let mut told: Option<u32> = None;
     let mut last: Option<PreviewRequest> = None;
     loop {
         if !wait_for_request(&rx, &mut pending, &last, cfg.debounce) {
@@ -431,12 +451,37 @@ fn coordinator(
             generation,
         };
         let mut complete = true;
+        let mut shown = None;
         for res in rungs {
             if is_stale(&token, &sh, generation) {
                 complete = false;
                 break;
             }
-            let out = job.evaluate(res);
+            let mut low = job.too_large(res, &memory);
+            let out = match low {
+                Some(_) => None,
+                None => {
+                    let guard = (res >= CHECKED_RES)
+                        .then(|| MemoryGuard::start(&token, memory.clone()))
+                        .flatten();
+                    let out = job.evaluate(res);
+                    if guard.is_some_and(|g| g.stopped().is_some()) && out.result.is_err() {
+                        low = Some("The computer has too little free memory".into());
+                    }
+                    Some(out)
+                }
+            };
+            if let Some(why) = low {
+                // The ladder ends here as if this rung was above the cap.
+                if told != Some(res) && sh.latest.load(Ordering::Acquire) == generation {
+                    told = Some(res);
+                    let at = shown.unwrap_or(0);
+                    let text = format!("{why}. The preview stays at {at} px.");
+                    tx.send(PreviewEvent::Notice { generation, text });
+                }
+                break;
+            }
+            let Some(out) = out else { break };
             // Under the lock, so that a request from now on cancels the next rungs.
             let (cancelled, newer) = {
                 let mut running = lock_unpoisoned(&sh.running);
@@ -450,6 +495,10 @@ fn coordinator(
             }
             match out.result {
                 Ok(data) => {
+                    shown = Some(res);
+                    if told == Some(res) {
+                        told = None;
+                    }
                     *lock_unpoisoned(&sh.last_good) = Some((res, target.clone(), data.clone()));
                     tx.send(PreviewEvent::Rung {
                         generation,
@@ -584,6 +633,36 @@ struct RungJob<'a> {
 }
 
 impl RungJob<'_> {
+    /// Why the rung at `res` px cannot run with the free memory. The results in the cache count
+    /// as free: they go when the rung needs the room. A tiled rung is not checked, its memory is
+    /// not that of one plan; the guard looks at it while it runs.
+    fn too_large(&self, res: u32, memory: &MemoryReader) -> Option<String> {
+        if !(CHECKED_RES..=DIRECT_MAX_PX).contains(&res) {
+            return None;
+        }
+        let (now, _) = memory()?;
+        let region = self.opts.world.preview_region(res);
+        let need = self
+            .engine
+            .need(
+                &self.req.graph,
+                self.target,
+                self.companions,
+                region,
+                &self.opts,
+            )
+            .ok()?
+            .bytes;
+        let free = now.room().saturating_add(self.engine.budget().used());
+        (need > free).then(|| {
+            format!(
+                "Not enough memory: {res} px needs {}, and {} is free",
+                gib(need),
+                gib(free)
+            )
+        })
+    }
+
     /// Evaluate the rung at `res` px: tiled above [`DIRECT_MAX_PX`] (each tile is sent as it is
     /// ready), else direct with the `also` outputs and the companions.
     fn evaluate(&self, res: u32) -> RungOut {
@@ -661,6 +740,7 @@ mod tests {
     use crate::data::PortKind;
     use crate::error::NodeError;
     use crate::eval::budget::Budget;
+    use crate::eval::memory::Memory;
     use crate::field::{Field, FieldKind};
     use crate::graph::{GraphDoc, NodeDoc, NodeId};
     use crate::node::Node;
@@ -872,6 +952,76 @@ mod tests {
                 assert!(also.is_empty());
             }
         }
+    }
+
+    /// A rung that does not fit is not started; the last good one stays and one notice comes.
+    #[test]
+    fn a_rung_without_room_is_left_out() {
+        let mut reg = Registry::new();
+        reg.add(Src);
+        let engine = Arc::new(Engine::new(Arc::new(reg), Budget::new(1 << 30)));
+        let total = 16u64 << 30;
+        // room for the two outputs at 1024 (8 MiB), not for those at 2048
+        let free = Arc::new(AtomicU64::new((1 << 30) + (10 << 20)));
+        let f = free.clone();
+        let memory: MemoryReader = Arc::new(move || {
+            let available = f.load(Ordering::SeqCst);
+            Some((Memory { total, available }, 0))
+        });
+        let config = PreviewConfig {
+            keep: Some(0),
+            ..config(2048)
+        };
+        let s = PreviewSession::start_with_memory(engine, config, None, memory).unwrap();
+        let notices = |ev: &[PreviewEvent]| -> Vec<String> {
+            let text = |e: &PreviewEvent| match e {
+                PreviewEvent::Notice { text, .. } => Some(text.clone()),
+                _ => None,
+            };
+            ev.iter().filter_map(text).collect()
+        };
+        let run = |v: f64| {
+            let g = s.request(request(v, 0, false).0);
+            let ev = collect(&s, g);
+            assert!(matches!(ev.last(), Some(PreviewEvent::Finished { .. })));
+            (rungs(&ev, g), notices(&ev))
+        };
+        let (got, told) = run(1.0);
+        assert_eq!(got, [256, 512, 1024]);
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert!(
+            told[0].ends_with("The preview stays at 1024 px."),
+            "{told:?}"
+        );
+        // the next edit does not tell it again
+        assert_eq!(run(2.0), (vec![256, 512, 1024], Vec::new()));
+        free.store(8 << 30, Ordering::SeqCst);
+        assert_eq!(run(3.0), (vec![256, 512, 1024, 2048], Vec::new()));
+    }
+
+    /// The memory gets low while a large rung runs.
+    #[test]
+    fn a_rung_stops_when_the_memory_gets_low() {
+        let mut reg = Registry::new();
+        reg.add(Src);
+        let engine = Arc::new(Engine::new(Arc::new(reg), Budget::new(1 << 30)));
+        let (total, looks) = (16u64 << 30, AtomicU64::new(0));
+        let memory: MemoryReader = Arc::new(move || {
+            // the check of the rung, the start of the guard, and then the guard at work
+            let low = looks.fetch_add(1, Ordering::SeqCst) >= 4;
+            let available = if low { 1 << 20 } else { total / 2 };
+            Some((Memory { total, available }, total / 2))
+        });
+        let s = PreviewSession::start_with_memory(engine, config(1024), None, memory).unwrap();
+        let g = s.request(request(1.0, 900, false).0);
+        let ev = collect(&s, g);
+        assert_eq!(rungs(&ev, g), [256, 512]);
+        assert!(
+            ev.iter()
+                .any(|e| matches!(e, PreviewEvent::Notice { text, .. }
+            if text == "The computer has too little free memory. The preview stays at 512 px."))
+        );
+        assert!(matches!(ev.last(), Some(PreviewEvent::Finished { .. })));
     }
 
     #[test]

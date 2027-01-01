@@ -934,3 +934,22 @@ with each number and each text is `docs/dev/v127/approve.md`; the owner approved
 | Make a volcano | Lesson (`volcano`); its texts are in `docs/dev/v127/approve.md`, part 10 | approved |
 | Make a color map | Lesson (`color-map`); its texts are in `docs/dev/v127/approve.md`, part 10 | approved |
 | "Nine lessons, about n min." | Caption on the Welcome sheet (before: "Five lessons, about n min.") | approved |
+
+## Build safety
+
+| Name | Where | Status |
+|---|---|---|
+| "Not enough memory. This build needs {12.0 GiB}, and {9.0 GiB} is free. {node} needs the most. Close other programs, or use a smaller size." | Build tab, error banner and message | PROPOSED |
+| Use image width {4096} px | Build tab, button below that banner | PROPOSED |
+| Use context resolution {2048} px | Build tab, button below that banner | PROPOSED |
+| Building (start), (plan), (prepare), (tiles), (files) | Build tab, the step of a build | PROPOSED |
+| "{node} runs now. {3} of {21} nodes are ready." | Build tab, below the progress bar | PROPOSED |
+| "The simulations run first. The tiles come after them." | Build tab, below the progress bar | PROPOSED |
+| "{0} of {16} tiles. Elapsed {1:02}, remaining {12:00}." | Build tab, below the progress bar | PROPOSED |
+| "Cancel: the build stops" | Build tab, progress bar after Cancel | PROPOSED |
+| "The computer had only {0.9 GiB} of free memory left. Close other programs, or build a smaller image." | Build tab and command line, a build that stops | PROPOSED |
+| "Not enough memory: {2048} px needs {5.1 GiB}, and {3.0 GiB} is free. The preview stays at {1024} px." | Message in the window | PROPOSED |
+| "The computer has too little free memory. The preview stays at {1024} px." | Message in the window | PROPOSED |
+| "not enough memory: this build needs {12.0 GiB}, and {9.0 GiB} is free. {node} needs the most. This fits: --res {4096} or --context-res {2048}. To build anyway, use --force." | Command line | PROPOSED |
+| "Memory check: must have {n MiB}, free {n MiB}" | Command line, `terrane plan` | PROPOSED |
+| "build: {node} ({3} of {21} nodes are ready)" | Command line, `terrane build` | PROPOSED |

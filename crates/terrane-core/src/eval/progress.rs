@@ -146,6 +146,12 @@ impl NodeProgress {
         self.entries.iter().map(|e| (e.node, e.state(self.parts)))
     }
 
+    /// The nodes of which a step runs at this moment, in the fixed order.
+    pub fn busy(&self) -> impl Iterator<Item = NodeId> {
+        let runs = |e: &&Entry| e.running.load(Ordering::Relaxed) > 0;
+        self.entries.iter().filter(runs).map(|e| e.node)
+    }
+
     fn entry(&self, node: NodeId) -> Option<&Entry> {
         self.index.get(&node).and_then(|i| self.entries.get(*i))
     }
@@ -299,8 +305,10 @@ mod tests {
         );
         p.start(A);
         assert_eq!(states(&p)[1], (A, NodeRun::Running));
+        assert_eq!(p.busy().collect::<Vec<_>>(), [A]);
         p.step_done(A);
         p.stop(A);
+        assert_eq!(p.busy().count(), 0);
         assert_eq!(states(&p)[1], (A, NodeRun::Waiting), "one step is left");
         p.step_done(A);
         p.step_done(A); // more than planned

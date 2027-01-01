@@ -25,7 +25,7 @@
 //! - **Other work.** [`ParallelExecutor::run_jobs`] runs light-map and bake job graphs on the same
 //!   pool and the same memory gate.
 
-use crate::data::Data;
+use crate::data::{Data, PortKind};
 use crate::error::NodeError;
 use crate::eval::backend::{BackendSnapshot, BackendTag, GpuNotice};
 use crate::eval::budget::BudgetGuard;
@@ -45,6 +45,7 @@ use crate::eval::threads::available_cores;
 use crate::gpu::types::GpuError;
 use crate::graph::{GraphSnapshot, NodeId, PortRef};
 use crate::region::Region;
+use crate::registry::Registry;
 use crate::spec::NodeSpec;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
@@ -113,6 +114,82 @@ pub fn job_bytes(spec: Option<&NodeSpec>, step: &Step) -> JobBytes {
         StepKind::Bypass | StepKind::Resample { .. } => JobBytes::new(outputs(), 0),
         StepKind::Invalid(_) => JobBytes::default(),
     }
+}
+
+/// Maps that an estimate counts for one mask set output. A node says only at run time how many
+/// maps it writes; the erosion and snow nodes write one to three.
+pub const MASK_SET_MAPS: u32 = 3;
+
+/// The memory that one plan must have, whatever the budget is ([`plan_need`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PlanNeed {
+    /// The most bytes that are in use at one moment when the steps run one after the other and
+    /// each result goes after its last reader.
+    pub bytes: u64,
+    /// Outputs and work of the largest single step.
+    pub largest_job: u64,
+    /// The step that runs at the moment of `bytes`.
+    pub step: Option<StepId>,
+}
+
+/// How [`plan_need`] counts a step.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StepUse {
+    /// It does not run.
+    Skip,
+    /// Its result is read, but it does not run here.
+    Read,
+    Run,
+}
+
+/// The memory that the steps of `plan` must have. `uses` has an entry for each step (none: it
+/// runs). The executor can run more steps at the same time and can keep results, but only while
+/// its budget has room. So this is what no budget and no number of threads makes smaller.
+pub fn plan_need(reg: &Registry, plan: &Plan, uses: &[StepUse]) -> PlanNeed {
+    let mut readers: Vec<usize> = plan.consumers().iter().map(Vec::len).collect();
+    let mut held = vec![0u64; plan.steps.len()];
+    let mut live = 0u64;
+    let mut need = PlanNeed::default();
+    for (i, step) in plan.steps.iter().enumerate() {
+        let deps = step.deps();
+        let step_use = uses.get(i).copied().unwrap_or(StepUse::Run);
+        if step_use != StepUse::Skip {
+            let spec = reg.spec(&step.type_id);
+            let mut job = job_bytes(spec, step);
+            if step_use == StepUse::Read {
+                job.scratch = 0;
+            }
+            let now = live.saturating_add(job.total());
+            need.largest_job = need.largest_job.max(job.total());
+            if now > need.bytes {
+                (need.bytes, need.step) = (now, Some(i));
+            }
+            held[i] = job.output.saturating_add(unplanned_output(spec, step));
+            live = live.saturating_add(held[i]);
+        }
+        for d in deps {
+            readers[d] = readers[d].saturating_sub(1);
+            if readers[d] == 0 && !plan.is_root(d) {
+                live = live.saturating_sub(std::mem::take(&mut held[d]));
+            }
+        }
+    }
+    need
+}
+
+/// The result bytes that [`job_bytes`] does not count: the maps of a mask set, and the state of a
+/// simulation (at least its fields).
+fn unplanned_output(spec: Option<&NodeSpec>, step: &Step) -> u64 {
+    let Some(spec) = spec else { return 0 };
+    let fields = spec.outputs.iter().filter_map(|o| o.kind.field_kind());
+    let sets = spec.outputs.iter().filter(|o| o.kind == PortKind::Masks);
+    let maps = sets.map(|_| MASK_SET_MAPS).sum::<u32>();
+    let layers = match step.kind {
+        StepKind::Prepare => maps + fields.map(|k| u32::from(k.channels())).sum::<u32>(),
+        StepKind::Eval | StepKind::Resample { .. } => maps,
+        _ => 0,
+    };
+    layer_bytes(&step.region, 1, u64::from(layers))
 }
 
 /// The backend tags of every node in a set of plans (a node with two tags mixes backends).

@@ -287,6 +287,46 @@ fn preflight_refusal_exits_3_and_plan_says_so() {
     assert_eq!(v["tiles"], 256);
 }
 
+/// Simulations of 8192 px need about 20 GiB. On a computer without that the build does not start
+/// (exit code 3) and the message names the sizes that fit.
+#[test]
+fn a_build_without_enough_memory_exits_3_and_names_a_size_that_fits() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = with_output(dir.path(), "alpine", "Hydraulic Erosion");
+    let args = [
+        "--res",
+        "16384",
+        "--context-res",
+        "8192",
+        "--compute",
+        "cpu",
+    ];
+    let plan = run(&[&["plan", &s(&project), "--json"], &args[..]].concat());
+    ok(&plan);
+    let memory = stdout_json(&plan)["memory"].clone();
+    assert!(memory["needed"].as_u64().unwrap() > 8 << 30, "{memory}");
+    if memory["refused"] != true {
+        return; // a large computer: `run_build` has its own test with numbers
+    }
+    assert!(memory["needed"].as_u64() > memory["free"].as_u64());
+    for size in memory["smaller"].as_array().unwrap() {
+        assert!(size["needed"].as_u64() <= memory["free"].as_u64(), "{size}");
+    }
+    let out = dir.path().join("out");
+    let o = build(
+        &project,
+        &out,
+        &[&args[..], &["--progress", "json"]].concat(),
+    );
+    assert_eq!(o.status.code(), Some(3), "{}", stderr(&o));
+    assert!(stderr(&o).contains("not enough memory"), "{}", stderr(&o));
+    let lines = json_lines(&o);
+    assert_eq!(lines[0], json!({"event": "phase", "phase": "load"}));
+    assert!(lines.iter().any(|l| l["event"] == "memory"), "{lines:?}");
+    assert_eq!(lines.last().unwrap()["exit_code"], 3);
+    assert!(!out.exists());
+}
+
 /// The largest build of this file (4608 px, about 85 MiB a layer): run the tests under
 /// `flock /tmp/terrane-bigeval.lock` on the shared dev machine.
 #[test]
