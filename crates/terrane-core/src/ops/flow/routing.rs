@@ -1030,6 +1030,107 @@ mod tests {
         }
     }
 
+    /// [`inherit`] with the parent cell calculated at each use, as it was before the table: the
+    /// reference. Gives the receivers and the flood.
+    fn inherit_plain(
+        child_z: &[f32],
+        child: &Region,
+        outlets: &Outlets,
+        parent: &Receivers,
+        f: u32,
+        router: &Router,
+    ) -> (Vec<u32>, Flooded) {
+        let grid = Grid::of(child).expect("grid");
+        let pg = parent.grid;
+        let block = |i: u32| -> u32 {
+            let (x, y) = grid.xy(i);
+            pg.index(x / f, y / f)
+        };
+        let cells = 0..grid.len() as u32;
+        let own: Vec<bool> = cells.clone().map(|i| outlets.is_outlet(grid, i)).collect();
+        let mut block_has_outlet = vec![false; pg.len()];
+        for i in cells.clone().filter(|i| own[*i as usize]) {
+            block_has_outlet[block(i) as usize] = true;
+        }
+        let outlet = cells
+            .clone()
+            .map(|i| {
+                let b = block(i) as usize;
+                own[i as usize] || (parent.recv[b] == NONE && !block_has_outlet[b])
+            })
+            .collect();
+        let drains_to = |n: u32, c: u32| -> bool {
+            let (bn, bc) = (block(n), block(c));
+            bn == bc || parent.recv[bn as usize] == bc
+        };
+        let flood = flood_core(child_z, grid, outlet, |c, n| drains_to(n, c)).expect("flood");
+        let recv = cells
+            .map(|c| {
+                if flood.outlet[c as usize] {
+                    return NONE;
+                }
+                match steepest_of(&flood.filled, grid, c, router, &drains_to) {
+                    NONE => flood.parent[c as usize],
+                    s => s,
+                }
+            })
+            .collect();
+        (recv, flood)
+    }
+
+    #[test]
+    fn inherit_equals_the_plain_form() {
+        let pools = [1, 2, 4, 7].map(|t| EvalPool::new("flow-test", t, 0).expect("pool"));
+        for case in 0..200u64 {
+            let u = |k: u32, i: u64| hash_unit(case, k, i as i64, 0, 0);
+            let size = |k| 1 + (u(0, k) * 23.0) as u32;
+            let f = 1 + (u(0, 2) * 4.0) as u32;
+            let pr = Region::on_grid(f as f64, 3, -5, size(0), size(1));
+            let child = pr.refine(f);
+            let z = |k: u32, n: usize| -> Vec<f32> {
+                (0..n as u64)
+                    .map(|i| match case % 3 {
+                        0 => u(k, i) * 100.0,
+                        1 => (u(k, i) * 4.0).floor() - 1.0,
+                        _ => [0.0, -0.0, 2.0][(u(k, i) * 2.99) as usize],
+                    })
+                    .collect()
+            };
+            let pg = Grid::of(&pr).expect("grid");
+            let pz = z(1, pg.len());
+            let pf = priority_flood(&pz, pg, &Outlets::EDGES).expect("flood");
+            let key = |r: &Region, f| match case % 2 {
+                0 => Router::D8,
+                _ => Router::Rho8(HashKey::for_region(case, r, f)),
+            };
+            let (recv, _) = route(&pf.filled, pg, &Outlets::EDGES, &key(&pr, 1)).expect("route");
+            let n = child.pixel_count() as usize;
+            let cz = z(2, n);
+            let mask: Vec<bool> = (0..n as u64).map(|i| u(3, i) < 0.03).collect();
+            let outlets = match case % 5 {
+                0 => Outlets::edges_and_mask(&mask),
+                _ => Outlets::EDGES,
+            };
+            let router = key(&child, f);
+            let (old, flood) = inherit_plain(&cz, &child, &outlets, &recv, f, &router);
+            for p in &pools {
+                let new = p
+                    .install(|| inherit(&cz, &child, &outlets, &recv, &pr, &router))
+                    .expect("inherit");
+                let bits = |v: &[f32]| v.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+                assert!(new.receivers.recv == old, "case {case}: receivers");
+                assert!(
+                    new.flood.order == flood.order
+                        && new.flood.parent == flood.parent
+                        && new.flood.lake == flood.lake
+                        && new.flood.outlet == flood.outlet
+                        && bits(&new.flood.filled) == bits(&flood.filled),
+                    "case {case}: flood"
+                );
+            }
+        }
+    }
+
     #[test]
     fn inherit_checks_regions() {
         let pr_region = Region::on_grid(2.0, 0, 0, 4, 4);
