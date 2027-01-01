@@ -171,7 +171,7 @@ fn every_file_has_the_same_bits() {
     files(&assets.join("examples"), &mut all);
     let only = std::env::var("LEVELS_ONLY").unwrap_or_default();
     let regs = registries();
-    let (mut compared, mut fewer) = (0, 0);
+    let (mut compared, mut fewer, mut with_companion) = (0, 0, 0);
     for path in all {
         let stem = path.file_stem().unwrap().to_string_lossy().into_owned();
         if !only.is_empty() && !only.split(',').any(|o| o == stem) {
@@ -199,6 +199,7 @@ fn every_file_has_the_same_bits() {
                 0 => whole,
                 _ => Region::on_grid(whole.px, 31 * k as i64, 17, 97, 64),
             };
+            let mut with_others = false;
             for (id, n) in &doc.graph.nodes {
                 if !doc.graph.outgoing(*id).is_empty() {
                     continue;
@@ -219,9 +220,50 @@ fn every_file_has_the_same_bits() {
                     fewer += usize::from(a < b);
                     compared += 1;
                 }
+                // a preview asks for other nodes in the same run: they can read the inputs of the
+                // levels that the target does not run
+                // (a large part of the time, so once for each file and setting)
+                if std::mem::replace(&mut with_others, true) {
+                    continue;
+                }
+                let others: Vec<PortRef> = doc
+                    .graph
+                    .nodes
+                    .iter()
+                    .filter(|(other, _)| *other != id)
+                    .filter_map(|(other, n)| {
+                        let first = regs[0].spec(&n.type_id)?.outputs.first()?;
+                        Some(PortRef::new(*other, first.id))
+                    })
+                    .collect();
+                let Some(first) = spec.outputs.first() else {
+                    continue;
+                };
+                let t = PortRef::new(*id, first.id);
+                let [(a, _, more_a), (b, _, more_b)] = regs.each_ref().map(|reg| {
+                    let e = Engine::new(reg.clone(), Budget::new(1 << 30));
+                    let stop = CancelToken::new();
+                    e.evaluate_with_companions(&g, &t, &[], &others, r, &o, &stop)
+                });
+                let what = format!("{stem} {} with companions, S {sim} of {res}", n.type_id);
+                match (a.result, b.result) {
+                    (Ok(a), Ok(b)) => assert_same(&what, &a, &b),
+                    (a, b) => assert_eq!(a.err(), b.err(), "{what}"),
+                }
+                assert_eq!(more_a.len(), more_b.len(), "{what}");
+                for ((port, a), (_, b)) in more_a.iter().zip(&more_b) {
+                    match (a, b) {
+                        (Ok(a), Ok(b)) => assert_same(&format!("{what}: {port:?}"), a, b),
+                        (a, b) => assert_eq!(a.as_ref().err(), b.as_ref().err(), "{what}"),
+                    }
+                    with_companion += 1;
+                }
             }
         }
-        println!("{stem}: {compared} results compared, {fewer} with a smaller plan");
+        println!(
+            "{stem}: {compared} results compared, {fewer} with a smaller plan, \
+             {with_companion} of companions"
+        );
     }
     assert!(compared > 0);
 }
