@@ -544,6 +544,9 @@ pub struct GpuStatus {
     pub budget_bytes: u64,
     /// A `terrane gpu bench` report is stored for this adapter and driver.
     pub bench_report: bool,
+    /// A benchmark is stored, but an older GPU runtime measured it: it is not used and a new one
+    /// is needed.
+    pub outdated_bench: bool,
 }
 
 /// The GPU runtime as the engine sees it. One lane, one job in flight.

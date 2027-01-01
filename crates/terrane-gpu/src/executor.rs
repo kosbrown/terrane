@@ -267,6 +267,8 @@ pub struct WgpuExecutor {
     selftests: Mutex<BTreeMap<(String, u32), SelfTest>>,
     /// A benchmark report is stored for this adapter and driver (GP2 `calibrate::install`).
     bench_report: AtomicBool,
+    /// The stored benchmark is from an older runtime (`calibrate::install`).
+    outdated_bench: AtomicBool,
     c: Counters,
 }
 
@@ -333,6 +335,7 @@ impl WgpuExecutor {
             cancel_requested: AtomicBool::new(false),
             selftests: Mutex::new(BTreeMap::new()),
             bench_report: AtomicBool::new(false),
+            outdated_bench: AtomicBool::new(false),
             c: Counters::default(),
         })
     }
@@ -458,6 +461,12 @@ impl WgpuExecutor {
     /// `status().bench_report`; set by GP2's `calibrate::install`).
     pub fn set_bench_report(&self, stored: bool) {
         self.bench_report.store(stored, Ordering::Relaxed);
+    }
+
+    /// Record whether the stored benchmark is from an older runtime (reported by
+    /// `status().outdated_bench`; set by `calibrate::install`).
+    pub fn set_outdated_bench(&self, outdated: bool) {
+        self.outdated_bench.store(outdated, Ordering::Relaxed);
     }
 
     /// Store a self-test result (GP2 replaces this with its store).
@@ -642,6 +651,7 @@ impl GpuExecutor for WgpuExecutor {
             pool_bytes: self.pool.bytes(),
             budget_bytes: self.pool.limit(),
             bench_report: self.bench_report.load(Ordering::Relaxed),
+            outdated_bench: self.outdated_bench.load(Ordering::Relaxed),
         }
     }
 }

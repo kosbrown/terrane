@@ -10,6 +10,10 @@
 //! Files are written atomically (a temporary file, then a rename). A missing file is an empty
 //! record; a file that does not parse, has another format version or belongs to another adapter
 //! is reported and treated as empty: nothing from it is trusted.
+//!
+//! The calibration and the benchmark mark also carry [`BENCH_RUNTIME`]: a change of the GPU
+//! runtime changes the speeds, so those of another runtime are dropped on load and the record
+//! asks for a new benchmark ([`AdapterRecord::outdated_bench`]). The self-tests stay.
 
 use crate::calibrate::Calibration;
 use serde::{Deserialize, Serialize};
@@ -23,6 +27,11 @@ use thiserror::Error;
 
 /// Format version of the stored file.
 pub const STORE_VERSION: u32 = 1;
+
+/// Version of what a benchmark measures: how the runtime sends, splits and reads back a job, and
+/// how the bytes of a job are counted. Raise it when a change there makes the stored speeds
+/// wrong. Files of version 1.2.8 and older have no number (0).
+pub const BENCH_RUNTIME: u32 = 1;
 
 /// Overrides the store directory (tests, portable installs). Read by [`GpuStore::from_env`].
 pub const STORE_DIR_ENV: &str = "TERRANE_GPU_STORE";
@@ -105,6 +114,12 @@ pub struct AdapterRecord {
     /// "Auto after benchmark" is Auto only when it is set.
     #[serde(default)]
     pub bench_report: Option<String>,
+    /// [`BENCH_RUNTIME`] of the calibration and the report.
+    #[serde(default)]
+    pub bench_runtime: u32,
+    /// The stored benchmark was of another runtime and is gone: a new one is needed.
+    #[serde(default)]
+    pub outdated_bench: bool,
 }
 
 impl AdapterRecord {
@@ -116,6 +131,18 @@ impl AdapterRecord {
             selftests: BTreeMap::new(),
             calibration: None,
             bench_report: None,
+            bench_runtime: BENCH_RUNTIME,
+            outdated_bench: false,
+        }
+    }
+
+    /// Drops the benchmark of another runtime, and remembers that there was one.
+    fn drop_outdated_bench(&mut self) {
+        if self.bench_runtime != BENCH_RUNTIME {
+            let calibration = self.calibration.take().is_some();
+            let report = self.bench_report.take().is_some();
+            self.outdated_bench |= calibration || report;
+            self.bench_runtime = BENCH_RUNTIME;
         }
     }
 
@@ -239,13 +266,14 @@ impl GpuStore {
                 found: found.and_then(|x| u32::try_from(x).ok()).unwrap_or(0),
             });
         }
-        let rec: AdapterRecord = serde_json::from_value(v).map_err(|e| StoreError::Parse {
+        let mut rec: AdapterRecord = serde_json::from_value(v).map_err(|e| StoreError::Parse {
             path: p.clone(),
             msg: e.to_string(),
         })?;
         if &rec.key != key {
             return Err(StoreError::OtherAdapter { path: p });
         }
+        rec.drop_outdated_bench();
         Ok(rec)
     }
 
@@ -284,7 +312,8 @@ impl GpuStore {
         Ok(path)
     }
 
-    /// Load, change and save a record (an unreadable file is replaced).
+    /// Load, change and save a record (an unreadable file is replaced). A record that has a
+    /// benchmark after `f` needs no new one.
     pub fn update(
         &self,
         key: &AdapterKey,
@@ -292,6 +321,7 @@ impl GpuStore {
     ) -> Result<AdapterRecord, StoreError> {
         let (mut rec, _) = self.load_or_empty(key);
         f(&mut rec);
+        rec.outdated_bench &= rec.calibration.is_none() && rec.bench_report.is_none();
         self.save(&rec)?;
         Ok(rec)
     }
@@ -393,6 +423,49 @@ mod tests {
             .map(|e| e.file_name().to_string_lossy().to_string())
             .collect();
         assert_eq!(names, vec![format!("{}.json", k.id())]);
+    }
+
+    /// A file of version 1.2.7, as that version wrote it.
+    fn file_of_1_2_7(k: &AdapterKey) -> String {
+        let key = serde_json::to_string(k).expect("json");
+        format!(
+            r#"{{"version": 1, "key": {key},
+            "selftests": {{"basic.noise@2": {{"state": "Passed", "max_abs": 1e-7, "rms": 1e-8,
+                "outliers": 0, "probe_px": 256, "detail": "within tolerance"}}}},
+            "calibration": {{
+                "table": {{"up_rate": 1e9, "down_rate": 5e8, "t_fixed_ns": 1e5, "kernels": {{
+                    "basic.noise@2": {{"gpu_ns_per_px": 0.01, "cpu_wall_ns_per_px": 10.0}}}}}},
+                "kernels": [], "strip_rows": 64, "side": 1024, "cpu_threads": 3,
+                "software": false, "adapter_kind": "Discrete", "notes": []}},
+            "bench_report": "/tmp/report.json"}}"#
+        )
+    }
+
+    #[test]
+    fn a_benchmark_of_an_older_runtime_is_dropped_and_asks_for_a_new_one() {
+        let d = tempfile::tempdir().expect("tmp");
+        let s = GpuStore::new(d.path());
+        let k = key("drv");
+        fs::write(s.path(&k), file_of_1_2_7(&k)).expect("write");
+        // the same file with the number of this runtime is good: only the number is missing
+        let v =
+            file_of_1_2_7(&k).replacen('{', &format!("{{\"bench_runtime\": {BENCH_RUNTIME},"), 1);
+        let good: AdapterRecord = serde_json::from_str(&v).expect("record");
+        assert!(good.calibration.expect("calibration").is_usable());
+
+        let r = s.load(&k).expect("load");
+        assert!(r.outdated_bench && r.calibration.is_none() && !r.has_bench_report());
+        assert!(r.selftest("basic.noise", 2).is_some(), "self-tests stay");
+        // another change keeps the request for a new benchmark
+        s.update(&k, |r| r.set_selftest("a.b", 1, rec(SelfTest::Passed)))
+            .expect("update");
+        assert!(s.load(&k).expect("load").outdated_bench);
+        // a new benchmark ends it
+        s.update(&k, |r| r.bench_report = Some("/tmp/new.json".into()))
+            .expect("update");
+        let r = s.load(&k).expect("load");
+        assert!(!r.outdated_bench && r.has_bench_report());
+        assert_eq!(r.bench_runtime, BENCH_RUNTIME);
     }
 
     #[test]
