@@ -95,6 +95,10 @@ pub fn leave(mut core: AppCore, args: &Args, message: &str) -> ! {
         save_and_decide(&mut core, args, message)
     }))
     .unwrap_or_else(|_| Next::Stop(DEVICE_LOST_MESSAGE.into()));
+    // the app knows this end and starts again: it is no lost run
+    if let Some(d) = &mut core.app_mut().debug {
+        d.end_clean();
+    }
     let end = match next {
         Next::Restart(a) => End::Exec(this_program(), a),
         Next::Stop(text) => {

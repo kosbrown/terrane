@@ -3,7 +3,11 @@
 //!
 //! It stays open while the user works in the graph, so Escape does not close it. Close only
 //! hides it: debug mode stays on, and the button "Debug" in the status bar opens it again. It
-//! never asks for a frame of its own, because that would change what it measures.
+//! never asks for a frame of its own, because that would change what it measures; only while a
+//! performance check runs it does, to show how far it is.
+//!
+//! The panel also tells the user about a report that Terrane wrote by itself: the last run or a
+//! build ended without a clean end. The first one comes also with debug mode off.
 
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -14,20 +18,22 @@ use serde_json::json;
 use terrane_app_core::action::Action;
 use terrane_app_core::automation::probes::ScriptProbes;
 use terrane_app_core::ctx::GpuHandles;
-use terrane_app_core::debug::{ErrorEntry, local_clock, report, slowest};
+use terrane_app_core::debug::{ErrorEntry, last_run, local_clock, report, slowest};
 use terrane_app_core::engine_bridge::short_time;
 use terrane_app_core::failure::node_name;
 use terrane_app_core::file_browser::{FileBrowser, FileFilter, home_dir};
-use terrane_app_core::panel::{AppCtx, Panel, PanelId, Slot};
+use terrane_app_core::panel::{AppCtx, Panel, PanelId, Slot, ToastEvents};
 use terrane_app_core::state::AppState;
 use terrane_core::eval::threads::IoTicket;
 use terrane_core::graph::NodeId;
+use terrane_core::perf_check::{CHECKS, CheckResult, End, time_text};
 use terrane_panel_sidebar::statusbar::format_bytes;
 use terrane_ui_kit::fonts::TextRole;
 use terrane_ui_kit::hit::{HitExt, HitRole};
 use terrane_ui_kit::theme::controls::{Button, section_header};
 use terrane_ui_kit::theme::tokens;
 use terrane_ui_kit::tokens::Status;
+use terrane_ui_kit::widgets::toast::ToastEvent;
 
 use crate::frame::DialogWindow;
 use crate::issues::status_word;
@@ -41,6 +47,17 @@ pub const COPY: &str = "Copy report";
 pub const SAVE: &str = "Save report...";
 pub const FOLDER: &str = "Show log folder";
 const CAPTION: &str = "Private names are removed. Read the report before you send it.";
+/// The buttons of the performance check; each check has one with its name too.
+pub const RUN_ALL: &str = "Run all";
+pub const CANCEL: &str = "Cancel";
+const CHECK_NOTE: &str = "Fixed projects show how fast this computer is. Your project stays as it is. \
+     Do not work in Terrane until the check ends.";
+const CHECK_WAITS: &str = "Wait until the build ends.";
+/// The messages about a report that is there already.
+pub const LAST_RUN: &str = "Terrane did not end correctly the last time. A report is in the log \
+                            folder. It stays on this computer.";
+pub const BUILD_LOST: &str = "The build ended without a result. A report is in the log folder. It \
+                              stays on this computer.";
 const SAVE_TAG: &str = "debug.report";
 const WIDTH: f32 = 360.0;
 /// All sections and two errors; a small main window gets less, and the rest scrolls.
@@ -52,6 +69,10 @@ type Saving = (String, IoTicket<std::io::Result<()>>);
 /// The panel that draws the window.
 pub struct DebugPanel {
     saving: Option<Saving>,
+    /// A report about a build goes to the log folder.
+    writing: Option<IoTicket<std::io::Result<PathBuf>>>,
+    /// The messages with the button [`FOLDER`].
+    notices: Vec<u64>,
     /// The program that shows a folder.
     opener: PathBuf,
 }
@@ -69,6 +90,9 @@ enum Ask {
     Copy,
     Save,
     Folder,
+    /// Run one check, or all.
+    Check(Option<usize>),
+    CancelCheck,
 }
 
 impl Panel for DebugPanel {
@@ -94,6 +118,7 @@ impl Panel for DebugPanel {
             self.save(ctx, cx, choice.path);
         }
         self.poll_save(ctx, cx.app);
+        self.reports(ctx, cx);
         probe(cx);
     }
 }
@@ -103,6 +128,8 @@ impl DebugPanel {
     pub fn with_opener(opener: impl Into<PathBuf>) -> Self {
         Self {
             saving: None,
+            writing: None,
+            notices: Vec::new(),
             opener: opener.into(),
         }
     }
@@ -121,12 +148,79 @@ impl DebugPanel {
             .spawn(move || command.status());
     }
 
+    /// Tell about the reports that Terrane writes by itself.
+    fn reports(&mut self, ctx: &Context, cx: &mut AppCtx<'_>) {
+        let soon = Duration::from_millis(100);
+        if let Some(search) = &cx.app.last_run {
+            match search.poll() {
+                None => ctx.request_repaint_after(soon),
+                Some(found) => {
+                    cx.app.last_run = None;
+                    if found > 0 {
+                        self.notice(cx, LAST_RUN);
+                    }
+                }
+            }
+        }
+        let head = cx.app.debug.as_mut().and_then(|d| d.take_build_report());
+        if let Some(head) = head
+            && let Some(dir) = cx.app.log_dir.clone()
+        {
+            let text = format!("{head}{}", report_text(ctx, cx));
+            let write = move || last_run::write_report(&dir, &text, std::process::id());
+            self.writing = cx.app.io().map(|io| io.submit(write));
+        }
+        if let Some(ticket) = &self.writing {
+            match ticket.try_take() {
+                None => ctx.request_repaint_after(soon),
+                Some(done) => {
+                    self.writing = None;
+                    // without a report the message of the build is enough
+                    if matches!(done, Ok(Ok(_))) {
+                        self.notice(cx, BUILD_LOST);
+                    }
+                }
+            }
+        }
+        let events = cx.ext.get::<ToastEvents>().map(|e| e.0.clone());
+        for e in events.unwrap_or_default() {
+            let (ToastEvent::Action(id, _) | ToastEvent::Closed(id) | ToastEvent::Expired(id)) = e;
+            let mine = self.notices.iter().position(|n| *n == id);
+            if let Some(i) = mine {
+                self.notices.remove(i);
+                if matches!(e, ToastEvent::Action(..)) {
+                    self.run(Ask::Folder, ctx, cx);
+                }
+            }
+        }
+    }
+
+    fn notice(&mut self, cx: &mut AppCtx<'_>, text: &str) {
+        let button = vec![FOLDER.to_string()];
+        let id = cx.toasts.push_actions(Status::Info, text, button, None);
+        self.notices.push(id);
+    }
+
     fn run(&mut self, ask: Ask, ctx: &Context, cx: &mut AppCtx<'_>) {
         match ask {
             Ask::Select(id) => cx.app.queue(Action::Select(vec![id])),
             Ask::Copy => {
                 ctx.copy_text(report_text(ctx, cx));
                 cx.app.toast(Status::Ok, "Report copied.");
+            }
+            Ask::Check(one) => {
+                let checks = match one.and_then(|i| CHECKS.get(i)) {
+                    Some(c) => vec![c],
+                    None => CHECKS.iter().collect(),
+                };
+                if let Some(d) = &cx.app.debug {
+                    d.start_check(checks, cx.app, cx.gpu);
+                }
+            }
+            Ask::CancelCheck => {
+                if let Some(d) = &cx.app.debug {
+                    d.check.cancel();
+                }
             }
             Ask::Save => {
                 let dir = home_dir().unwrap_or_else(|| "/".into());
@@ -198,6 +292,8 @@ fn probe(cx: &mut AppCtx<'_>) {
         "open": d.is_some_and(|d| d.window_open),
         "log_path_set": d.is_some_and(|d| d.has_log_file()),
         "errors": d.map_or(0, |d| d.errors().len()),
+        "check_running": d.is_some_and(|d| d.check.is_running()),
+        "check_results": d.map_or(0, |d| d.check.results().len()),
         "slowest_node_type": slowest.filter(|_| d.is_some()).map(|n| &n.type_id),
     });
     cx.ext.get_or_default::<ScriptProbes>().set(PANE, value);
@@ -217,7 +313,7 @@ fn window(ctx: &Context, cx: &mut AppCtx<'_>) -> Option<Ask> {
     let has_log = cx.app.debug.as_ref().is_some_and(|d| d.has_log_file());
     let r = window.show_with_footer(
         ctx,
-        |ui| ask = body(ui, cx.app, cx.gpu).map(Ask::Select),
+        |ui| ask = body(ui, cx.app, cx.gpu),
         |ui| button = footer(ui, has_log),
     );
     if r.closed
@@ -242,8 +338,8 @@ fn footer(ui: &mut Ui, has_log: bool) -> Option<Ask> {
     ask
 }
 
-/// The sections; returns the node that the user clicked.
-fn body(ui: &mut Ui, app: &mut AppState, gpu: &GpuHandles) -> Option<NodeId> {
+/// The sections; returns what the user clicked.
+fn body(ui: &mut Ui, app: &mut AppState, gpu: &GpuHandles) -> Option<Ask> {
     let memory = app.debug.as_mut().and_then(|d| d.memory());
     let debug = app.debug.as_ref()?;
     ui.spacing_mut().item_spacing.y = 6.0;
@@ -282,7 +378,86 @@ fn body(ui: &mut Ui, app: &mut AppState, gpu: &GpuHandles) -> Option<NodeId> {
     for e in debug.errors() {
         error_row(ui, e);
     }
-    select
+
+    section_header(ui, "Performance check");
+    let check = checks(ui, app);
+    select.map(Ask::Select).or(check)
+}
+
+/// The performance check: its buttons or how far it is, and the results.
+fn checks(ui: &mut Ui, app: &AppState) -> Option<Ask> {
+    let board = &app.debug.as_ref()?.check;
+    let mut ask = None;
+    if board.is_running() {
+        // the only part of the window that changes without the user
+        ui.ctx().request_repaint_after(Duration::from_millis(250));
+        if let Some(now) = board.now() {
+            let (done, of) = now.count();
+            fact(
+                ui,
+                &format!("{}, {} px", now.name, now.res),
+                &format!("{done} of {of} nodes"),
+            );
+        }
+        if ui.add(Button::new(CANCEL)).clicked() {
+            ask = Some(Ask::CancelCheck);
+        }
+    } else {
+        let waits = app.bridge.build_running();
+        note(ui, if waits { CHECK_WAITS } else { CHECK_NOTE });
+        ui.horizontal_wrapped(|ui| {
+            let all = CHECKS.iter().enumerate().map(|(i, c)| (c.name, Some(i)));
+            for (label, which) in all.chain([(RUN_ALL, None)]) {
+                if ui.add_enabled(!waits, Button::new(label)).clicked() {
+                    ask = Some(Ask::Check(which));
+                }
+            }
+        });
+    }
+    for c in board.results().iter() {
+        check_table(ui, c);
+    }
+    ask
+}
+
+/// A row for each node, a column for each size that ran.
+fn check_table(ui: &mut Ui, c: &CheckResult) {
+    let t = tokens(ui.ctx());
+    let ran: Vec<_> = c.runs.iter().filter(|r| r.total_ms > 0.0).collect();
+    ui.add_space(4.0);
+    ui.label(TextRole::Body.rich(c.name).strong().color(t.text));
+    if !ran.is_empty() {
+        egui::Grid::new(("terrane-check", c.name))
+            .num_columns(ran.len() + 2)
+            .spacing([12.0, 2.0])
+            .min_row_height(FACT_HEIGHT)
+            .show(ui, |ui| {
+                let mut row = |name: &str, cells: Vec<String>, last: &str| {
+                    ui.label(TextRole::Label.rich(name).color(t.text_secondary));
+                    for cell in cells {
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            ui.label(TextRole::Body.rich(&cell).color(t.text));
+                        });
+                    }
+                    ui.label(TextRole::Label.rich(last).color(t.text_secondary));
+                    ui.end_row();
+                };
+                let sizes = ran.iter().map(|r| format!("{} px", r.res));
+                row("Node", sizes.collect(), "");
+                for (name, ms, gpu) in c.rows() {
+                    let cells = ms.iter().take(ran.len());
+                    let cells = cells.map(|ms| ms.map_or("-".into(), time_text));
+                    row(&name, cells.collect(), if gpu { "GPU" } else { "CPU" });
+                }
+                let total = ran.iter().map(|r| time_text(r.total_ms));
+                row("Total", total.collect(), "");
+                let memory = ran.iter().map(|r| format_bytes(r.highest));
+                row("Highest memory", memory.collect(), "");
+            });
+    }
+    for r in c.runs.iter().filter(|r| r.end != End::Done) {
+        note(ui, &format!("{} px: {}.", r.res, r.end.text()));
+    }
 }
 
 fn slow_nodes(ui: &mut Ui, app: &AppState) -> Option<NodeId> {

@@ -7,7 +7,7 @@
 //! GPU driver) and goes on, and they are no crash. The file is written when a panic leaves
 //! [`guard`], the outermost call of `main`; then the panic goes on as before. An abort (a panic
 //! during a panic, a stack overflow, a signal, no memory) ends the process at once and leaves no
-//! file.
+//! file; for those there is [`super::last_run`].
 
 use std::backtrace::Backtrace;
 use std::io::Write;
@@ -21,6 +21,8 @@ use super::private::{self, REMOVED, SharedPrivate};
 
 /// The crash file in the log folder.
 pub const CRASH_FILE: &str = "crash.log";
+/// Start of the line with the number of the process.
+pub(super) const PROCESS: &str = "Process: ";
 /// Largest crash file; a deep recursion has a very long backtrace.
 const MAX_CHARS: usize = 60_000;
 
@@ -63,9 +65,10 @@ fn remember(info: &PanicHookInfo<'_>, private: &SharedPrivate) {
     let trace = backtrace(&Backtrace::force_capture().to_string());
     if let Ok(mut last) = LAST.try_lock() {
         let report = format!(
-            "Terrane {}\nTime: {}\nPanic: {text}\nPlace: {place}\nThread: {name}\n\n{trace}",
+            "Terrane {}\nTime: {}\n{PROCESS}{}\nPanic: {text}\nPlace: {place}\nThread: {name}\n\n{trace}",
             env!("CARGO_PKG_VERSION"),
             crate::failure::utc(std::time::SystemTime::now()),
+            std::process::id(),
         );
         *last = Some((thread.id(), report));
     }

@@ -323,3 +323,53 @@ fn copy_details_has_no_personal_data_and_the_screen_has_the_names() {
     assert!(text.contains(&import_type(&s)), "{text}");
     assert!(text.contains(env!("CARGO_PKG_VERSION")), "{text}");
 }
+
+#[test]
+fn a_performance_check_is_in_the_report_and_leaves_the_document_alone() {
+    let d = tempfile::tempdir().expect("a folder");
+    let mut s = app(d.path());
+    s.set_debug(true);
+    let (before, graph) = (s.doc.revision(), s.doc.project.graph.clone());
+    let debug = s.debug.as_ref().expect("on");
+    let erosion = &terrane_core::perf_check::CHECKS[1];
+    assert!(debug.start_check(vec![erosion], &s, &GpuHandles::none()));
+    let board = debug.check.clone();
+    board.cancel();
+    let end = Instant::now() + WAIT;
+    while board.is_running() && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(!board.is_running());
+    frame(&mut s, &[]);
+    assert_eq!(s.doc.revision(), before);
+    assert_eq!(s.doc.project.graph, graph);
+    let text = report_of(&mut s);
+    assert!(
+        text.contains("performance check: Erosion"),
+        "the log\n{text}"
+    );
+    if !board.results().is_empty() {
+        assert!(text.contains("\nPerformance check\nErosion\n"), "{text}");
+    }
+}
+
+#[test]
+fn a_build_without_a_result_gives_a_report_and_a_log_line() {
+    let d = tempfile::tempdir().expect("a folder");
+    let mut s = failed(d.path());
+    let debug = s.debug.as_mut().expect("on");
+    debug.build_ended(last_run::BuildEnd {
+        signal: Some(9),
+        code: None,
+        lines: vec!["terrane: /home/emma/Geheime Karten/burg.png: wrong".into()],
+    });
+    let head = debug.take_build_report().expect("a report");
+    assert!(debug.take_build_report().is_none(), "one time");
+    assert_clean(&head);
+    assert!(head.contains("SIGKILL"), "{head}");
+    let text = report_of(&mut s);
+    assert!(
+        text.contains("error terrane-debug: The build ended without a result."),
+        "{text}"
+    );
+}

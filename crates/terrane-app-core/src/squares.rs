@@ -99,6 +99,14 @@ impl PreviewSquares {
         self.next = Some(Next { res, progress, at });
     }
 
+    /// The newest step of the running request, also when its squares do not show yet.
+    pub fn running(&self) -> Option<(u32, &Arc<NodeProgress>)> {
+        self.started?;
+        let next = self.next.as_ref().map(|n| (n.res, &n.progress));
+        let current = self.current.as_ref().filter(|_| !self.held);
+        next.or(current.map(|c| (c.res, &c.progress)))
+    }
+
     /// The request finished or failed.
     pub fn end(&mut self, now: Instant) {
         self.next = None;

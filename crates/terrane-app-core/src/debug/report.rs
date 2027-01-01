@@ -11,6 +11,7 @@ use std::time::{Duration, UNIX_EPOCH};
 use terrane_core::graph::NodeId;
 
 use super::log::RECENT;
+use super::private::SharedPrivate;
 use super::{crash, entry_text, issue_line, private, run_text};
 use crate::ctx::{GpuHandles, HostInfo, policy_name};
 use crate::engine_bridge::NodeState;
@@ -23,6 +24,9 @@ pub const FILE_NAME: &str = "terrane-debug-report.txt";
 /// The first line of the report. Nothing can know every private name, so the user must look.
 pub const READ_FIRST: &str = "Read this report before you send it: Terrane removes the private \
                               names that it knows, but one can remain.";
+
+/// The report goes nowhere by itself.
+pub const STAYS_HERE: &str = "This report stays on this computer. Terrane does not send it.";
 
 /// Facts about the window.
 #[derive(Clone, Copy, Debug, Default)]
@@ -100,7 +104,7 @@ pub(super) fn gpu_facts(gpu: &GpuHandles) -> Vec<String> {
     v
 }
 
-fn mb(bytes: u64) -> String {
+pub(super) fn mb(bytes: u64) -> String {
     format!("{} MB", bytes >> 20)
 }
 
@@ -121,11 +125,7 @@ pub fn text(app: &mut AppState, gpu: &GpuHandles, host: &HostInfo, window: Windo
         add(&fact);
     }
     add(&format!("Time: {}", utc(std::time::SystemTime::now())));
-    add(&format!(
-        "Threads: {}, compute: {}",
-        app.bridge.effective_threads(),
-        policy_name(app.prefs.perf.compute)
-    ));
+    add(&thread_fact(app));
     add(&format!(
         "Window: {:.0} x {:.0} points, scale {:.2}, {}, {}",
         window.size[0],
@@ -165,21 +165,10 @@ pub fn text(app: &mut AppState, gpu: &GpuHandles, host: &HostInfo, window: Windo
             ms(f.p90())
         ));
     }
-    let world = &app.doc.project.world;
-    let size = world.rect.size();
-    let g = &app.doc.project.graph;
-    add(&format!(
-        "Graph: {} nodes, {} wires, world {:.0} x {:.0} m, preview up to {} px, last preview {:.0} ms",
-        g.nodes.len(),
-        g.edges.len(),
-        size.x,
-        size.y,
-        world.preview_res(app.prefs.preview.res_cap),
-        app.bridge.preview_ms().unwrap_or(0.0)
-    ));
+    add(&graph_fact(app));
 
     add("\nNodes");
-    for id in g.nodes.keys() {
+    for id in app.doc.project.graph.nodes.keys() {
         add(&node_row(app, *id));
     }
     add("\nIssues");
@@ -189,10 +178,22 @@ pub fn text(app: &mut AppState, gpu: &GpuHandles, host: &HostInfo, window: Windo
     let Some(debug) = &app.debug else {
         return out;
     };
+    let checks = debug.check.results();
+    if !checks.is_empty() {
+        add("\nPerformance check");
+    }
+    for c in checks.iter() {
+        add(&c.table());
+    }
+    drop(checks);
     add("\nLast errors");
     for e in debug.errors() {
         // cleaned when it came; a name can be known only since then
-        add(&format!("{} {}", utc(e.at), known(app, &entry_text(e))));
+        add(&format!(
+            "{} {}",
+            utc(e.at),
+            known(&app.private, &entry_text(e))
+        ));
     }
     add("\nLast actions");
     for r in app.action_log.records() {
@@ -205,7 +206,7 @@ pub fn text(app: &mut AppState, gpu: &GpuHandles, host: &HostInfo, window: Windo
     add(&format!("\nLog (last {RECENT} lines)"));
     for l in debug.guard.log().map(|l| l.recent()).unwrap_or_default() {
         let at = UNIX_EPOCH + Duration::from_secs_f64(l.at.max(0.0));
-        let text = known(app, &l.text).replace('\n', " ");
+        let text = known(&app.private, &l.text).replace('\n', " ");
         add(&format!(
             "{} {} {}: {text}",
             utc(at),
@@ -217,14 +218,37 @@ pub fn text(app: &mut AppState, gpu: &GpuHandles, host: &HostInfo, window: Windo
         && let Ok(crash) = std::fs::read_to_string(dir.join(crash::CRASH_FILE))
     {
         add("\nLast crash");
-        add(&known(app, &crash));
+        add(&known(&app.private, &crash));
     }
     out
 }
 
+pub(super) fn thread_fact(app: &AppState) -> String {
+    format!(
+        "Threads: {}, compute: {}",
+        app.bridge.effective_threads(),
+        policy_name(app.prefs.perf.compute)
+    )
+}
+
+pub(super) fn graph_fact(app: &AppState) -> String {
+    let world = &app.doc.project.world;
+    let size = world.rect.size();
+    let g = &app.doc.project.graph;
+    format!(
+        "Graph: {} nodes, {} wires, world {:.0} x {:.0} m, preview up to {} px, last preview {:.0} ms",
+        g.nodes.len(),
+        g.edges.len(),
+        size.x,
+        size.y,
+        world.preview_res(app.prefs.preview.res_cap),
+        app.bridge.preview_ms().unwrap_or(0.0)
+    )
+}
+
 /// Text that is clean already: only the names that are known. Its source files must stay.
-fn known(app: &AppState, text: &str) -> String {
-    let list = app.private.read().unwrap_or_else(|e| e.into_inner());
+pub(super) fn known(private: &SharedPrivate, text: &str) -> String {
+    let list = private.read().unwrap_or_else(|e| e.into_inner());
     private::remove_known(text, &list).replace("/~", private::PATH)
 }
 

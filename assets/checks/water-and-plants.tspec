@@ -1,0 +1,74 @@
+# A fixed project of the performance check (debug mode, `terrane bench --check`). Do not change it
+# without a good reason: times of different versions are compared.
+terrane-spec 1
+name "Water and plants"
+world rect 0 0 16384 16384
+world height -600 2600
+world sea 0
+world seed 0
+
+slope: landform.plane
+  level = 75.0
+  tilt = 1.05
+  direction = 0.0
+
+hills: basic.noise
+  seed = 21
+  period = 6500.0
+  octaves = 7
+  amplitude = 460.0
+  base = -215.0
+
+sum: basic.field_math
+
+range: landform.landform
+  kind = range
+  size = 6800.0
+  height = 1300.0
+  irregularity = 0.6
+  irregularity_scale = 2048.0
+  warp_amount = 819.2
+  warp_scale = 3276.8
+  detail_scale = 1489.5
+  skirt = 1024.0
+  seed = 4
+  placement = {"rotate_deg":12.0,"scale":[1.0,0.62],"translate":[1800.0,4600.0]}
+
+water: water.water_bodies
+  min_depth = 1.0
+  stream_area = 2.0
+  stream_width = 10.0
+
+soil: datamaps.soil_cover
+
+waves: datamaps.coastal_fetch
+
+plants: life.plant_cover
+  biome = temperate
+  spacing = 40.0
+
+color_out: basic.output
+  port = color
+  name = color
+
+soil_out: basic.output
+  port = mask
+  name = soil
+
+waves_out: basic.output
+  port = mask
+  name = waves
+
+slope.height -> sum.a
+hills.height -> sum.b
+sum.height -> range.base
+range.height -> water.height
+water.height -> soil.height
+water.height -> waves.height
+water.sea -> waves.water
+water.height -> plants.height
+water.fresh_water -> plants.water
+water.masks -> plants.masks
+plants.color -> color_out.color
+soil.mask -> soil_out.mask
+waves.exposure -> waves_out.mask

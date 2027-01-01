@@ -48,6 +48,8 @@ pub enum ChildEvent {
         code: Option<i32>,
         manifest_complete: Option<bool>,
     },
+    /// This signal ended the child; [`ChildEvent::Exited`] follows.
+    Signal(i32),
     /// The child could not be started or its output could not be read.
     Failed(String),
 }
@@ -192,7 +194,12 @@ fn run(spec: ChildSpec, tx: &Sender<ChildEvent>) {
             let _ = tx.send(ChildEvent::Line(line));
         }
     }
-    let code = child.wait().ok().and_then(|s| s.code());
+    let status = child.wait().ok();
+    let signal = status.and_then(|s| std::os::unix::process::ExitStatusExt::signal(&s));
+    if let Some(s) = signal {
+        let _ = tx.send(ChildEvent::Signal(s));
+    }
+    let code = status.and_then(|s| s.code());
     if let Some(h) = err_reader {
         let _ = h.join();
     }
@@ -316,6 +323,17 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         panic!("the child did not finish: {all:?}");
+    }
+
+    #[test]
+    fn a_child_that_a_signal_ends_says_which_one() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let program = script(dir.path(), "kill -KILL $$");
+        let mut run = ChildRun::start(spec(dir.path(), program)).expect("start");
+        let all = finish(&mut run);
+        assert!(all.contains(&ChildEvent::Signal(9)), "{all:?}");
+        let last = all.last();
+        assert!(matches!(last, Some(ChildEvent::Exited { code: None, .. })));
     }
 
     #[test]
