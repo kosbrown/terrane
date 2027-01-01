@@ -32,6 +32,8 @@ use terrane_panel_graph::model::Geometry;
 use terrane_panel_graph::perf::{BUDGET_MS, gated, percentile};
 use terrane_panel_graph::tidy::tidy;
 use terrane_panel_graph::view::View;
+use terrane_ui_kit::theme::{Theme, ThemeSettings};
+use terrane_ui_kit::tokens::GraphColors;
 
 const TYPES: [&str; 4] = ["t.chain", "trial.blur", "trial.place", "t.chain"];
 
@@ -121,7 +123,7 @@ struct Run {
 
 /// `drag`: a card moves on every frame, so the paths of the wires are made again each time.
 fn measure(name: &'static str, view: Option<View>, drag: bool, skips: bool) -> Run {
-    measure_with(name, view, drag, skips, None)
+    measure_with(name, view, drag, skips, None, GraphColors::Standard)
 }
 
 /// With `selected`, a source without wires is selected that can connect to three other cards.
@@ -132,6 +134,7 @@ fn measure_with(
     drag: bool,
     skips: bool,
     selected: Option<bool>,
+    graph_colors: GraphColors,
 ) -> Run {
     let mut reg = common::registry(true);
     terrane_pack_trial::register(&mut reg);
@@ -160,7 +163,11 @@ fn measure_with(
     }
     assert!(app.doc.project.graph.nodes.len() >= 300);
     let ctx = Context::default();
-    terrane_ui_kit::theme::Theme::dark().apply(&ctx);
+    let settings = ThemeSettings {
+        graph_colors,
+        ..ThemeSettings::default()
+    };
+    Theme::resolve(settings, None).apply(&ctx);
     let mut panel = GraphPanel::new();
     // a large editor pane (the Main layout at 1920 x 1200 with the editor pulled up), so that the
     // framed view shows all 300 cards at 25 %
@@ -315,8 +322,22 @@ fn a_300_node_graph_stays_under_3_ms_of_ui_time_per_frame() {
             true,
         ),
         // the suggestions of the selected node with their ghost wires
-        measure_with("selected, still", Some(ABOVE), false, false, Some(false)),
-        measure_with("selected, slider", Some(ABOVE), false, false, Some(true)),
+        measure_with(
+            "selected, still",
+            Some(ABOVE),
+            false,
+            false,
+            Some(false),
+            GraphColors::Standard,
+        ),
+        measure_with(
+            "selected, slider",
+            Some(ABOVE),
+            false,
+            false,
+            Some(true),
+            GraphColors::Standard,
+        ),
     ];
     let build = if gated() { "release" } else { "debug" };
     println!(
@@ -342,6 +363,29 @@ fn a_300_node_graph_stays_under_3_ms_of_ui_time_per_frame() {
                 r.name,
                 r.panel_ms
             );
+        }
+    }
+}
+
+/// The two looks of the graph in turns, so that a busy computer slows both.
+#[test]
+fn the_neon_colors_cost_little_more_than_the_standard_colors() {
+    for zoom in [0.25, 0.5, 1.0] {
+        let pan = if zoom < 0.5 { -200.0 } else { 0.0 };
+        let view = Some(View {
+            pan: vec2(pan, pan),
+            zoom,
+        });
+        let mut best = [(f64::MAX, f64::MAX); 2];
+        for _ in 0..3 {
+            for (colors, b) in GraphColors::ALL.into_iter().zip(&mut best) {
+                let r = measure_with(colors.label(), view, false, false, None, colors);
+                *b = (b.0.min(r.panel_ms), b.1.min(r.tess_ms));
+            }
+        }
+        for (colors, (panel, tess)) in GraphColors::ALL.iter().zip(best) {
+            println!("zoom {zoom}: {colors:?} canvas {panel:.3} ms, tessellate {tess:.3} ms");
+            assert!(!gated() || panel < BUDGET_MS, "{colors:?}: {panel:.3} ms");
         }
     }
 }

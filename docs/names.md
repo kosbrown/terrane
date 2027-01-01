@@ -1052,3 +1052,14 @@ PROPOSED: the owner approves these words later. The rules and the sentences are 
 | "Points: too many plants for this world. Set Spacing to {16} m or more." ("rocks" for Fragment Scatter and Rock Scatter) | Notice of Plant Cover, Habitat Layers, Fragment Scatter and Rock Scatter | PROPOSED |
 | "Points: this world is too large for {plants} as points." | The same nodes, when no Spacing is enough | PROPOSED |
 | The new "Connect" sentences of the ports Masks, Soil, Mineral Places, Area, Wetness, Fresh water and Flow | `docs/nodes/resources.md`, `life.md`, `color.md` | PROPOSED |
+
+## Graph colors
+
+| Name | Where | Status |
+|---|---|---|
+| Graph colors | Setting in Settings > Appearance, section Graph: the colors of the graph and of the progress squares | PROPOSED |
+| Standard / Neon | Choices of Graph colors; Standard is the default | PROPOSED |
+| "Neon shows the graph and the calculation progress in bright colors on a dark background." | Note under the setting | PROPOSED |
+
+The words are constants of `GraphColors` in `crates/terrane-ui-kit/src/tokens.rs`. The preferences
+and the probe `/panels/settings` have `graph_colors` (`standard` or `neon`).

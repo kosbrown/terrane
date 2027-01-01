@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::fonts::{self, TextRole};
 use crate::system_theme::{self, Source, SystemTheme};
-use crate::tokens::{AccentPreset, Tokens, metrics};
+use crate::tokens::{AccentPreset, GraphColors, Tokens, metrics};
 
 /// The theme mode the user picks.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -69,6 +69,8 @@ pub struct ThemeSettings {
     pub reduce_motion: bool,
     /// Stronger borders and secondary text.
     pub increase_contrast: bool,
+    /// The colors of the graph and of the progress squares.
+    pub graph_colors: GraphColors,
 }
 
 impl Default for ThemeSettings {
@@ -79,6 +81,7 @@ impl Default for ThemeSettings {
             ui_scale: 1.0,
             reduce_motion: false,
             increase_contrast: false,
+            graph_colors: GraphColors::Standard,
         }
     }
 }
@@ -90,6 +93,8 @@ pub struct Theme {
     pub settings: ThemeSettings,
     /// The colour tokens.
     pub tokens: Tokens,
+    /// The colour tokens of the graph area.
+    pub graph: Tokens,
     /// Where Match System got its answer (`None` for Dark and Light).
     pub source: Option<Source>,
 }
@@ -138,12 +143,15 @@ impl Theme {
             ThemeMode::MatchSystem => system.is_dark(),
         };
         let mut tokens = Tokens::for_dark(dark).with_accent(settings.accent);
+        let mut graph = tokens.for_graph(settings.graph_colors);
         if settings.increase_contrast {
             tokens = tokens.with_increased_contrast();
+            graph = graph.with_increased_contrast();
         }
         Self {
             settings,
             tokens,
+            graph,
             source: None,
         }
     }
@@ -322,6 +330,11 @@ pub fn current(ctx: &Context) -> Theme {
 /// The tokens of the theme last applied to `ctx`.
 pub fn tokens(ctx: &Context) -> Tokens {
     current(ctx).tokens
+}
+
+/// The tokens of the graph area: those of the theme, or the set of Settings > Graph colors.
+pub fn graph_tokens(ctx: &Context) -> Tokens {
+    current(ctx).graph
 }
 
 /// A font of a role (shorthand for widgets).
@@ -1178,6 +1191,7 @@ mod tests {
             ui_scale: 1.5,
             reduce_motion: true,
             increase_contrast: true,
+            graph_colors: GraphColors::Neon,
         };
         let j = serde_json::to_string(&s).unwrap_or_default();
         let back: ThemeSettings = serde_json::from_str(&j).unwrap_or_default();

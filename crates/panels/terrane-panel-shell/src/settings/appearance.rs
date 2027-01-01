@@ -1,7 +1,8 @@
 //! Settings > Appearance (plan 4 "Theme"): Theme (Dark, Light, Match system), Accent (the six
 //! presets of the kit), UI scale (80-200 %), Reduce motion and Increase contrast. The values
 //! live in `Prefs.ui`; the app core turns them into the kit's `ThemeSettings` every frame. The
-//! place of the calculation progress is in the same section. Below them, Add missing nodes (Ask, Always, Never) in the section Graph, and Check for updates at
+//! place of the calculation progress is in the same section. Below them, Graph colors (Standard, Neon) and
+//! Add missing nodes (Ask, Always, Never) in the section Graph, and Check for updates at
 //! start (`Prefs.update`).
 
 use egui::Ui;
@@ -11,7 +12,7 @@ use terrane_app_core::state::prefs::{
 use terrane_ui_kit::fonts::TextRole;
 use terrane_ui_kit::theme::controls::{checkbox, section_header};
 use terrane_ui_kit::theme::{ThemeMode, tokens};
-use terrane_ui_kit::tokens::{AccentPreset, metrics};
+use terrane_ui_kit::tokens::{AccentPreset, GraphColors, metrics};
 use terrane_ui_kit::widgets::segmented::Segmented;
 use terrane_ui_kit::widgets::slider_field::SliderField;
 
@@ -36,7 +37,21 @@ pub fn ui(ui: &mut Ui, prefs: &mut UiPrefs) {
     note(ui, "Stronger borders and secondary text in both themes.");
     ui.add_space(4.0);
     section_header(ui, "Graph");
+    colors_row(ui, prefs);
     missing_row(ui, prefs);
+}
+
+/// The colors of the graph and of the progress squares.
+fn colors_row(ui: &mut Ui, prefs: &mut UiPrefs) {
+    let looks = GraphColors::ALL;
+    let current = looks.iter().position(|c| *c == prefs.graph_colors);
+    let mut index = current.unwrap_or(0);
+    let labels = looks.map(GraphColors::label);
+    row(ui, GraphColors::TITLE, |ui| {
+        ui.add(Segmented::new(GraphColors::TITLE, &mut index, &labels));
+    });
+    note(ui, GraphColors::NOTE);
+    prefs.graph_colors = looks.get(index).copied().unwrap_or_default();
 }
 
 /// Where the squares of a running preview are.

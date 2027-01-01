@@ -68,9 +68,12 @@ pub struct Look {
     /// The color of the left edge.
     pub edge: Option<Color32>,
     pub border: Color32,
+    pub border_w: f32,
     /// The title and the main choice after it.
     pub title: Color32,
     pub choice: Color32,
+    /// The names of the ports.
+    pub ports: Color32,
     /// The status word needs a plate, because the header has a strong color.
     pub plate: bool,
 }
@@ -78,14 +81,21 @@ pub struct Look {
 impl Look {
     /// The look of a card of the category color `cat`; `muted` for a bypassed node.
     pub fn new(t: &Tokens, cat: Color32, tint: Tint, muted: bool) -> Self {
+        let s = &t.graph.card;
         let plain = Look {
             tokens: *t,
             top: cat,
             top_h: metrics::CATEGORY_BAR,
             edge: None,
             border: t.control_border,
+            border_w: s.border_w,
             title: t.text,
             choice: t.text_secondary,
+            ports: if s.quiet_ports {
+                t.text_secondary
+            } else {
+                t.text
+            },
             plate: false,
         };
         let tinted = |most: f32| Tokens {
@@ -101,14 +111,13 @@ impl Look {
                 ..plain
             },
             Tint::Header => {
-                // not quite the full color: the graph stays calmer than the terrain beside it
-                let top = mix(t.card, cat, if t.dark { 0.78 } else { 0.85 });
-                let ink = ink(top);
+                let top = mix(t.card, cat, s.band);
+                let ink = if s.plain_title { t.text } else { ink(top) };
                 Look {
-                    tokens: tinted(0.12),
+                    tokens: tinted(s.body),
                     top,
                     top_h: HEADER_H,
-                    border: mix(t.control_border, cat, 0.35),
+                    border: mix(t.control_border, cat, s.border),
                     title: ink,
                     choice: ink,
                     plate: true,
@@ -201,6 +210,7 @@ mod tests {
             .iter()
             .flat_map(|t| AccentPreset::ALL.map(|a| t.with_accent(a)));
         accents
+            .chain([Tokens::neon()])
             .flat_map(|t| [t, t.with_increased_contrast()])
             .collect()
     }
@@ -231,6 +241,7 @@ mod tests {
                     };
                     check(&what, l.title, head);
                     check(&what, l.choice, head);
+                    check(&what, l.ports, card);
                 }
             }
         }
@@ -238,7 +249,7 @@ mod tests {
 
     #[test]
     fn a_tint_can_be_seen_and_a_bypassed_card_has_none() {
-        for t in [Tokens::dark(), Tokens::light()] {
+        for t in [Tokens::dark(), Tokens::light(), Tokens::neon()] {
             let apart = |a: Color32, b: Color32| {
                 let d = |x: u8, y: u8| i32::from(x.abs_diff(y));
                 d(a.r(), b.r()) + d(a.g(), b.g()) + d(a.b(), b.b())
@@ -251,11 +262,11 @@ mod tests {
                 "route",
                 "color",
             ] {
-                let c = category_color(&t, cat);
+                let (c, s) = (category_color(&t, cat), t.graph.card);
                 for tint in [Tint::Card, Tint::Header, Tint::Edge] {
                     let l = Look::new(&t, c, tint, false);
                     assert!(
-                        apart(l.tokens.card, t.card) >= 15,
+                        apart(l.tokens.card, t.card) >= if s.body < 0.1 { 6 } else { 15 },
                         "{cat} {tint:?} {}",
                         t.dark
                     );

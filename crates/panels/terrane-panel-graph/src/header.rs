@@ -15,7 +15,7 @@ use terrane_core::data::PortKind;
 use terrane_ui_kit::fonts::TextRole;
 use terrane_ui_kit::hit::{HitEntry, HitRegistry, HitRole};
 use terrane_ui_kit::icons::{self, Icon};
-use terrane_ui_kit::theme::tokens;
+use terrane_ui_kit::theme::{graph_tokens, tokens};
 use terrane_ui_kit::tokens::{Tokens, metrics};
 use terrane_ui_kit::widgets::tooltip::tooltip;
 
@@ -162,7 +162,17 @@ pub fn show(ui: &mut Ui, s: &HeaderState) -> Option<Pressed> {
     }
     ui.allocate_rect(used, Sense::hover());
     if legend {
-        paint_legend(&painter, &t, pos2(legend_left, cy), t.panel);
+        let graph = graph_tokens(ui.ctx());
+        let at = pos2(legend_left, cy);
+        let ground = graph.ground_on(&t);
+        if let Some(c) = ground {
+            let plate = Rect::from_center_size(
+                pos2(legend_left + legend_w / 2.0, cy),
+                vec2(legend_w + 12.0, 20.0),
+            );
+            painter.rect_filled(plate, metrics::RADIUS_CONTROL, c);
+        }
+        paint_legend(&painter, &graph, at, ground.unwrap_or(t.panel));
     }
     painter.galley(count_rect.min, count, t.text_secondary);
     let mut pressed = None;

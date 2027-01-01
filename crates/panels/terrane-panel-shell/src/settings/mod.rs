@@ -150,6 +150,7 @@ impl SettingsPanel {
             "scale": p.ui.scale,
             "add_missing": p.ui.add_missing.label(),
             "progress_place": p.ui.progress_place.id(),
+            "graph_colors": p.ui.graph_colors.id(),
             "threads": performance::threads_text(p.perf.threads),
             "compute": performance::compute_id(p.perf.compute),
             "low_priority": p.perf.low_priority,
