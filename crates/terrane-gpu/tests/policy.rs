@@ -665,10 +665,21 @@ fn install_gives_the_engine_the_stored_calibration() {
         .unwrap();
     let inst = calibrate::install(&e, Some(&store));
     assert!(inst.bench_report && e.status().bench_report);
+    // a benchmark of an older runtime: not used, and a note asks for a new one
+    let path = store.path(&AdapterKey::of(e.caps()));
+    let text = std::fs::read_to_string(&path).unwrap();
+    let mut old: serde_json::Value = serde_json::from_str(&text).unwrap();
+    old.as_object_mut().unwrap().remove("bench_runtime");
+    std::fs::write(&path, old.to_string()).unwrap();
+    let inst = calibrate::install(&e, Some(&store));
+    assert!(!inst.is_measured() && !inst.bench_report && inst.outdated_bench);
+    assert!(inst.note().contains("benchmark again"), "{}", inst.note());
+    let status = e.status();
+    assert!(!status.bench_report && status.outdated_bench);
     // a bad file: reported, ignored, static rule
     std::fs::write(store.path(&AdapterKey::of(e.caps())), "{not json").unwrap();
     let bad = calibrate::install(&e, Some(&store));
     assert!(bad.store_error.is_some() && !bad.is_measured() && !bad.bench_report);
-    assert!(!e.status().bench_report);
+    assert!(!e.status().bench_report && !e.status().outdated_bench);
     assert!(noise(&bad.cost, 256));
 }

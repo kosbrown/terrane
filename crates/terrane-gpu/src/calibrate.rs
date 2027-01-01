@@ -18,6 +18,7 @@ use crate::store::{AdapterKey, GpuStore, StoreError};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use std::time::Instant;
+use terrane_core::eval::backend::{JobSize, transfer_bytes};
 use terrane_core::eval::cost::MeasuredCost;
 use terrane_core::eval::threads::{EvalPool, Role, auto_threads, available_cores};
 use terrane_core::field::{Field, FieldKind};
@@ -319,16 +320,12 @@ pub fn calibrate(
         };
         let node = node.as_ref();
         let wanted = probe_outputs(node, k);
-        let field_inputs = node
-            .spec()
-            .inputs
-            .iter()
-            .filter(|i| i.kind.field_kind().is_some())
-            .count() as u64;
-        let layer = region.pixel_count() * 4;
+        // the count of the planner, so what is taken out here is what the planner adds
+        let size = JobSize::new(region.w, region.h);
+        let (up_bytes, down_bytes) = transfer_bytes(node.spec(), size, &wanted);
         let job = KernelJob {
-            up_bytes: layer * field_inputs,
-            down_bytes: layer * wanted.len() as u64,
+            up_bytes,
+            down_bytes,
             px: region.pixel_count() as f64,
         };
         let measured = measure_kernel(&job, &table, KERNEL_TIMING_TRIES, || {
@@ -588,6 +585,8 @@ pub struct Installed {
     pub calibration: Option<Calibration>,
     /// A benchmark report is stored ("Auto after benchmark" may use the GPU).
     pub bench_report: bool,
+    /// The stored benchmark is from an older GPU runtime: it is not used.
+    pub outdated_bench: bool,
     /// The store could not be read (the static rule is used).
     pub store_error: Option<StoreError>,
 }
@@ -610,6 +609,11 @@ impl Installed {
             (Some(_), false) => {
                 "compute: cost model static (the stored calibration is not usable)".into()
             }
+            (None, _) if self.outdated_bench => {
+                "compute: cost model static (the stored benchmark is from an older version; run \
+                 the GPU benchmark again)"
+                    .into()
+            }
             (None, _) => "compute: cost model static (no calibration stored)".into(),
         }
     }
@@ -620,6 +624,7 @@ impl std::fmt::Debug for Installed {
         f.debug_struct("Installed")
             .field("measured", &self.is_measured())
             .field("bench_report", &self.bench_report)
+            .field("outdated_bench", &self.outdated_bench)
             .field("store_error", &self.store_error)
             .finish()
     }
@@ -647,11 +652,14 @@ pub fn install(exec: &crate::executor::WgpuExecutor, store: Option<&GpuStore>) -
         }
         _ => Arc::new(StaticCost),
     };
+    let outdated_bench = rec.as_ref().is_some_and(|r| r.outdated_bench);
     exec.set_bench_report(bench_report);
+    exec.set_outdated_bench(outdated_bench);
     Installed {
         cost,
         calibration,
         bench_report,
+        outdated_bench,
         store_error,
     }
 }

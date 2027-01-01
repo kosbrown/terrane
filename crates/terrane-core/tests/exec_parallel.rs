@@ -232,6 +232,7 @@ static SIM: NodeSpec = NodeSpec {
         default_res: 256,
         max_res: 8192,
     },
+    reads_parent: true,
     ..NodeSpec::new("x.sim", "Sim", "x")
 };
 /// Global: prepare = mean of the input; tile phase = input + mean * gain (+ parent check).

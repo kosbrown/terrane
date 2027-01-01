@@ -2021,6 +2021,7 @@ mod tests {
             default_res: 256,
             max_res: 8192,
         },
+        reads_parent: true,
         ..NodeSpec::new("t.sim", "Sim", "t")
     };
     /// Global: prepare = mean of the input; tile phase = a + mean * gain + 1e-3 * parent.

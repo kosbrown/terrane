@@ -695,15 +695,60 @@ struct Gather<'a> {
     /// Unit directions (x, y) of the azimuths.
     dirs: [[f64; 2]; BOUNCE_DIRS],
     px: f64,
+    /// Pixels around a point that its steps can read, rounding included.
+    reach: i64,
 }
+
+/// The cell of a bilinear read: index of its first pixel and the two weights.
+struct Cell {
+    first: usize,
+    tx: f32,
+    ty: f32,
+}
+
+impl Cell {
+    /// The cell of `f` at a world pixel position whose four pixels are all inside `f`. The
+    /// numbers are those of [`bilinear`]: inside, the local position is not negative, so the
+    /// cast is the floor. Each field has its own cell: the local position of another field can
+    /// have another rounding.
+    #[inline(always)]
+    fn inside(f: &Field, origin: [f64; 2], x: f64, y: f64) -> Cell {
+        let (lx, ly) = (x - origin[0], y - origin[1]);
+        let (ix, iy) = (lx as i64, ly as i64);
+        Cell {
+            first: (iy as usize * f.region.w as usize + ix as usize) * f.channels as usize,
+            tx: (lx - ix as f64) as f32,
+            ty: (ly - iy as f64) as f32,
+        }
+    }
+}
+
+/// The blend of [`bilinear`] of the four pixels of a cell.
+#[inline(always)]
+fn blend4(a: f32, b: f32, c: f32, d: f32, cell: &Cell) -> f32 {
+    fmath::lerp(
+        fmath::lerp(a, b, cell.tx),
+        fmath::lerp(c, d, cell.tx),
+        cell.ty,
+    )
+}
+
+/// World pixel index of the first pixel of a field.
+fn origin(f: &Field) -> [f64; 2] {
+    f.region.world_px().map(|v| v as f64)
+}
+
+/// Channels of the radiance that the fast gather reads.
+const RADIANCE_CHANNELS: usize = 4;
 
 impl<'a> Gather<'a> {
     fn new(height: &'a Field, radiance: &'a Field, radius_px: u32) -> Self {
-        let steps = STEPS
+        let steps: Vec<f64> = STEPS
             .iter()
             .map(|s| s.dist_px as f64)
             .filter(|d| *d <= radius_px as f64)
             .collect();
+        let reach = steps.iter().fold(0.0, |a: f64, b| a.max(*b)) as i64 + 2;
         let dirs = std::array::from_fn(|k| {
             let a = (k as f64 + 0.5) * 2.0 * PI / BOUNCE_DIRS as f64;
             let (s, c) = fmath::sin_cos64(a);
@@ -715,11 +760,67 @@ impl<'a> Gather<'a> {
             steps,
             dirs,
             px: height.region.px,
+            reach,
         }
+    }
+
+    /// True when every read of a gather at `(wx, wy)` is inside `f`.
+    fn is_inside(&self, f: &Field, wx: i64, wy: i64) -> bool {
+        let [fx, fy] = f.region.world_px();
+        let fits = |v: i64, size: u32| v >= self.reach && v + self.reach < i64::from(size);
+        fits(wx - fx, f.region.w) && fits(wy - fy, f.region.h)
     }
 
     /// Irradiance from the terrain at world pixel `(wx, wy)`.
     fn at(&self, wx: i64, wy: i64) -> [f32; 3] {
+        let fast = self.height.channels == 1
+            && self.radiance.channels as usize == RADIANCE_CHANNELS
+            && self.is_inside(self.height, wx, wy)
+            && self.is_inside(self.radiance, wx, wy);
+        if fast {
+            self.at_inside(wx, wy)
+        } else {
+            self.at_border(wx, wy)
+        }
+    }
+
+    /// [`Gather::at_border`] without the clamps, for a point whose reads are all inside both
+    /// fields: the same operations in the same order, so the same bits.
+    fn at_inside(&self, wx: i64, wy: i64) -> [f32; 3] {
+        const C: usize = RADIANCE_CHANNELS;
+        let (h, l) = (self.height.data(), self.radiance.data());
+        let (ho, lo) = (origin(self.height), origin(self.radiance));
+        let (hw, lw) = (
+            self.height.region.w as usize,
+            self.radiance.region.w as usize * C,
+        );
+        let h0 = world_height(self.height, wx, wy) as f64;
+        let mut acc = [0.0f64; 3];
+        for [dx, dy] in self.dirs {
+            let mut max_slope = 0.0f64;
+            for &d in &self.steps {
+                let (x, y) = (wx as f64 + d * dx, wy as f64 + d * dy);
+                let cell = Cell::inside(self.height, ho, x, y);
+                let (p, q) = (&h[cell.first..][..2], &h[cell.first + hw..][..2]);
+                let v = blend4(p[0], p[1], q[0], q[1], &cell);
+                let slope = (v as f64 - h0) / (d * self.px);
+                if slope <= max_slope {
+                    continue;
+                }
+                let weight = 1.0 / (1.0 + max_slope * max_slope) - 1.0 / (1.0 + slope * slope);
+                let cell = Cell::inside(self.radiance, lo, x, y);
+                let (p, q) = (&l[cell.first..][..C + 3], &l[cell.first + lw..][..C + 3]);
+                for (c, a) in acc.iter_mut().enumerate() {
+                    *a += weight * blend4(p[c], p[c + C], q[c], q[c + C], &cell) as f64;
+                }
+                max_slope = slope;
+            }
+        }
+        acc.map(|a| (a * PI / BOUNCE_DIRS as f64) as f32)
+    }
+
+    /// The gather with each read clamped into its field.
+    fn at_border(&self, wx: i64, wy: i64) -> [f32; 3] {
         let h0 = world_height(self.height, wx, wy) as f64;
         let mut acc = [0.0f64; 3];
         for [dx, dy] in self.dirs {
@@ -1135,6 +1236,189 @@ mod tests {
         assert!(light.sun_irradiance().iter().all(|&v| v > 0.0 && v < 1.0));
         let below = SkyLight::from_table(SkyTable::new(SunDir::new(90.0, -20.0), &atm), &atm, 1.0);
         assert_eq!(below.sun_irradiance(), [0.0; 3]);
+    }
+
+    /// The gather of version 1.2.8, kept as it was: the reference of the fast one.
+    mod old {
+        use super::*;
+
+        fn bilinear(f: &Field, x: f64, y: f64, c: u8) -> f32 {
+            let [fx, fy] = f.region.world_px();
+            let (lx, ly) = (x - fx as f64, y - fy as f64);
+            let (ix, iy) = (lx.floor() as i64, ly.floor() as i64);
+            let (tx, ty) = ((lx - ix as f64) as f32, (ly - iy as f64) as f32);
+            let g = |dx: i64, dy: i64| f.get_clamped(ix + dx, iy + dy, c);
+            let a = fmath::lerp(g(0, 0), g(1, 0), tx);
+            let b = fmath::lerp(g(0, 1), g(1, 1), tx);
+            fmath::lerp(a, b, ty)
+        }
+
+        pub fn at(g: &Gather, wx: i64, wy: i64) -> [f32; 3] {
+            let h0 = world_height(g.height, wx, wy) as f64;
+            let mut acc = [0.0f64; 3];
+            for [dx, dy] in g.dirs {
+                let mut max_slope = 0.0f64;
+                for &d in &g.steps {
+                    let (x, y) = (wx as f64 + d * dx, wy as f64 + d * dy);
+                    let slope = (bilinear(g.height, x, y, 0) as f64 - h0) / (d * g.px);
+                    if slope <= max_slope {
+                        continue;
+                    }
+                    let weight = 1.0 / (1.0 + max_slope * max_slope) - 1.0 / (1.0 + slope * slope);
+                    for (c, a) in acc.iter_mut().enumerate() {
+                        *a += weight * bilinear(g.radiance, x, y, c as u8) as f64;
+                    }
+                    max_slope = slope;
+                }
+            }
+            acc.map(|a| (a * PI / BOUNCE_DIRS as f64) as f32)
+        }
+    }
+
+    /// A random field: smooth ground, noise, steps of equal height, both zeros, and at times NaN,
+    /// infinite and very large values.
+    fn random_field(r: Region, channels: u8, seed: u64, wild: bool) -> Field {
+        let mut s = seed | 1;
+        let mut next = move || {
+            s ^= s << 13;
+            s ^= s >> 7;
+            s ^= s << 17;
+            s
+        };
+        let mut f = Field::with_channels(FieldKind::Scalar, r, channels);
+        for (i, v) in f.data_mut().iter_mut().enumerate() {
+            let n = next();
+            let noise = (n >> 40) as f32 / (1u32 << 24) as f32;
+            *v = match n % 16 {
+                0 => 0.0,
+                1 => -0.0,
+                2..=5 => (noise * 4.0).floor() * 25.0,
+                6..=10 => noise * 300.0 - 100.0,
+                _ => terrain_at((i % 97) as f32, (i / 97) as f32),
+            };
+            if wild && n.is_multiple_of(97) {
+                *v = [
+                    f32::NAN,
+                    f32::INFINITY,
+                    f32::NEG_INFINITY,
+                    1e38,
+                    -3e38,
+                    1e-42,
+                ][(n >> 20) as usize % 6];
+            }
+        }
+        f
+    }
+
+    fn same_bits(a: [f32; 3], b: [f32; 3]) -> bool {
+        // which NaN comes out of two NaNs is open in Rust, so any NaN equals any NaN
+        let same = |(a, b): (&f32, &f32)| a.to_bits() == b.to_bits() || a.is_nan() && b.is_nan();
+        a.iter().zip(&b).all(same)
+    }
+
+    #[test]
+    fn the_fast_gather_has_the_bits_of_the_old_one() {
+        let mut fast = 0;
+        for case in 0..120u64 {
+            let wild = case % 3 == 2;
+            let (w, h) = (1 + (case * 37 % 90) as u32, 1 + (case * 53 % 70) as u32);
+            let (ox, oy) = ((case as i64 * 7919) % 5000 - 2500, case as i64 * 31 - 1900);
+            let px = [0.5, 1.0, 9.7, 16.0, 433.0][case as usize % 5];
+            let region = Region::on_grid(px, ox, oy, w, h);
+            let height = random_field(region, 1, case * 77 + 5, wild);
+            // the same region, or one with its own offset and size
+            let other = match case % 2 {
+                0 => region,
+                _ => Region::on_grid(px, ox - 3, oy + 2, w + 1, h.max(6) - 5),
+            };
+            let channels = if case % 10 == 9 { 3 } else { 4 };
+            let radiance = random_field(other, channels, case * 91 + 3, wild);
+            let g = Gather::new(
+                &height,
+                &radiance,
+                [1, 5, 12, 21, 48][case as usize / 5 % 5],
+            );
+            for y in -2..i64::from(h) + 2 {
+                for x in -2..i64::from(w) + 2 {
+                    let (wx, wy) = (ox + x, oy + y);
+                    fast +=
+                        usize::from(g.is_inside(&height, wx, wy) && g.is_inside(&radiance, wx, wy));
+                    let (new, old) = (g.at(wx, wy), old::at(&g, wx, wy));
+                    assert!(
+                        same_bits(new, old),
+                        "case {case} at {x}, {y}: {new:?} {old:?}"
+                    );
+                }
+            }
+        }
+        assert!(fast > 50_000, "only {fast} points take the fast way");
+    }
+
+    /// The pass of version 1.2.8: one thread and the old gather.
+    fn old_irradiance(g: &Gather, target: Region, s: &BakeSettings) -> Field {
+        let stride = if s.bounce_half_res { 2 } else { 1 };
+        let samples = SampleLattice::covering(target, stride);
+        let mut values = Vec::new();
+        for j in 0..samples.rows {
+            for i in 0..samples.cols {
+                let (wx, wy) = samples.world(i, j);
+                values.push(old::at(g, wx, wy));
+            }
+        }
+        let sigma = (DEPTH_SIGMA_SAMPLES * g.height.region.px * stride as f64) as f32;
+        samples.upsample(&values, g.height, target, sigma)
+    }
+
+    /// The whole pass against the old loop, full and half resolution, for 1 to 7 threads.
+    #[test]
+    fn the_irradiance_of_a_region_has_the_old_bits() {
+        let out = grid(-31, 17, 64, 50);
+        let sun = SunDir::new(20.0, 40.0);
+        for (case, q) in [(1, Quality::Final), (2, Quality::Preview)] {
+            let s = settings(q, sun);
+            let height = random_field(out.expand_px(13), 1, case, false);
+            let radiance = random_field(out.expand_px(9), 4, case + 9, false);
+            let g = Gather::new(&height, &radiance, s.bounce_radius_px);
+            let old = old_irradiance(&g, out, &s);
+            for threads in [1, 2, 4, 7] {
+                let pool = EvalPool::new("t", threads, 0).unwrap();
+                let new = pool.install(|| gather_irradiance(&height, &radiance, out, &s, None));
+                assert!(new.unwrap().bits_eq(&old), "{q:?} {threads} threads");
+            }
+        }
+    }
+
+    /// Time of the old and the new gather on 1024 px; run with `--release --ignored`.
+    #[test]
+    #[ignore = "a measurement"]
+    fn gather_time() {
+        let region = grid(0, 0, 1024, 1024);
+        let height = terrain(region);
+        let radiance = random_field(region, 4, 3, false);
+        let g = Gather::new(&height, &radiance, DEFAULT_BOUNCE_RADIUS_PX);
+        for _ in 0..3 {
+            let mut times = [0.0; 2];
+            let mut sums = [0u64; 2];
+            type At = fn(&Gather<'_>, i64, i64) -> [f32; 3];
+            let ways: [At; 2] = [old::at, |g, x, y| g.at(x, y)];
+            for (k, f) in ways.into_iter().enumerate() {
+                let t = std::time::Instant::now();
+                for y in (0..1024).step_by(3) {
+                    for x in (0..1024).step_by(3) {
+                        let v = f(&g, x, y);
+                        sums[k] = v
+                            .iter()
+                            .fold(sums[k], |s, v| s.rotate_left(5) ^ v.to_bits() as u64);
+                    }
+                }
+                times[k] = t.elapsed().as_secs_f64() * 1e9 / (342.0 * 342.0);
+            }
+            assert_eq!(sums[0], sums[1]);
+            println!(
+                "old {:.0} ns, new {:.0} ns for each pixel",
+                times[0], times[1]
+            );
+        }
     }
 
     #[test]

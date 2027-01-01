@@ -58,6 +58,8 @@ pub struct StoreState {
     pub calibration_software: bool,
     /// Path of the stored `terrane gpu bench` report (the benchmark mark).
     pub bench_report: Option<String>,
+    /// A benchmark is stored, but an older GPU runtime measured it: it is not used.
+    pub outdated_bench: bool,
     /// The record could not be read.
     pub error: Option<String>,
 }
@@ -160,6 +162,7 @@ pub fn store_state(store: Option<&GpuStore>, caps: &GpuCaps) -> StoreState {
         calibration: rec.calibration.is_some(),
         calibration_software: rec.calibration.as_ref().is_some_and(|c| c.software),
         bench_report: rec.bench_report.clone(),
+        outdated_bench: rec.outdated_bench,
         error: error.map(|e| e.to_string()),
     }
 }
@@ -205,10 +208,13 @@ fn chosen_text(c: &ChosenAdapter) -> String {
         (true, true) => "stored (software adapter: not a speed measurement)",
         (true, false) => "stored",
     };
-    let bench = st
-        .bench_report
-        .clone()
-        .unwrap_or_else(|| "none (run `terrane gpu bench`)".into());
+    let bench = match &st.bench_report {
+        Some(path) => path.as_str(),
+        None if st.outdated_bench => {
+            "from an older version, not used (run `terrane gpu bench` again)"
+        }
+        None => "none (run `terrane gpu bench`)",
+    };
     format!(
         "chosen        #{} {} ({:?})\n\
          driver        {} {}\n\
