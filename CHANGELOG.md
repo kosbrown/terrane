@@ -47,6 +47,7 @@ All notable changes to Terrane are in this file. The format follows
   are gone.
 - **The names of the inputs and outputs of a node can always be read.** Long names ran into each other. Now an
   input and an output share a row only when both names fit.
+- A long message in the bar at the bottom no longer runs into the names of the keys.
 - **The column Kind in the list My places is wide enough.** "By itself" was cut in a narrow Inspector.
 - **Resume was missing after a build stopped.** The app showed "Build failed" and no Resume button. The button is
   now there after each stop, and also when the system ended the build. The finished tiles are kept.
