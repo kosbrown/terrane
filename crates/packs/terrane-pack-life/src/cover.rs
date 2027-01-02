@@ -48,7 +48,7 @@ static INPUTS: &[InputSpec] = &[
     InputSpec::new("snow", "Snow", PortKind::Mask).optional(),
     InputSpec::new("sand", "Sand", PortKind::Mask).optional(),
     InputSpec::new("dead_zone", "Dead zone", PortKind::Mask).optional(),
-    InputSpec::new("masks", "Masks", PortKind::Masks).optional(),
+    InputSpec::new("masks", "Mask set", PortKind::Masks).optional(),
 ];
 
 const CONTEXT: &[&str] = &["height", "wetness", "water", "snow", "sand", "dead_zone"];
@@ -876,7 +876,7 @@ pub static COVER_SPEC: NodeSpec = NodeSpec {
     help: "Covers the ground with plants of a biome. Temperature falls with height; moisture \
            comes from rain, wet ground and nearby fresh water. Each species grows where the \
            climate suits it. Makes densities, a biome map, canopy height, colour and plant \
-           points. Snow, sand and water in Masks are only passed on. Connect them to their \
+           points. Snow, sand and water in Mask set are only passed on. Connect them to their \
            own inputs to remove plants.",
     params: COVER_PARAMS,
     inputs: INPUTS,
@@ -887,7 +887,7 @@ pub static COVER_SPEC: NodeSpec = NodeSpec {
             .upsample(Upsample::SmoothFromZero),
         OutputSpec::new("color", "Colour", PortKind::Color),
         OutputSpec::new("points", "Points", PortKind::Points),
-        OutputSpec::new("masks", "Masks", PortKind::Masks),
+        OutputSpec::new("masks", "Mask set", PortKind::Masks),
         OutputSpec::new("species_0", "Species 1", PortKind::Mask),
         OutputSpec::new("species_1", "Species 2", PortKind::Mask),
         OutputSpec::new("species_2", "Species 3", PortKind::Mask),
@@ -909,7 +909,7 @@ pub static COVER_SPEC: NodeSpec = NodeSpec {
 pub static HABITAT_SPEC: NodeSpec = NodeSpec {
     help: "Plants in up to four layers from your own species table. Snow, sand, water and a \
            dead zone remove plants by their weights. Makes one area mask per layer, the total \
-           density, plant points and species masks. Snow, sand and water in Masks are only \
+           density, plant points and species masks. Snow, sand and water in Mask set are only \
            passed on. Connect them to their own inputs to remove plants.",
     params: HABITAT_PARAMS,
     inputs: INPUTS,
@@ -920,7 +920,7 @@ pub static HABITAT_SPEC: NodeSpec = NodeSpec {
         OutputSpec::new("layer_3", "Layer 4", PortKind::Mask),
         OutputSpec::new("points", "Points", PortKind::Points),
         OutputSpec::new("density", "Density", PortKind::Mask),
-        OutputSpec::new("masks", "Masks", PortKind::Masks),
+        OutputSpec::new("masks", "Mask set", PortKind::Masks),
     ],
     locality: Locality::Halo,
     // bypass passes the wetness through as the density (rule 9)

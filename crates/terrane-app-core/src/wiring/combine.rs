@@ -15,7 +15,7 @@
 //!   of one Landform) must not add, because the height doubles: the layer replaces, with Opacity
 //!   1/(number). A branch that puts a new shape on the shared ground is no version of it, and half
 //!   of a mountain is wrong: Smooth max.
-//! - **Mask**: Combine Masks. **Mask set**: Mask Collector.
+//! - **Mask**: Mask Combine. **Mask set**: Mask Set Merge.
 //! - A **later step** of the old source replaces it, and so does an earlier one: the user puts a
 //!   node into the line, or takes it out.
 //! - An input that reads a value (`Choose`) replaces, and the user can ask for the combination.
@@ -388,9 +388,9 @@ enum How {
     Color,
     /// Layer Stack; `None` takes the mode from the lines of the sources.
     Height(Option<&'static str>),
-    /// Combine Masks with this operation.
+    /// Mask Combine with this operation.
     Mask(&'static str),
-    /// Mask Collector.
+    /// Mask Set Merge.
     Collect,
     /// The next input of the Switch itself.
     Switch,

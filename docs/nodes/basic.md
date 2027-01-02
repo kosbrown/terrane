@@ -1,7 +1,7 @@
 # Pack basic (N01)
 
 The basic building blocks: a noise source, simple arithmetic on fields, masks from height or
-slope, a blur, a band equalizer (Frequency Bands), Combine Masks, mask morphology (Mask Morphology,
+slope, a blur, a band equalizer (Frequency Bands), Mask Combine, mask morphology (Mask Morphology,
 Mask Regions), the Convert node the graph inserts between kinds, the Output node that marks
 what a build writes, and the wiring helpers Switch, Wire Point, Send and Receive. All nodes run on the CPU; the CPU result is the reference. Noise and Blur
 get GPU kernels later (GP3, GP4a), which must match the CPU result.
@@ -17,7 +17,7 @@ The guideline (plan 2.3, rule 11) is 100 ns per pixel per core for point-by-poin
 | Constant | `basic.constant` | Pointwise | about 2 ns/px | |
 | Field Math | `basic.field_math` | Pointwise | about 3 ns/px | maskable |
 | Mask Blend | `basic.mask_blend` | Pointwise | about 3 ns/px | |
-| Combine Masks | `basic.combine_masks` | Pointwise | about 2 ns/px per mask | v1.1.3; takes two or more masks |
+| Mask Combine | `basic.combine_masks` | Pointwise | about 2 ns/px per mask | v1.1.3; takes two or more masks |
 | Remap | `basic.remap` | Pointwise | about 3 ns/px | maskable |
 | Clamp | `basic.clamp` | Pointwise | about 2 ns/px | maskable |
 | Invert | `basic.invert` | Pointwise | about 2 ns/px | maskable |
@@ -455,15 +455,15 @@ try strength: 0.3
 try invert: true
 <!-- /guide-page -->
 
-## Combine Masks
+## Mask Combine
 
 <!-- example: basic.combine_masks -->
-![Combine Masks example](examples/basic.combine_masks.png)
+![Mask Combine example](examples/basic.combine_masks.png)
 
 *Example (`assets/examples/basic.combine_masks.terrane`): Joins the steep ground and the high ground into one mask.*
 <!-- /example -->
 
-Joins two or more masks into one. Each wire on Masks is one mask, and there is always room for one
+Joins two or more masks into one. Each wire on Mask is one mask, and there is always room for one
 more. Operation says how: Union keeps all areas (the larger value), Overlap keeps only the areas
 that all masks have (the smaller value), Subtract removes the other masks from the first one
 (`min(a, 1 - b)`, so soft edges stay soft), and Average takes the mean value. An empty slot does

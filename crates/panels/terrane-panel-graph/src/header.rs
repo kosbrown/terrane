@@ -29,9 +29,10 @@ pub const BUTTON: egui::Vec2 = egui::vec2(32.0, 28.0);
 /// Space between the header's groups.
 const GAP: f32 = 12.0;
 /// The port kinds of the legend: the five kinds that ports use.
-pub const LEGEND_KINDS: [PortKind; 5] = [
+pub const LEGEND_KINDS: [PortKind; 6] = [
     PortKind::Height,
     PortKind::Mask,
+    PortKind::Masks,
     PortKind::Color,
     PortKind::Path,
     PortKind::Points,

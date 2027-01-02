@@ -226,7 +226,7 @@ fn a_node_between_two_others_hands_the_masks_on() {
     s.put(MINERALS, WATER, None);
     let text = s.put(SNOW, WATER, Some(MINERALS)).expect("a message");
     assert!(
-        text.ends_with("Masks of Mineral Deposits: now from Snow Cover."),
+        text.ends_with("Mask set of Mineral Deposits: now from Snow Cover."),
         "{text}"
     );
     assert_eq!(s.masks_of(SNOW), Some(WATER));

@@ -105,12 +105,12 @@ static PARAMS: &[ParamSpec] = &[
 ];
 
 pub static SPEC: NodeSpec = NodeSpec {
-    help: "Puts every pixel in one of ten landform classes: Flat, Peak, Ridge, Shoulder, Spur, Slope, Hollow, Footslope, Valley and Pit. From each pixel the ground is looked at in eight directions up to the search radius, and the pattern of higher and lower ground gives the class (geomorphons). The Class output holds the class number 1 to 10 in this order; the Masks output holds one mask per class.",
+    help: "Puts every pixel in one of ten landform classes: Flat, Peak, Ridge, Shoulder, Spur, Slope, Hollow, Footslope, Valley and Pit. From each pixel the ground is looked at in eight directions up to the search radius, and the pattern of higher and lower ground gives the class (geomorphons). The Class output holds the class number 1 to 10 in this order; the Mask set output holds one mask per class.",
     params: PARAMS,
     inputs: &[InputSpec::new("height", "Height", PortKind::Height)],
     outputs: &[
         OutputSpec::new("class", "Class", PortKind::Scalar).upsample(Upsample::Nearest),
-        OutputSpec::new("masks", "Masks", PortKind::Masks),
+        OutputSpec::new("masks", "Mask set", PortKind::Masks),
     ],
     locality: Locality::Halo,
     // Measured (tests/metrics.rs `speed_table`, 1024 px of 16 m, one thread, smoothing 100 m):

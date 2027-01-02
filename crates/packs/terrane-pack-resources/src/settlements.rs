@@ -198,7 +198,7 @@ pub static SPEC: NodeSpec = NodeSpec {
         OutputSpec::new(port::FOREST_LEFT, "Forest Left", PortKind::Mask),
         OutputSpec::new(port::TRADE_LINKS, "Trade Links", PortKind::Path),
         OutputSpec::new(port::PEOPLE_PER_KM2, "People per km2", PortKind::Scalar),
-        OutputSpec::new(port::MASKS, "Masks", PortKind::Masks),
+        OutputSpec::new(port::MASKS, "Mask set", PortKind::Masks),
         OutputSpec::new(port::TOWN_LAYER, "Town Layer", PortKind::Color),
     ],
     locality: LOCALITY,

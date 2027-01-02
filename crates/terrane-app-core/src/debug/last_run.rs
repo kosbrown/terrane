@@ -649,6 +649,10 @@ pub(super) fn build_head(end: &BuildEnd, live: &Live) -> String {
             gb(free),
             gb(total)
         ),
+        // SIGKILL: the system's answer to a full memory, and it can come between two looks
+        None if end.signal == Some(9) => "probably too little memory. When the memory is full, \
+                                          the system stops the largest program."
+            .into(),
         None => "not known.".into(),
     };
     let mut out = format!(

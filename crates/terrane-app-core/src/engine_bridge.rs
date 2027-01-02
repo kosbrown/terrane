@@ -42,7 +42,7 @@ use terrane_core::eval::budget::{Budget, default_limit};
 use terrane_core::eval::engine::Engine;
 use terrane_core::eval::memory::MemoryWatch;
 use terrane_core::eval::preview::{
-    DEBOUNCE, PreviewConfig, PreviewEvent, PreviewRequest, PreviewSession, Wake,
+    DEBOUNCE, PreviewConfig, PreviewEvent, PreviewRequest, PreviewSession, Wake, keep_bytes,
 };
 use terrane_core::eval::progress::{NodeProgress, NodeRun};
 use terrane_core::eval::request::{
@@ -880,6 +880,9 @@ impl EngineBridge {
         // The old watch ends first: two watches of one budget would disagree.
         self.memory = None;
         self.memory = MemoryWatch::start(self.engine.cache());
+        if let Some(m) = &self.memory {
+            m.set_idle(keep_bytes(self.engine.budget().set_limit_value()));
+        }
         self.keep_cache_small();
     }
 

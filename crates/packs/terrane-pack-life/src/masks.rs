@@ -1,11 +1,11 @@
-//! `life.mask_collector` (Mask Collector) and `life.mask_split` (Mask Split), plan 3.15.
+//! `life.mask_collector` (Mask Set Merge) and `life.mask_split` (Mask Set Split), plan 3.15.
 //!
-//! Mask Collector merges up to [`COLLECT_INPUTS`] mask sets into one (six optional inputs: the
+//! Mask Set Merge merges up to [`COLLECT_INPUTS`] mask sets into one (six optional inputs: the
 //! frozen contract delivers only one set per Masks input, so the input is not variadic): for
 //! every key, masks take the maximum and depths (keys ending in `_depth`, or open keys whose last part is `depth`) take
 //! the sum. The merge does not depend on the order of the inputs.
 //!
-//! Mask Split makes one field output per fixed key, plus `depth` (the sum of every depth in
+//! Mask Set Split makes one field output per fixed key, plus `depth` (the sum of every depth in
 //! the set) and `selected` (the key named by the *Key* setting, for open `user.*` keys). A key
 //! that is not in the set gives zeros.
 
@@ -22,46 +22,46 @@ use terrane_core::params::{ParamKind, ParamSpec};
 use terrane_core::region::Region;
 use terrane_core::spec::{Combine, InputSpec, NodeCost, NodeSpec, OutputSpec};
 
-/// Number of mask set inputs of Mask Collector.
+/// Number of mask set inputs of Mask Set Merge.
 pub const COLLECT_INPUTS: usize = 6;
 
-/// The input ids of Mask Collector, in merge order.
+/// The input ids of Mask Set Merge, in merge order.
 pub const COLLECT_IDS: [&str; COLLECT_INPUTS] = [
     "masks", "masks_2", "masks_3", "masks_4", "masks_5", "masks_6",
 ];
 
-/// Mask Collector.
+/// Mask Set Merge.
 pub static COLLECTOR_SPEC: NodeSpec = NodeSpec {
     help: "Merges several mask sets into one. Masks with the same key take the largest value; \
            depths are added.",
     inputs: &[
-        InputSpec::new("masks", "Masks 1", PortKind::Masks)
+        InputSpec::new("masks", "Mask set 1", PortKind::Masks)
             .optional()
             .combine(Combine::Own),
-        InputSpec::new("masks_2", "Masks 2", PortKind::Masks)
+        InputSpec::new("masks_2", "Mask set 2", PortKind::Masks)
             .optional()
             .combine(Combine::Own),
-        InputSpec::new("masks_3", "Masks 3", PortKind::Masks)
+        InputSpec::new("masks_3", "Mask set 3", PortKind::Masks)
             .optional()
             .combine(Combine::Own),
-        InputSpec::new("masks_4", "Masks 4", PortKind::Masks)
+        InputSpec::new("masks_4", "Mask set 4", PortKind::Masks)
             .optional()
             .combine(Combine::Own),
-        InputSpec::new("masks_5", "Masks 5", PortKind::Masks)
+        InputSpec::new("masks_5", "Mask set 5", PortKind::Masks)
             .optional()
             .combine(Combine::Own),
-        InputSpec::new("masks_6", "Masks 6", PortKind::Masks)
+        InputSpec::new("masks_6", "Mask set 6", PortKind::Masks)
             .optional()
             .combine(Combine::Own),
     ],
-    outputs: &[OutputSpec::new("masks", "Masks", PortKind::Masks)],
+    outputs: &[OutputSpec::new("masks", "Mask set", PortKind::Masks)],
     primary: Some(("masks", "masks")),
     tags: &["combine"],
     cost: NodeCost {
         ns_per_px: 8.0, // Q1b: measured, docs/perf/final/node-costs.json
         mem_layers: 1,
     },
-    ..NodeSpec::new("life.mask_collector", "Mask Collector", "life")
+    ..NodeSpec::new("life.mask_collector", "Mask Set Merge", "life")
 };
 
 /// Merges mask sets on region `r` by the mask rule (max, sum for depths), in key order.
@@ -75,7 +75,7 @@ pub fn collect(sets: &[&MaskSet], r: &Region) -> Result<MaskSet, NodeError> {
     Ok(out)
 }
 
-/// The Mask Collector node.
+/// The Mask Set Merge node.
 pub struct MaskCollector;
 
 impl Node for MaskCollector {
@@ -102,12 +102,12 @@ macro_rules! outs {
     };
 }
 
-/// Mask Split.
+/// Mask Set Split.
 pub static SPLIT_SPEC: NodeSpec = NodeSpec {
     help: "Takes the masks out of a mask set: one output per standard key, the total depth, \
            and one extra key of your choice.",
     params: SPLIT_PARAMS,
-    inputs: &[InputSpec::new("masks", "Masks", PortKind::Masks)],
+    inputs: &[InputSpec::new("masks", "Mask set", PortKind::Masks)],
     outputs: outs![
         "snow", "Snow", Mask;
         "snow_depth", "Snow depth", Scalar;
@@ -134,7 +134,7 @@ pub static SPLIT_SPEC: NodeSpec = NodeSpec {
         ns_per_px: 17.0, // Q1b: measured, docs/perf/final/node-costs.json
         mem_layers: 20,
     },
-    ..NodeSpec::new("life.mask_split", "Mask Split", "life")
+    ..NodeSpec::new("life.mask_split", "Mask Set Split", "life")
 };
 
 /// The kind and unit of the output of fixed key `key`.
@@ -169,7 +169,7 @@ pub fn total_depth(set: &MaskSet, r: &Region) -> Result<Field, NodeError> {
     Ok(out)
 }
 
-/// The Mask Split node.
+/// The Mask Set Split node.
 pub struct MaskSplit;
 
 impl Node for MaskSplit {

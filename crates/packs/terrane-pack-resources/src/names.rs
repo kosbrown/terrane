@@ -261,8 +261,7 @@ pub mod color {
 pub mod notice {
     pub const N1_RAIN: &str = "Rain: one value everywhere. Connect Climate for a better map.";
     // PROPOSED words: docs/names.md
-    pub const N2_TREES: &str =
-        "Trees: one value everywhere. Connect Masks of Plant Cover to Masks for a better map.";
+    pub const N2_TREES: &str = "Trees: one value everywhere. Connect Mask set of Plant Cover to Mask set for a better map.";
     pub const N3_WATER: &str = "Water: estimated. Connect Water Bodies for a better map.";
     pub const N4_NO_BOAT_RIVER: &str =
         "No boat river on this world. The largest river is too small.";
@@ -270,8 +269,8 @@ pub mod notice {
     pub const N6_ORE_OFF: &str = "Ore amount is 0. The map has no ore.";
     pub const N8_NO_ROCK: &str = "This map has no rock for ore. Try another Seed.";
     pub const N10_NO_LAND: &str = "No land, so nobody can live here.";
-    pub const N12_ESTIMATED: &str = "Resources: estimated from the height. Connect Masks of \
-         Resource Map to Masks for a better result.";
+    pub const N12_ESTIMATED: &str = "Resources: estimated from the height. Connect Mask set of \
+         Resource Map to Mask set for a better result.";
     pub const N15_NO_METAL: &str = "No metal here, so people stay at First farmers. Raise \
          Outside trade, or raise Ore amount in Mineral Deposits.";
     // PROPOSED word: docs/dev/v127/words.md
@@ -280,7 +279,7 @@ pub mod notice {
     pub const N24_NO_COAL: &str = "No coal here, so people lose their machines. Raise Ore amount \
          in Mineral Deposits, or start at Iron.";
     pub const N19_ROCK_AND_ORE: &str =
-        "Rock and ore do not fit together. Connect Masks of Mineral Deposits too.";
+        "Rock and ore do not fit together. Connect Mask set of Mineral Deposits too.";
     pub const N20_NO_ORE_PLACES: &str =
         "No ore places. Connect Resource Places of Resource Map to Mineral Places.";
 

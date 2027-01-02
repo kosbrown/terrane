@@ -694,6 +694,7 @@ impl Shared {
                     }
                 };
                 if inserted {
+                    cache.set_cost(&st.key, t.elapsed());
                     lock_unpoisoned(&self.rec).inserted.push((u, st.key));
                 }
                 let span = self.span(u, lane, false, start);
@@ -1061,6 +1062,7 @@ impl ParallelExecutor {
         report: &mut EvalReport,
         exec: &mut ExecStats,
     ) -> BatchRun {
+        let _work = self.engine.cache().work();
         let plan_count = plans.len();
         exec.backends = backends_by_node(plans.iter().map(|p| p.as_ref()));
         collect_notices(&plans, report);

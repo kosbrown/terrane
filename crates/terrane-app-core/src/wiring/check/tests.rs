@@ -204,13 +204,13 @@ fn a_graph_with_the_usual_mistakes_is_repaired() {
              Cover looks at the new ground.",
             "Disconnected Water of Water Bodies from Wetness of Plant Cover. Water is not wet \
              ground. Without this wire, flat ground is wet.",
-            "Changed Masks of Mineral Deposits: now Masks of Plant Cover, before Masks of Water \
-             Bodies. Masks of Plant Cover has all masks of Water Bodies too.",
-            "Changed Masks of Resource Map: now Masks of Mineral Deposits, before Masks of Mask \
-             Collector. Masks of Mineral Deposits has all masks of Mask Collector too.",
-            "Changed Soil of Resource Map: now Soil of Soil Cover, before Mask of Combine Masks. \
+            "Changed Mask set of Mineral Deposits: now Mask set of Plant Cover, before Mask set of Water \
+             Bodies. Mask set of Plant Cover has all masks of Water Bodies too.",
+            "Changed Mask set of Resource Map: now Mask set of Mineral Deposits, before Mask set of Mask \
+             Set Merge. Mask set of Mineral Deposits has all masks of Mask Set Merge too.",
+            "Changed Soil of Resource Map: now Soil of Soil Cover, before Mask of Mask Combine. \
              Plants are not soil.",
-            "Disconnected Land of Resource Map from Area of Settlements. Masks has this map \
+            "Disconnected Land of Resource Map from Area of Settlements. Mask set has this map \
              already, so it counted two times.",
             "Changed Flow of Palette Map: now Flow of Water Bodies, before Flow of Hydraulic \
              Erosion. Flow of Hydraulic Erosion is from before Volcano changed the ground.",
@@ -224,8 +224,8 @@ fn a_graph_with_the_usual_mistakes_is_repaired() {
         [
             "Water Bodies gets no masks from Hydraulic Erosion. Volcano makes a new ground, and \
              the old masks do not fit it.",
-            "Nothing uses the result of Mask Collector. Connect it, or delete the node.",
-            "Nothing uses the result of Combine Masks. Connect it, or delete the node.",
+            "Nothing uses the result of Mask Set Merge. Connect it, or delete the node.",
+            "Nothing uses the result of Mask Combine. Connect it, or delete the node.",
         ]
     );
     let after = applied(&s.g, &s.reg);
@@ -261,7 +261,7 @@ fn open_inputs_get_their_clear_source() {
     let starts = [
         "Connected Height of Water Bodies to Height of Plant Cover.",
         "Connected Fresh water of Water Bodies to Fresh water of Plant Cover.",
-        "Connected Masks of Water Bodies to Masks of Plant Cover.",
+        "Connected Mask set of Water Bodies to Mask set of Plant Cover.",
     ];
     for t in starts {
         assert!(changes.iter().any(|c| c.starts_with(t)), "{t}: {changes:?}");
@@ -338,7 +338,7 @@ fn settlements_gets_the_masks_of_resource_map() {
     let (changes, _) = texts(&s.g, &s.reg, &[s.id("resources.settlements")]);
     assert!(
         changes[0].starts_with(
-            "Changed Masks of Settlements: now Masks of Resource Map, before Masks of Plant Cover."
+            "Changed Mask set of Settlements: now Mask set of Resource Map, before Mask set of Plant Cover."
         ),
         "{changes:?}"
     );
@@ -404,7 +404,7 @@ fn settlements_keeps_the_resources_when_the_area_wire_goes() {
     let (changes, _) = texts(&s.g, &s.reg, &[]);
     let has = |t: &str| changes.iter().any(|c| c.starts_with(t));
     assert!(
-        has("Connected Masks of Resource Map to Masks of Settlements."),
+        has("Connected Mask set of Resource Map to Mask set of Settlements."),
         "{changes:?}"
     );
     assert!(has("Disconnected Land of Resource Map"), "{changes:?}");

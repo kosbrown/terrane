@@ -371,6 +371,13 @@ fn gpu_setup(
                 terrane_gpu::store::GpuStore::from_env().as_ref(),
             );
             notes.push(installed.note());
+            // The app tests each kernel one time on an adapter and driver, and stores the result.
+            // Only kernels without one are tested here ([`cmd::eval::selftest_kernels`]).
+            if let Some(s) = terrane_gpu::store::GpuStore::from_env()
+                && let Err(e) = terrane_gpu::selftest::load_stored(&exec, &kernels, &s)
+            {
+                notes.push(format!("compute: {e}"));
+            }
             let store = exec.clone();
             *selftest = Some(Arc::new(move |t: &str, v: u32, r: SelfTest| {
                 store.set_selftest(t, v, r)

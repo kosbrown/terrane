@@ -1953,7 +1953,7 @@ impl GraphPanel {
                 let soft = Stroke::new(wire.halo_w * scale, col.gamma_multiply(wire.halo));
                 painter.add(Shape::line(points.clone(), soft));
             }
-            painter.add(Shape::line(points, Stroke::new(w, col)));
+            paint_wire(&painter, points, w, col, kind, t.canvas);
         }
         self.paint_hidden_links(&painter, rect, &t, app);
         self.paint_ghosts(&painter, rect, &t, ghosts, width);
@@ -2001,10 +2001,8 @@ impl GraphPanel {
                         Side::In => (p, a),
                     };
                     let col = feedback.color.unwrap_or(model::kind_color(&t, *kind));
-                    painter.add(Shape::line(
-                        view::wire_points(from, to, 16),
-                        Stroke::new(width + 0.5, col),
-                    ));
+                    let points = view::wire_points(from, to, 16);
+                    paint_wire(&painter, points, width + 0.5, col, *kind, t.canvas);
                     Self::paint_drop_text(&painter, rect, &t, p, &feedback);
                 }
             }
@@ -3153,6 +3151,24 @@ fn preview_menu(
     }
 }
 
+/// Paint a wire: one line, or two lines side by side for a set of masks. `hole` is the color
+/// between the two.
+fn paint_wire(
+    painter: &egui::Painter,
+    points: Vec<Pos2>,
+    w: f32,
+    col: Color32,
+    kind: PortKind,
+    hole: Color32,
+) {
+    if kind == PortKind::Masks {
+        painter.add(Shape::line(points.clone(), Stroke::new(w * 3.0, col)));
+        painter.add(Shape::line(points, Stroke::new(w, hole)));
+    } else {
+        painter.add(Shape::line(points, Stroke::new(w, col)));
+    }
+}
+
 /// Paint a port marker.
 pub fn paint_port(
     painter: &egui::Painter,
@@ -3177,10 +3193,14 @@ pub fn paint_port(
                 painter.circle_filled(c, r * 0.4, col);
             }
         }
-        PortShape::DoubleRing => {
-            painter.circle_filled(c, r, fill);
-            painter.circle_stroke(c, r, stroke);
-            painter.circle_stroke(c, r * 0.5, Stroke::new(1.0, hole));
+        // three sheets, one behind the other: a set of masks
+        PortShape::Stack => {
+            for (k, x) in [0.8, 0.0, -0.8].into_iter().enumerate() {
+                let sheet = Rect::from_center_size(c + vec2(x * r, 0.0), vec2(r * 1.1, r * 2.6));
+                let fill = if k == 2 { fill } else { hole };
+                painter.rect_filled(sheet, 1.0, fill);
+                painter.rect_stroke(sheet, 1.0, stroke, StrokeKind::Inside);
+            }
         }
         PortShape::Square => {
             let q = Rect::from_center_size(c, Vec2::splat(r * 1.7));

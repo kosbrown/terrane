@@ -431,7 +431,7 @@ fn a_try_is_one_undo_step_and_use_default_gives_the_value_of_the_tour() {
     rig.tab_to("Shift+Tab", "Try Tiles", HitRole::Button);
 }
 
-/// The key of Mask Split works on its Selected output: the view shows it after a try, and the
+/// The key of Mask Set Split works on its Selected output: the view shows it after a try, and the
 /// output of the step after "Use default" and at the next visit.
 #[test]
 fn a_try_shows_the_output_that_it_changes() {

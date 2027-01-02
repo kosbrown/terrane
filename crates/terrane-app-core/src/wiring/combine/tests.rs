@@ -600,7 +600,7 @@ fn masks_join_and_a_dark_mask_overlaps() {
         assert_eq!(t.type_of("new"), COMBINE_MASKS);
         assert_eq!(operation(&t), Some(enums(want)), "{to}");
         let plan = t.plan("c:mask", to, Choice::Auto).unwrap();
-        assert_eq!(t.text(&plan)[0], "Adds a mask to Combine Masks");
+        assert_eq!(t.text(&plan)[0], "Adds a mask to Mask Combine");
         t.drop("c:mask", to);
         let want = [
             "masks#0 <- a:mask",

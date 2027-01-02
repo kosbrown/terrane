@@ -9,8 +9,8 @@
 //! | `life.rock_scatter` | Rock Scatter | Halo | as Fragment Scatter (talus or channel preset) |
 //! | `life.plant_cover` | Plant Cover | Halo | `height`, opt `wetness`, `water`, `snow`, `sand`, `dead_zone`, `masks` -> `density`, `biome`, `canopy_height`, `color`, `points`, `masks`, `species_0..7` |
 //! | `life.habitat_layers` | Habitat Layers | Halo | as Plant Cover -> `layer_0..3`, `points`, `density`, `masks` |
-//! | `life.mask_collector` | Mask Collector | Pointwise | opt `masks`, `masks_2..6` -> `masks` |
-//! | `life.mask_split` | Mask Split | Pointwise | `masks` -> one field per fixed key, `depth`, `selected` |
+//! | `life.mask_collector` | Mask Set Merge | Pointwise | opt `masks`, `masks_2..6` -> `masks` |
+//! | `life.mask_split` | Mask Set Split | Pointwise | `masks` -> one field per fixed key, `depth`, `selected` |
 //!
 //! Points are not region-bound (contract rule 10): they are scattered on the whole world from
 //! the coarse context inputs, so every request and tile gives the same set.
@@ -85,8 +85,8 @@ mod tests {
             ("Rock Scatter", "life.rock_scatter"),
             ("Plant Cover", "life.plant_cover"),
             ("Habitat Layers", "life.habitat_layers"),
-            ("Mask Collector", "life.mask_collector"),
-            ("Mask Split", "life.mask_split"),
+            ("Mask Set Merge", "life.mask_collector"),
+            ("Mask Set Split", "life.mask_split"),
         ];
         want.sort();
         assert_eq!(got, want);

@@ -241,6 +241,15 @@ fn the_report_about_a_build_names_the_signal_and_the_memory() {
     assert!(text.contains("Likely cause: too little memory."), "{text}");
     assert!(text.contains(report::STAYS_HERE) && text.contains("phase: tiles"));
     let text = build_head(&end, &Live::default());
+    assert!(
+        text.contains("cause: probably too little memory."),
+        "{text}"
+    );
+    let end = BuildEnd {
+        signal: Some(15),
+        ..end
+    };
+    let text = build_head(&end, &Live::default());
     assert!(text.contains("Likely cause: not known."), "{text}");
 }
 

@@ -161,13 +161,17 @@ pub struct PreviewConfig {
     pub cap: u32,
     pub debounce: Duration,
     /// Bytes of older results that stay when a preview is complete, for a change back or an
-    /// undo. The results of the present graph stay in any case. `None`: [`keep_bytes`].
+    /// undo. The results of the present graph stay until the app is idle
+    /// ([`crate::eval::memory::MemoryWatch::set_idle`]). `None`: [`keep_bytes`].
     pub keep: Option<u64>,
 }
 
-/// An eighth of the computer's memory (the limit of a budget is half of it), 1 to 8 GiB.
+/// What the cache of the app keeps while it waits for the user: an eighth of the computer's memory (the
+/// limit of a budget is half of it), 1 to 3 GiB. One preview of a large graph makes much more: for
+/// each node that reads another one, the ground with its own margin. What a small change needs
+/// again is a small part of it ([`crate::eval::cache::Cache::shrink_cheap`]).
 pub fn keep_bytes(limit: u64) -> u64 {
-    (limit / 4).clamp(1 << 30, 8 << 30)
+    (limit / 4).clamp(1 << 30, 3 << 30)
 }
 
 impl Default for PreviewConfig {
@@ -877,8 +881,8 @@ mod tests {
         assert_eq!(run(2.0), first);
         assert!(engine.cache().stats().hits > hits);
         assert_eq!(keep_bytes(2 << 30), 1 << 30);
-        assert_eq!(keep_bytes(16 << 30), 4 << 30);
-        assert_eq!(keep_bytes(64 << 30), 8 << 30);
+        assert_eq!(keep_bytes(10 << 30), 5 << 29);
+        assert_eq!(keep_bytes(64 << 30), 3 << 30);
     }
 
     /// A wake after each rung and after the end, when the event can be taken; none for the

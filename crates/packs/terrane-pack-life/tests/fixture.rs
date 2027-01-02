@@ -79,7 +79,7 @@ fn e(v: &str) -> ParamValue {
 ///   "Big Blocks" (large blocks on steep ground, rolling far);
 /// - "Plant Cover" (temperate, with lakes and snow wired), "Boreal Cover", "Alpine Cover";
 /// - "Habitat Layers" (default table, lakes and snow wired);
-/// - "Mask Collector" (Fragment Scatter + Plant Cover masks) and "Mask Split" of it.
+/// - "Mask Set Merge" (Fragment Scatter + Plant Cover masks) and "Mask Set Split" of it.
 pub fn project() -> terrane_core::project::format::Project {
     let mut p = Project::new("N15 life nodes");
     p.world.rect = DRect::new(DVec2::ZERO, DVec2::splat(WORLD_M));
@@ -218,7 +218,7 @@ pub fn project() -> terrane_core::project::format::Project {
     let collector = node(
         g,
         "life.mask_collector",
-        "Mask Collector",
+        "Mask Set Merge",
         [1200.0, 0.0],
         &[],
     );
@@ -227,7 +227,7 @@ pub fn project() -> terrane_core::project::format::Project {
     let split = node(
         g,
         "life.mask_split",
-        "Mask Split",
+        "Mask Set Split",
         [1440.0, 0.0],
         &[("key", ParamValue::Text("user.species.beech".into()))],
     );
