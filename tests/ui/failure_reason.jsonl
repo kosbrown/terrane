@@ -69,7 +69,7 @@
 {"action": "graph.view_node", "args": {"node": 4}}
 {"action": "graph.select", "args": {"nodes": [4]}}
 {"wait": {"until": {"state": "/panels/inspector/failure/rows/Why", "eq": "The input Height has no wire."}}, "timeout": 60}
-{"assert": {"all": [{"state": "/panels/inspector/failure/rows/Where", "eq": "Drawing Soft, input Height"}, {"state": "/panels/inspector/failure/rows/How to fix", "eq": "Connect a Height output to Height."}, {"state": "/panels/inspector/fix", "eq": null}]}}
+{"assert": {"all": [{"state": "/panels/inspector/failure/rows/Where", "eq": "Drawing Soft, input Height"}, {"state": "/panels/inspector/failure/rows/How to fix", "eq": "Connect Height of Field Math or Height of Landform to Height."}, {"state": "/panels/inspector/fix", "eq": null}]}}
 {"assert": {"all": [{"state": "/panels/issues/count", "eq": 1}, {"state": "/panels/issues/rows/0", "eq": "Drawing Soft: The input Height has no wire."}]}}
 {"wait": {"frames": 5}}
 {"screenshot": "missing_input.png"}

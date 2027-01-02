@@ -30,7 +30,7 @@
 {"wait": {"until": {"target": {"label": "Add next: Thermal Erosion", "role": "button"}}}, "timeout": 5}
 {"click": {"label": "Add next: Thermal Erosion", "role": "button"}}
 {"wait": {"until": {"state": "/doc/nodes", "eq": 3}}, "timeout": 5}
-{"assert": {"state": "/doc/edges", "eq": 2}}
+{"assert": {"state": "/doc/edges", "eq": 3}, "comment": "the height and the mask set"}
 {"caption": "The same hints in the light theme", "seconds": 2}
 {"action": "view.theme"}
 {"wait": {"frames": 5}}

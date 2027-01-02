@@ -63,6 +63,8 @@
 {"key": "Shift+F10"}
 {"wait": {"until": {"target": {"label": "Combine input", "role": "menu_item"}}}, "timeout": 5}
 {"key": "ArrowDown"}
+{"wait": {"until": {"target": {"label": "Auto connect", "role": "menu_item"}, "focused": true}}, "timeout": 5}
+{"key": "ArrowDown"}
 {"wait": {"until": {"target": {"label": "Combine input", "role": "menu_item"}, "focused": true}}, "timeout": 5}
 {"wait": {"seconds": 0.5}, "comment": "the menu fades in"}
 {"screenshot": "menu_dark.png"}
