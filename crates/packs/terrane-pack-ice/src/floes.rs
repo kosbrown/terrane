@@ -99,14 +99,14 @@ pub static SPEC: NodeSpec = NodeSpec {
     inputs: &[
         InputSpec::new("height", "Height", PortKind::Height),
         InputSpec::new("area", "Area", PortKind::Mask).optional(),
-        InputSpec::new("masks", "Masks", PortKind::Masks).optional(),
+        InputSpec::new("masks", "Mask set", PortKind::Masks).optional(),
     ],
     outputs: &[
         OutputSpec::new("height", "Height", PortKind::Height).upsample(Upsample::Smooth),
         OutputSpec::new("ice", "Ice", PortKind::Mask),
         OutputSpec::new("ice_depth", "Ice depth", PortKind::Height),
         OutputSpec::new("plate_id", "Plate id", PortKind::Scalar).upsample(Upsample::Nearest),
-        OutputSpec::new("masks", "Masks", PortKind::Masks),
+        OutputSpec::new("masks", "Mask set", PortKind::Masks),
     ],
     locality: Locality::Pointwise,
     maskable: true,

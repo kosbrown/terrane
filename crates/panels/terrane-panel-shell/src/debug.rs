@@ -367,7 +367,7 @@ fn body(ui: &mut Ui, app: &mut AppState, gpu: &GpuHandles) -> Option<Ask> {
     fact(ui, "Limit for nodes", &format_bytes(limit));
 
     section_header(ui, "GPU");
-    gpu_facts(ui, gpu);
+    gpu_facts(ui, gpu, app.bridge.build_running());
 
     section_header(ui, "Last errors");
     if debug.errors().len() == 0 {
@@ -483,7 +483,7 @@ fn slow_nodes(ui: &mut Ui, app: &AppState) -> Option<NodeId> {
     select
 }
 
-fn gpu_facts(ui: &mut Ui, gpu: &GpuHandles) {
+fn gpu_facts(ui: &mut Ui, gpu: &GpuHandles, build_running: bool) {
     fact(ui, "Display adapter", &gpu.renderer.adapter);
     let Some(c) = &gpu.compute else {
         fact(ui, "Compute adapter", "-");
@@ -494,8 +494,10 @@ fn gpu_facts(ui: &mut Ui, gpu: &GpuHandles) {
     let driver = format!("{} {}", caps.driver, caps.driver_info);
     fact(ui, "Driver", driver.trim());
     let used = format_bytes(s.pool_bytes);
-    // a budget without a limit has no size to show
+    // a budget without a limit has no size to show; the small one of the window during a build is
+    // not the one that the user set
     let memory = match s.budget_bytes {
+        _ if build_running => used,
         u64::MAX => used,
         budget => format!("{used} / {}", format_bytes(budget)),
     };

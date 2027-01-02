@@ -501,7 +501,7 @@ fn output_nodes(input: &BuildInput<'_>) -> Result<Vec<PlannedOutput>, PlanError>
     Ok(outputs)
 }
 
-/// Refuses a Mask Split with a Key that no mask can have. In the preview this is a notice and an
+/// Refuses a Mask Set Split with a Key that no mask can have. In the preview this is a notice and an
 /// empty mask, because a person can be typing. The files of a build would be wrong.
 fn wrong_mask_key(
     graph: &GraphSnapshot,

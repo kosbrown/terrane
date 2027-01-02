@@ -37,7 +37,7 @@ impl Wiring<'_> {
         let out = spec.output("masks")?;
         let input = spec.input("masks")?;
         let both = out.kind == PortKind::Masks && input.kind == PortKind::Masks;
-        // Mask Collector works on masks, not on ground
+        // Mask Set Merge works on masks, not on ground
         let ground = open_inputs(spec).any(|i| i.kind == PortKind::Height);
         (both && ground && !input.variadic).then_some(input)
     }

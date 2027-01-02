@@ -111,6 +111,43 @@ fn info_and_selftest_run_on_lavapipe() {
     );
 }
 
+/// A build tested every kernel again, each one with all nodes before it: minutes for a large
+/// graph, while the app showed "Building (start)".
+#[cfg(feature = "gpu")]
+#[test]
+fn a_build_uses_the_stored_selftests() {
+    if gpu_tests_skipped() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let store = dir.path().join("store");
+    let out = dir.path().join("h.png");
+    let project =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/templates/mountain-range.terrane");
+    let eval = || {
+        let args = [
+            "eval",
+            project.to_str().unwrap(),
+            "--node",
+            "2",
+            "--res",
+            "64",
+        ];
+        let o = on_lavapipe(
+            &store,
+            &[
+                &args[..],
+                &["--compute", "gpu", "--out", out.to_str().unwrap()],
+            ]
+            .concat(),
+        );
+        text(&o.stderr).matches("GPU self-test of").count()
+    };
+    assert!(eval() > 0, "nothing stored: the kernels are tested");
+    on_lavapipe(&store, &["gpu", "selftest"]);
+    assert_eq!(eval(), 0);
+}
+
 #[cfg(feature = "gpu")]
 #[test]
 fn quick_bench_on_lavapipe_writes_a_report_and_stores_no_mark() {

@@ -27,8 +27,24 @@ All notable changes to Terrane are in this file. The format follows
 - **The log of debug mode tells more about a build:** its settings, each step, the time of each node, and the
   memory of the build, of the app and of the computer.
 
+### Changed
+
+- **A mask and a set of masks are easy to tell apart.** One mask has a green circle and one line. A set of masks has
+  its own color, a stack of sheets and a double line, and the list of port types below the graph shows it too.
+  "Mask" is now always one, and "Mask set" is always many: the port Masks is now **Mask set**, Mask Collector
+  is **Mask Set Merge**, Mask Split is **Mask Set Split**, and Combine Masks is **Mask Combine**. Old projects
+  open as before.
+- During a build, the debug window shows only the GPU memory in use. The small limit of the window at that time
+  looked like the size of the graphics card.
+
 ### Fixed
 
+- **The app keeps much less memory while it waits.** After a preview it kept every result of the graph, up to half of
+  the computer's memory. Now it keeps what takes long to calculate again, 1 to 3 GB.
+- **A build with the GPU starts at once.** It tested every GPU node again, with all nodes before it, and showed
+  "Building (start)" for minutes. It now uses the test results that the app stored.
+- **A new build right after a cancelled build could fail** with "Directory not empty". It now waits until the old files
+  are gone.
 - **The names of the inputs and outputs of a node can always be read.** Long names ran into each other. Now an
   input and an output share a row only when both names fit.
 - **The column Kind in the list My places is wide enough.** "By itself" was cut in a narrow Inspector.
