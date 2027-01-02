@@ -34,6 +34,16 @@ Connect nodes, and see the land change in 3D. Then build it to files, from 1K up
 |:-:|:-:|:-:|
 | <img src="https://raw.githubusercontent.com/kosbrown/terrane/gh-pages/readme/natural.webp" width="280" alt="Green land in a dark blue sea"> | <img src="https://raw.githubusercontent.com/kosbrown/terrane/gh-pages/readme/oldmap.webp" width="280" alt="The same land in brown ink on paper"> | <img src="https://raw.githubusercontent.com/kosbrown/terrane/gh-pages/readme/inverse.webp" width="280" alt="The same land in dark grey with light rivers"> |
 
+## New in 1.2.9: 8K on small computers
+
+- **8K builds need much less memory.** A large test project at 8192 px needs about 4 GB. A build that
+  stops keeps its finished tiles, and **Force resume** continues it.
+- **A report for each build:** the time, the memory and the slowest nodes. After a stop it names the
+  likely cause and what to do.
+- **Lava stops at the water.** It turns to dark rock at the sea and at lakes, and white steam rises.
+- **Place settlements with the right mouse button,** and pull a ring to change or turn them.
+- **The window gives memory back** when you do not work in it.
+
 ## New in 1.2.8: less memory, more help
 
 - **Auto connect** (**Ctrl+Shift+L**) connects open inputs and repairs wrong wires. It tells you what it
@@ -165,8 +175,8 @@ Contents: [Install](#install) · [Quick start](#quick-start) · [Command-line ex
 ### From the tar.gz (the guaranteed package)
 
 ```bash
-tar -xzf terrane-1.2.8-linux-x86_64.tar.gz
-cd terrane-1.2.8-linux-x86_64
+tar -xzf terrane-1.2.9-linux-x86_64.tar.gz
+cd terrane-1.2.9-linux-x86_64
 ./bin/terrane-app                 # run in place, or:
 ./install.sh                      # links terrane and terrane-app into ~/.local/bin, adds the menu entry
 ./install.sh --uninstall          # removes the links, the menu entry and the icon again
@@ -174,18 +184,18 @@ cd terrane-1.2.8-linux-x86_64
 
 The package holds `bin/terrane` (command line), `bin/terrane-app` (the app), `assets/templates`,
 `assets/examples` and `assets/tour` (share data the app reads next to `bin/`), the menu entry and icon under
-`share/`, the Blender add-on `share/terrane/blender/terrane_live_link-1.2.8.zip` (install it in
+`share/`, the Blender add-on `share/terrane/blender/terrane_live_link-1.2.9.zip` (install it in
 Blender with Install from Disk; see [`tools/blender-addon`](tools/blender-addon/README.md)),
 `install.sh`, this README, `LICENSE`, `THIRD-PARTY.md` and the licence texts of every bundled
 component under `licenses/`. `install.sh` copies nothing out of the folder: keep the folder
-where it is. Check the download with `sha256sum -c terrane-1.2.8-linux-x86_64.tar.gz.sha256`.
+where it is. Check the download with `sha256sum -c terrane-1.2.9-linux-x86_64.tar.gz.sha256`.
 
 ### AppImage (best effort)
 
 `packaging/appimage.sh <package .tar.gz> [out dir]` makes an AppDir from the tar.gz and, when
-`appimagetool` is installed, `Terrane-1.2.8-x86_64.AppImage`. The AppImage starts the app; give
+`appimagetool` is installed, `Terrane-1.2.9-x86_64.AppImage`. The AppImage starts the app; give
 `terrane` as the first argument to run the command-line tool
-(`./Terrane-1.2.8-x86_64.AppImage terrane info my.terrane`). The tar.gz is the tested package; the
+(`./Terrane-1.2.9-x86_64.AppImage terrane info my.terrane`). The tar.gz is the tested package; the
 AppImage is not part of the definition of done.
 
 ### Updates

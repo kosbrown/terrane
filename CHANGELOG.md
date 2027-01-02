@@ -4,7 +4,10 @@ All notable changes to Terrane are in this file. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The version numbers follow the rule in
 [docs/dev/versions.md](docs/dev/versions.md).
 
-## Unreleased
+## 1.2.9 - 2027-01-02
+
+Large builds fit on small computers, each build writes a report, lava stops at the water, and settlements are
+easy to place.
 
 ### Added
 

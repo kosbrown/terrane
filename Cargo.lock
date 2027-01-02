@@ -3814,7 +3814,7 @@ dependencies = [
 
 [[package]]
 name = "terrane-app"
-version = "1.2.8"
+version = "1.2.9"
 dependencies = [
  "bytemuck",
  "clap",
@@ -3863,7 +3863,7 @@ dependencies = [
 
 [[package]]
 name = "terrane-app-core"
-version = "1.2.8"
+version = "1.2.9"
 dependencies = [
  "crossbeam-channel",
  "egui",
@@ -3888,7 +3888,7 @@ dependencies = [
 
 [[package]]
 name = "terrane-cli"
-version = "1.2.8"
+version = "1.2.9"
 dependencies = [
  "clap",
  "exr",
@@ -3910,7 +3910,7 @@ dependencies = [
 
 [[package]]
 name = "terrane-climate"
-version = "1.2.8"
+version = "1.2.9"
 dependencies = [
  "libm",
  "png",
@@ -3921,7 +3921,7 @@ dependencies = [
 
 [[package]]
 name = "terrane-color"
-version = "1.2.8"
+version = "1.2.9"
 dependencies = [
  "libm",
  "png",
@@ -3934,7 +3934,7 @@ dependencies = [
 
 [[package]]
 name = "terrane-core"
-version = "1.2.8"
+version = "1.2.9"
 dependencies = [
  "blake3",
  "bytemuck",
@@ -3969,7 +3969,7 @@ dependencies = [
 
 [[package]]
 name = "terrane-gpu"
-version = "1.2.8"
+version = "1.2.9"
 dependencies = [
  "ash",
  "blake3",
@@ -3987,7 +3987,7 @@ dependencies = [
 
 [[package]]
 name = "terrane-gpu-kernels"
-version = "1.2.8"
+version = "1.2.9"
 dependencies = [
  "glam",
  "terrane-core",
@@ -4004,7 +4004,7 @@ dependencies = [
 
 [[package]]
 name = "terrane-light"
-version = "1.2.8"
+version = "1.2.9"
 dependencies = [
  "criterion",
  "glam",
@@ -4018,7 +4018,7 @@ dependencies = [
 
 [[package]]
 name = "terrane-nodes"
-version = "1.2.8"
+version = "1.2.9"
 dependencies = [
  "glam",
  "image",
@@ -4053,7 +4053,7 @@ dependencies = [
 
 [[package]]
 name = "terrane-nodes-climate"
-version = "1.2.8"
+version = "1.2.9"
 dependencies = [
  "glam",
  "terrane-climate",
@@ -4066,7 +4066,7 @@ dependencies = [
 
 [[package]]
 name = "terrane-pack-aeolian"
-version = "1.2.8"
+version = "1.2.9"
 dependencies = [
  "criterion",
  "glam",
@@ -4081,7 +4081,7 @@ dependencies = [
 
 [[package]]
 name = "terrane-pack-basic"
-version = "1.2.8"
+version = "1.2.9"
 dependencies = [
  "criterion",
  "libm",
@@ -4094,7 +4094,7 @@ dependencies = [
 
 [[package]]
 name = "terrane-pack-carto"
-version = "1.2.8"
+version = "1.2.9"
 dependencies = [
  "criterion",
  "glam",
@@ -4110,7 +4110,7 @@ dependencies = [
 
 [[package]]
 name = "terrane-pack-color"
-version = "1.2.8"
+version = "1.2.9"
 dependencies = [
  "criterion",
  "libm",
@@ -4125,7 +4125,7 @@ dependencies = [
 
 [[package]]
 name = "terrane-pack-compose"
-version = "1.2.8"
+version = "1.2.9"
 dependencies = [
  "criterion",
  "glam",
@@ -4140,7 +4140,7 @@ dependencies = [
 
 [[package]]
 name = "terrane-pack-datamaps"
-version = "1.2.8"
+version = "1.2.9"
 dependencies = [
  "criterion",
  "glam",
@@ -4156,7 +4156,7 @@ dependencies = [
 
 [[package]]
 name = "terrane-pack-erosion"
-version = "1.2.8"
+version = "1.2.9"
 dependencies = [
  "criterion",
  "libm",
@@ -4170,7 +4170,7 @@ dependencies = [
 
 [[package]]
 name = "terrane-pack-form3d"
-version = "1.2.8"
+version = "1.2.9"
 dependencies = [
  "criterion",
  "glam",
@@ -4185,7 +4185,7 @@ dependencies = [
 
 [[package]]
 name = "terrane-pack-ice"
-version = "1.2.8"
+version = "1.2.9"
 dependencies = [
  "criterion",
  "glam",
@@ -4200,7 +4200,7 @@ dependencies = [
 
 [[package]]
 name = "terrane-pack-import"
-version = "1.2.8"
+version = "1.2.9"
 dependencies = [
  "criterion",
  "glam",
@@ -4216,7 +4216,7 @@ dependencies = [
 
 [[package]]
 name = "terrane-pack-landform"
-version = "1.2.8"
+version = "1.2.9"
 dependencies = [
  "criterion",
  "glam",
@@ -4230,7 +4230,7 @@ dependencies = [
 
 [[package]]
 name = "terrane-pack-life"
-version = "1.2.8"
+version = "1.2.9"
 dependencies = [
  "criterion",
  "glam",
@@ -4245,7 +4245,7 @@ dependencies = [
 
 [[package]]
 name = "terrane-pack-paint"
-version = "1.2.8"
+version = "1.2.9"
 dependencies = [
  "criterion",
  "glam",
@@ -4259,7 +4259,7 @@ dependencies = [
 
 [[package]]
 name = "terrane-pack-path"
-version = "1.2.8"
+version = "1.2.9"
 dependencies = [
  "criterion",
  "glam",
@@ -4273,7 +4273,7 @@ dependencies = [
 
 [[package]]
 name = "terrane-pack-render"
-version = "1.2.8"
+version = "1.2.9"
 dependencies = [
  "criterion",
  "glam",
@@ -4289,7 +4289,7 @@ dependencies = [
 
 [[package]]
 name = "terrane-pack-resources"
-version = "1.2.8"
+version = "1.2.9"
 dependencies = [
  "criterion",
  "glam",
@@ -4304,7 +4304,7 @@ dependencies = [
 
 [[package]]
 name = "terrane-pack-rock"
-version = "1.2.8"
+version = "1.2.9"
 dependencies = [
  "criterion",
  "glam",
@@ -4320,7 +4320,7 @@ dependencies = [
 
 [[package]]
 name = "terrane-pack-route"
-version = "1.2.8"
+version = "1.2.9"
 dependencies = [
  "criterion",
  "glam",
@@ -4336,7 +4336,7 @@ dependencies = [
 
 [[package]]
 name = "terrane-pack-surface"
-version = "1.2.8"
+version = "1.2.9"
 dependencies = [
  "criterion",
  "glam",
@@ -4351,7 +4351,7 @@ dependencies = [
 
 [[package]]
 name = "terrane-pack-trial"
-version = "1.2.8"
+version = "1.2.9"
 dependencies = [
  "criterion",
  "glam",
@@ -4366,7 +4366,7 @@ dependencies = [
 
 [[package]]
 name = "terrane-pack-water"
-version = "1.2.8"
+version = "1.2.9"
 dependencies = [
  "criterion",
  "glam",
@@ -4382,7 +4382,7 @@ dependencies = [
 
 [[package]]
 name = "terrane-pack-weather"
-version = "1.2.8"
+version = "1.2.9"
 dependencies = [
  "criterion",
  "glam",
@@ -4399,7 +4399,7 @@ dependencies = [
 
 [[package]]
 name = "terrane-panel-build"
-version = "1.2.8"
+version = "1.2.9"
 dependencies = [
  "egui",
  "glam",
@@ -4415,7 +4415,7 @@ dependencies = [
 
 [[package]]
 name = "terrane-panel-colors"
-version = "1.2.8"
+version = "1.2.9"
 dependencies = [
  "egui",
  "serde_json",
@@ -4431,7 +4431,7 @@ dependencies = [
 
 [[package]]
 name = "terrane-panel-graph"
-version = "1.2.8"
+version = "1.2.9"
 dependencies = [
  "egui",
  "egui_kittest",
@@ -4448,7 +4448,7 @@ dependencies = [
 
 [[package]]
 name = "terrane-panel-inspector"
-version = "1.2.8"
+version = "1.2.9"
 dependencies = [
  "egui",
  "egui_kittest",
@@ -4466,7 +4466,7 @@ dependencies = [
 
 [[package]]
 name = "terrane-panel-shell"
-version = "1.2.8"
+version = "1.2.9"
 dependencies = [
  "egui",
  "egui_kittest",
@@ -4485,7 +4485,7 @@ dependencies = [
 
 [[package]]
 name = "terrane-panel-sidebar"
-version = "1.2.8"
+version = "1.2.9"
 dependencies = [
  "egui",
  "egui_kittest",
@@ -4505,7 +4505,7 @@ dependencies = [
 
 [[package]]
 name = "terrane-panel-stack"
-version = "1.2.8"
+version = "1.2.9"
 dependencies = [
  "egui",
  "egui_kittest",
@@ -4523,7 +4523,7 @@ dependencies = [
 
 [[package]]
 name = "terrane-panel-viewport"
-version = "1.2.8"
+version = "1.2.9"
 dependencies = [
  "egui",
  "glam",
@@ -4540,7 +4540,7 @@ dependencies = [
 
 [[package]]
 name = "terrane-spikes"
-version = "1.2.8"
+version = "1.2.9"
 dependencies = [
  "ash",
  "eframe",
@@ -4555,7 +4555,7 @@ dependencies = [
 
 [[package]]
 name = "terrane-testkit"
-version = "1.2.8"
+version = "1.2.9"
 dependencies = [
  "blake3",
  "glam",
@@ -4573,7 +4573,7 @@ dependencies = [
 
 [[package]]
 name = "terrane-testkit-gpu"
-version = "1.2.8"
+version = "1.2.9"
 dependencies = [
  "pollster",
  "terrane-core",
@@ -4584,7 +4584,7 @@ dependencies = [
 
 [[package]]
 name = "terrane-ui-kit"
-version = "1.2.8"
+version = "1.2.9"
 dependencies = [
  "eframe",
  "egui",
@@ -4601,7 +4601,7 @@ dependencies = [
 
 [[package]]
 name = "terrane-view"
-version = "1.2.8"
+version = "1.2.9"
 dependencies = [
  "blake3",
  "bytemuck",
@@ -5797,7 +5797,7 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 
 [[package]]
 name = "xtask"
-version = "1.2.8"
+version = "1.2.9"
 dependencies = [
  "serde_json",
  "tempfile",

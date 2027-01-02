@@ -131,6 +131,16 @@
       "done_when": {"kind": "param_changed", "type": "resources.settlements", "param": "my_places"}
     },
     {
+      "id": "handles",
+      "title": "Pull the two handles",
+      "body": [
+        "A ring is around your village.",
+        "Pull the handle on the ring to change the number of people.",
+        "Pull the handle outside the ring to turn the streets."
+      ],
+      "done_when": { "kind": "manual" }
+    },
+    {
       "id": "scarcest",
       "title": "Make it difficult",
       "body": [
