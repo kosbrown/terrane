@@ -1653,6 +1653,16 @@ mod tests {
         assert_eq!(SPEC.impl_version, 3);
     }
 
+    /// Lava Flow finds the lakes with the start values of this node.
+    #[test]
+    fn lava_flow_knows_the_lake_limits() {
+        use terrane_core::ops::flow::lava_pools::{LAKE_MIN_AREA_KM2, LAKE_MIN_DEPTH_M};
+        let p = Params::normalize(PARAMS, &Params::new()).unwrap();
+        let s = Settings::from_params(&p, 0.0).unwrap();
+        assert_eq!(s.min_depth, LAKE_MIN_DEPTH_M);
+        assert_eq!(s.min_area_m2, LAKE_MIN_AREA_KM2 * 1e6);
+    }
+
     /// HL6: Routed by default (the old Flow map bit for bit); Stochastic is read, and its Flow
     /// map grows downslope like the routed one on a tilted cone.
     #[test]

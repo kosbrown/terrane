@@ -112,7 +112,7 @@
     {"from": {"type": "landform.lava_flow", "port": "height"}, "to": {"type": "color.palette_map", "port": "value"}, "why": "Palette Map colors the ground around the lava."},
     {"from": {"type": "landform.lava_flow", "port": "lava"}, "to": {"type": "color.lava_tint", "port": "lava"}, "why": "Lava Tint colors only the lava."},
     {"from": {"type": "landform.lava_flow", "port": "heat"}, "to": {"type": "color.lava_tint", "port": "heat"}, "why": "Hot lava glows, and cold lava is dark."},
-    {"from": {"type": "landform.lava_flow", "port": "steam"}, "to": {"type": "color.lava_tint", "port": "steam"}, "why": "White steam shows where hot lava meets the sea."},
+    {"from": {"type": "landform.lava_flow", "port": "steam"}, "to": {"type": "color.lava_tint", "port": "steam"}, "why": "White steam shows where hot lava meets water."},
     {"from": {"type": "color.palette_map", "port": "color"}, "to": {"type": "color.lava_tint", "port": "color"}, "why": "The lava goes on top of the ground colors."},
     {"from": {"type": "color.water_tint", "port": "color"}, "to": {"type": "color.lava_tint", "port": "color"}, "why": "The lava goes on top of the water colors."},
     {"from": {"type": "color.lava_tint", "port": "color"}, "to": {"type": "basic.output", "port": "color"}, "why": "Output writes the color when you build."},

@@ -195,6 +195,8 @@ Inputs:
   - Another lake that a flow only touches, or that lies behind a dam of lava, keeps its level and
     its water beside the lava. A crater with no lava lake is such a lake, also when the end of a
     flow lies in it: raise Crater lake of the Lava Flow node to make it dry.
+  - With Stop at water on, Lava Flow already ends the lava at the water of the lakes. Connect Water
+    Bodies directly after it, so that both find the same level.
   - A stream that reaches lava ends at its edge and does not come out on the other side.
   - The sea covers lava that stays below the sea level: this lava is sea bed. Lava that rises
     above the sea level is land.
@@ -303,7 +305,8 @@ With **Lava**, `prepare` looks at each hollow of the priority flood (Below level
 mask: at each pool of their water). The hollow stays dry when its lowest lava is not higher than
 its lowest ground (up to 0.1 m): lava that collects in a crater is level and covers the lowest
 ground, but the end of a flow stands on the floor of a lake and is higher than the ground beside
-it. The hollow also stays dry when at least half of its cells are lava. This count takes in the
+it (with Stop at water of Lava Flow on, the Lava mask ends at the water, so this is for lava with that
+setting off or from another node). The hollow also stays dry when at least half of its cells are lava. This count takes in the
 lava cells that touch it from its water level up to 5 m above it: a lava lake at the level of the
 rim belongs to its crater, but a flow that runs on downhill from the pass does not. Last, a hollow stays dry
 on ground that lava closes in on all sides, when 80 % of the lava at this shore is level (up to
@@ -332,7 +335,9 @@ Limits:
   channel narrower than a simulation cell counts as enclosed.
 - With Lava, a strip of lava that is narrower than one simulation cell does not stop a stream: the
   stream has a gap there. A lava lake smaller than one cell does not dry its crater.
-- Where lava below the level of a lake lies in the lake, the water stands beside it with a step.
+- Where lava below the level of a lake lies in the lake, the water stands beside it with a step. Lava
+  Flow with Stop at water on ends the lava at the water, at the start values of this node. Only in a
+  picture finer than the simulation can a few pixels of lava lie lower than the water of a small pond.
   With Below level joined to the edge, low ground in an open crater gets water like at a coast.
 
 Speed (CLI, development build, 4 cores, fixture project): 1.2 s at 1024 px and 11.7 s at 4096

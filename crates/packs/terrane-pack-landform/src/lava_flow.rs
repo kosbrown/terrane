@@ -16,10 +16,12 @@
 //!   the speed of free lava (1 m per unit): only the final shape counts. Uneven ground and an
 //!   uneven yield strength, both world-locked noise, make the flows split and join. Lava only
 //!   moves from a higher surface to a lower one, and no volume is made or lost: what leaves the
-//!   grid or stops at the sea is in the [`Budget`].
+//!   grid or stops at the water is in the [`Budget`].
 //! - A crater whose gap goes down to its floor holds no lava lake, and the first flow would close
 //!   it like a dam. There the lava covers the floor behind the flow up to the way out (when
 //!   Crater lake is above 0). Like a lava lake, this lava is not in the volume of the flows.
+//! - Lakes stop the lava like the sea ([`lakes`]): a priority flood before the solve finds them, and
+//!   one after it finds where the water is then.
 //! - Tile phase, pointwise per pixel: the thickness, distance, heat and bed of the solve are
 //!   sampled with a cubic B-spline at a point shifted by fine noise (uneven edges), the thickness
 //!   gets a steep front, fills the small hollows of the fine ground and carries ropes and blocks.
@@ -49,6 +51,10 @@ use terrane_core::params::{ParamKind, ParamSpec, Params};
 use terrane_core::region::Region;
 use terrane_core::spec::framework::SIM_RES;
 use terrane_core::spec::{InputSpec, Locality, NodeCost, NodeSpec, OutputSpec};
+
+mod lakes;
+use lakes::{After, Before};
+pub use lakes::{Pool, PoolKind, Pools};
 
 /// Salts of the noise layers and random numbers.
 const SALT_GROUND: u32 = 0x4c56_0001;
@@ -138,6 +144,8 @@ const STEAM_PX: f64 = 3.5;
 const STEAM_WATER: f64 = 0.5;
 /// Heat of the lava from which there is some steam, and from which there is all of it.
 const STEAM_HEAT: [f32; 2] = [0.18, 0.42];
+/// Lava on the new land of a lake with less slope than this (tangent) is level.
+const LEVEL_SLOPE: f64 = 1e-8;
 /// Longest time after the last feed, in units of the length.
 const SETTLE: f64 = 8.0;
 /// Most steps of one run.
@@ -211,11 +219,11 @@ static PARAMS: &[ParamSpec] = &[
     .help("How high lava fills the craters of the vents. 1 fills them up to the lowest gap of the rim, so the lake meets the flow there. If the gap goes down to the floor, any value above 0 only fills the hollows behind the flow with lava. Needs the Vents input."),
     ParamSpec::new(
         "stop_at_sea",
-        "Stop at the sea",
+        "Stop at water",
         ParamKind::Bool { default: true },
     )
     .group("Flow")
-    .help("Lava that runs into the sea turns to rock at the shore and makes a little new land. Off: the lava runs on under the water."),
+    .help("Lava that runs into the sea or a lake turns to rock at the shore and makes a little new land. A crater full of lava stays as it is. Hollows that can hold a lake count as lakes, also without Water Bodies. Off: the lava runs on, also under the water."),
     num(
         "roughness",
         "Roughness",
@@ -265,9 +273,9 @@ pub static SPEC: NodeSpec = NodeSpec {
     },
     primary: Some(("height", "height")),
     cost: NodeCost {
-        ns_per_px: 1500.0,
-        // up to 116 bytes per cell of the solve (test `the_declared_memory_covers_the_solve`)
-        mem_layers: 29,
+        ns_per_px: 1800.0,
+        // up to 119 bytes per cell of the solve (test `the_declared_memory_covers_the_solve`)
+        mem_layers: 30,
     },
     impl_version: 2,
     ..NodeSpec::new("landform.lava_flow", "Lava Flow", "landform")
@@ -285,7 +293,7 @@ pub struct Settings {
     pub runny: f64,
     pub crater_lake: f64,
     pub roughness: f64,
-    /// Lava stops at the shore. Off, it runs on under the sea.
+    /// Lava stops at the shore of the sea and of lakes. Off, it runs on under the water.
     pub stop_at_sea: bool,
     pub seed: u64,
 }
@@ -368,7 +376,7 @@ pub struct Ground {
     /// How lava behaves in each cell.
     pub zone: Vec<Zone>,
     /// Lava that freezes in the cell before any can run over it (m): the new land in shallow sea.
-    /// 0 outside [`Zone::Shelf`].
+    /// 0 outside the shelf zones.
     pub fill: Vec<f32>,
     /// Length of the longest flows (m).
     pub length: f64,
@@ -376,12 +384,12 @@ pub struct Ground {
     pub warm: f64,
 }
 
-/// How lava behaves in a cell of the solve ([`sea_zones`]).
+/// How lava behaves in a cell of the solve ([`sea_zones`], [`lakes::lake_zones`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(u8)]
 pub enum Zone {
     /// On land. Where the uneven ground goes below the sea level, lava ages [`SEA_COOLING`]
-    /// times faster. With Stop at the sea off, every cell is of this kind.
+    /// times faster. With Stop at water off, every cell is of this kind.
     #[default]
     Land,
     /// A hollow below the sea level that the sea does not reach: dry ground.
@@ -394,11 +402,19 @@ pub enum Zone {
     /// Sea around a vent on the sea bed: the lava runs on the sea bed and ages
     /// [`SEA_COOLING`] times faster.
     Pillow,
+    /// As [`Zone::Shelf`], in a lake.
+    LakeShelf,
+    /// As [`Zone::Deep`], in a lake.
+    LakeDeep,
 }
 
 impl Zone {
     fn is_sea(self) -> bool {
         matches!(self, Zone::Shelf | Zone::Deep | Zone::Pillow)
+    }
+
+    fn is_lake(self) -> bool {
+        matches!(self, Zone::LakeShelf | Zone::LakeDeep)
     }
 }
 
@@ -408,8 +424,8 @@ pub struct Budget {
     pub fed: f64,
     /// Lava that left the grid at its edges.
     pub left: f64,
-    /// Lava that was lost in the sea past the new land.
-    pub sea: f64,
+    /// Lava that was lost in the sea or a lake past the new land.
+    pub water: f64,
 }
 
 /// The state of the lava.
@@ -515,7 +531,8 @@ impl Ground {
         let gx = drop[0].max(drop[1]) / self.cell;
         let gy = drop[2].max(drop[3]) / self.cell;
         let slope = (gx * gx + gy * gy).sqrt();
-        if slope <= 0.0 {
+        // a level pool on a lake: rounding errors would keep it awake for ever
+        if slope <= 0.0 || (slope < LEVEL_SLOPE && self.zone[i].is_lake()) {
             return o;
         }
         let crit = self.critical[i] as f64
@@ -661,8 +678,8 @@ pub fn simulate(
             let c = c as usize;
             listed[c] = false;
             let [v, vd, vs] = gain[c];
-            if v > 0.0 && g.zone[c] == Zone::Deep {
-                l.budget.sea += v * area;
+            if v > 0.0 && matches!(g.zone[c], Zone::Deep | Zone::LakeDeep) {
+                l.budget.water += v * area;
                 gain[c] = [0.0; 3];
             } else if v > 0.0 {
                 // the frozen part below does not mix with the lava that runs over it
@@ -1332,16 +1349,37 @@ fn sea_zones(
     Ok(())
 }
 
-/// The line where lava meets the sea, on the grid of the solve.
+/// A cell of the solve at the water.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[repr(C)]
+pub struct ShoreCell {
+    /// Distance to the water (m, at most [`Shore::band`]).
+    pub dist: f32,
+    /// Strength of the steam (0..1).
+    pub steam: f32,
+    /// The level of the nearest water (m).
+    pub level: f32,
+    /// [`AT_SEA`], [`AT_LAKE`] and [`CALM`].
+    pub flags: u32,
+}
+
+/// In the sea or in a cell beside it.
+const AT_SEA: u32 = 1;
+/// In a lake or in a cell beside it.
+const AT_LAKE: u32 = 2;
+/// A lake runs out over the lava here: no ropes and blocks, so that its level stays.
+const CALM: u32 = 4;
+
+/// Where lava meets water, on the grid of the solve.
 #[derive(Clone)]
 pub struct Shore {
     /// The world sea level (m).
     pub level: f32,
-    /// 1 in the sea and in the cells beside it, distance to the water (m, at most
-    /// [`Shore::band`]) and strength of the steam (0..1) per cell.
-    pub cells: Arc<Vec<[f32; 3]>>,
-    /// The width of the ground at the water in which the sea cools the lava (m).
+    pub cells: Arc<Vec<ShoreCell>>,
+    /// The width of the ground at the water in which the lava cools (m).
     pub band: f32,
+    /// The lakes at the lava.
+    pub pools: Option<Arc<Pools>>,
 }
 
 /// How far the steam lies on the rock, for a flow `width` (m).
@@ -1349,29 +1387,40 @@ fn steam_reach(width: f64) -> f64 {
     STEAM_REACH * width / (1.0 + width / STEAM_HALF)
 }
 
-/// The shore after the lava stopped; `None` when no lava is near the sea. `top` is the height of
-/// the ground with the lava and the lava lakes, `heat` the heat of the lava.
+/// The shore after the lava stopped; `None` when no lava is near water. `top` is the height of
+/// the ground with the lava and the lava lakes, `lava` the heat of the lava, `after` the lakes.
 fn shore_of(
     r: Region,
     s: &Settings,
     g: &Ground,
     top: &[f32],
     lava: impl Fn(usize) -> Option<f32>,
+    after: Option<After>,
 ) -> Result<Option<Shore>, NodeError> {
-    if !g.zone.iter().any(|z| z.is_sea()) {
-        return Ok(None);
-    }
+    let (pools, wet, calm) = match after {
+        Some(a) => (Some(a.pools), a.wet, a.calm),
+        None => (None, Vec::new(), Vec::new()),
+    };
     let grid = Grid::of(&r)?;
     let level = g.sea as f32;
-    let water = |i: usize| g.zone[i].is_sea() && top[i] < level;
     let beside = |i: usize, f: &dyn Fn(usize) -> bool| {
         f(i) || (0..8).any(|k| grid.neighbour(i as u32, k).is_some_and(|j| f(j as usize)))
     };
     let n = g.zone.len();
-    let near: Vec<bool> = (0..n).map(|i| beside(i, &|j| g.zone[j].is_sea())).collect();
-    if !(0..n).any(|i| near[i] && beside(i, &|j| lava(j).is_some())) {
-        return Ok(None);
+    let mut near: Vec<bool> = if g.zone.iter().any(|z| z.is_sea()) {
+        (0..n).map(|i| beside(i, &|j| g.zone[j].is_sea())).collect()
+    } else {
+        vec![false; n]
+    };
+    let at_sea = (0..n).any(|i| near[i] && beside(i, &|j| lava(j).is_some()));
+    if !at_sea {
+        if pools.is_none() {
+            return Ok(None);
+        }
+        near.fill(false);
     }
+    let lake = |i: usize| wet.get(i).copied().unwrap_or(0);
+    let water = |i: usize| (at_sea && g.zone[i].is_sea() && top[i] < level) || lake(i) != 0;
     let band = (QUENCH * s.width).max(QUENCH_PX * r.px) + 0.5 * r.px;
     let dist = distance_to(r, band, water)?;
     // where the steam lies is drawn per pixel ([`steam_at`]); here only how hot the lava is there
@@ -1380,7 +1429,7 @@ fn shore_of(
     let mut steam = vec![0.0f32; n];
     let (w, h) = (g.w as i64, g.h as i64);
     let m = (reach / r.px).ceil() as i64;
-    for i in (0..n).filter(|&i| near[i] && !water(i)) {
+    for i in (0..n).filter(|&i| !water(i)) {
         let Some(heat) = lava(i) else {
             continue;
         };
@@ -1399,13 +1448,55 @@ fn shore_of(
             }
         }
     }
-    let cells = (0..n)
-        .map(|i| [f32::from(u8::from(near[i])), dist[i], steam[i]])
+    let mut cells: Vec<ShoreCell> = (0..n)
+        .map(|i| ShoreCell {
+            dist: dist[i],
+            steam: steam[i],
+            level,
+            flags: if near[i] { AT_SEA } else { 0 },
+        })
         .collect();
+    let Some(found) = pools else {
+        return Ok(Some(Shore {
+            level,
+            cells: Arc::new(cells),
+            band: band as f32,
+            pools: None,
+        }));
+    };
+    // the nearest water of each cell: the sea (0) or a lake, as far as the new land reaches
+    let mut owner: Vec<Option<u16>> = (0..n).map(|i| water(i).then(|| lake(i))).collect();
+    let mut ring: Vec<u32> = (0..n as u32)
+        .filter(|i| owner[*i as usize].is_some())
+        .collect();
+    for _ in 0..m.max((2.0 * SHELF_REACH * s.width / r.px).ceil() as i64) {
+        let mut next = Vec::new();
+        for &i in &ring {
+            for j in (0..8).filter_map(|k| grid.neighbour(i, k)) {
+                if owner[j as usize].is_none() {
+                    owner[j as usize] = owner[i as usize];
+                    next.push(j);
+                }
+            }
+        }
+        ring = next;
+    }
+    for i in 0..n {
+        if calm[i] {
+            cells[i].flags |= CALM;
+        }
+        if let Some(p) = owner[i].filter(|p| *p != 0) {
+            cells[i].level = found.table[usize::from(p) - 1].level;
+            if beside(i, &|j| lake(j) != 0 || g.zone[j].is_lake()) {
+                cells[i].flags |= AT_LAKE;
+            }
+        }
+    }
     Ok(Some(Shore {
         level,
         cells: Arc::new(cells),
         band: band as f32,
+        pools: (!found.table.is_empty()).then(|| Arc::new(found)),
     }))
 }
 
@@ -1421,7 +1512,7 @@ pub struct LavaState {
     pub cells: Arc<Vec<[f32; 6]>>,
     /// Lake weight (1 in a crater with a lake) and weight times lake level.
     pub lake: Option<Arc<Vec<[f32; 2]>>>,
-    /// Where lava meets the sea.
+    /// Where lava meets water.
     pub shore: Option<Shore>,
     pub budget: Budget,
     pub volume_m3: f64,
@@ -1433,7 +1524,9 @@ pub struct LavaState {
 impl SimState for LavaState {
     fn bytes(&self) -> u64 {
         let lake = self.lake.as_ref().map_or(0, |l| l.len() * 8);
-        let shore = self.shore.as_ref().map_or(0, |s| s.cells.len() * 12);
+        let shore = self.shore.as_ref().map_or(0, |s| {
+            s.cells.len() * size_of::<ShoreCell>() + s.pools.as_ref().map_or(0, |p| p.id.len() * 2)
+        });
         (self.cells.len() * 24 + lake + shore) as u64
     }
 }
@@ -1467,6 +1560,14 @@ fn finite_on(f: &Field, r: Region) -> Field {
         Filter::Bilinear
     };
     resample(&c, r, filter)
+}
+
+/// The ground on its own grid.
+fn ground_at_s(ctx: &PrepareCtx) -> Result<Field, NodeError> {
+    let f = ctx
+        .field("height")
+        .ok_or_else(|| NodeError::MissingInput("height".into()))?;
+    Ok(finite_on(f, f.region))
 }
 
 fn prepare_impl(ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError> {
@@ -1508,8 +1609,21 @@ fn prepare_impl(ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError> {
             Vec::new()
         }
     };
+    let sea = ctx.world().sea_level;
+    let mut before = None;
     if s.stop_at_sea {
         sea_zones(r, &s, smooth.data(), &mut ground, &mut src)?;
+        if !src.is_empty() {
+            let fine = ground_at_s(ctx)?;
+            let vents = ctx.field("vents").map(|f| {
+                let v = finite_on(f, fine.region);
+                v.data().iter().map(|v| *v >= 0.5).collect()
+            });
+            let b = Before::find(&fine, vents, sea, (r, &s, &src))?;
+            lakes::lake_zones(&b, r, &s, smooth.data(), &mut ground)?;
+            before = Some(b);
+            ctx.cancelled()?;
+        }
     }
     let lava = {
         let c = &*ctx;
@@ -1525,21 +1639,6 @@ fn prepare_impl(ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError> {
         floor_open_craters(r, c, &top, &lava.thick)?;
     }
     let through = VOLUME_SHARE * s.length * s.thickness / r.px;
-    let shore = if s.stop_at_sea {
-        let lake = |i: usize| craters.as_ref().map_or(f64::NAN, |c| c.lake[i]);
-        let top: Vec<f32> = (smooth.data().iter().zip(&lava.thick).enumerate())
-            .map(|(i, (b, t))| (b + *t as f32).max(lake(i) as f32))
-            .collect();
-        shore_of(r, &s, &ground, &top, |i| {
-            if lake(i).is_finite() {
-                Some(heat_of(&lava, i, through).max(LAKE_HEAT))
-            } else {
-                (lava.thick[i] > 0.0).then(|| heat_of(&lava, i, through))
-            }
-        })?
-    } else {
-        None
-    };
     let volume_m3 = lava.thick.iter().sum::<f64>() * r.px * r.px;
     ctx.stat("lava_volume_m3", volume_m3);
     ctx.stat("steps", lava.steps as f64);
@@ -1571,16 +1670,47 @@ fn prepare_impl(ctx: &mut PrepareCtx) -> Result<GlobalState, NodeError> {
                     .collect(),
             )
         });
-    Ok(GlobalState::new(LavaState {
+    let mut st = LavaState {
         region: r,
         cells: Arc::new(cells),
         lake,
-        shore,
+        shore: None,
         budget: lava.budget,
         volume_m3,
         steps: lava.steps,
         at_rest: lava.at_rest,
-    }))
+    };
+    drop(lava);
+    if !s.stop_at_sea {
+        return Ok(GlobalState::new(st));
+    }
+    ctx.cancelled()?;
+    let after = match before {
+        Some(b) if volume_m3 > 0.0 || st.lake.is_some() => {
+            let drawn = lakes::draw(&st, &s, &ground_at_s(ctx)?)?;
+            ctx.cancelled()?;
+            lakes::after(&b, r, &s, sea, &src, drawn)?
+        }
+        _ => None,
+    };
+    ctx.cancelled()?;
+    let level = |i: usize| st.lake.as_ref().map_or([0.0; 2], |l| l[i]);
+    let top: Vec<f32> = (st.cells.iter().enumerate())
+        .map(|(i, c)| match level(i) {
+            [0.0, _] => c[3] + c[0],
+            [_, l] => (c[3] + c[0]).max(l),
+        })
+        .collect();
+    let heat = |i: usize| {
+        let c = st.cells[i];
+        if level(i)[0] > 0.0 {
+            Some(c[1].max(LAKE_HEAT))
+        } else {
+            (c[0] > 0.0).then_some(c[1])
+        }
+    };
+    st.shore = shore_of(r, &s, &ground, &top, heat, after)?;
+    Ok(GlobalState::new(st))
 }
 
 /// Ropes need one direction of flow: they fade where lava of different distances meets, because
@@ -1681,11 +1811,17 @@ struct Sample {
     rope: f32,
 }
 
-/// The sea at one point ([`Shore`]).
-struct AtSea {
-    /// In the sea or right beside it: lava below `level` is under water.
-    near: bool,
+/// The water at one point ([`Shore`]).
+struct AtWater {
+    /// In the sea or right beside it: lava below the sea level is under water.
+    at_sea: bool,
+    sea: f32,
+    /// The level of the lake that is here or right beside.
+    lake: Option<f32>,
+    /// The level of the nearest water.
     level: f32,
+    /// 1 where there are no ropes and blocks.
+    calm: f32,
     /// Distance to the water (m, at most [`Shore::band`]).
     dist: f32,
     steam: f32,
@@ -1758,23 +1894,37 @@ impl LavaState {
         s
     }
 
-    /// Near the sea: what the sea does at a world point. `None` away from it.
-    fn at_sea(&self, p: DVec2) -> Option<AtSea> {
+    /// Near water: what it does at a world point. `None` away from it.
+    fn at_water(&self, p: DVec2) -> Option<AtWater> {
         let shore = self.shore.as_ref()?;
         let (i, j, tx, ty) = self.locate(p);
         let (wx, wy) = (bspline(tx), bspline(ty));
-        let (mut near, mut v) = (false, [0.0f32; 2]);
+        let (mut flags, mut v, mut calm) = (0, [0.0f32; 2], 0.0f32);
+        // levels are never mixed: the cell with the most weight counts
+        let mut lake = (0.0, None);
         for (b, wyb) in wy.iter().enumerate() {
             for (a, wxa) in wx.iter().enumerate() {
-                let c = shore.cells[self.index(i - 1 + a as i64, j - 1 + b as i64)];
-                near |= c[0] > 0.0;
-                v[0] += wxa * wyb * c[1];
-                v[1] += wxa * wyb * c[2];
+                let c = &shore.cells[self.index(i - 1 + a as i64, j - 1 + b as i64)];
+                let g = wxa * wyb;
+                flags |= c.flags;
+                v[0] += g * c.dist;
+                v[1] += g * c.steam;
+                if c.flags & CALM != 0 {
+                    calm += g;
+                }
+                if c.flags & AT_LAKE != 0 && g > lake.0 {
+                    lake = (g, Some(c.level));
+                }
             }
         }
-        (near || v[0] < shore.band || v[1] > 0.0).then_some(AtSea {
-            near,
-            level: shore.level,
+        let here = self.index(i + i64::from(tx >= 0.5), j + i64::from(ty >= 0.5));
+        (flags != 0 || v[0] < shore.band || v[1] > 0.0).then(|| AtWater {
+            at_sea: flags & AT_SEA != 0,
+            sea: shore.level,
+            lake: lake.1,
+            level: shore.cells[here].level,
+            // all of it a little before all cells are calm, so that it is exactly 1
+            calm: fmath::smoothstep(0.0, 0.9, calm),
             dist: v[0],
             steam: v[1],
         })
@@ -1880,9 +2030,9 @@ impl Surface {
     }
 }
 
-/// The steam at a point `above` the sea level (m) with the lava mask `rock`: thick at the line of
+/// The steam at a point `above` the water (m) with the lava mask `rock`: thick at the line of
 /// the water, thin and torn away from it.
-fn steam_at(st: &LavaState, f: &Surface, p: DVec2, a: &AtSea, above: f32, rock: f32) -> f32 {
+fn steam_at(st: &LavaState, f: &Surface, p: DVec2, a: &AtWater, above: f32, rock: f32) -> f32 {
     // the line of the water is finer than the cells of the solve: the slope gives the distance
     let cell = st.region.px;
     let slope = st.top_slope(p, f.px.max(0.5 * cell)).max(0.02);
@@ -1905,7 +2055,7 @@ fn steam_at(st: &LavaState, f: &Surface, p: DVec2, a: &AtSea, above: f32, rock: 
 /// Thickness, lava, heat and steam at one world point over ground at `bed`.
 fn lava_at(st: &LavaState, s: &Settings, f: &Surface, p: DVec2, bed: f32) -> [f32; 4] {
     let lake = st.lake_depth(p, bed);
-    let sea = st.at_sea(p);
+    let water = st.at_water(p);
     let mut out = [0.0f32; 4];
     if st.near_lava(p) {
         let q = wpos(p);
@@ -1916,11 +2066,12 @@ fn lava_at(st: &LavaState, s: &Settings, f: &Surface, p: DVec2, bed: f32) -> [f3
         let e = fmath::saturate((line - 0.05 * t) / (0.22 * t));
         if e > 0.0 {
             let c = st.sample(p);
-            let front = (e * (2.0 - e)).sqrt();
-            let mut v = c.thick * front;
+            let round = (e * (2.0 - e)).sqrt();
+            let mut v = c.thick * round;
             // the surface is smoother than the ground: it fills hollows and thins over knobs
-            v += front * (c.bed - bed).clamp(-0.7 * v, 1.2 * v);
+            v += round * (c.bed - bed).clamp(-0.7 * v, 1.2 * v);
             let even = v;
+            let front = water.as_ref().map_or(round, |a| round * (1.0 - a.calm));
             if f.rope > 0.0 {
                 let phase = c.dist / f.rope_gap + 1.6 * f.ropes.eval(q);
                 v += front * f.rope * c.rope * fmath::sin(std::f32::consts::TAU * phase);
@@ -1928,16 +2079,18 @@ fn lava_at(st: &LavaState, s: &Settings, f: &Surface, p: DVec2, bed: f32) -> [f3
             if f.block > 0.0 {
                 v += front * f.block * f.blocks.eval(q);
             }
-            if let Some(a) = sea.as_ref().filter(|a| a.near) {
-                // ropes and blocks make no puddles of sea on the new land
-                let above = bed + even - a.level;
-                if above > 0.0 {
-                    v = v.max(even - 0.7 * above);
+            if let Some(a) = &water {
+                // ropes and blocks make no puddles on the new land, and no way out of a lake
+                for level in [a.at_sea.then_some(a.sea), a.lake].into_iter().flatten() {
+                    let above = bed + even - level;
+                    if above > 0.0 {
+                        v = v.max(even - 0.7 * above);
+                    }
                 }
             }
             let v = v.max(0.0);
             let mask = fmath::smoothstep(0.0, 0.6, e);
-            out = [v, mask, c.heat * mask * (0.35 + 0.65 * front), 0.0];
+            out = [v, mask, c.heat * mask * (0.35 + 0.65 * round), 0.0];
         }
     }
     if lake > 0.0 {
@@ -1949,10 +2102,16 @@ fn lava_at(st: &LavaState, s: &Settings, f: &Surface, p: DVec2, bed: f32) -> [f3
             0.0,
         ];
     }
-    if let Some(a) = sea {
-        let above = bed + out[0] - a.level;
-        let rock = out[1];
-        if a.near {
+    let pools = st.shore.as_ref().and_then(|s| s.pools.as_ref());
+    let (pool, way_out) = pools.map_or((None, false), |l| l.at(p));
+    let rock = out[1];
+    let drowned = pool.is_some_and(|l| l.cut(bed, &mut out));
+    if way_out {
+        out[1] = out[1].min(lakes::WEAK);
+    }
+    if let Some(a) = water {
+        let above = bed + out[0] - a.sea;
+        if a.at_sea {
             // the line of the water is soft over one pixel
             let dry = if out[1] <= 0.0 || above.abs() > 4.0 * f.px as f32 {
                 f32::from(u8::from(above >= 0.0))
@@ -1968,7 +2127,13 @@ fn lava_at(st: &LavaState, s: &Settings, f: &Surface, p: DVec2, bed: f32) -> [f3
         let band = st.shore.as_ref().map_or(0.0, |s| s.band - half);
         let quench = f.quench.min(band);
         out[2] *= fmath::smoothstep(0.35 * quench, quench, a.dist - half);
-        if a.steam > 0.0 {
+        // behind a dam the ground is lower than the lake, but not under water
+        let shore = drowned || a.level == a.sea || bed + out[0] >= a.level;
+        if a.steam > 0.0 && shore {
+            let above = match pool {
+                Some(l) if drowned => bed + out[0] - l.line,
+                _ => bed + out[0] - a.level,
+            };
             out[3] = steam_at(st, f, p, &a, above, rock);
         }
     }
@@ -2070,11 +2235,11 @@ mod tests {
     use terrane_core::params::ParamValue;
     use terrane_core::world::WorldInfo;
 
-    const RIM: f64 = 700.0;
+    pub(super) const RIM: f64 = 700.0;
 
     /// A steep cone with a crater in the middle of the default world: rim at 3000 m, a gap in
     /// the south, flanks of about 30 degrees that get gentle at the foot.
-    fn cone(x: f64, y: f64) -> f64 {
+    pub(super) fn cone(x: f64, y: f64) -> f64 {
         let (dx, dy) = (x - 8192.0, y - 8192.0);
         let d = (dx * dx + dy * dy).sqrt();
         let flank = |d: f64| 2600.0 * fmath::exp64(-d / 3000.0) + 100.0;
@@ -2087,26 +2252,26 @@ mod tests {
         flank(d.max(RIM)) - 250.0 * (1.0 - u * u) - gap
     }
 
-    fn whole(res: u32) -> Region {
+    pub(super) fn whole(res: u32) -> Region {
         let r = WorldInfo::default().grid_region(res);
         let m = (res / 20) as i64;
         Region::on_grid(r.px, -m, -m, res + 2 * m as u32, res + 2 * m as u32)
     }
 
-    fn field(kind: FieldKind, r: Region, f: impl Fn(f64, f64) -> f64) -> Field {
+    pub(super) fn field(kind: FieldKind, r: Region, f: impl Fn(f64, f64) -> f64) -> Field {
         Field::from_fn(kind, r, |x, y, _| {
             let p = r.pixel_center(x as i64, y as i64);
             f(p.x, p.y) as f32
         })
     }
 
-    fn crater(x: f64, y: f64) -> f64 {
+    pub(super) fn crater(x: f64, y: f64) -> f64 {
         let (dx, dy) = (x - 8192.0, y - 8192.0);
         f64::from(u8::from(dx * dx + dy * dy < RIM * RIM))
     }
 
     /// The state for `height` (and `vents`) at `res` pixels across the world.
-    fn state(
+    pub(super) fn state(
         res: u32,
         p: &Params,
         height: impl Fn(f64, f64) -> f64,
@@ -2125,7 +2290,7 @@ mod tests {
     }
 
     /// The outputs of the tile phase on `r`.
-    fn tile(
+    pub(super) fn tile(
         st: &LavaState,
         p: &Params,
         r: Region,
@@ -2226,6 +2391,8 @@ mod tests {
         // the smooth ground and its copy in f64
         let kept =
             lava.iter().sum::<usize>() + ground + craters + size_of::<f32>() + size_of::<f64>();
+        // the lake and the vent flag of each pixel of S
+        let kept = kept + size_of::<u16>() + size_of::<bool>();
         // `gain`, `seen` and `listed` of `simulate`; after it, the cells of the state
         let work = size_of::<[f64; 3]>() + size_of::<u32>() + size_of::<bool>();
         let state = size_of::<[f32; 6]>();
@@ -2626,11 +2793,11 @@ mod tests {
     }
 
     /// [`cone`] in the sea: the shore is about 3500 m from the middle, with a slope of 15 degrees.
-    fn isle(x: f64, y: f64) -> f64 {
+    pub(super) fn isle(x: f64, y: f64) -> f64 {
         cone(x, y) - 900.0
     }
 
-    fn with_sea(on: bool) -> Params {
+    pub(super) fn with_sea(on: bool) -> Params {
         Params::new()
             .with("stop_at_sea", ParamValue::Bool(on))
             .with("length", ParamValue::Float(9000.0))
@@ -2643,7 +2810,7 @@ mod tests {
             let p = with_sea(on);
             let st = state(512, &p, isle, Some(&crater));
             let b = st.budget;
-            let off = (st.volume_m3 + b.left + b.sea - b.fed).abs() / b.fed;
+            let off = (st.volume_m3 + b.left + b.water - b.fed).abs() / b.fed;
             assert!(off < 1e-9, "relative volume error {off}");
             assert!(st.at_rest);
             (b, tile(&st, &p, area, isle))
@@ -2654,11 +2821,11 @@ mod tests {
             let n = (lava.iter().zip(top)).filter(|(l, h)| **l > 0.5 && **h < 0.0);
             n.count() as f64 * wet
         };
-        assert!(old.sea == 0.0 && steam.iter().all(|v| *v == 0.0));
+        assert!(old.water == 0.0 && steam.iter().all(|v| *v == 0.0));
         assert!(drowned(&lava, bed.data()) > 300_000.0);
 
         let (new, [bed, height, lava, heat, thick, steam]) = look(true);
-        assert!(new.sea > 0.0);
+        assert!(new.water > 0.0);
         let (mut land, mut tall, mut hot) = (0, 0.0f32, 0);
         for i in 0..bed.len() {
             let h = height[i];
@@ -2764,7 +2931,7 @@ mod tests {
         let (mut last, mut ends) = (None, 0);
         for i in 0..624 * 624 {
             let q = DVec2::new(16.0 * (200 + i % 624) as f64, 16.0 * (200 + i / 624) as f64);
-            let here = st.at_sea(q).map(|a| a.dist);
+            let here = st.at_water(q).map(|a| a.dist);
             if i % 624 > 0
                 && let (Some(d), None) | (None, Some(d)) = (last, here)
             {
@@ -2795,20 +2962,21 @@ mod tests {
     }
 
     #[test]
-    fn a_hollow_below_the_sea_level_is_not_the_sea() {
-        // a valley below the sea level around the cone, with a dam at the edge of the world
-        let inland = |x: f64, y: f64| {
-            let edge = (x - 8192.0).abs().max((y - 8192.0).abs());
-            if edge > 7600.0 { 50.0 } else { isle(x, y) }
+    fn a_small_hollow_below_the_sea_level_is_land() {
+        // too small for a lake (see `lakes` for a large one)
+        let pit = |x: f64, y: f64| {
+            let (dx, dy) = (x - 8192.0, y - 5000.0);
+            if dx * dx + dy * dy < 65.0 * 65.0 {
+                -30.0
+            } else {
+                cone(x, y)
+            }
         };
         let p = with_sea(true);
-        let st = state(256, &p, inland, Some(&crater));
-        assert!(st.shore.is_none() && st.budget.sea == 0.0);
-        let low = |c: &&[f32; 6]| c[0] > 0.0 && c[3] < -20.0;
-        assert!(st.cells.iter().filter(low).count() > 20);
-        let [.., lava, _, _, steam] =
-            tile(&st, &p, Region::on_grid(64.0, 40, 40, 176, 176), inland);
-        assert!(lava.contains(&1.0) && steam.iter().all(|v| *v == 0.0));
+        let st = state(1024, &p, pit, Some(&crater));
+        assert!(st.shore.is_none() && st.budget.water == 0.0);
+        let low = |c: &&[f32; 6]| c[0] > 0.0 && c[3] < 200.0;
+        assert!(st.cells.iter().any(|c| low(&c)));
     }
 
     #[test]
@@ -2817,7 +2985,7 @@ mod tests {
         for (depth, island) in [(600.0, false), (20.0, true)] {
             let st = state(256, &p, |_, _| -depth, None);
             let b = st.budget;
-            assert!(b.fed > 0.0 && (st.volume_m3 + b.sea - b.fed).abs() < 1e-9 * b.fed);
+            assert!(b.fed > 0.0 && (st.volume_m3 + b.water - b.fed).abs() < 1e-9 * b.fed);
             let most = st.cells.iter().map(|c| c[0]).fold(0.0, f32::max);
             assert!(most > 5.0 && most < 300.0, "{most}");
             let area = Region::on_grid(32.0, 200, 200, 112, 112);

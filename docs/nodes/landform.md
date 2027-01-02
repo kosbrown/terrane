@@ -423,7 +423,7 @@ Outputs:
   and to the edges. A lava lake has a heat of 0.7, because it has a thin crust. Connect Lava and
   Heat to Lava Tint.
 - **Lava thickness**: the thickness of the lava in metres, with the part under the sea.
-- **Steam**: a mask. It is white where hot lava meets the sea. Connect it to Steam of Lava Tint.
+- **Steam**: a mask. It is white where hot lava meets the sea or a lake. Connect it to Steam of Lava Tint.
 
 Settings:
 
@@ -431,7 +431,7 @@ Settings:
   way; most flows end earlier); **Width** (near the vent); **Thickness** (the usual thickness on a
   slope of about 11 degrees);
   **Runny** (0 gives thick, short flows, 1 gives thin, long flows; 0.5 keeps the set length and
-  thickness); **Stop at the sea** (on at the start; off lets the lava run on under the water);
+  thickness); **Stop at water** (on at the start; off lets the lava run on, also under the water);
   **Seed**.
 - **Surface**: **Crater lake** (how high lava fills the craters; 1 is the lowest gap of the rim, so
   the lake meets the first flow there; it needs a wire on Vents);
@@ -477,12 +477,47 @@ under the water.
 
 The sea is the ground below the sea level of the world that is joined to the edge of the map, as in
 Water Bodies. A hollow below the sea level that the sea does not reach is dry ground, and lava runs
-into it. Lava Flow does not know another sea level that you set in Water Bodies. It does not know
-lakes either, because Water Bodies makes them later. A vent on the sea bed gives only a small heap of
-lava. You see it in the masks only when it comes out of the water.
+into it. Lava Flow does not know another sea level that you set in Water Bodies. A vent
+on the sea bed gives only a small heap of lava. You see it in the masks only when it comes out of the
+water.
 
-With Stop at the sea off, the lava runs on under the water and the masks show it there. It gets cold
-faster, so flows end soon after the coast.
+**Lakes.** Lava stops at a lake in the same way: a dark shore, a little new land and a line of steam.
+Water Bodies comes after this node, so Lava Flow finds the lakes by itself, with the start values of
+Water Bodies: each hollow that is at least 0.5 m deep and 0.02 km2 large, filled up to its lowest pass.
+
+- In a wide lake the new land reaches at most 0.6 of the way to the middle, and the place where the
+  water runs out stays open.
+- A lake whose middle is less than half a Width from its shore can fill up. The lava then runs over
+  it. A small rest of a lake (at most a quarter of it, and at most one Width times one Width) with
+  lava on a third of its shore becomes level, dark rock, so no ring of water stays. A pond of at
+  most one Width times one Width with lava on four fifths of its shore becomes rock, too. A bay that
+  the lava only cuts off stays water. A new pond beside lava with an area close to 0.02 km2 (0.015
+  to 0.03 km2) also becomes rock, because it could be a lake in one picture and dry in the next.
+- When lava closes the way out of a lake or dams a valley, the water rises to the new pass. The lava
+  below the new level is lake bed: it is in Height and Lava thickness, but not in the masks.
+- A hollow that the lava makes stays dry when it is clearly full of lava: three quarters of it, or
+  all of its lowest ground. Else it is a lake, and the lava ends at the water.
+- A crater full of lava stays as it is. A crater does not stop the lava that comes out in it. When
+  Water Bodies fills it with water, for example with Crater lake 0, the lava below the water is lake
+  bed. A hollow counts as a crater when a tenth of it, or its deepest point, is white in Vents, or
+  when a flow starts in it. Without a wire on Vents, hollows up to one Width from the start of a
+  flow count, too. Connect Crater to Vents for a crater with a lava lake. Without this wire, Water
+  Bodies can fill the crater with water.
+
+Connect Water Bodies directly after Lava Flow. Then both find the same water. Lava Flow cannot see the
+settings of the nodes after it:
+
+| After Lava Flow | What you see |
+|---|---|
+| Water Bodies at its start values | The lava ends at the water. |
+| No Water Bodies | The lava still stops in each hollow that can hold a lake, at a level line. For lava that fills dry hollows, turn Stop at water off. |
+| Larger smallest area or depth, or Flood set to From point | Hollows that stay dry have a step of rock and a line of steam where their water would be. |
+| A dam, drawn lakes, Flood set to Below level or Smooth over mask, or an own sea level | Lava Flow does not know this water. Water above the level that it found stands beside lava with a step, and steam can lie away from the water. |
+| Erosion between the two nodes | The level of a lake can change, and the shore no longer fits. |
+| Another Simulation resolution, or a picture finer than the simulation | The level can differ by some metres when the lake runs out over lava. A few pixels of lava can lie lower than the water of a small pond. |
+
+With Stop at water off, the lava runs on under the sea and into lakes, and the masks show it there.
+Under the sea it gets cold faster, so flows end soon after the coast.
 
 ### How it is computed
 
@@ -493,6 +528,14 @@ with the distance from the vent and with the time that the lava stands still. So
 first, the middle drains when the vent dries up, and the edges stay as levees. No lava is lost or
 made on the way.
 
+A priority flood on the grid of the simulation, with the sea as outlet, finds the lakes before the lava
+runs. In shallow water near the shore a cell freezes up to a little above the water. In deeper water the lava
+is lost. A second flood, on the ground with the finished lava, gives the final level of each lake. The masks end
+there, and each pixel of the simulation knows its lake, so lava on the low outer side of a dam keeps its color.
+Where a lake runs out over lava there are no ropes and blocks, so they do not change its level. Level lava
+around a small lake could make Water Bodies dry it; there the Lava mask is 0.45 in a thin line at the shore.
+When level lava closes the lake in, a line of one pixel goes on to the open ground, the short way around hot lava.
+
 The cells are about an eighth of Width, so the shape of the flows depends little on the simulation
 resolution from 512 up. Very low resolutions give other flows. The tile phase then samples the
 result with uneven edges, a steep front, ropes and blocks. The result has the same bits for each
@@ -502,7 +545,8 @@ number of threads.
 
 A development build on a busy 4-core machine, at a simulation resolution of 1024: 2 to 4 s at the
 defaults, about 16 s for 12 flows of 9 km, and 10 to 20 s for a Width of 50 to 150 m. Fewer,
-shorter or wider flows are faster.
+shorter or wider flows are faster. The search for lakes of Stop at water takes about 0.7 s of this, and
+about 2 to 3 s at a simulation resolution of 2048 and about 9 to 15 s at 4096.
 
 <!-- guide-tips -->
 Tips:
@@ -514,14 +558,14 @@ Tips:
 <!-- /guide-tips -->
 
 <!-- guide-page -->
-how: Lava comes out of the vents and runs to the lower ground. It gets colder and stiffer on its way. The edges stop first and stay as low walls. When a flow is too cold to move, it stops. In the sea it turns to rock and makes a little new land.
+how: Lava comes out of the vents and runs to the lower ground. It gets colder and stiffer on its way. The edges stop first and stay as low walls. When a flow is too cold to move, it stops. In the sea and in lakes it turns to rock and makes a little new land.
 effect flows: A higher value starts more flows at the rim. Flows that are near each other join. More flows take more time.
 effect length: A higher value lets the lava run farther before it is cold. On gentle ground, and with a small Width, it stops earlier. Long flows take more time.
 effect width: A higher value makes wide flows. A low value gives thin tongues of lava with less lava in them, so they end earlier. Make Thickness lower too. It takes more time.
 effect thickness: A higher value makes the lava stand higher above the ground. Thick lava also fills small valleys.
 effect runny: A low value gives thick, short flows with blocks on them. A high value gives thin, long flows with ropes on them.
 effect crater_lake: Only with a wire on Vents. A higher value fills the crater higher with lava. With 0 the crater has no lava lake. With 1 the lake is full and meets the lava that runs out. A high value hides the small cone of a caldera. If the gap in the rim goes down to the floor, any value above 0 covers the low ground behind the first flow with lava.
-effect stop_at_sea: When it is on, lava turns to rock at the shore and makes a little new land. When it is off, the lava runs on under the water and there is no steam. It changes only lava that runs into the sea.
+effect stop_at_sea: When it is on, lava turns to rock at the shore of the sea and of lakes and makes a little new land. Small lakes can fill up with rock. A crater full of lava stays as it is. Lava also stops in hollows where Water Bodies would make a lake, also when you do not use Water Bodies. When it is off, the lava runs on under the water and there is no steam.
 effect roughness: A higher value makes the lava more uneven. You see it only from near. With 0 the lava is smooth.
 effect seed: Starts the flows at other places on the rim. They also split at other places. A higher value is not better.
 effect sim_res: The size of the grid for the flow. A higher value helps only for flows narrower than 2.5 pixels and takes more time. 0 uses the setting of the build.
@@ -531,7 +575,7 @@ port height: The ground with the lava on it.
 port lava: White where lava is. Connect it to Lava of Lava Tint and to Lava of Water Bodies.
 port heat: White where the lava is hot, near the vent and in the middle of a flow. Connect it to Heat of Lava Tint.
 port lava_thickness: The thickness of the lava, in metres.
-port steam: White where hot lava meets the sea. Connect it to Steam of Lava Tint.
+port steam: White where hot lava meets the sea or a lake. Connect it to Steam of Lava Tint.
 when: Use it after a volcano, when you want fresh lava on its sides. Use it before Water Bodies and before the color.
 not: Do not use it for water. Water Flow and River Channel do that. Do not put strong erosion after it, because water then cuts the lava away.
 similar water.water_flow: Lets water run over the ground, but leaves no new rock.
