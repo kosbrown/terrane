@@ -24,8 +24,9 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use terrane_app_core::action::Action;
-use terrane_app_core::debug::last_run::{BuildEnd, BuildNow};
-use terrane_app_core::debug::log::{self, Level};
+use terrane_app_core::debug::build_report::Recorder;
+use terrane_app_core::debug::last_run::{BuildEnd, BuildNow, signal_word};
+use terrane_app_core::debug::show_folder;
 use terrane_app_core::dispatch::Forwarded;
 use terrane_app_core::file_browser::{FileBrowser, home_dir};
 use terrane_app_core::image_size::{self, ProfileWidth};
@@ -36,7 +37,6 @@ use terrane_core::build::export::{DEFAULT_NAME, OUTPUT_TAG};
 use terrane_core::build::profile::{BuildProfile, DEFAULT_OUT_DIR, ProfileCompute};
 use terrane_core::eval::budget::default_limit;
 use terrane_core::eval::heap::give_back_free_blocks;
-use terrane_core::eval::memory::Memory;
 use terrane_core::eval::threads::available_cores;
 use terrane_core::graph::{NodeDoc, NodeId};
 use terrane_core::image_size::{ImageSize, stored_width};
@@ -47,14 +47,14 @@ use terrane_ui_kit::tokens::Status;
 use terrane_ui_kit::widgets::image_size_field::take_left_behind;
 
 use crate::PANEL_ID;
-use crate::build_log::{self, BuildLog, Sample};
 use crate::child::{ChildEvent, ChildRun, ChildSpec, PROFILE_FILE};
 use crate::editor::{ProfileEditor, budget_text, region_fractions, saved_profiles};
 use crate::launch::{
     AppFacts, ChildMode, ChildSettings, child_args, child_budget, find_cli, resolve_out_dir,
 };
-use crate::memory::{RssPeaks, rss_of, swap_of};
+use crate::memory::{RssPeaks, rss_of};
 use crate::progress::{BuildProgress, Outcome, PlanSummary, SmallerSize};
+use crate::report::{self, ReportPart};
 use crate::room::{MemoryReader, ROOM_TIME, Room, app_memory};
 use crate::variants::{VariantProgress, Variants};
 
@@ -111,6 +111,15 @@ impl Launch {
             Self::ForceResume => &[RESUME_FLAG, FORCE_FLAG],
         }
     }
+
+    /// For the report.
+    fn word(self) -> &'static str {
+        match self {
+            Self::Fresh => "Build",
+            Self::Resume => "Resume",
+            Self::ForceResume => "Force resume",
+        }
+    }
 }
 
 /// A child that can start: only the memory for it is not known yet.
@@ -126,13 +135,20 @@ struct Prepared {
 }
 
 impl Prepared {
-    /// Start the child while the app holds `app_rss` bytes. Returns its threads too.
-    fn start(mut self, app_rss: u64) -> Result<(ChildRun, u32), String> {
+    /// Start the child while the app holds `app_rss` bytes. Returns its threads too. `report`
+    /// makes the report of a build.
+    fn start(
+        mut self,
+        app_rss: u64,
+        report: impl FnOnce(&BuildProfile, &ChildSettings) -> Option<Arc<Recorder>>,
+    ) -> Result<(ChildRun, u32), String> {
         self.facts.app_rss = app_rss;
         let p = &self.profile;
         let inherit = p.compute == ProfileCompute::Inherit;
         let settings = ChildSettings::resolve(&self.facts, p.threads, inherit, p.mem_budget);
+        let report = report(p, &settings);
         let spec = &mut self.spec;
+        spec.report = report;
         spec.args = child_args(
             self.mode,
             &self.project,
@@ -182,8 +198,8 @@ pub struct BuildRun {
     /// The signal that ended the child.
     pub signal: Option<i32>,
     pub rss: RssPeaks,
-    /// The lines for the log of debug mode; `None` when it is off.
-    debug_log: Option<BuildLog>,
+    /// The report of this build.
+    pub report: Arc<Recorder>,
     /// Longest time between two frames while the child ran.
     pub max_frame_gap: Duration,
     pub elapsed_s: f64,
@@ -205,7 +221,7 @@ impl BuildRun {
         lost.then(|| BuildEnd {
             signal: self.signal,
             code: self.exit_code,
-            lines: self.log.clone(),
+            report: self.report.report(),
         })
     }
 
@@ -247,6 +263,8 @@ pub struct BuildState {
     starting: Option<Starting>,
     /// Reads the memory of the app before a build.
     memory: Option<MemoryReader>,
+    /// The part "Build report" of the tab.
+    pub(crate) report: ReportPart,
     /// Builds started in this session.
     pub builds_started: u64,
     /// The toolbar's profile choice seen last.
@@ -292,6 +310,7 @@ impl BuildState {
             self.poll_build(cx);
         }
         self.maybe_replan(cx);
+        self.report.tick(ctx, cx);
         let busy = self.build.as_ref().is_some_and(BuildRun::running)
             || matches!(self.plan, PlanState::Running(..));
         if self.starting.is_some() {
@@ -429,7 +448,7 @@ impl BuildState {
         self.planned_for = Some((revision, self.editor.profile.clone()));
         self.changed_at = None;
         let plan = self.prepare(cx, ChildMode::Plan, Launch::Fresh);
-        self.plan = match plan.and_then(|p| p.start(rss_of("self").unwrap_or(0))) {
+        self.plan = match plan.and_then(|p| p.start(rss_of("self").unwrap_or(0), |_, _| None)) {
             Ok((run, _)) => PlanState::Running(run, Vec::new(), Vec::new()),
             Err(msg) => PlanState::Failed(msg),
         };
@@ -448,9 +467,7 @@ impl BuildState {
             );
             return;
         }
-        let Some(io) = cx.app.io() else { return };
-        // the file manager is started on an IO thread; the app does not wait for it
-        drop(io.submit(move || std::process::Command::new("xdg-open").arg(dir).status()));
+        show_folder(Path::new("xdg-open"), &dir);
     }
 
     /// Ask for the folder that holds the build's output folder.
@@ -655,13 +672,16 @@ impl BuildState {
         };
         cx.app.bridge.keep_cache_small();
         let (out_dir, res) = (child.spec.out_dir.clone(), child.profile.res);
-        let profile = child.profile.clone();
-        match child.start(app_rss) {
-            Ok((run, threads)) => {
+        let variants = self.variants.count;
+        let mut report = None;
+        let started = child.start(app_rss, |profile, settings| {
+            let r = report::recorder(cx, profile, settings, how.word(), variants, &out_dir);
+            report = Some(r.clone());
+            Some(r)
+        });
+        match (started, report) {
+            (Ok((run, threads)), Some(report)) => {
                 self.builds_started += 1;
-                log::line(Level::Info, build_log::TARGET, || {
-                    build_log::start_line(&profile, threads, how.flags(), &memory_sample(None))
-                });
                 self.build = Some(BuildRun {
                     run,
                     progress: BuildProgress::default(),
@@ -676,14 +696,14 @@ impl BuildState {
                     resumed: how.resumes(),
                     signal: None,
                     rss: RssPeaks::new(default_limit()),
-                    debug_log: cx.app.debug.as_ref().map(|_| BuildLog::default()),
+                    report,
                     max_frame_gap: Duration::ZERO,
                     elapsed_s: 0.0,
                 });
             }
-            Err(msg) => {
+            (started, _) => {
                 cx.app.bridge.set_build_running(false);
-                self.refuse(cx, msg);
+                self.refuse(cx, started.err().unwrap_or_default());
             }
         }
     }
@@ -736,6 +756,7 @@ impl BuildState {
                 profile_path: dir.join(PROFILE_FILE),
                 profile_json,
                 out_dir: self.out_dir(cx.app),
+                report: None,
             },
         })
     }
@@ -768,7 +789,13 @@ impl BuildState {
         };
     }
 
+    fn tab_shown(&self) -> bool {
+        self.tab_drawn_at
+            .is_some_and(|t| t.elapsed() < TAB_SHOWN_FOR)
+    }
+
     fn poll_build(&mut self, cx: &mut AppCtx<'_>) {
+        let shown = self.tab_shown();
         let Some(b) = self.build.as_mut() else { return };
         if !b.running() {
             return;
@@ -792,7 +819,7 @@ impl BuildState {
                 d.build_now(Some(b.now()));
             } else {
                 if let Some(end) = b.lost() {
-                    d.build_ended(end);
+                    d.build_ended(&end);
                 }
                 d.build_now(None);
             }
@@ -805,32 +832,21 @@ impl BuildState {
                 b.run.pid().and_then(|p| rss_of(&p.to_string())),
             );
         }
-        if sampled && let Some(l) = &mut b.debug_log {
-            let now = memory_sample(b.run.pid());
-            let lines = l.follow(b.elapsed_s, &b.progress, now, &|n| node_kind(cx.app, n));
-            write_lines(lines);
-        }
         if !b.running() {
-            if let Some(l) = b.debug_log.take() {
-                let outcome = b
-                    .progress
-                    .outcome
-                    .as_ref()
-                    .map_or("no result", Outcome::name);
-                write_lines(l.end(b.elapsed_s, outcome, &|n| node_kind(cx.app, n)));
-            }
+            self.report.forget();
             self.last_frame = None;
             cx.app.bridge.set_build_running(false);
             let (status, text) = outcome_toast(b);
-            cx.app.toast(status, text);
+            // the tab says the same, and the message would hide the report
+            let complete = b.progress.outcome == Some(Outcome::Complete);
+            if complete || !shown {
+                cx.app.toast(status, text);
+            }
         }
     }
 
     fn maybe_replan(&mut self, cx: &mut AppCtx<'_>) {
-        let shown = self
-            .tab_drawn_at
-            .is_some_and(|t| t.elapsed() < TAB_SHOWN_FOR);
-        if !shown || self.building() || matches!(self.plan, PlanState::Running(..)) {
+        if !self.tab_shown() || self.building() || matches!(self.plan, PlanState::Running(..)) {
             return;
         }
         let key = (cx.app.doc.revision(), self.editor.profile.clone());
@@ -922,7 +938,21 @@ fn apply_event(b: &mut BuildRun, e: ChildEvent) {
             if code.is_none() && b.run.cancel_sent() && b.progress.outcome.is_none() {
                 b.progress.outcome = Some(Outcome::Cancelled);
             }
-            let reason = b.log.last().cloned();
+            // SIGTERM from another program ends the child like a cancel
+            if b.progress.outcome == Some(Outcome::Cancelled) && !b.run.cancelling() {
+                let why = "the system or another program asked the build to stop";
+                b.progress.outcome = Some(Outcome::Stopped(why.into()));
+            }
+            // the last line says nothing about a stop from outside
+            let last = b.log.last();
+            let last = last.filter(|l| b.signal != Some(9) && !l.starts_with("phase: "));
+            let reason = match (last, b.signal) {
+                (None, Some(s)) => Some(format!(
+                    "the system or another program stopped it ({})",
+                    signal_word(s)
+                )),
+                (last, _) => last.cloned(),
+            };
             b.progress.exited(code, reason.as_deref());
         }
         ChildEvent::Failed(m) => {
@@ -931,35 +961,6 @@ fn apply_event(b: &mut BuildRun, e: ChildEvent) {
         }
         ChildEvent::Signal(s) => b.signal = Some(s),
         ChildEvent::Started(_) => {}
-    }
-}
-
-/// The memory of the app, of the build `pid` and of the computer now.
-fn memory_sample(pid: Option<u32>) -> Sample {
-    let pid = pid.map(|p| p.to_string());
-    let of = |read: fn(&str) -> Option<u64>| {
-        let build = pid.as_deref().and_then(read).unwrap_or(0);
-        (read("self").unwrap_or(0), build)
-    };
-    let (app, build) = of(rss_of);
-    let (app_out, build_out) = of(swap_of);
-    Sample {
-        app,
-        build,
-        swapped: app_out + build_out,
-        system: Memory::read(),
-    }
-}
-
-/// "erosion.thermal_erosion 2": the type and the number of a node, never its name.
-fn node_kind(app: &AppState, id: NodeId) -> String {
-    let node = app.doc.project.graph.nodes.get(&id);
-    format!("{} {}", node.map_or("?", |n| n.type_id.as_str()), id.0)
-}
-
-fn write_lines(lines: Vec<String>) {
-    for l in lines {
-        log::line(Level::Info, build_log::TARGET, || l);
     }
 }
 
@@ -1055,6 +1056,7 @@ fn build_probe(b: &BuildRun) -> Value {
         "elapsed_s": b.elapsed_s,
         "max_frame_gap_ms": b.max_frame_gap.as_secs_f64() * 1000.0,
         "rss": b.rss.to_json(),
+        "report": report::probe(&b.report),
     })
 }
 

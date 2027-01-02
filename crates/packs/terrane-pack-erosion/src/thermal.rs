@@ -149,23 +149,25 @@ pub static THERMAL_SPEC: NodeSpec = NodeSpec {
             .combine(Combine::Add),
         InputSpec::new("area", "Area", PortKind::Mask).optional(),
         InputSpec::new("removal", "Removal", PortKind::Mask).optional(),
-        InputSpec::new("masks", "Masks", PortKind::Masks).optional(),
+        InputSpec::new("masks", "Mask set", PortKind::Masks).optional(),
     ],
     outputs: &[
         OutputSpec::new("height", "Height", PortKind::Height).upsample(Upsample::Smooth),
         OutputSpec::new("debris", "Debris", PortKind::Height),
         OutputSpec::new("wear", "Wear", PortKind::Mask),
         OutputSpec::new("soil_flow", "Soil flow", PortKind::Mask),
-        OutputSpec::new("masks", "Masks", PortKind::Masks),
+        OutputSpec::new("masks", "Mask set", PortKind::Masks),
     ],
     locality: GLOBAL,
     primary: Some(("height", "height")),
     cost: NodeCost {
         ns_per_px: 8100.0, // Q1b: measured, docs/perf/final/node-costs.json
-        mem_layers: 10,
+        mem_layers: 11,
     },
     // 2: weathering measures the excess on the bedrock (GP4b, see `talus`)
     impl_version: 2,
+    prepare_layers: 12,
+    state_layers: 5,
     ..NodeSpec::new("erosion.thermal_erosion", "Thermal Erosion", "erosion")
 };
 
@@ -176,12 +178,12 @@ pub static APRON_SPEC: NodeSpec = NodeSpec {
     inputs: &[
         InputSpec::new("height", "Height", PortKind::Height),
         InputSpec::new("area", "Area", PortKind::Mask).optional(),
-        InputSpec::new("masks", "Masks", PortKind::Masks).optional(),
+        InputSpec::new("masks", "Mask set", PortKind::Masks).optional(),
     ],
     outputs: &[
         OutputSpec::new("height", "Height", PortKind::Height).upsample(Upsample::Smooth),
         OutputSpec::new("debris", "Debris", PortKind::Height),
-        OutputSpec::new("masks", "Masks", PortKind::Masks),
+        OutputSpec::new("masks", "Mask set", PortKind::Masks),
     ],
     locality: GLOBAL,
     primary: Some(("height", "height")),

@@ -6,7 +6,7 @@
 //! The rules run again until nothing changes, so a second call finds nothing to do.
 //!
 //! 1. **Wrong pairs** (`wrong` in the chains table): an output that this input must not get, also
-//!    when it comes through Combine Masks. The right source takes its place. When the graph has no
+//!    when it comes through Mask Combine. The right source takes its place. When the graph has no
 //!    right source, the wire goes: the node works better without it. An entry with `better` is
 //!    only wrong while the graph has the better source.
 //! 2. **Tints** (`tints`): a color that goes past Water Tint or Lava Tint while the result of that
@@ -556,12 +556,12 @@ impl<'a> Wiring<'a> {
         format!("{label} of {}", self.name(p.node))
     }
 
-    /// "Masks of Mineral Deposits, Natural Ways: now from Plant Cover."
+    /// "Mask set of Mineral Deposits, Natural Ways: now from Plant Cover."
     pub(super) fn handed_on_text(&self, node: NodeId, moved: &[(Edge, Edge)]) -> Option<String> {
         let names: Vec<String> = moved.iter().map(|(_, e)| self.name(e.to.node)).collect();
         let text = || {
             format!(
-                "Masks of {}: now from {}.",
+                "Mask set of {}: now from {}.",
                 names.join(", "),
                 self.name(node)
             )

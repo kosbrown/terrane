@@ -167,6 +167,10 @@ fn example_n01_builds_with_json_progress() {
     assert_eq!(events.first(), Some(&"phase"));
     assert!(events.contains(&"start"), "{events:?}");
     let start = lines.iter().find(|l| l["event"] == "start").unwrap();
+    // what it expects, for the report of the build
+    for key in ["memory_needed", "memory_peak", "disk_needed", "workers"] {
+        assert!(start[key].as_u64().is_some_and(|n| n > 0), "{key}: {start}");
+    }
     assert_eq!(start["tiles"], 4);
     assert_eq!(start["threads"], 2);
     let tiles: Vec<&Value> = lines.iter().filter(|l| l["event"] == "tile").collect();

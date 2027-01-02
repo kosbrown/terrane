@@ -132,7 +132,7 @@ pub static SPEC: NodeSpec = NodeSpec {
     inputs: &[
         InputSpec::new("height", "Height", PortKind::Height),
         InputSpec::new("accumulation", "Accumulation", PortKind::Mask).optional(),
-        InputSpec::new("masks", "Masks", PortKind::Masks).optional(),
+        InputSpec::new("masks", "Mask set", PortKind::Masks).optional(),
     ],
     outputs: &[
         OutputSpec::new("height", "Height", PortKind::Height).upsample(Upsample::Smooth),
@@ -140,7 +140,7 @@ pub static SPEC: NodeSpec = NodeSpec {
         OutputSpec::new("ice", "Ice", PortKind::Mask),
         OutputSpec::new("speed", "Speed", PortKind::Scalar),
         OutputSpec::new("crevasses", "Crevasses", PortKind::Mask),
-        OutputSpec::new("masks", "Masks", PortKind::Masks),
+        OutputSpec::new("masks", "Mask set", PortKind::Masks),
     ],
     locality: Locality::Global {
         base_res: 256,

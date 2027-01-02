@@ -2,8 +2,10 @@
 
 pub mod adjust;
 pub mod backend;
+pub(crate) mod bank;
 pub mod budget;
 pub mod cache;
+pub mod context;
 pub mod cost;
 pub mod engine;
 pub mod exec;
@@ -18,6 +20,7 @@ pub mod progress;
 pub mod request;
 pub mod resample_adapter;
 pub mod sched;
+pub mod spill;
 pub mod threads;
 pub mod tiled;
 

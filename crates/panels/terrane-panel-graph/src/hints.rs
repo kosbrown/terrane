@@ -71,7 +71,7 @@ pub fn kind_sentence(kind: PortKind) -> &'static str {
 }
 
 /// The ports that port `port` of `spec` usually connects to (an output) or from (an input), as
-/// "Masks of Plant Cover", in the order of the chains table; installed nodes only.
+/// "Mask set of Plant Cover", in the order of the chains table; installed nodes only.
 pub fn connect_names(
     reg: &Registry,
     chains: &Chains,
@@ -625,7 +625,10 @@ mod tests {
         // the guide names the one right source, also when the table has more
         let spec = all.spec("resources.settlements").expect("installed");
         let tip = port_tooltip(&all, c, spec, Side::In, "masks", true).expect("port");
-        assert!(tip.ends_with("\nConnect Masks of Resource Map."), "{tip}");
+        assert!(
+            tip.ends_with("\nConnect Mask set of Resource Map."),
+            "{tip}"
+        );
         // every port of every node has a tooltip without a double sentence
         for spec in all.iter().map(|n| n.spec()) {
             let ins = spec.inputs.iter().map(|i| (Side::In, i.id));

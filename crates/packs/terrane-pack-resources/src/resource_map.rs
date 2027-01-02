@@ -193,7 +193,7 @@ pub static SPEC: NodeSpec = NodeSpec {
         OutputSpec::new(port::TOTAL, "Total", PortKind::Mask),
         OutputSpec::new(port::PEOPLE_POSSIBLE, "People", PortKind::Scalar),
         OutputSpec::new(port::PLACES, "Resource Places", PortKind::Points),
-        OutputSpec::new(port::MASKS, "Masks", PortKind::Masks),
+        OutputSpec::new(port::MASKS, "Mask set", PortKind::Masks),
     ],
     locality: LOCALITY,
     plain_prepare: true,
@@ -201,6 +201,7 @@ pub static SPEC: NodeSpec = NodeSpec {
         ns_per_px: 520.0, // mountains at 1024 with one thread, release build
         mem_layers: 4,
     },
+    mask_maps: 29,
     ..NodeSpec::new(names::RESOURCE_MAP, "Resource Map", names::CATEGORY)
 };
 

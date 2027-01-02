@@ -34,7 +34,7 @@ use crate::import::PALETTE_MAP_TYPE;
 const LIGHT_BAKE_TYPE: &str = "render.light_bake";
 /// Type id of the Blur node.
 const BLUR_TYPE: &str = "basic.blur";
-/// Type id of the Combine Masks node.
+/// Type id of the Mask Combine node.
 const COMBINE_MASKS_TYPE: &str = "basic.combine_masks";
 /// The outputs of Water Bodies that a colour shows the water with.
 const WATER_PORTS: [&str; 7] = [

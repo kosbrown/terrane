@@ -102,7 +102,7 @@ effect shadow_angle: A low value makes a long quiet area behind each dune, so th
 effect slip_angle: A low value makes low, soft hills, because the sand slides away. A high value makes steeper dunes.
 effect ripple_height: Makes small waves on the dunes higher. You see them only when Ripple spacing is larger than about 4 pixels.
 effect ripple_spacing: The distance between the small waves. Use a higher value on a large world, because small waves do not show there.
-effect mask_depth: Changes only the sand mask in Masks. A low value also makes thin sand white.
+effect mask_depth: Changes only the sand mask in Mask set. A low value also makes thin sand white.
 effect seed: Gives other dunes of the same kind. A higher value is not better.
 effect sim_res: Gives other dunes of about the same size. A higher value makes finer edges and takes more time. 0 uses the setting of the build.
 port height: The ground under the sand. Low, soft hills are best.

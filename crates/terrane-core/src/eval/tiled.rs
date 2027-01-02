@@ -44,21 +44,23 @@
 use crate::data::{Data, PortKind};
 use crate::error::NodeError;
 use crate::eval::backend::{BackendSnapshot, BackendTag, JobSize};
-use crate::eval::budget::Budget;
+use crate::eval::bank::{Bank, Charge, NewTile, assemble_fields};
 use crate::eval::cache::{CacheKey, CacheValue, Outputs};
+use crate::eval::context::{ContextPins, Demand, demands};
 use crate::eval::engine::{Engine, MAX_REPLANS, Plan, StepId, StepKind};
 use crate::eval::exec::{ExecOutcome, ParallelExecutor, context_closure};
 use crate::eval::global::res_of;
 use crate::eval::progress::{NodeProgress, is_node_work};
 use crate::eval::request::{CancelToken, DIRECT_MAX_PX, EvalError, EvalOpts, EvalReport};
 use crate::eval::resample_adapter::adapt_data;
+use crate::eval::spill::SpillDir;
 use crate::field::{Field, FieldKind, Unit};
 use crate::graph::{GraphSnapshot, NodeId, PortRef};
 use crate::maskset::MaskSet;
 use crate::region::{PX_RATIO_EPS, Region};
 use crate::spec::{Locality, Upsample};
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -285,38 +287,6 @@ impl StoredData {
     }
 }
 
-/// Paste the stored fields onto one field on `region`. Errors when they do not cover it or
-/// disagree in kind or channels.
-fn assemble_fields<'a>(
-    parts: impl Iterator<Item = &'a StoredField>,
-    region: Region,
-) -> Result<Field, NodeError> {
-    let mut out: Option<Field> = None;
-    let mut covered = 0u64;
-    for p in parts {
-        if p.region().intersect(&region).is_none() {
-            continue;
-        }
-        let f = p.field();
-        let o = out.get_or_insert_with(|| {
-            Field::with_channels(f.kind, region, f.channels).with_unit(f.unit)
-        });
-        if o.kind != f.kind {
-            return Err(NodeError::Contract(
-                "tiles of one output differ in kind".into(),
-            ));
-        }
-        covered += o.paste(&f)?;
-    }
-    match out {
-        Some(o) if covered == region.pixel_count() => Ok(o),
-        _ => Err(NodeError::Contract(format!(
-            "tiles cover {covered} of {} pixels of {region:?}",
-            region.pixel_count()
-        ))),
-    }
-}
-
 /// Assemble tiles (disjoint) of one output onto `region`.
 pub fn assemble<'a>(
     tiles: impl IntoIterator<Item = &'a StoredData>,
@@ -330,7 +300,7 @@ pub fn assemble<'a>(
                 StoredData::Field(f) => Some(f),
                 StoredData::Masks(_) => None,
             });
-            Ok(Data::from(assemble_fields(parts, region)?))
+            Ok(Data::Field(assemble_fields(parts, region)?))
         }
         Some(StoredData::Masks(first)) => {
             let mut m = MaskSet::default();
@@ -339,8 +309,7 @@ pub fn assemble<'a>(
                     StoredData::Masks(maps) => maps.iter().find(|(n, _)| n == k).map(|(_, f)| f),
                     StoredData::Field(_) => None,
                 });
-                m.maps
-                    .insert(k.clone(), Arc::new(assemble_fields(parts, region)?));
+                m.maps.insert(k.clone(), assemble_fields(parts, region)?);
             }
             Ok(Data::from(m))
         }
@@ -355,6 +324,8 @@ pub fn assemble<'a>(
 #[derive(Clone, Debug)]
 pub struct TileReady {
     pub tile: TileSpec,
+    /// The output of the target ([`TiledOpts::more_ports`]).
+    pub port: String,
     /// The tile's data as f32 (colour decoded from 16-bit floats when stored so).
     pub data: Data,
     /// Target tiles finished so far (this one included) and in all.
@@ -378,6 +349,19 @@ pub struct TiledOpts {
     /// Answer requests of 4096 pixels or less in tiles too (tests and builds).
     pub force: bool,
     pub on_tile: Option<TileCallback>,
+    /// What the build made before: the simulations and their inputs. A tile reads them and plans
+    /// nothing behind them.
+    pub context: Option<Arc<ContextPins>>,
+    /// Where the tiles that later tiles read go when the memory is full; `None`: all stay in
+    /// memory.
+    pub spill: Option<SpillDir>,
+    /// The caller takes every tile in `on_tile`, so the result has none ([`TiledResult::tiles`]).
+    pub hand_over: bool,
+    /// Other outputs of the target node, made with the same tiles. Only with `hand_over`.
+    pub more_ports: Vec<String>,
+    /// A later request reads the same tiles of the target, so they stay in the cache while it has
+    /// room. Only with `hand_over`; without it they always stay.
+    pub read_again: bool,
 }
 
 impl Default for TiledOpts {
@@ -387,6 +371,11 @@ impl Default for TiledOpts {
             window: None,
             force: false,
             on_tile: None,
+            context: None,
+            spill: None,
+            hand_over: false,
+            more_ports: Vec::new(),
+            read_again: false,
         }
     }
 }
@@ -398,11 +387,17 @@ impl std::fmt::Debug for TiledOpts {
             .field("window", &self.window)
             .field("force", &self.force)
             .field("on_tile", &self.on_tile.is_some())
+            .field("context", &self.context.as_ref().map(|c| c.len()))
+            .field("spill", &self.spill)
+            .field("hand_over", &self.hand_over)
+            .field("more_ports", &self.more_ports)
+            .field("read_again", &self.read_again)
             .finish()
     }
 }
 
-/// The answer of a tiled request: one stored tile per target tile, in row-major order.
+/// The answer of a tiled request: one stored tile per target tile, in row-major order (none with
+/// [`TiledOpts::hand_over`]).
 #[derive(Clone, Debug)]
 pub struct TiledResult {
     pub region: Region,
@@ -496,7 +491,10 @@ pub fn evaluate(
             result,
             report,
             exec: _,
-        } = exec.evaluate(g, target, region, opts, cancel);
+        } = match &topts.context {
+            Some(c) => exec.evaluate_after(c, g, target, region, opts, cancel),
+            None => exec.evaluate(g, target, region, opts, cancel),
+        };
         return RequestOutcome {
             result,
             report,
@@ -661,6 +659,8 @@ struct Sub {
     key: CacheKey,
     node: NodeId,
     region: Region,
+    /// The outputs that the unit reads.
+    ports: BTreeSet<String>,
     world: bool,
 }
 
@@ -670,69 +670,11 @@ struct UnitPlan {
     tile: TileSpec,
     ports: Vec<String>,
     plans: Vec<Plan>,
+    /// One for each plan.
+    scans: Vec<Scan>,
     target: bool,
     subs: Vec<Sub>,
     deps: Vec<usize>,
-}
-
-/// Bytes charged to the budget while a tile is held.
-struct Charge {
-    budget: Budget,
-    bytes: u64,
-}
-
-impl Charge {
-    fn new(engine: &Engine, bytes: u64) -> Self {
-        if !engine.cache().charge_evicting(bytes) {
-            engine.budget().force_charge(bytes);
-        }
-        Self {
-            budget: engine.budget().clone(),
-            bytes,
-        }
-    }
-}
-
-impl Drop for Charge {
-    fn drop(&mut self) {
-        self.budget.release(self.bytes);
-    }
-}
-
-/// The request's tile cache: materialised tiles by unit with the readers still to run.
-#[derive(Default)]
-struct TileCache {
-    tiles: HashMap<usize, (BTreeMap<String, StoredData>, u32, Charge)>,
-    bytes: u64,
-    peak: u64,
-}
-
-impl TileCache {
-    fn insert(&mut self, unit: usize, data: BTreeMap<String, StoredData>, refs: u32, c: Charge) {
-        if refs == 0 {
-            return;
-        }
-        self.bytes += c.bytes;
-        self.peak = self.peak.max(self.bytes);
-        self.tiles.insert(unit, (data, refs, c));
-    }
-
-    fn get(&self, unit: usize) -> Option<&BTreeMap<String, StoredData>> {
-        self.tiles.get(&unit).map(|(d, _, _)| d)
-    }
-
-    fn release(&mut self, unit: usize) {
-        let gone = match self.tiles.get_mut(&unit) {
-            Some((_, refs, _)) => {
-                *refs = refs.saturating_sub(1);
-                *refs == 0
-            }
-            None => false,
-        };
-        if gone && let Some((_, _, c)) = self.tiles.remove(&unit) {
-            self.bytes = self.bytes.saturating_sub(c.bytes);
-        }
-    }
 }
 
 /// True when step `i` of `plan` reads its outputs from the tile cache or a world field: a stored
@@ -758,7 +700,7 @@ fn substitutable(
 }
 
 /// The ports of step `i` that step `c` reads.
-fn ports_read(plan: &Plan, c: StepId, i: StepId, out: &mut BTreeSet<String>) {
+pub(crate) fn ports_read(plan: &Plan, c: StepId, i: StepId, out: &mut BTreeSet<String>) {
     let st = &plan.steps[c];
     let mut add = |s: &crate::eval::engine::SourceRef| {
         if s.step == i {
@@ -781,27 +723,83 @@ fn ports_read(plan: &Plan, c: StepId, i: StepId, out: &mut BTreeSet<String>) {
     }
 }
 
-/// A plan with its context closure and consumers.
-struct Scan<'p> {
-    plan: &'p Plan,
+/// What the tiles of a unit read, found one time for each plan.
+struct Scan {
     unit_node: NodeId,
     ctx: BTreeSet<StepId>,
+    /// The steps that run or are read when nothing is taken from tiles.
+    live: Vec<bool>,
+    /// The result of the step is there before the tiles ([`TiledOpts::context`]).
+    ready: Vec<bool>,
+    /// The live steps that read each step.
     consumers: Vec<Vec<StepId>>,
 }
 
-impl<'p> Scan<'p> {
-    fn new(plan: &'p Plan, unit_node: NodeId) -> Self {
+impl Scan {
+    fn new(plan: &Plan, unit_node: NodeId, context: Option<&ContextPins>) -> Self {
+        let mut ready = vec![false; plan.steps.len()];
+        let live = match context {
+            Some(c) => {
+                let of = demands(plan, Demand::of([&plan.port]), |i, d| {
+                    ready[i] = c.serves(&plan.steps[i], d);
+                    ready[i]
+                });
+                of.iter().map(Option::is_some).collect()
+            }
+            None => reached(plan, |_| false),
+        };
+        let mut consumers = vec![Vec::new(); plan.steps.len()];
+        for (i, s) in plan.steps.iter().enumerate() {
+            if live[i] && !ready[i] {
+                s.deps().into_iter().for_each(|d| consumers[d].push(i));
+            }
+        }
         Self {
-            plan,
             unit_node,
             ctx: context_closure(plan),
-            consumers: plan.consumers(),
+            live,
+            ready,
+            consumers,
         }
     }
 
-    fn subst(&self, i: StepId, px: f64) -> bool {
-        substitutable(self.plan, i, &self.ctx, &self.consumers, px, self.unit_node)
+    /// The ports of step `i` that the steps of other nodes read.
+    fn ports_of(&self, plan: &Plan, i: StepId) -> BTreeSet<String> {
+        let mut ports = BTreeSet::new();
+        let own = plan.steps[i].node;
+        for c in &self.consumers[i] {
+            if plan.steps[*c].node != own {
+                ports_read(plan, *c, i, &mut ports);
+            }
+        }
+        ports
     }
+
+    fn subst(&self, plan: &Plan, i: StepId, px: f64) -> bool {
+        self.live[i]
+            && !self.ready[i]
+            && substitutable(plan, i, &self.ctx, &self.consumers, px, self.unit_node)
+    }
+
+    /// The steps of `plan` that are read when the substituted steps of `nodes` come from tiles:
+    /// what only they need is not in it.
+    fn reached(&self, plan: &Plan, px: f64, nodes: impl Fn(NodeId) -> bool) -> Vec<bool> {
+        reached(plan, |i| {
+            self.ready[i] || (nodes(plan.steps[i].node) && self.subst(plan, i, px))
+        })
+    }
+}
+
+/// The steps that the target of `plan` needs, when the steps of `stop` are there already.
+pub(crate) fn reached(plan: &Plan, stop: impl Fn(StepId) -> bool) -> Vec<bool> {
+    let mut seen = vec![false; plan.steps.len()];
+    let mut open = vec![plan.target];
+    while let Some(i) = open.pop() {
+        if !std::mem::replace(&mut seen[i], true) && !stop(i) {
+            open.extend(plan.steps[i].deps());
+        }
+    }
+    seen
 }
 
 fn merge_report(into: &mut EvalReport, mut from: EvalReport) {
@@ -871,6 +869,45 @@ impl<'a> Request<'a> {
 }
 
 impl Request<'_> {
+    /// A unit that makes `ports` of `node` on `tile`.
+    fn unit(
+        &self,
+        node: NodeId,
+        tile: TileSpec,
+        ports: Vec<String>,
+        target: bool,
+        snap: &BackendSnapshot,
+    ) -> Result<UnitPlan, EvalError> {
+        let context = self.topts.context.as_deref();
+        let mut plans: Vec<Plan> = Vec::with_capacity(ports.len());
+        for port in &ports {
+            // The plan does not depend on the port.
+            plans.push(match plans.first() {
+                Some(p) => Plan {
+                    port: port.clone(),
+                    ..p.clone()
+                },
+                None => self.plan(&PortRef::new(node, port), tile.region, snap)?,
+            });
+        }
+        let scans: Vec<Scan> = plans.iter().map(|p| Scan::new(p, node, context)).collect();
+        for (p, s) in plans.iter_mut().zip(&scans) {
+            if let Some(c) = context {
+                c.redirect(p, |i| s.ready[i]);
+            }
+        }
+        Ok(UnitPlan {
+            node,
+            tile,
+            ports,
+            plans,
+            scans,
+            target,
+            subs: Vec::new(),
+            deps: Vec::new(),
+        })
+    }
+
     fn engine(&self) -> &Engine {
         self.exec.engine()
     }
@@ -972,7 +1009,7 @@ impl Request<'_> {
         }
         // 3. Materialised tiles, from the most downstream node up.
         let (mut materialised, mat_units) =
-            self.plan_materialised_tiles(&mut units, &materialised, &order, &snap)?;
+            self.plan_materialised_tiles(&mut units, &materialised, &world, &order, &snap)?;
         materialised.sort();
         for &x in &materialised {
             notice(
@@ -1025,7 +1062,7 @@ impl Request<'_> {
         }
         // 7. Windows.
         let mut out = WindowOutputs {
-            cache: TileCache::default(),
+            cache: Bank::new(self.topts.spill.clone()),
             results: vec![None; grid.len()],
             result_charges: Vec::new(),
             done: 0,
@@ -1062,7 +1099,7 @@ impl Request<'_> {
                     out.cache.release(*d);
                 }
             }
-            stats.peak_tile_cache = stats.peak_tile_cache.max(out.cache.peak);
+            stats.peak_tile_cache = stats.peak_tile_cache.max(out.cache.peak());
         }
         let WindowOutputs {
             cache: _tile_cache,
@@ -1073,6 +1110,9 @@ impl Request<'_> {
         drop(result_charges);
         let mut tiles = Vec::with_capacity(grid.len());
         for (t, r) in grid.iter().zip(results) {
+            if self.topts.hand_over {
+                break;
+            }
             match r {
                 Some(d) => tiles.push((*t, d)),
                 None => return Err(EvalError::Cancelled),
@@ -1096,15 +1136,11 @@ impl Request<'_> {
             if self.cancel.is_cancelled() {
                 return Err(EvalError::Cancelled);
             }
-            units.push(UnitPlan {
-                node: self.target.node,
-                tile: *t,
-                ports: vec![self.target.port.clone()],
-                plans: vec![self.plan(self.target, t.region, snap)?],
-                target: true,
-                subs: Vec::new(),
-                deps: Vec::new(),
-            });
+            let mut ports = vec![self.target.port.clone()];
+            if self.topts.hand_over {
+                ports.extend(self.topts.more_ports.iter().cloned());
+            }
+            units.push(self.unit(self.target.node, *t, ports, true, snap)?);
         }
         Ok(units)
     }
@@ -1117,14 +1153,16 @@ impl Request<'_> {
         &self,
         units: &mut Vec<UnitPlan>,
         candidates: &BTreeSet<NodeId>,
+        world: &BTreeMap<NodeId, BTreeSet<String>>,
         order: &[NodeId],
         snap: &BackendSnapshot,
     ) -> Result<(Vec<NodeId>, MaterialisedUnits), EvalError> {
         let px = self.region.px;
         let mut materialised = Vec::new();
+        let mut stored: BTreeSet<NodeId> = world.keys().copied().collect();
         let mut mat_units = MaterialisedUnits::new();
         for &x in order.iter().rev().filter(|n| candidates.contains(n)) {
-            let (needs, ports) = substituted_reads(units, x, px);
+            let (needs, ports) = substituted_reads(units, x, px, &stored);
             let Some(bbox) = bounding_region(&needs) else {
                 continue;
             };
@@ -1132,6 +1170,7 @@ impl Request<'_> {
                 continue;
             }
             materialised.push(x);
+            stored.insert(x);
             let ports: Vec<String> = ports.into_iter().collect();
             for t in tile_grid(&bbox, self.tile_px) {
                 if !needs.iter().any(|n| n.intersect(&t.region).is_some()) {
@@ -1140,20 +1179,8 @@ impl Request<'_> {
                 if self.cancel.is_cancelled() {
                     return Err(EvalError::Cancelled);
                 }
-                let mut plans = Vec::with_capacity(ports.len());
-                for port in &ports {
-                    plans.push(self.plan(&PortRef::new(x, port), t.region, snap)?);
-                }
                 mat_units.insert((x, t.tx, t.ty), units.len());
-                units.push(UnitPlan {
-                    node: x,
-                    tile: t,
-                    ports: ports.clone(),
-                    plans,
-                    target: false,
-                    subs: Vec::new(),
-                    deps: Vec::new(),
-                });
+                units.push(self.unit(x, t, ports.clone(), false, snap)?);
             }
         }
         Ok((materialised, mat_units))
@@ -1173,13 +1200,15 @@ impl Request<'_> {
             let mut seen: HashSet<CacheKey> = HashSet::new();
             let mut deps: BTreeSet<usize> = BTreeSet::new();
             let mut subs = Vec::new();
-            for p in &u.plans {
-                let sc = Scan::new(p, u.node);
+            // The plans of a unit differ only in the port, so one has all steps.
+            for (p, sc) in u.plans.iter().zip(&u.scans) {
+                let stored = |n| world.contains_key(&n) || materialised.contains(&n);
+                let read = sc.reached(p, px, stored);
                 for (i, st) in p.steps.iter().enumerate() {
-                    let is_world = world.contains_key(&st.node);
-                    if !(is_world || materialised.contains(&st.node)) || !sc.subst(i, px) {
+                    if !read[i] || !stored(st.node) || !sc.subst(p, i, px) {
                         continue;
                     }
+                    let is_world = world.contains_key(&st.node);
                     if !seen.insert(st.key) {
                         continue;
                     }
@@ -1198,6 +1227,7 @@ impl Request<'_> {
                         }
                     }
                     subs.push(Sub {
+                        ports: sc.ports_of(p, i),
                         key: st.key,
                         node: st.node,
                         region: st.region,
@@ -1221,6 +1251,9 @@ impl Request<'_> {
         TiledOpts {
             on_tile: None,
             force: false,
+            hand_over: false,
+            more_ports: Vec::new(),
+            read_again: false,
             ..self.topts.clone()
         }
     }
@@ -1305,21 +1338,21 @@ impl Request<'_> {
             if unit.target {
                 self.store_target_tile(unit, data, out, attempt)?;
             } else {
-                let mut m = BTreeMap::new();
-                for (port, d) in unit.ports.iter().zip(data) {
-                    if let Some(s) = StoredData::new(&d, self.half) {
-                        m.insert(port.clone(), s);
-                    }
-                }
-                let bytes = m.values().map(StoredData::bytes).sum();
-                out.cache
-                    .insert(*u, m, refs[*u], Charge::new(self.engine(), bytes));
+                let keys = unit.plans.iter().map(|p| p.steps[p.target].key).collect();
+                let tile = NewTile {
+                    unit: *u,
+                    outputs: unit.ports.iter().cloned().zip(data).collect(),
+                    keys,
+                    readers: refs[*u],
+                };
+                out.cache.insert(self.engine(), tile, self.half);
             }
         }
         Ok(())
     }
 
-    /// Keep the finished tile of a target unit and report it to the `on_tile` callback.
+    /// Keep the finished tile of a target unit and report each of its ports to the `on_tile`
+    /// callback.
     fn store_target_tile(
         &self,
         unit: &UnitPlan,
@@ -1327,28 +1360,36 @@ impl Request<'_> {
         out: &mut WindowOutputs,
         attempt: u32,
     ) -> Result<(), EvalError> {
-        let Some(d) = data.into_iter().next() else {
-            return Ok(());
-        };
-        let Some(stored) = StoredData::new(&d, self.half) else {
-            return Err(EvalError::Node {
-                node: unit.node,
-                error: NodeError::Contract("tiled output is not a field".into()),
-            });
-        };
-        out.result_charges
-            .push(Charge::new(self.engine(), stored.bytes()));
         out.done += 1;
-        if let Some(cb) = &self.topts.on_tile {
-            cb(&TileReady {
-                tile: unit.tile,
-                data: stored.data(),
-                done: out.done,
-                total: out.results.len(),
-                attempt,
-            });
+        for (port, d) in unit.ports.iter().zip(data) {
+            let Some(stored) = StoredData::new(&d, self.half) else {
+                return Err(EvalError::Node {
+                    node: unit.node,
+                    error: NodeError::Contract("tiled output is not a field".into()),
+                });
+            };
+            if !self.topts.hand_over {
+                out.result_charges
+                    .push(Charge::new(self.engine(), stored.bytes()));
+            }
+            if let Some(cb) = &self.topts.on_tile {
+                cb(&TileReady {
+                    tile: unit.tile,
+                    port: port.clone(),
+                    data: stored.data(),
+                    done: out.done,
+                    total: out.results.len(),
+                    attempt,
+                });
+            }
+            if !self.topts.hand_over {
+                out.results[unit.tile.index] = Some(stored);
+            }
         }
-        out.results[unit.tile.index] = Some(stored);
+        if self.topts.hand_over && !self.topts.read_again {
+            let keys = unit.plans.iter().map(|p| p.steps[p.target].key);
+            keys.for_each(|k| self.engine().cache().remove_unpinned(&k));
+        }
         Ok(())
     }
 
@@ -1362,8 +1403,7 @@ impl Request<'_> {
         let mut edges: BTreeSet<(NodeId, NodeId)> = BTreeSet::new();
         let mut nodes: BTreeSet<NodeId> = BTreeSet::new();
         for u in units {
-            for p in &u.plans {
-                let sc = Scan::new(p, u.node);
+            for (p, sc) in u.plans.iter().zip(&u.scans) {
                 for (i, st) in p.steps.iter().enumerate() {
                     nodes.insert(st.node);
                     for d in st.deps() {
@@ -1372,7 +1412,7 @@ impl Request<'_> {
                             edges.insert((dn, st.node));
                         }
                     }
-                    if sc.subst(i, px) {
+                    if sc.subst(p, i, px) {
                         for c in &sc.consumers[i] {
                             ports_read(p, *c, i, read.entry(st.node).or_default());
                             let cs = &p.steps[*c];
@@ -1391,6 +1431,8 @@ impl Request<'_> {
                     // Wide Pull footprints.
                     if st.kind == StepKind::Eval
                         && st.region.px == px
+                        && sc.live[i]
+                        && !sc.ready[i]
                         && !sc.ctx.contains(&i)
                         && self.locality(p, i) == Some(Locality::Pull)
                     {
@@ -1399,7 +1441,7 @@ impl Request<'_> {
                                 continue;
                             }
                             for s in &b.sources {
-                                if sc.subst(s.step, px) {
+                                if sc.subst(p, s.step, px) {
                                     world
                                         .entry(p.steps[s.step].node)
                                         .or_default()
@@ -1440,7 +1482,7 @@ impl Request<'_> {
         &self,
         units: &[UnitPlan],
         win: &[usize],
-        cache: &TileCache,
+        cache: &Bank,
         fields: &BTreeMap<(NodeId, String), Data>,
         opts: &EvalOpts,
         report: &mut EvalReport,
@@ -1461,7 +1503,11 @@ impl Request<'_> {
                 if !seen.insert(s.key) {
                     continue;
                 }
-                let outputs = match self.sub_outputs(units, &units[*u], s, cache, fields) {
+                // Another unit of the window can read other ports of the same step.
+                let same = win.iter().flat_map(|v| &units[*v].subs);
+                let same = same.filter(|o| o.key == s.key);
+                let ports = same.flat_map(|o| o.ports.iter().cloned()).collect();
+                let outputs = match self.sub_outputs(units, &units[*u], s, &ports, cache, fields) {
                     Ok(o) => o,
                     Err(error) => {
                         unpin_all(&injected);
@@ -1521,7 +1567,8 @@ impl Request<'_> {
         units: &[UnitPlan],
         unit: &UnitPlan,
         s: &Sub,
-        cache: &TileCache,
+        ports: &BTreeSet<String>,
+        cache: &Bank,
         fields: &BTreeMap<(NodeId, String), Data>,
     ) -> Result<Outputs, NodeError> {
         let mut out = Outputs::new();
@@ -1535,25 +1582,17 @@ impl Request<'_> {
             }
             return Ok(out);
         }
-        let parts: Vec<&BTreeMap<String, StoredData>> = unit
-            .deps
-            .iter()
-            .filter(|d| units[**d].node == s.node)
-            .filter(|d| units[**d].tile.region.intersect(&s.region).is_some())
-            .filter_map(|d| cache.get(*d))
-            .collect();
-        let Some(first) = parts.first() else {
-            return Err(NodeError::Contract(format!(
-                "no stored tiles of {} for {:?}",
-                self.label(s.node),
-                s.region
-            )));
-        };
-        for port in first.keys() {
-            let tiles = parts.iter().filter_map(|m| m.get(port));
-            out.insert(port.clone(), assemble(tiles, s.region)?);
+        let tiles = (unit.deps.iter().copied())
+            .filter(|d| units[*d].node == s.node)
+            .filter(|d| units[*d].tile.region.intersect(&s.region).is_some());
+        if let Some(out) = cache.assemble(tiles, Some(ports), s.region)? {
+            return Ok(out);
         }
-        Ok(out)
+        Err(NodeError::Contract(format!(
+            "no stored tiles of {} for {:?}",
+            self.label(s.node),
+            s.region
+        )))
     }
 }
 
@@ -1647,7 +1686,12 @@ impl Request<'_> {
                 .map(|l| req.phases(&l, planned).concat())
         } else {
             let snap = Engine::snapshot(self.opts, reach);
+            let context = self.topts.context.as_deref();
             self.plan(port, reach, &snap)
+                .map(|p| match context {
+                    Some(c) => c.with_results(p),
+                    None => p,
+                })
                 .map(|p| self.step_work([&p], &HashSet::new(), planned))
         };
         planned.world.push(field);
@@ -1717,7 +1761,7 @@ type WindowData = Vec<Vec<Data>>;
 /// The outputs of the windows so far.
 struct WindowOutputs {
     /// The materialised tiles still to be read.
-    cache: TileCache,
+    cache: Bank,
     /// The finished target tiles by tile index.
     results: Vec<Option<StoredData>>,
     /// The budget charges of the finished target tiles.
@@ -1727,23 +1771,28 @@ struct WindowOutputs {
 }
 
 /// The regions at which the units' plans read node `x` through a substituted step, and the
-/// ports of `x` that other nodes read there.
-fn substituted_reads(units: &[UnitPlan], x: NodeId, px: f64) -> (Vec<Region>, BTreeSet<String>) {
+/// ports of `x` that other nodes read there. `stored` has the nodes after `x` whose results come
+/// from tiles or world fields: what only they read is read by their own units.
+fn substituted_reads(
+    units: &[UnitPlan],
+    x: NodeId,
+    px: f64,
+    stored: &BTreeSet<NodeId>,
+) -> (Vec<Region>, BTreeSet<String>) {
     let mut needs: Vec<Region> = Vec::new();
     let mut ports: BTreeSet<String> = BTreeSet::new();
     for u in units {
-        for p in &u.plans {
-            let sc = Scan::new(p, u.node);
+        for (p, sc) in u.plans.iter().zip(&u.scans) {
+            if !p.steps.iter().any(|s| s.node == x) {
+                continue;
+            }
+            let read = sc.reached(p, px, |n| stored.contains(&n));
             for (i, st) in p.steps.iter().enumerate() {
-                if st.node != x || !sc.subst(i, px) {
+                if st.node != x || !read[i] || !sc.subst(p, i, px) {
                     continue;
                 }
                 needs.push(st.region);
-                for c in &sc.consumers[i] {
-                    if p.steps[*c].node != x {
-                        ports_read(p, *c, i, &mut ports);
-                    }
-                }
+                ports.extend(sc.ports_of(p, i));
             }
         }
     }
@@ -1850,6 +1899,7 @@ mod tests {
     use super::*;
     use crate::ctx::{EvalCtx, PrepareCtx};
     use crate::eval::backend::MockExecutor;
+    use crate::eval::budget::Budget;
     use crate::eval::global::SIM_RES_PARAM;
     use crate::eval::progress::ProgressHook;
     use crate::eval::request::NodeStatus;
@@ -2830,6 +2880,7 @@ mod tests {
                     .unwrap()
                     .push((tr.tile.index, tr.done, tr.tile.region));
             })),
+            ..TiledOpts::default()
         };
         let ex = exec(2 * GB);
         let out = evaluate_tiled(&ex, &snap(&g), &t, r, &o, &to, &CancelToken::new());

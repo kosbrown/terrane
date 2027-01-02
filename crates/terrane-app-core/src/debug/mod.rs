@@ -6,6 +6,7 @@
 //! - [`last_run`]: the state file while debug mode is on, and the report about a run that ended
 //!   without a clean end.
 //! - [`DebugState`]: what the Debug window shows; it is there while debug mode is on.
+//! - [`build_report`]: the report of each build, also with debug mode off.
 //! - [`report`]: the text of Copy report and Save report.
 //!
 //! Nothing is sent anywhere. The user reads the report and decides.
@@ -13,6 +14,7 @@
 //! The state looks at the app after each frame and compares it with the frame before. So no
 //! other code must tell it what happened, and with debug mode off nothing of this runs.
 
+pub mod build_report;
 pub mod crash;
 pub mod last_run;
 pub mod log;
@@ -36,6 +38,7 @@ use crate::failure::{self, FailureInfo};
 use crate::state::AppState;
 use last_run::{BuildEnd, BuildNow, Live, PreviewNow, Watch};
 use log::{Level, LogGuard};
+use report::mb;
 
 /// Warnings and errors that are kept.
 pub const ERRORS: usize = 20;
@@ -68,6 +71,8 @@ pub struct ErrorEntry {
 pub struct Memory {
     pub now: u64,
     pub highest: u64,
+    /// The part that the system moved to the disk.
+    pub swapped: u64,
 }
 
 impl Memory {
@@ -90,6 +95,7 @@ impl Memory {
         Some(Self {
             now: field("VmRSS:")?,
             highest: field("VmHWM:")?,
+            swapped: field("VmSwap:").unwrap_or(0),
         })
     }
 }
@@ -223,14 +229,10 @@ impl DebugState {
     }
 
     /// The build process ended without a result: log it, and make a report.
-    pub fn build_ended(&mut self, mut end: BuildEnd) {
-        if let Some(l) = self.guard.log() {
-            end.lines = end.lines.iter().map(|t| l.clean(t)).collect();
-        }
-        let head = last_run::build_head(&end, &self.live());
-        let first = head.lines().next().unwrap_or_default();
-        self.line(Level::Error, first);
-        self.build_report = Some(head);
+    pub fn build_ended(&mut self, end: &BuildEnd) {
+        self.line(Level::Error, &last_run::build_line(end));
+        // the facts of the app follow
+        self.build_report = Some(format!("{}\n\nThe app\n", end.report));
     }
 
     /// The start of a report about a build that nobody has written yet.
@@ -468,6 +470,27 @@ impl DebugState {
     }
 }
 
+/// Changes when the computer starts again.
+fn boot_id() -> String {
+    let id = std::fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap_or_default();
+    id.trim().to_string()
+}
+
+fn gb(bytes: u64) -> String {
+    format!("{:.1} GB", bytes as f64 / (1u64 << 30) as f64)
+}
+
+/// The computer had almost no free memory.
+fn is_short(free: u64, total: u64) -> bool {
+    free < (total / 20).max(512 << 20)
+}
+
+/// The free and the whole memory of the computer.
+fn free_memory() -> Option<(u64, u64)> {
+    let m = terrane_core::eval::memory::Memory::read()?;
+    Some((m.available, m.total))
+}
+
 /// The failure that node `id` has now, of the preview or of its card.
 fn failure_of(app: &AppState, id: NodeId) -> Option<&FailureInfo> {
     app.failure_source(id)?.get(&id)?.failure.as_ref()
@@ -483,6 +506,35 @@ pub fn local_clock(t: SystemTime) -> String {
         // no known time zone: the full text, which says that it is UTC
         None => failure::utc(t),
     }
+}
+
+/// The day and the time where the user is, "1 Jan 23:57".
+pub fn local_day(unix: f64) -> String {
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let tm = local_time(unix.clamp(0.0, 1e11) as libc::time_t);
+    let text = tm.and_then(|tm| {
+        let month = MONTHS.get(usize::try_from(tm.tm_mon).ok()?)?;
+        let (day, hour, min) = (tm.tm_mday, tm.tm_hour, tm.tm_min);
+        Some(format!("{day} {month} {hour:02}:{min:02}"))
+    });
+    text.unwrap_or_default()
+}
+
+/// Show `dir` with `opener` (`xdg-open`). A thread of its own waits for the opener: it can run as
+/// long as the file manager, and on an IO thread of the app that would hold up saving and Quit.
+pub fn show_folder(opener: &std::path::Path, dir: &std::path::Path) {
+    use std::process::{Command, Stdio};
+    let mut command = Command::new(opener);
+    command
+        .arg(dir)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let _ = std::thread::Builder::new()
+        .name("terrane-open-folder".into())
+        .spawn(move || command.status());
 }
 
 #[allow(unsafe_code)]
@@ -517,6 +569,29 @@ fn node_word(app: &AppState, id: NodeId) -> String {
         known.map_or("unknown type", |s| s.type_id),
         id.0
     )
+}
+
+/// The number, the type and the name of the type of each node of the document. The user can have
+/// given a node a private name: it is not here.
+pub fn node_types(app: &AppState) -> Vec<(u64, String, String)> {
+    let nodes = app.doc.project.graph.nodes.iter();
+    let of = |n: &terrane_core::graph::NodeDoc| match app.registry().spec(&n.type_id) {
+        Some(s) => (s.type_id.to_string(), s.label.to_string()),
+        None => ("unknown type".into(), "Node".into()),
+    };
+    nodes
+        .map(|(id, n)| {
+            let (kind, name) = of(n);
+            (id.0, kind, name)
+        })
+        .collect()
+}
+
+/// The program, the computer and the graphics cards, one fact in a line.
+pub fn system_facts(gpu: &GpuHandles) -> Vec<String> {
+    let mut all = report::program_facts();
+    all.extend(report::gpu_facts(gpu));
+    all
 }
 
 /// The name of a node on the screen.

@@ -288,16 +288,16 @@ fn a_lost_build_gives_a_report_of_the_whole_app() {
     let d = tempfile::tempdir().unwrap();
     let mut h = Harness::new(d.path());
     let debug = h.core.app_mut().debug.as_mut().unwrap();
-    debug.build_ended(terrane_app_core::debug::last_run::BuildEnd {
+    debug.build_ended(&terrane_app_core::debug::last_run::BuildEnd {
         signal: Some(9),
         code: None,
-        lines: Vec::new(),
+        report: "Terrane build report".into(),
     });
     wait(&mut h, |h| !h.core.toasts().items().is_empty());
     assert_eq!(h.core.toasts().items()[0].text, BUILD_LOST);
     let all = reports(d.path());
     assert_eq!(all.len(), 1);
-    assert!(all[0].starts_with("The build ended without a result."));
+    assert!(all[0].starts_with("Terrane build report\n\nThe app\n"));
     assert_report(&all[0]);
 }
 

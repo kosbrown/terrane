@@ -508,7 +508,7 @@ effect cliff_angle: A lower value breaks more slopes and makes larger piles. A h
 effect talus: A lower value makes flatter piles that go further from the cliff. A higher value makes short, steep piles. When it is above the Cliff angle, it also replaces the Cliff angle.
 effect talus_detail: Only when the view or the build is finer than Simulation resolution. More steps make the cliffs and the piles smoother. 0 leaves the small steep places as they are.
 effect weathering: A lower value breaks less rock in the same number of steps. 0 breaks no rock. Values above 0.5 change almost nothing.
-effect mask_depth: A lower value makes the debris mask in the Masks output whiter. It does not change the ground or the Debris output.
+effect mask_depth: A lower value makes the debris mask in the Mask set output whiter. It does not change the ground or the Debris output.
 effect sim_res: A higher value takes more time and moves less rock in the same number of steps. A lower value is faster and makes larger piles. 0 uses the setting of the build.
 port height: The ground with cliffs.
 port area: The rock breaks only where the mask is white. The loose rock can still fall on black ground.

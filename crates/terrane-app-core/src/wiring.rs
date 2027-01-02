@@ -50,7 +50,7 @@
 //!   says, never to an input with the same label. The Water of Resource Map is a score, not a lake.
 //! - The framework mask input, the Masks input of a node that works on no ground, and inputs
 //!   that take many wires.
-//!   A selected node may connect to one of the last two: a bundle goes to Mask Split. The masks of
+//!   A selected node may connect to one of the last two: a bundle goes to Mask Set Split. The masks of
 //!   the other nodes go along the ground (see `masks.rs`).
 //! - An input with two equal sources: the same match, as many wires away, and neither of them
 //!   upstream of the other (else the later one is the clear source).

@@ -18,6 +18,12 @@ All notable changes to Terrane are in this file. The format follows
   tells, and with its finished tiles. This is also in the preview.
 - **Force resume in the Build tab.** It continues a stopped build also when the free memory or disk looks too
   small. The build still stops before the computer runs out of memory.
+- **Each build has a report**, also with debug mode off. It says the result, the time, the highest memory and, when
+  the build stopped, the likely cause and what to do. Then come the settings, the steps, the time of each node,
+  the memory over time and the events. The report is there also when the system stops the build, or when Terrane
+  or the computer stops. The newest 20 stay in `~/.local/state/terrane/builds`. Terrane sends nothing.
+- **Build report in the Build tab**: time, memory, a graph of the memory, the steps and the slowest nodes, with
+  Copy report, Save report... and Open report folder. Earlier builds lists the builds before, to compare them.
 - **The log of debug mode tells more about a build:** its settings, each step, the time of each node, and the
   memory of the build, of the app and of the computer.
 - **Steam where lava meets water.** Lava Flow has the new output Steam and Lava Tint the new input Steam.
@@ -32,11 +38,35 @@ All notable changes to Terrane are in this file. The format follows
   in which lava runs into the sea or a lake; there the lava on land changes a little, too. For the old look, turn
   off the new setting Stop at water of Lava Flow. When it is on, lava also stops in dry hollows that can hold a
   lake, also in a project without Water Bodies.
+- **Large builds need much less memory and time.** A build that is finer than its simulations first makes what
+  the simulations read, in parts and one time only. Large results that wait go to the disk. A test project with
+  many nodes at 8,192 px and a context resolution of 2,048 px now needs 3.6 GiB with a memory budget of 4 GB.
+  The same project at 4,096 px with a context resolution of 512 px is ready in about 2.5 minutes, before in 19
+  minutes. All results stay the same.
+- **A stopped build keeps each finished tile.** Before, it kept only finished blocks of tiles. The simulations
+  still run again after Resume.
+- **A mask and a set of masks are easy to tell apart.** One mask has a green circle and one line. A set of masks has
+  its own color, a stack of sheets and a double line, and the list of port types below the graph shows it too.
+  "Mask" is now always one, and "Mask set" is always many: the port Masks is now **Mask set**, Mask Collector
+  is **Mask Set Merge**, Mask Split is **Mask Set Split**, and Combine Masks is **Mask Combine**. Old projects
+  open as before.
+- During a build, the debug window shows only the GPU memory in use. The small limit of the window at that time
+  looked like the size of the graphics card.
 
 ### Fixed
 
+- **A build stays near its memory budget.** It did not count the results that it keeps, the states of the
+  simulations and a part of the masks, so it could take much more memory and then stop.
+- **The plan of a build tells the needed memory better.**
+- **The app keeps much less memory while it waits.** After a preview it kept every result of the graph, up to half of
+  the computer's memory. Now it keeps what takes long to calculate again, 1 to 3 GB.
+- **A build with the GPU starts at once.** It tested every GPU node again, with all nodes before it, and showed
+  "Building (start)" for minutes. It now uses the test results that the app stored.
+- **A new build right after a cancelled build could fail** with "Directory not empty". It now waits until the old files
+  are gone.
 - **The names of the inputs and outputs of a node can always be read.** Long names ran into each other. Now an
   input and an output share a row only when both names fit.
+- A long message in the bar at the bottom no longer runs into the names of the keys.
 - **The column Kind in the list My places is wide enough.** "By itself" was cut in a narrow Inspector.
 - **Resume was missing after a build stopped.** The app showed "Build failed" and no Resume button. The button is
   now there after each stop, and also when the system ended the build. The finished tiles are kept.

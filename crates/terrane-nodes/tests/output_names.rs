@@ -214,7 +214,8 @@ fn a_mask_split_with_a_wrong_key_is_refused_before_the_build() {
         }
     };
     for key in ["user", "user.", "user.species.", "Bad"] {
-        let text = format!("Mask Split: `{key}` is not a mask key (a fixed key or user.<name>)");
+        let text =
+            format!("Mask Set Split: `{key}` is not a mask key (a fixed key or user.<name>)");
         for port in ["selected", "snow"] {
             assert_eq!(refused(key, port, true, false), Some(text.clone()));
         }

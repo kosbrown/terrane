@@ -451,7 +451,7 @@ pub static HYDRO_SPEC: NodeSpec = NodeSpec {
             .combine(Combine::Max),
         InputSpec::new("outlets", "Outlets", PortKind::Mask).optional(),
         InputSpec::new("uplift", "Uplift", PortKind::Mask).optional(),
-        InputSpec::new("masks", "Masks", PortKind::Masks).optional(),
+        InputSpec::new("masks", "Mask set", PortKind::Masks).optional(),
     ],
     outputs: &[
         OutputSpec::new("height", "Height", PortKind::Height).upsample(Upsample::Smooth),
@@ -461,7 +461,7 @@ pub static HYDRO_SPEC: NodeSpec = NodeSpec {
         OutputSpec::new("deposit", "Deposit", PortKind::Mask),
         OutputSpec::new("sediment", "Sediment", PortKind::Mask),
         OutputSpec::new("soil_flow", "Soil flow", PortKind::Mask),
-        OutputSpec::new("masks", "Masks", PortKind::Masks),
+        OutputSpec::new("masks", "Mask set", PortKind::Masks),
     ],
     locality: GLOBAL,
     primary: Some(("height", "height")),
@@ -472,6 +472,8 @@ pub static HYDRO_SPEC: NodeSpec = NodeSpec {
     // 2: the flow mask of a request finer than S upsamples ln(area) linearly. 3: the sediment of
     // a lake covers its bed (`prepare` only: the GPU kernel of the tile phase stays the same).
     impl_version: 3,
+    mask_maps: 11,
+    state_layers: 10,
     ..NodeSpec::new("erosion.hydraulic_erosion", "Hydraulic Erosion", "erosion")
 };
 
@@ -484,13 +486,13 @@ pub static CUT_SPEC: NodeSpec = NodeSpec {
         InputSpec::new("hardness", "Hardness", PortKind::Mask).optional(),
         InputSpec::new("rain", "Rain", PortKind::Mask).optional(),
         InputSpec::new("area", "Area", PortKind::Mask).optional(),
-        InputSpec::new("masks", "Masks", PortKind::Masks).optional(),
+        InputSpec::new("masks", "Mask set", PortKind::Masks).optional(),
     ],
     outputs: &[
         OutputSpec::new("height", "Height", PortKind::Height).upsample(Upsample::Smooth),
         OutputSpec::new("wear", "Wear", PortKind::Mask),
         OutputSpec::new("flow", "Flow", PortKind::Mask),
-        OutputSpec::new("masks", "Masks", PortKind::Masks),
+        OutputSpec::new("masks", "Mask set", PortKind::Masks),
     ],
     locality: GLOBAL,
     primary: Some(("height", "height")),

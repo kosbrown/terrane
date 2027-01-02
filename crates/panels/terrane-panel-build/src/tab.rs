@@ -34,6 +34,7 @@ use crate::editor::{
     save_tx, saved_profiles,
 };
 use crate::progress::{BuildProgress, MemoryProblem, Outcome, PlanSummary, SmallerSize, TileState};
+use crate::report::ReportPart;
 use crate::state::{BuildRun, BuildState, PlanState, auto_mem_budget};
 use crate::variants::VARIANTS_LABEL;
 
@@ -91,7 +92,7 @@ fn tab_contents(ui: &mut Ui, cx: &mut AppCtx<'_>, st: &mut BuildState) {
         start_section(ui, cx);
         ui.add_space(SECTION_GAP);
     } else if let Some(b) = &st.build {
-        match run_section(ui, cx, b, can_resume) {
+        match run_section(ui, cx, b, &mut st.report, can_resume) {
             Some(RunClick::Resume) => st.request_resume(),
             Some(RunClick::ForceResume) => st.request_force_resume(),
             Some(RunClick::Smaller(size)) => smaller = Some(size),
@@ -171,7 +172,7 @@ fn text_row(ui: &mut Ui, label: &str, text: &mut String, hint: &str) {
 }
 
 /// A secondary caption line.
-fn caption(ui: &mut Ui, text: impl Into<String>) {
+pub(crate) fn caption(ui: &mut Ui, text: impl Into<String>) {
     let t = tokens(ui.ctx());
     let text: String = text.into();
     ui.add(egui::Label::new(TextRole::Caption.rich(&text).color(t.text_secondary)).wrap());
@@ -759,6 +760,7 @@ fn run_section(
     ui: &mut Ui,
     cx: &mut AppCtx<'_>,
     b: &BuildRun,
+    report: &mut ReportPart,
     can_resume: bool,
 ) -> Option<RunClick> {
     controls::section_header(ui, "Build");
@@ -790,6 +792,7 @@ fn run_section(
     }
     tile_grid(ui, b);
     click = run_buttons(ui, cx, b, can_resume).or(click);
+    report.show(ui, cx, &b.report);
     log_disclosure(ui, b);
     click
 }
@@ -800,7 +803,8 @@ fn outcome_banner(ui: &mut Ui, b: &BuildRun, o: &Outcome) {
             Status::Ok,
             format!(
                 "Build complete in {}: {}.",
-                duration(b.progress.elapsed_s.unwrap_or(b.elapsed_s)),
+                // the clock of the report, which is just below
+                duration(b.report.view().map_or(b.elapsed_s, |v| v.seconds)),
                 files_word(b.progress.files.len())
             ),
         ),

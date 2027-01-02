@@ -283,6 +283,8 @@ pub struct MemoryWatch {
     _stop: Sender<()>,
     /// The cap is never above this ([`MemoryWatch::set_most`]).
     most: Arc<AtomicU64>,
+    /// What a cache without work keeps ([`MemoryWatch::set_idle`]).
+    idle: Arc<AtomicU64>,
 }
 
 impl MemoryWatch {
@@ -304,12 +306,24 @@ impl MemoryWatch {
         if let Some(m) = read() {
             apply(cache, &m, &most);
         }
-        let (weak, top) = (Arc::downgrade(cache), most.clone());
+        let idle = Arc::new(AtomicU64::new(u64::MAX));
+        let (weak, top, rest) = (Arc::downgrade(cache), most.clone(), idle.clone());
         std::thread::Builder::new()
             .name("terrane-memory".into())
-            .spawn(move || run(&weak, &gone, period, read, &top))
+            .spawn(move || run(&weak, &gone, period, read, &top, &rest))
             .ok()?;
-        Some(Self { _stop: stop, most })
+        Some(Self {
+            _stop: stop,
+            most,
+            idle,
+        })
+    }
+
+    /// A cache that had no use for [`TRIM_PERIOD`] goes down to `keep` bytes from now on
+    /// (`u64::MAX`, the start value: it keeps all). For the window, which waits for its user most
+    /// of the time. The results that a running request needs are in use and stay.
+    pub fn set_idle(&self, keep: u64) {
+        self.idle.store(keep, Ordering::Release);
     }
 
     /// From now on the cap is at most `most` (`u64::MAX`: only the free memory counts). The next
@@ -326,14 +340,40 @@ fn apply(cache: &Cache, m: &Memory, most: &AtomicU64) -> u64 {
     cache.evict_to_limit()
 }
 
+/// Tells when the cache had no use for [`TRIM_PERIOD`]: one time after each use. Not the end of a
+/// preview, because the pictures on the cards come after it and need its results.
+#[derive(Default)]
+struct Quiet {
+    /// `None` before the first look, which counts as a use.
+    tick: Option<u64>,
+    /// The first look at `tick`; `None` when it was told.
+    since: Option<Instant>,
+}
+
+impl Quiet {
+    /// `busy`: a calculation runs now.
+    fn begins(&mut self, tick: u64, busy: bool, now: Instant) -> bool {
+        if busy || Some(tick) != self.tick {
+            (self.tick, self.since) = (Some(tick), Some(now));
+        }
+        let begins = self.since.is_some_and(|t| now - t >= TRIM_PERIOD);
+        if begins {
+            self.since = None;
+        }
+        begins
+    }
+}
+
 fn run(
     cache: &Weak<Cache>,
     gone: &Receiver<()>,
     period: Duration,
     read: impl Fn() -> Option<Memory>,
     most: &AtomicU64,
+    idle: &AtomicU64,
 ) {
     let mut trimmed: Option<Instant> = None;
+    let mut quiet = Quiet::default();
     while let Err(RecvTimeoutError::Timeout) = gone.recv_timeout(period) {
         let Some(cache) = cache.upgrade() else { return };
         let Some(mut m) = read() else { continue };
@@ -344,6 +384,12 @@ fn run(
             crate::eval::heap::give_back_free_blocks();
             trimmed = Some(Instant::now());
             m = read().unwrap_or(m);
+        }
+        if quiet.begins(cache.now(), cache.works(), Instant::now()) {
+            // Cheap results first: one preview of a large graph makes much more than a small
+            // change needs again.
+            cache.shrink_cheap(idle.load(Ordering::Acquire));
+            crate::eval::heap::give_back_free_blocks();
         }
         apply(&cache, &m, most);
     }
@@ -358,6 +404,52 @@ mod tests {
     use crate::region::Region;
 
     const MIB: u64 = 1 << 20;
+
+    #[test]
+    fn a_quiet_cache_is_told_one_time_after_each_use() {
+        let t = Instant::now();
+        let s = Duration::from_secs;
+        let mut q = Quiet::default();
+        assert!(!q.begins(3, false, t + s(50)));
+        assert!(
+            q.begins(3, false, t + s(55)),
+            "the cache had results at the start"
+        );
+        assert!(!q.begins(3, false, t + s(60)));
+        assert!(!q.begins(4, false, t + s(61)));
+        assert!(!q.begins(9, false, t + s(65)));
+        assert!(!q.begins(9, false, t + s(69)));
+        assert!(q.begins(9, false, t + s(70)));
+        assert!(!q.begins(9, false, t + s(99)));
+        // a step of a minute
+        assert!(!q.begins(12, true, t + s(100)));
+        assert!(!q.begins(12, true, t + s(160)));
+        assert!(!q.begins(12, false, t + s(164)));
+        assert!(q.begins(12, false, t + s(165)));
+    }
+
+    #[test]
+    fn an_idle_cache_goes_down_to_what_it_keeps() {
+        let cache = cache_with(10, 64 * MIB);
+        let read = || Some(mem(1000 * MIB, 900 * MIB));
+        let watch = MemoryWatch::with_source(&cache, Duration::from_millis(5), read).unwrap();
+        watch.set_idle(3 * MIB);
+        assert_eq!(cache.len(), 10);
+        let f = Field::new(FieldKind::Mask, Region::on_grid(1.0, 0, 0, 512, 512));
+        let mut o = Outputs::new();
+        o.insert("out".into(), Data::from(f));
+        let key = KeyHasher::new("used").finish();
+        cache.insert(key, CacheValue::Outputs(Arc::new(o)));
+        let work = cache.work();
+        std::thread::sleep(TRIM_PERIOD + Duration::from_millis(500));
+        assert_eq!(cache.len(), 11, "a long step runs");
+        drop(work);
+        let end = Instant::now() + TRIM_PERIOD * 4;
+        while cache.bytes() > 3 * MIB && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(cache.bytes(), 3 * MIB);
+    }
 
     fn mem(total: u64, available: u64) -> Memory {
         Memory { total, available }

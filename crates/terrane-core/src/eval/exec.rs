@@ -25,11 +25,12 @@
 //! - **Other work.** [`ParallelExecutor::run_jobs`] runs light-map and bake job graphs on the same
 //!   pool and the same memory gate.
 
-use crate::data::{Data, PortKind};
+use crate::data::Data;
 use crate::error::NodeError;
 use crate::eval::backend::{BackendSnapshot, BackendTag, GpuNotice};
 use crate::eval::budget::BudgetGuard;
 use crate::eval::cache::{Cache, CacheKey, CacheValue};
+use crate::eval::context::ContextPins;
 use crate::eval::engine::{
     Engine, MAX_REPLANS, Plan, RunCtx, Slot, Step, StepFail, StepId, StepKind, pull_pass,
     target_error,
@@ -77,10 +78,10 @@ fn widest_output(spec: &NodeSpec) -> u8 {
         .unwrap_or(1)
 }
 
-/// The bytes a step's job reserves (plan 2.9 "Memory with parallel jobs"): its field outputs on
-/// the step region (by kind and channel count) and `NodeCost.mem_layers` layers of scratch on the
+/// The bytes a step's job reserves (plan 2.9 "Memory with parallel jobs"): its field outputs and
+/// mask maps on the step region (by kind and channel count) and `NodeCost.mem_layers` layers of scratch on the
 /// padded region (the largest of the step region and its input regions). A `prepare` step
-/// reserves its scratch only (the size of its state is not known before it runs); `Resample`
+/// reserves its scratch only (its state is counted when it is there); `Resample`
 /// and `Bypass` steps reserve their outputs only; `Invalid` steps nothing. Inputs are not counted
 /// here: their producers reserved them and hold them until their last consumer has run.
 pub fn job_bytes(spec: Option<&NodeSpec>, step: &Step) -> JobBytes {
@@ -93,8 +94,13 @@ pub fn job_bytes(spec: Option<&NodeSpec>, step: &Step) -> JobBytes {
             .filter_map(|o| o.kind.field_kind())
             .map(|k| layer_bytes(&step.region, k.channels(), 1))
             .fold(0u64, u64::saturating_add)
+            .saturating_add(layer_bytes(
+                &step.region,
+                1,
+                u64::from(spec.all_mask_maps()),
+            ))
     };
-    let scratch = || -> u64 {
+    let scratch = |layers: u16| -> u64 {
         let padded = step
             .inputs
             .iter()
@@ -102,23 +108,18 @@ pub fn job_bytes(spec: Option<&NodeSpec>, step: &Step) -> JobBytes {
             .chain(std::iter::once(step.region))
             .max_by_key(|r| r.pixel_count())
             .unwrap_or(step.region);
-        layer_bytes(
-            &padded,
-            widest_output(spec),
-            u64::from(spec.cost.mem_layers),
-        )
+        layer_bytes(&padded, widest_output(spec), u64::from(layers))
     };
     match step.kind {
-        StepKind::Eval => JobBytes::new(outputs(), scratch()),
-        StepKind::Prepare => JobBytes::new(0, scratch()),
+        StepKind::Eval => JobBytes::new(outputs(), scratch(u16::from(spec.cost.mem_layers))),
+        StepKind::Prepare if spec.prepare_layers > 0 => {
+            JobBytes::new(0, scratch(spec.prepare_layers))
+        }
+        StepKind::Prepare => JobBytes::new(0, scratch(u16::from(spec.cost.mem_layers))),
         StepKind::Bypass | StepKind::Resample { .. } => JobBytes::new(outputs(), 0),
         StepKind::Invalid(_) => JobBytes::default(),
     }
 }
-
-/// Maps that an estimate counts for one mask set output. A node says only at run time how many
-/// maps it writes; the erosion and snow nodes write one to three.
-pub const MASK_SET_MAPS: u32 = 3;
 
 /// The memory that one plan must have, whatever the budget is ([`plan_need`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -139,6 +140,8 @@ pub enum StepUse {
     Skip,
     /// Its result is read, but it does not run here.
     Read,
+    /// As `Read`, and the caller counts its bytes.
+    Held,
     Run,
 }
 
@@ -157,15 +160,18 @@ pub fn plan_need(reg: &Registry, plan: &Plan, uses: &[StepUse]) -> PlanNeed {
         if step_use != StepUse::Skip && needed[i] {
             let spec = reg.spec(&step.type_id);
             let mut job = job_bytes(spec, step);
-            if step_use == StepUse::Read {
-                job.scratch = 0;
+            let mut state = state_bytes(spec, step);
+            match step_use {
+                StepUse::Read => job.scratch = 0,
+                StepUse::Held => (job, state) = (JobBytes::default(), 0),
+                _ => {}
             }
             let now = live.saturating_add(job.total());
             need.largest_job = need.largest_job.max(job.total());
             if now > need.bytes {
                 (need.bytes, need.step) = (now, Some(i));
             }
-            held[i] = job.output.saturating_add(unplanned_output(spec, step));
+            held[i] = job.output.saturating_add(state);
             live = live.saturating_add(held[i]);
         }
         for d in deps {
@@ -178,17 +184,16 @@ pub fn plan_need(reg: &Registry, plan: &Plan, uses: &[StepUse]) -> PlanNeed {
     need
 }
 
-/// The result bytes that [`job_bytes`] does not count: the maps of a mask set, and the state of a
-/// simulation (at least its fields).
-fn unplanned_output(spec: Option<&NodeSpec>, step: &Step) -> u64 {
-    let Some(spec) = spec else { return 0 };
+/// The state of a simulation, which [`job_bytes`] does not count: at least its fields and maps.
+pub fn state_bytes(spec: Option<&NodeSpec>, step: &Step) -> u64 {
+    let Some(spec) = spec.filter(|_| step.kind == StepKind::Prepare) else {
+        return 0;
+    };
     let fields = spec.outputs.iter().filter_map(|o| o.kind.field_kind());
-    let sets = spec.outputs.iter().filter(|o| o.kind == PortKind::Masks);
-    let maps = sets.map(|_| MASK_SET_MAPS).sum::<u32>();
-    let layers = match step.kind {
-        StepKind::Prepare => maps + fields.map(|k| u32::from(k.channels())).sum::<u32>(),
-        StepKind::Eval | StepKind::Resample { .. } => maps,
-        _ => 0,
+    let all = fields.map(|k| u32::from(k.channels())).sum::<u32>() + spec.all_mask_maps();
+    let layers = match spec.state_layers {
+        0 => all,
+        n => u32::from(n),
     };
     layer_bytes(&step.region, 1, u64::from(layers))
 }
@@ -243,6 +248,9 @@ pub fn context_closure(plan: &Plan) -> BTreeSet<StepId> {
 /// the budget for every allocation and every cache entry; reserving the same bytes there again
 /// would count them twice and make nodes fail with `OutOfBudget` under load.
 ///
+/// What the budget holds before the run and cannot give back (pinned results, kept tiles) is not
+/// free for the jobs: [`MemoryGate::less`] takes it from the limit.
+///
 /// **Headroom** (a heuristic). A reservation smaller than the headroom (the largest job of the
 /// run) is admitted only while the headroom is free before it: `reserved + max(bytes, headroom)
 /// <= limit`. Without it a wide graph fills the gate with the outputs of many small source jobs,
@@ -270,6 +278,12 @@ impl MemoryGate {
             cache,
             headroom: 0,
         }
+    }
+
+    /// The same gate without `bytes` that something else holds for the whole run.
+    pub fn less(mut self, bytes: u64) -> Self {
+        self.gate = ByteBudget::new(self.gate.limit().saturating_sub(bytes));
+        self
     }
 
     /// The same gate keeping `bytes` free for the largest job (capped at the limit).
@@ -425,6 +439,8 @@ struct Held {
     value: CacheValue,
     pin: Option<(Arc<Cache>, CacheKey)>,
     _guard: Option<BudgetGuard>,
+    /// The part of the result that the job did not reserve (a state, more maps than planned).
+    _more: Option<crate::eval::sched::BudgetGuard>,
 }
 
 impl Drop for Held {
@@ -558,6 +574,7 @@ struct Shared {
     snap: BackendSnapshot,
     use_cache: bool,
     progress: Option<Arc<NodeProgress>>,
+    gate: MemoryGate,
     t0: Instant,
     rec: Mutex<Records>,
 }
@@ -624,6 +641,7 @@ impl Shared {
                     value,
                     pin: Some((self.engine.cache().clone(), key)),
                     _guard: None,
+                    _more: None,
                 }))
             }
             None => {
@@ -677,6 +695,9 @@ impl Shared {
         match r {
             Ok(value) => {
                 let cache = self.engine.cache();
+                let planned = job_bytes(self.engine.registry().spec(&st.type_id), st).output;
+                let more = value.bytes().saturating_sub(planned);
+                let more = (more > 0).then(|| self.gate.force_reserve(more));
                 let inserted =
                     unit.store && self.use_cache && cache.insert_pinned(st.key, value.clone());
                 let held = if inserted {
@@ -684,6 +705,7 @@ impl Shared {
                         value,
                         pin: Some((cache.clone(), st.key)),
                         _guard: None,
+                        _more: more,
                     }
                 } else {
                     let bytes = value.bytes();
@@ -691,9 +713,11 @@ impl Shared {
                         value,
                         pin: None,
                         _guard: Some(self.engine.budget().force_guard(bytes)),
+                        _more: more,
                     }
                 };
                 if inserted {
+                    cache.set_cost(&st.key, t.elapsed());
                     lock_unpoisoned(&self.rec).inserted.push((u, st.key));
                 }
                 let span = self.span(u, lane, false, start);
@@ -818,6 +842,34 @@ impl ParallelExecutor {
     ) -> ExecOutcome {
         let snap = Engine::snapshot(opts, region);
         self.evaluate_with(g, target, region, opts, cancel, &snap)
+    }
+
+    /// [`ParallelExecutor::evaluate`] with the results of a context pass.
+    pub fn evaluate_after(
+        &self,
+        context: &ContextPins,
+        g: &GraphSnapshot,
+        target: &PortRef,
+        region: Region,
+        opts: &EvalOpts,
+        cancel: &CancelToken,
+    ) -> ExecOutcome {
+        let snap = Engine::snapshot(opts, region);
+        let mut report = EvalReport::default();
+        loop {
+            let plan = match self.engine.plan_with(g, target, region, opts, &snap) {
+                Ok(p) => context.with_results(p),
+                Err(e) => return BatchOutcome::failed(1, e).single(),
+            };
+            let mut out = self.execute(&plan, opts, cancel);
+            // A GPU kernel that failed is off now.
+            let again = out.report.replans > 0 && report.replans < MAX_REPLANS;
+            merge_report(&mut report, std::mem::take(&mut out.report));
+            if !again {
+                out.report = report;
+                return out;
+            }
+        }
     }
 
     /// [`ParallelExecutor::evaluate`] against a given backend snapshot.
@@ -1061,6 +1113,7 @@ impl ParallelExecutor {
         report: &mut EvalReport,
         exec: &mut ExecStats,
     ) -> BatchRun {
+        let _work = self.engine.cache().work();
         let plan_count = plans.len();
         exec.backends = backends_by_node(plans.iter().map(|p| p.as_ref()));
         collect_notices(&plans, report);
@@ -1123,7 +1176,17 @@ impl ParallelExecutor {
         let threads = Self::threads_for(opts);
         exec.threads = threads;
         let pool = self.engine.pool(threads)?;
+        let headroom = (0..unit_count)
+            .filter(|u| needed[*u])
+            .map(|u| bytes[u].total())
+            .max()
+            .unwrap_or(0);
+        // All results that the run reads are pinned now.
+        let held = (cache.budget().used()).saturating_sub(cache.unpinned_bytes());
+        let gate = MemoryGate::new(cache.clone()).less(held);
+        let gate = gate.with_headroom(headroom);
         let shared = Arc::new(Shared {
+            gate: gate.clone(),
             engine: self.engine.clone(),
             plans: plans.clone(),
             units,
@@ -1142,12 +1205,7 @@ impl ParallelExecutor {
         let sink_of = add_sinks(&mut graph, &plans, &targets, &job_of)?;
         drop(pre_pins);
         // Run.
-        let headroom = (0..unit_count)
-            .filter(|u| needed[*u])
-            .map(|u| bytes[u].total())
-            .max()
-            .unwrap_or(0);
-        let gate = Arc::new(MemoryGate::new(cache.clone()).with_headroom(headroom));
+        let gate = Arc::new(gate);
         let run = {
             let mut s = Scheduler::new(&*pool, gate.clone(), SchedConfig::for_threads(threads));
             if let Some(l) = lane.as_deref() {
@@ -1282,7 +1340,6 @@ fn build_job_graph(
         let spec = match pre_pins[u].take() {
             Some(mut pin) => {
                 JobSpec::new(move |_ctx: &JobCtx<StepOut>| job_shared.hit(u, &mut pin, Lane::Pool))
-                    .bytes(JobBytes::new(bytes[u].output, 0))
             }
             None => {
                 let deps = shared.units[u]
@@ -1701,6 +1758,10 @@ mod tests {
         assert_eq!(gate.peak(), 1200);
         let g2 = MemoryGate::with_limit(10, cache.clone());
         assert!(g2.try_reserve(11).is_none());
+        // What is held for the whole run counts too.
+        let held = MemoryGate::with_limit(100, cache.clone()).less(70);
+        assert!(held.try_reserve(31).is_none());
+        assert!(held.try_reserve(30).is_some());
         // Headroom: small jobs leave room for the largest one.
         let g3 = MemoryGate::with_limit(100, cache.clone()).with_headroom(40);
         assert_eq!(g3.headroom(), 40);

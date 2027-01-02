@@ -16,9 +16,11 @@ use crate::data::Data;
 use crate::eval::budget::Budget;
 use crate::field::Field;
 use crate::node::GlobalState;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 /// A blake3 cache key.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -170,6 +172,15 @@ struct Entry {
     bytes: u64,
     tick: u64,
     pins: u32,
+    /// The time that it took to make the value.
+    cost: Duration,
+}
+
+impl Entry {
+    /// Nanoseconds to make one KiB of the value again.
+    fn worth(&self) -> u128 {
+        self.cost.as_nanos() * 1024 / u128::from(self.bytes.max(1))
+    }
 }
 
 #[derive(Default)]
@@ -177,6 +188,8 @@ struct Inner {
     map: HashMap<CacheKey, Entry>,
     /// LRU order: tick of last use -> key.
     order: BTreeMap<u64, CacheKey>,
+    /// See [`Cache::pin_when_stored`].
+    awaited: HashSet<CacheKey>,
     tick: u64,
     bytes: u64,
     hits: u64,
@@ -249,7 +262,18 @@ impl Inner {
 /// The result cache. Thread-safe; one lock, never held across node code.
 pub struct Cache {
     inner: Mutex<Inner>,
+    /// The [`Working`] guards that live.
+    working: AtomicUsize,
     budget: Budget,
+}
+
+/// A calculation that runs ([`Cache::work`]).
+pub struct Working<'a>(&'a Cache);
+
+impl Drop for Working<'_> {
+    fn drop(&mut self) {
+        self.0.working.fetch_sub(1, Ordering::AcqRel);
+    }
 }
 
 impl fmt::Debug for Cache {
@@ -263,6 +287,7 @@ impl Cache {
     pub fn new(budget: Budget) -> Self {
         Self {
             inner: Mutex::new(Inner::default()),
+            working: AtomicUsize::new(0),
             budget,
         }
     }
@@ -309,9 +334,18 @@ impl Cache {
         self.store(key, value, 1)
     }
 
+    /// [`Cache::insert_pinned`] for a value that a build must have: it is stored also when the
+    /// budget has no room for it.
+    pub(crate) fn insert_held(&self, key: CacheKey, value: CacheValue) {
+        self.pin_when_stored(key);
+        self.store(key, value, 0);
+    }
+
     fn store(&self, key: CacheKey, value: CacheValue, new_pins: u32) -> bool {
         let bytes = value.bytes();
         let mut g = self.lock();
+        let awaited = g.awaited.remove(&key);
+        let new_pins = new_pins + u32::from(awaited);
         let pins = g.map.get(&key).map_or(0, |e| e.pins);
         if pins > 0 {
             // Keep the pinned entry alive while it is replaced.
@@ -321,7 +355,10 @@ impl Cache {
         }
         g.remove(&key, &self.budget);
         if !g.charge_needed(&self.budget, bytes) {
-            return false;
+            if !awaited {
+                return false;
+            }
+            self.budget.force_charge(bytes);
         }
         g.tick += 1;
         let tick = g.tick;
@@ -332,12 +369,20 @@ impl Cache {
                 bytes,
                 tick,
                 pins: pins + new_pins,
+                cost: Duration::ZERO,
             },
         );
         g.order.insert(tick, key);
         g.bytes += bytes;
         g.inserts += 1;
         true
+    }
+
+    /// Bytes of the entries that nobody uses now.
+    pub fn unpinned_bytes(&self) -> u64 {
+        let g = self.lock();
+        let unpinned = g.map.values().filter(|e| e.pins == 0);
+        unpinned.map(|e| e.bytes).sum()
     }
 
     /// Evict unpinned entries (least recently used first) until `bytes` can be charged to the
@@ -416,6 +461,18 @@ impl Cache {
         self.lock().tick
     }
 
+    /// Tells that a calculation with this cache runs, until the guard drops. A step can take
+    /// minutes without one look at the cache.
+    pub fn work(&self) -> Working<'_> {
+        self.working.fetch_add(1, Ordering::AcqRel);
+        Working(self)
+    }
+
+    /// Whether a calculation runs ([`Cache::work`]).
+    pub fn works(&self) -> bool {
+        self.working.load(Ordering::Acquire) > 0
+    }
+
     /// Evict unpinned entries that were last used at `since` or before, oldest first, until the
     /// cache holds at most `bytes`. Newer entries stay, also above `bytes`. Returns the bytes freed.
     pub fn shrink_old(&self, bytes: u64, since: u64) -> u64 {
@@ -424,6 +481,34 @@ impl Cache {
         while g.bytes > bytes {
             let oldest = g.oldest_unpinned().filter(|(tick, _)| *tick <= since);
             let Some((_, key)) = oldest else { break };
+            freed += g.evict(&key, &self.budget).unwrap_or(0);
+        }
+        freed
+    }
+
+    /// The time that the value of `key` took, for [`Cache::shrink_cheap`].
+    pub fn set_cost(&self, key: &CacheKey, cost: Duration) {
+        if let Some(e) = self.lock().map.get_mut(key) {
+            e.cost = cost;
+        }
+    }
+
+    /// Evict unpinned entries until the cache holds at most `bytes`: first those that are made
+    /// again in the shortest time for their size, and of equal ones the oldest. Returns the bytes
+    /// freed.
+    pub fn shrink_cheap(&self, bytes: u64) -> u64 {
+        let mut g = self.lock();
+        if g.bytes <= bytes {
+            return 0;
+        }
+        let unpinned = g.map.iter().filter(|(_, e)| e.pins == 0);
+        let mut order: Vec<_> = unpinned.map(|(k, e)| (e.worth(), e.tick, *k)).collect();
+        order.sort_unstable();
+        let mut freed = 0;
+        for (_, _, key) in order {
+            if g.bytes <= bytes {
+                break;
+            }
             freed += g.evict(&key, &self.budget).unwrap_or(0);
         }
         freed
@@ -441,6 +526,24 @@ impl Cache {
         }
     }
 
+    /// Pin the entry of `key` now, or in the moment in which it is stored. It is then stored also
+    /// when the budget has no room for it. So nothing can remove a result between the step that
+    /// makes it and the one that holds it.
+    pub(crate) fn pin_when_stored(&self, key: CacheKey) {
+        let mut g = self.lock();
+        match g.map.get_mut(&key) {
+            Some(e) => e.pins += 1,
+            None => {
+                g.awaited.insert(key);
+            }
+        }
+    }
+
+    /// Wait no longer for the entry of `key`. True when it came and is pinned.
+    pub(crate) fn has_come(&self, key: &CacheKey) -> bool {
+        !self.lock().awaited.remove(key)
+    }
+
     /// Undo one [`Cache::pin`].
     pub fn unpin(&self, key: &CacheKey) {
         if let Some(e) = self.lock().map.get_mut(key) {
@@ -451,6 +554,14 @@ impl Cache {
     /// Remove an entry (pinned or not).
     pub fn remove(&self, key: &CacheKey) -> Option<CacheValue> {
         self.lock().remove(key, &self.budget)
+    }
+
+    /// Remove an entry that nothing uses now.
+    pub(crate) fn remove_unpinned(&self, key: &CacheKey) {
+        let mut g = self.lock();
+        if g.map.get(key).is_some_and(|e| e.pins == 0) {
+            g.remove(key, &self.budget);
+        }
     }
 
     /// Remove every unpinned entry.
@@ -588,6 +699,30 @@ mod tests {
     }
 
     #[test]
+    fn an_awaited_entry_is_pinned_when_it_comes() {
+        let size = outputs(8).bytes();
+        let c = Cache::new(Budget::new(size));
+        c.pin_when_stored(key(1));
+        assert!(c.insert(key(1), outputs(8)));
+        assert!(c.has_come(&key(1)));
+        assert!(!c.insert(key(2), outputs(8)), "the first one cannot go");
+        // also when the budget has no room
+        c.pin_when_stored(key(2));
+        assert!(c.insert(key(2), outputs(8)));
+        assert_eq!(c.budget().used(), 2 * size);
+        // one that is there already, and one that never comes
+        c.pin_when_stored(key(2));
+        c.pin_when_stored(key(3));
+        assert!(c.has_come(&key(2)) && !c.has_come(&key(3)));
+        assert!(!c.insert(key(3), outputs(8)));
+        c.unpin(&key(1));
+        c.unpin(&key(2));
+        assert_eq!(c.shrink_to(0), size);
+        c.unpin(&key(2));
+        assert_eq!(c.shrink_to(0), size);
+    }
+
+    #[test]
     fn make_room_charge_and_shrink() {
         let b = Budget::new(128);
         let c = Cache::new(b.clone());
@@ -609,6 +744,29 @@ mod tests {
         c.clear();
         assert!(c.is_empty());
         assert_eq!(b.used(), 0);
+    }
+
+    #[test]
+    fn cheap_results_go_first_and_the_results_in_use_stay() {
+        let c = Cache::new(Budget::new(1000));
+        for i in 1..=4 {
+            c.insert(key(i), outputs(4)); // 64 bytes each
+        }
+        c.insert(key(5), outputs(2));
+        let ms = Duration::from_millis;
+        c.set_cost(&key(1), ms(9));
+        c.set_cost(&key(2), ms(1));
+        c.set_cost(&key(3), ms(5));
+        c.set_cost(&key(5), ms(4)); // for its size more than 3
+        c.pin(&key(4)); // no cost
+        assert_eq!(c.shrink_cheap(300), 0);
+        assert_eq!(c.shrink_cheap(208), 64);
+        assert!(!c.contains(&key(2)));
+        assert_eq!(c.shrink_cheap(144), 64);
+        assert!(!c.contains(&key(3)));
+        assert_eq!(c.shrink_cheap(0), 80);
+        assert!(c.contains(&key(4)));
+        assert_eq!(c.bytes(), 64);
     }
 
     #[test]

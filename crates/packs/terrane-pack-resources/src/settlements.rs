@@ -198,15 +198,16 @@ pub static SPEC: NodeSpec = NodeSpec {
         OutputSpec::new(port::FOREST_LEFT, "Forest Left", PortKind::Mask),
         OutputSpec::new(port::TRADE_LINKS, "Trade Links", PortKind::Path),
         OutputSpec::new(port::PEOPLE_PER_KM2, "People per km2", PortKind::Scalar),
-        OutputSpec::new(port::MASKS, "Masks", PortKind::Masks),
+        OutputSpec::new(port::MASKS, "Mask set", PortKind::Masks),
         OutputSpec::new(port::TOWN_LAYER, "Town Layer", PortKind::Color),
     ],
     locality: LOCALITY,
     plain_prepare: true,
     cost: NodeCost {
         ns_per_px: 300.0, // first value, not measured
-        mem_layers: 4,
+        mem_layers: 1,
     },
+    mask_maps: 16,
     ..NodeSpec::new(names::SETTLEMENTS, "Settlements", names::CATEGORY)
 };
 

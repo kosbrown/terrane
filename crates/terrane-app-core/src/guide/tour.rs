@@ -72,7 +72,7 @@ pub struct Tour {
     /// after it: Climate passes the height on, and its map has the rain.
     pub show: BTreeMap<String, String>,
     /// The output that the view shows after a try value, for a node whose try values work only on
-    /// another output than the one of the step: the key of Mask Split sets its Selected output.
+    /// another output than the one of the step: the key of Mask Set Split sets its Selected output.
     #[serde(default)]
     pub try_show: BTreeMap<String, String>,
     /// The node whose ground the view shows under the lines or points of a node. Without an

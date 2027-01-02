@@ -34,7 +34,7 @@ Inputs:
 - **Reference** (optional height): the river levels are read from this terrain instead.
 - **Hardness** (optional mask): hard rock (1) slows the bends down to a tenth and keeps more of
   the terrain on the valley sides.
-- **Masks** (optional): passed through, with `water`, `water_depth`, `fresh_water`, `wear` and
+- **Mask set** (optional): passed through, with `water`, `water_depth`, `fresh_water`, `wear` and
   `deposit` added.
 
 Settings:
@@ -181,7 +181,7 @@ Inputs:
   by itself, and so does the Water Bodies node that a map style adds. A muted Lava Flow does not
   count.
   - This input takes one mask, and the automatic wire takes only the nearest Lava Flow. When there
-    is more than one, join their Lava outputs with Combine Masks and connect the result here. Lava
+    is more than one, join their Lava outputs with Mask Combine and connect the result here. Lava
     Flow nodes on two branches that join get no automatic wire.
   - The mask must lie where the lava lies in Height. A node that moves the ground, such as a moved
     Placement or a Seamless Tile, gets no automatic wire. Lead the lava through its Mask input, and
@@ -558,7 +558,7 @@ Outputs:
 - **Water**: the water depth as a mask: 1 at Wet depth and deeper.
 - **Wetted**: the highest depth of the whole run as a mask: every place the water reached,
   also where it has drained away again (flood marks, wet sand, debris lines).
-- **Masks**: the mask set with `water` and `water_depth`.
+- **Mask set**: the set with `water` and `water_depth`.
 
 Settings:
 

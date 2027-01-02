@@ -274,9 +274,12 @@ pub static SPEC: NodeSpec = NodeSpec {
     primary: Some(("height", "height")),
     cost: NodeCost {
         ns_per_px: 1800.0,
-        // up to 119 bytes per cell of the solve (test `the_declared_memory_covers_the_solve`)
-        mem_layers: 30,
+        mem_layers: 7,
     },
+    // up to 119 bytes per cell of the solve (test `the_declared_memory_covers_the_solve`)
+    prepare_layers: 30,
+    // the cells, the lake, the shore and the pool of each cell (same test)
+    state_layers: 13,
     impl_version: 2,
     ..NodeSpec::new("landform.lava_flow", "Lava Flow", "landform")
 };
@@ -2396,11 +2399,17 @@ mod tests {
         // `gain`, `seen` and `listed` of `simulate`; after it, the cells of the state
         let work = size_of::<[f64; 3]>() + size_of::<u32>() + size_of::<bool>();
         let state = size_of::<[f32; 6]>();
-        let declared = 4 * usize::from(SPEC.cost.mem_layers);
+        let declared = 4 * usize::from(SPEC.prepare_layers);
         let need = kept + work.max(state);
         assert!(
             (need..=need + 8).contains(&declared),
             "{declared} for {need}"
+        );
+        let held = state + size_of::<[f32; 2]>() + size_of::<ShoreCell>() + size_of::<u16>();
+        let declared = 4 * usize::from(SPEC.state_layers);
+        assert!(
+            (held..held + 4).contains(&declared),
+            "{declared} for {held}"
         );
     }
 

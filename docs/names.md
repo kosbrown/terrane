@@ -55,7 +55,7 @@ The **label** is what you see in the app. The **type id** is the fixed internal 
 | Constant | `basic.constant` | approved |
 | Field Math | `basic.field_math` | approved |
 | Mask Blend | `basic.mask_blend` | approved |
-| Combine Masks | `basic.combine_masks` | approved |
+| Mask Combine | `basic.combine_masks` | approved |
 | Remap | `basic.remap` | approved |
 | Clamp | `basic.clamp` | approved |
 | Invert | `basic.invert` | approved |
@@ -181,8 +181,8 @@ The **label** is what you see in the app. The **type id** is the fixed internal 
 | Rock Scatter | `life.rock_scatter` | approved |
 | Plant Cover | `life.plant_cover` | approved |
 | Habitat Layers | `life.habitat_layers` | approved |
-| Mask Collector | `life.mask_collector` | approved |
-| Mask Split | `life.mask_split` | approved |
+| Mask Set Merge | `life.mask_collector` | approved |
+| Mask Set Split | `life.mask_split` | approved |
 
 ### datamaps (N16)
 
@@ -624,7 +624,7 @@ for a dragged wire and for the debug mode have their own sections.
 | "By pixel: large pixels give deeper rills. In metres: the depth changes much less with the pixel size, so a preview is nearer to the build." | Help of Rill depth | approved |
 | "The world has another shape than this image, so the image is stretched." | Notice of Import | approved |
 | Fit inside world | Button of that notice; the choice of the setting Fit | approved |
-| "No mask has the name <name>. Selected is empty." | Notice of Mask Split | approved |
+| "No mask has the name <name>. Selected is empty." | Notice of Mask Set Split | approved |
 | "The button adds a new Path node and connects it to Route." | Node Guide: Assist route of Route Grade | approved |
 | The lines of the debug report, the log and the crash file, for example "Memory: 733 MB now" | `crates/terrane-app-core/src/debug/` | approved |
 
@@ -650,7 +650,7 @@ The owner approved the names of this section with `docs/dev/v127/approve.md` on 
 |---|---|---|
 | Salt water (new), Fresh water | outputs of Water Bodies | approved |
 | Salt water, Fresh water (new use) | inputs and color settings of Palette Map and Photo Gradient | approved |
-| Salt water (new use) | output of Mask Split | approved |
+| Salt water (new use) | output of Mask Set Split | approved |
 | Rainfall, Snowfall, Temperature (new use) | inputs of Water Bodies, as the outputs of Climate | approved |
 | Salt lakes (new) | setting of Water Tint | approved |
 | Salt lake (new) | choice of the setting Water Type of Water Tint | approved |
@@ -802,7 +802,7 @@ same in 1.2.9. The words are new.
 
 | Text | Where | Status |
 |---|---|---|
-| Stop at water | Setting of Lava Flow (on or off; its id is `stop_at_sea`) | proposed |
+| Stop at water | Setting of Lava Flow (on or off; its id is `stop_at_sea`) | approved |
 | Steam | Output of Lava Flow and input of Lava Tint (a mask) | proposed |
 
 ## Lava in Water Bodies
@@ -843,9 +843,9 @@ with each number and each text is `docs/dev/v127/approve.md`; the owner approved
 
 | Name | Where | Status |
 |---|---|---|
-| Height, Masks, Soil, Rainfall, Temperature, Mineral Places | Inputs | approved |
+| Height, Mask set, Soil, Rainfall, Temperature, Mineral Places | Inputs | approved |
 | Snowfall, Harbours and Passes, Natural Ways | Inputs | approved |
-| Map, Water, Food, Firewood and Coal, Building Material, Land, Metals and Salt, Total, People, Resource Places, Masks | Outputs | approved |
+| Map, Water, Food, Firewood and Coal, Building Material, Land, Metals and Salt, Total, People, Resource Places, Mask set | Outputs | approved |
 | Natural Ways | Outputs | approved |
 | Show, Values, Reach, Farm slope, Building slope, Height above water, People on best fields, Temperature, Rainfall, Simulation resolution | Settings | approved |
 | Total, Water, Food, Firewood and Coal, Building Material, Land, Metals and Salt, Natural Ways | Choices of Show | approved |
@@ -856,9 +856,9 @@ with each number and each text is `docs/dev/v127/approve.md`; the owner approved
 
 | Name | Where | Status |
 |---|---|---|
-| Height, Masks, Rainfall, Temperature, Area | Inputs | approved |
+| Height, Mask set, Rainfall, Temperature, Area | Inputs | approved |
 | Snowfall, Volcanic Rock | Inputs | approved |
-| Map, Rock Kind, Clay, Stone, Peat, Coal, Copper, Tin, Iron, Salt, Resource Places, Masks | Outputs | approved |
+| Map, Rock Kind, Clay, Stone, Peat, Coal, Copper, Tin, Iron, Salt, Resource Places, Mask set | Outputs | approved |
 | Seed, Ore amount, Follow terrain, Patch size, Clay, Stone, Peat | Settings | approved |
 | Rock, Ground | Groups of the settings | approved |
 
@@ -866,9 +866,9 @@ with each number and each text is `docs/dev/v127/approve.md`; the owner approved
 
 | Name | Where | Status |
 |---|---|---|
-| Height, Masks, Rainfall, Exposure | Inputs | approved |
+| Height, Mask set, Rainfall, Exposure | Inputs | approved |
 | Snowfall, Temperature | Inputs | approved |
-| Map, Harbours, Passes, Boat Rivers, Resource Places, Masks | Outputs | approved |
+| Map, Harbours, Passes, Boat Rivers, Resource Places, Mask set | Outputs | approved |
 | Natural Ways, Easy Walking | Outputs | approved |
 | Harbours, Passes, Boat river | Settings | approved |
 
@@ -876,8 +876,8 @@ with each number and each text is `docs/dev/v127/approve.md`; the owner approved
 
 | Name | Where | Status |
 |---|---|---|
-| Height, Masks, Mineral Places, Area | Inputs | approved |
-| Map, Masks | Outputs | approved |
+| Height, Mask set, Mineral Places, Area | Inputs | approved |
+| Map, Mask set | Outputs | approved |
 | Places, Buildings, Fields, Forest Left, Trade Links, People per km2, Town Layer | Outputs | approved |
 | Years, Seed | Settings | approved |
 | First places, Growth, Smallest distance, Start level, Trade, Outside trade, Places come from, My places, Show, Draw as, Draw towns | Settings | approved |
@@ -916,7 +916,7 @@ with each number and each text is `docs/dev/v127/approve.md`; the owner approved
 | "Too many places. Ore amount {x} is used." | Mineral Deposits | approved |
 | "No land, so nobody can live here." | Settlements | approved |
 | "No place is good enough. {Water} is missing." | Settlements | approved |
-| "Resources: estimated from the height. Connect Masks of Resource Map to Masks for a better result." | Settlements | approved |
+| "Resources: estimated from the height. Connect Mask set of Resource Map to Mask set for a better result." | Settlements | approved |
 | "Each place stands for about {n} villages, because the world is large." | Settlements | approved |
 | "The limit of {2000} places is reached." | Settlements | approved |
 | "No metal here, so people stay at First farmers. Raise Outside trade, or raise Ore amount in Mineral Deposits." | Settlements | approved |
@@ -926,7 +926,7 @@ with each number and each text is `docs/dev/v127/approve.md`; the owner approved
 | "My places is empty. Put a place on the map, or set Places come from to History." | Settlements | approved |
 | "{n} of My places have more people than their land can feed." | Settlements | approved |
 | "{n} points are not towns, so they get no road." | Road Network | approved |
-| "Rock and ore do not fit together. Connect Masks of Mineral Deposits too." | Resource Map | approved |
+| "Rock and ore do not fit together. Connect Mask set of Mineral Deposits too." | Resource Map | approved |
 | "No ore places. Connect Resource Places of Resource Map to Mineral Places." | Settlements | approved |
 
 ### Reasons beside suggested wires
@@ -1025,7 +1025,7 @@ The rules and the sentences are in
 
 | Text | When | Status |
 |---|---|---|
-| "Connected {Masks} of {Water Bodies} to {Masks} of {Plant Cover}." | A new wire | approved |
+| "Connected {Mask set} of {Water Bodies} to {Mask set} of {Plant Cover}." | A new wire | approved |
 | "Changed {Flow} of {Palette Map}: now {Flow} of {Water Bodies}, before {Flow} of {Hydraulic Erosion}." | Another source | approved |
 | "Disconnected {Water} of {Water Bodies} from {Wetness} of {Plant Cover}." | A wire that goes | approved |
 | "This is the last ground before the node." | Reason of a new wire for the height | approved |
@@ -1033,11 +1033,11 @@ The rules and the sentences are in
 | "{Flow} of {Hydraulic Erosion} is from before {Volcano} changed the ground." | Reason | approved |
 | "Without this wire, {Soil Cover} looks at the new ground." | Reason, after the sentence above, for a wire that goes | approved |
 | "Before, nothing used the result of {Water Tint}." | Reason, after the sentence of the table | approved |
-| "{Masks} of {Plant Cover} has all masks of {Water Bodies} too." | Reason | approved |
+| "{Mask set} of {Plant Cover} has all masks of {Water Bodies} too." | Reason | approved |
 | "Water is not wet ground. Without this wire, flat ground is wet." | Reason: Wetness of Plant Cover and Habitat Layers | approved |
 | "Plants are not soil." | Reason: Soil of Resource Map | approved |
-| "Masks has this map already, so it counted two times." | Reason: Area of Settlements | approved |
-| "Settlements needs the map of Resource Map. Without it, the resources are only estimated." | Reason: Masks of Settlements | approved |
+| "Mask set has this map already, so it counted two times." | Reason: Area of Settlements | approved |
+| "Settlements needs the map of Resource Map. Without it, the resources are only estimated." | Reason: Mask set of Settlements | approved |
 | "The sea is not fresh water." | Reason: Fresh water of Palette Map and Photo Gradient | approved |
 | "Water has the sea too, so the sea got the wrong color." | Reason, the same input | approved |
 | "Water has the lakes too, so the lakes got the wrong color." | Reason: Salt water of Palette Map and Photo Gradient | approved |
@@ -1066,10 +1066,10 @@ The rules and the sentences are in
 | "Not connected: {Color}. Connect {Color} of {Palette Map} to {Color}." | Message after an added node | approved |
 | "Connect {Color} of {Palette Map} to {Color}." | How to fix, in "Why it failed" (before: "Connect a Color output to Color.") | approved |
 | "Connects {Height} of {Landform} to {Height}." | Tooltip of the button Connect under a card | approved |
-| "Trees: one value everywhere. Connect Masks of Plant Cover to Masks for a better map." | Notice of Resource Map (before: "Connect Plant Cover for a better map.") | approved |
+| "Trees: one value everywhere. Connect Mask set of Plant Cover to Mask set for a better map." | Notice of Resource Map (before: "Connect Plant Cover for a better map.") | approved |
 | "Points: too many plants for this world. Set Spacing to {16} m or more." ("rocks" for Fragment Scatter and Rock Scatter) | Notice of Plant Cover, Habitat Layers, Fragment Scatter and Rock Scatter | approved |
 | "Points: this world is too large for {plants} as points." | The same nodes, when no Spacing is enough | approved |
-| The new "Connect" sentences of the ports Masks, Soil, Mineral Places, Area, Wetness, Fresh water and Flow | `docs/nodes/resources.md`, `life.md`, `color.md` | approved |
+| The new "Connect" sentences of the ports Mask set, Soil, Mineral Places, Area, Wetness, Fresh water and Flow | `docs/nodes/resources.md`, `life.md`, `color.md` | approved |
 
 ## Graph colors
 
@@ -1098,5 +1098,33 @@ click on Build until the build process starts.
 
 | Text | Where | Status |
 |---|---|---|
-| "Masks of {Mineral Deposits, Natural Ways}: now from {Plant Cover}." | Message after an added node that goes between the masks and the next nodes | approved |
+| "Mask set of {Mineral Deposits, Natural Ways}: now from {Plant Cover}." | Message after an added node that goes between the masks and the next nodes | approved |
 | "{Snow Cover} gets no masks from {Water Bodies}. {Volcano} makes a new ground, and the old masks do not fit it." | Card of Auto connect, a notice | approved |
+
+## Build report (after 1.2.8)
+
+The texts are in `crates/panels/terrane-panel-build/src/report.rs`, `crates/panels/terrane-panel-shell/src/debug.rs` and
+`crates/terrane-app-core/src/debug/build_report/`.
+
+| Text | Where | Status |
+|---|---|---|
+| Build report | Part of the Build tab; "Terrane build report" is the first line of the file | approved |
+| Time; Memory now; Most memory, build; Most memory, app; Lowest free memory | Facts in that part | approved |
+| Memory over time; Build, App, Still free; "Top: 64.0 GiB, all memory" | The graph, its key and its top | approved |
+| Steps: Start, Plan, "Prepare, first tile", Tiles, Files | List in that part and table in the file | approved |
+| Slowest nodes; "39 s in 3 runs", "3 s, not ready"; "Nodes, first to last tile" | List in that part; the last one when only that time is known | approved |
+| "Likely cause: ...", the sentence what to do, "Stopped at: ..." | That part and the file, after a stop | approved |
+| Copy report, Save report... | Buttons (the words of the Debug window) | approved |
+| Open report folder | Button, also in the message at the start | approved |
+| "Report copied.", "Report saved.", "Cannot save the report: ..." | Messages | approved |
+| Earlier builds; "No earlier builds.", "Reading..."; "Complete, 1 Jan 23:57" | List in that part | approved |
+| Running, Complete, Cancelled, Did not start, Stopped, Failed, Stopped from outside, Terrane stopped | Results in that list | approved |
+| "Terrane stopped during the last build. There is a report about it. Terrane does not send it." | Message at the start | approved |
+| "The build ended without a result. For a problem, send the report in the log folder: it has all facts. Terrane does not send it." | Message with debug mode on | approved |
+| "Build stopped: the system or another program asked the build to stop"; "Build failed: the system or another program stopped it (SIGKILL, 9)" | Messages of the Build tab | approved |
+| In short, Result, Most memory, At the end, Settings, "Plan: expected and real", "Nodes, the slowest first", Events, Files, Last lines of the build | Headings and facts of the file | approved |
+| Expected; Real, Until now, Until the stop; Least memory, Memory limit, Compute in the build | Table of the plan in the file | approved |
+| At, Build, App, Free, Swap, Wait, Working | Columns of the memory in the file | approved |
+| `builds`, `terrane-build-<time>-<process>.txt` and `.jsonl`, `terrane-build-report.txt` | Folder next to `logs`, and the files | approved |
+
+Probe `/panels/build` has `build/report`: `result`, `samples`, `steps`, `highest_bytes` and `cause`.

@@ -67,7 +67,7 @@ pub enum PortShape {
     /// Points: a square.
     Square,
     /// Mask sets: a double ring.
-    DoubleRing,
+    Stack,
 }
 
 /// One port of a card.
@@ -165,7 +165,7 @@ pub fn shape(kind: PortKind) -> PortShape {
         PortKind::Vector2 => PortShape::Triangle,
         PortKind::Path => PortShape::Diamond,
         PortKind::Points => PortShape::Square,
-        PortKind::Masks => PortShape::DoubleRing,
+        PortKind::Masks => PortShape::Stack,
     }
 }
 
@@ -173,7 +173,10 @@ pub use terrane_app_core::wiring::kind_word;
 
 /// The colour of a port kind in the current token set.
 pub fn kind_color(t: &Tokens, kind: PortKind) -> egui::Color32 {
-    t.kind_color(data_kind(kind))
+    match kind {
+        PortKind::Masks => t.graph.mask_set,
+        _ => t.kind_color(data_kind(kind)),
+    }
 }
 
 /// True if an output of `from` may be wired to an input of `to` without a Convert node.
@@ -835,7 +838,7 @@ mod tests {
         assert_eq!(shape(PortKind::Points), PortShape::Square);
         assert_eq!(shape(PortKind::Scalar), PortShape::Ring);
         assert_eq!(shape(PortKind::Vector2), PortShape::Triangle);
-        assert_eq!(shape(PortKind::Masks), PortShape::DoubleRing);
+        assert_eq!(shape(PortKind::Masks), PortShape::Stack);
         assert_eq!(shape(PortKind::Height), PortShape::Circle);
         assert_eq!(kind_word(PortKind::Color), "Color");
         assert!(direct(PortKind::Mask, PortKind::Scalar));

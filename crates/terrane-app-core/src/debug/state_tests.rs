@@ -259,12 +259,14 @@ fn the_slowest_nodes_are_sorted_and_exist() {
 
 #[test]
 fn memory_is_read_in_bytes() {
-    let m = Memory::parse("VmPeak:\t 9 kB\nVmHWM:\t  4096 kB\nVmRSS:\t 2048 kB\n");
+    let m =
+        Memory::parse("VmPeak:\t 9 kB\nVmHWM:\t  4096 kB\nVmRSS:\t 2048 kB\nVmSwap:\t 1024 kB\n");
     assert_eq!(
         m,
         Some(Memory {
             now: 2 << 20,
-            highest: 4 << 20
+            highest: 4 << 20,
+            swapped: 1 << 20,
         })
     );
     assert_eq!(Memory::parse("Name: x\n"), None);
@@ -378,15 +380,15 @@ fn a_build_without_a_result_gives_a_report_and_a_log_line() {
     let d = tempfile::tempdir().expect("a folder");
     let mut s = failed(d.path());
     let debug = s.debug.as_mut().expect("on");
-    debug.build_ended(last_run::BuildEnd {
+    debug.build_ended(&last_run::BuildEnd {
         signal: Some(9),
         code: None,
-        lines: vec!["terrane: /home/emma/Geheime Karten/burg.png: wrong".into()],
+        report: "the report of the build".into(),
     });
     let head = debug.take_build_report().expect("a report");
     assert!(debug.take_build_report().is_none(), "one time");
     assert_clean(&head);
-    assert!(head.contains("SIGKILL"), "{head}");
+    assert!(head.starts_with("the report of the build"), "{head}");
     let text = report_of(&mut s);
     assert!(
         text.contains("error terrane-debug: The build ended without a result."),

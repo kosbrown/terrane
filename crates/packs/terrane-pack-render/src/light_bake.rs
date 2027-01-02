@@ -84,7 +84,7 @@ pub static SPEC: NodeSpec = NodeSpec {
     context_inputs: &["height"],
     cost: NodeCost {
         ns_per_px: 9000.0,
-        mem_layers: 24,
+        mem_layers: 6,
     },
     impl_version: 1,
     ..NodeSpec::new("render.light_bake", "Light Bake", "render")

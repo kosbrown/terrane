@@ -65,7 +65,7 @@ use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::ThreadId;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// Index of a step in a [`Plan`].
 pub type StepId = usize;
@@ -2144,6 +2144,7 @@ impl Engine {
         opts: &EvalOpts,
         cancel: &CancelToken,
     ) -> OutputsOutcome {
+        let _work = self.cache().work();
         let t0 = Instant::now();
         let snap = Self::snapshot(opts, region);
         let count = companions.len();
@@ -2367,7 +2368,7 @@ impl Engine {
                     report.computed += 1;
                 }
                 let hit_pin = if cached { prepinned.take() } else { None };
-                let slot = self.hold_value(st, v, cached, hit_pin, run.use_cache());
+                let slot = self.hold_value(st, v, cached, hit_pin, run.use_cache(), t.elapsed());
                 report.set_status(
                     st.node,
                     if cached {
@@ -2414,6 +2415,7 @@ impl Engine {
         cached: bool,
         hit_pin: Option<CacheKey>,
         use_cache: bool,
+        cost: Duration,
     ) -> Slot<'_> {
         if cached {
             return Slot {
@@ -2423,6 +2425,7 @@ impl Engine {
             };
         }
         if st.store && use_cache && self.cache.insert_pinned(st.key, value.clone()) {
+            self.cache.set_cost(&st.key, cost);
             return Slot {
                 value,
                 pinned: Some((self.cache.as_ref(), st.key)),
@@ -3313,11 +3316,11 @@ mod tests {
     static BAG: NodeSpec = NodeSpec {
         inputs: &[
             InputSpec::new("a", "A", PortKind::Height).optional(),
-            InputSpec::new("masks", "Masks", PortKind::Masks).optional(),
+            InputSpec::new("masks", "Mask set", PortKind::Masks).optional(),
         ],
         outputs: &[
             OutputSpec::new("height", "Height", PortKind::Height),
-            OutputSpec::new("masks", "Masks", PortKind::Masks),
+            OutputSpec::new("masks", "Mask set", PortKind::Masks),
         ],
         primary: Some(("a", "height")),
         ..NodeSpec::new("t.bag", "Bag", "t")

@@ -297,7 +297,7 @@ pub static SPEC: NodeSpec = NodeSpec {
             .optional()
             .combine(Combine::Choose),
         InputSpec::new("lava", "Lava", PortKind::Mask).optional(),
-        InputSpec::new("masks", "Masks", PortKind::Masks).optional(),
+        InputSpec::new("masks", "Mask set", PortKind::Masks).optional(),
     ],
     outputs: &[
         OutputSpec::new("height", "Height", PortKind::Height).upsample(Upsample::Smooth),
@@ -313,7 +313,7 @@ pub static SPEC: NodeSpec = NodeSpec {
         OutputSpec::new("flow", "Flow", PortKind::Mask),
         OutputSpec::new("shore_distance", "Shore distance", PortKind::Scalar),
         OutputSpec::new("lake_id", "Lake id", PortKind::Scalar).upsample(Upsample::Nearest),
-        OutputSpec::new("masks", "Masks", PortKind::Masks),
+        OutputSpec::new("masks", "Mask set", PortKind::Masks),
     ],
     locality: Locality::Global {
         base_res: 512,
@@ -325,6 +325,8 @@ pub static SPEC: NodeSpec = NodeSpec {
         ns_per_px: 1300.0, // Q1b: measured, docs/perf/final/node-costs.json
         mem_layers: 16,
     },
+    prepare_layers: 27,
+    state_layers: 7,
     ..NodeSpec::new("water.water_bodies", "Water Bodies", "water")
 };
 
