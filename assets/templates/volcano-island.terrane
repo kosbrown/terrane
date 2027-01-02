@@ -1,6 +1,6 @@
 {
   "format": "terrane.project",
-  "generator": "terrane-core 1.2.7",
+  "generator": "terrane-core 1.2.8",
   "graph": {
     "edges": [
       {
@@ -159,6 +159,17 @@
       },
       {
         "from": {
+          "node": 3,
+          "port": "steam"
+        },
+        "slot": 0,
+        "to": {
+          "node": 7,
+          "port": "steam"
+        }
+      },
+      {
+        "from": {
           "node": 4,
           "port": "height"
         },
@@ -297,11 +308,11 @@
           },
           "length": {
             "t": "Float",
-            "v": 6500.0
+            "v": 8000.0
           },
           "runny": {
             "t": "Float",
-            "v": 0.6
+            "v": 0.8
           },
           "thickness": {
             "t": "Float",
@@ -482,7 +493,7 @@
           584.0,
           -52.0,
           816.0,
-          160.0
+          180.0
         ],
         "title": "Lava"
       },
@@ -510,7 +521,7 @@
           1192.0,
           -52.0,
           1424.0,
-          532.0
+          552.0
         ],
         "title": "Color"
       },

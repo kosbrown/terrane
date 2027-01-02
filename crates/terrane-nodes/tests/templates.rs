@@ -140,6 +140,37 @@ fn outputs(doc: &Project) -> Vec<(NodeId, String)> {
         .collect()
 }
 
+fn executor(reg: &Arc<Registry>) -> ParallelExecutor {
+    ParallelExecutor::new(Arc::new(Engine::new(
+        reg.clone(),
+        Budget::new(BUDGET_BYTES),
+    )))
+}
+
+/// Evaluates one output of `doc` at `res` px with simulation resolution `ctx`.
+fn evaluate(
+    exec: &ParallelExecutor,
+    doc: &Project,
+    target: &PortRef,
+    res: u32,
+    ctx: u32,
+) -> tiled::RequestOutcome {
+    let opts = EvalOpts {
+        world: doc.world.clone(),
+        resources: doc.resource_table(),
+        ..EvalOpts::build(ctx)
+    };
+    tiled::evaluate(
+        exec,
+        &GraphSnapshot::new(doc.graph.clone(), 0),
+        target,
+        doc.world.grid_region(res),
+        &opts,
+        &TiledOpts::default(),
+        &CancelToken::new(),
+    )
+}
+
 /// Evaluates every Output of `stem` at `res` px with simulation resolution `ctx`; fails on an
 /// error, a node warning or a value that is not finite. Returns the seconds taken.
 fn evaluate_template(stem: &str, reg: &Arc<Registry>, res: u32, ctx: u32) -> f64 {
@@ -147,28 +178,11 @@ fn evaluate_template(stem: &str, reg: &Arc<Registry>, res: u32, ctx: u32) -> f64
     check_document(stem, &doc, reg);
     let outs = outputs(&doc);
     assert!(!outs.is_empty(), "{stem}: no Output node");
-    let exec = ParallelExecutor::new(Arc::new(Engine::new(
-        reg.clone(),
-        Budget::new(BUDGET_BYTES),
-    )));
-    let snap = GraphSnapshot::new(doc.graph.clone(), 0);
-    let opts = EvalOpts {
-        world: doc.world.clone(),
-        resources: doc.resource_table(),
-        ..EvalOpts::build(ctx)
-    };
+    let exec = executor(reg);
     let t0 = Instant::now();
     for (id, port) in outs {
         let target = PortRef::new(id, &port);
-        let out = tiled::evaluate(
-            &exec,
-            &snap,
-            &target,
-            doc.world.grid_region(res),
-            &opts,
-            &TiledOpts::default(),
-            &CancelToken::new(),
-        );
+        let out = evaluate(&exec, &doc, &target, res, ctx);
         assert!(
             out.report.warnings.is_empty(),
             "{stem} {port}: {:?}",
@@ -201,6 +215,30 @@ fn templates_open_check_and_evaluate() {
     let reg = registry();
     for stem in chosen() {
         evaluate_template(stem, &reg, 128, 256);
+    }
+}
+
+/// The projects that explain Lava Flow and Lava Tint show steam: hot lava reaches the sea there.
+#[test]
+fn the_lava_projects_show_steam() {
+    let reg = registry();
+    let example = templates_dir().join("../examples/color.lava_tint.terrane");
+    for file in [templates_dir().join("volcano-island.terrane"), example] {
+        let doc = Project::load(&file).expect("the project opens").project;
+        let node = |t: &str| {
+            let n = doc.graph.nodes.iter().find(|(_, n)| n.type_id == t);
+            *n.expect(t).0
+        };
+        let steam = PortRef::new(node("landform.lava_flow"), "steam");
+        let tint = node("color.lava_tint");
+        let wired = (doc.graph.edges.iter())
+            .any(|e| e.from == steam && e.to == PortRef::new(tint, "steam"));
+        assert!(wired, "{}: no wire", file.display());
+        let out = evaluate(&executor(&reg), &doc, &steam, 256, 256);
+        let data = out.result.expect("the steam");
+        let white = (data.as_field().expect("a mask").data().iter()).filter(|v| **v > 0.3);
+        let n = white.count();
+        assert!(n >= 10, "{}: {n} pixels of steam", file.display());
     }
 }
 

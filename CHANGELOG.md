@@ -20,6 +20,16 @@ All notable changes to Terrane are in this file. The format follows
   small. The build still stops before the computer runs out of memory.
 - **The log of debug mode tells more about a build:** its settings, each step, the time of each node, and the
   memory of the build, of the app and of the computer.
+- **Steam where lava meets the sea.** Lava Flow has the new output Steam and Lava Tint the new input Steam.
+  A thin white line of steam then lies where hot lava runs into the sea. The template Volcano Island has it.
+  In an old project, connect the two or use Auto connect.
+
+### Changed
+
+- **Lava stops at the sea.** It ran on under the water and glowed there. Now it turns to dark rock at the
+  shore and makes a little new land with an uneven edge. This also changes old projects in which lava runs
+  into the sea; there the lava on land changes a little, too. For the old look, turn off the new setting Stop
+  at the sea of Lava Flow. Lakes are not the sea: at a lake nothing changes.
 
 ### Fixed
 

@@ -795,6 +795,15 @@ The owner asked for a volcano node and lava on 2026-12-30, and approved the name
 | Lava, Heat | Inputs of Lava Tint (Color is reused) | approved |
 | "Lava Flow: the Vents mask is empty, so there is no lava."; "Lava Flow: Width is too small for this Length and Simulation resolution. The flows are N m wide." | Notices of Lava Flow | approved |
 
+### Lava at the sea
+
+The owner asked on 2027-01-01 that lava stops where it meets the water. The words are new.
+
+| Text | Where | Status |
+|---|---|---|
+| Stop at the sea | Setting of Lava Flow (on or off) | proposed |
+| Steam | Output of Lava Flow and input of Lava Tint (a mask) | proposed |
+
 ## Lava in Water Bodies
 
 The owner asked on 2026-12-30 that lava keeps the water away, and approved the names before 1.1.6.

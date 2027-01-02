@@ -45,8 +45,9 @@ pub struct WaterSources {
     pub bodies: NodeId,
     /// The River Channel nodes above the colour (`water`).
     pub channels: Vec<NodeId>,
-    /// The lava masks of the Lava Tint nodes above the colour: lava stays over the water. A Water
-    /// Tint after a Lava Tint draws its water over the lava, so that lava is not in the list.
+    /// The lava and steam masks of the Lava Tint nodes above the colour: both stay over the
+    /// water. A Water Tint after a Lava Tint draws its water over the lava, so that lava is not in
+    /// the list.
     pub lava: Vec<PortRef>,
 }
 
@@ -98,7 +99,7 @@ pub fn sources_for(
         .collect();
     let lava = edges
         .iter()
-        .filter(|e| e.to.port == "lava" && above.contains(&e.to.node))
+        .filter(|e| matches!(e.to.port.as_str(), "lava" | "steam") && above.contains(&e.to.node))
         .filter(|e| of_type(&e.to.node, LAVA_TINT_TYPE) && !under_water.contains(&e.to.node))
         .map(|e| e.from.clone())
         .collect();
@@ -1346,13 +1347,18 @@ mod tests {
                 (LAVA_TINT_TYPE, None),
                 (LAVA_TINT_TYPE, None),
             ],
-            &[(0, 2, "color"), (1, 2, "lava"), (1, 3, "lava")],
+            &[
+                (0, 2, "color"),
+                (1, 2, "lava"),
+                (1, 2, "steam"),
+                (1, 3, "lava"),
+            ],
         );
         let reg = registry();
         let colour = PortRef::new(ids[2], "color");
         // the second Lava Tint does not feed the colour
         let found = sources_for(&g, &reg, &colour, None).expect("water");
-        assert_eq!(found.lava, vec![PortRef::new(ids[1], "out")]);
+        assert_eq!(found.lava, vec![PortRef::new(ids[1], "out"); 2]);
         // a muted Lava Tint passes the colour on and draws no lava (needs the installed node)
         g.nodes.get_mut(&ids[2]).expect("node").bypass = true;
         let found = sources_for(&g, &reg, &colour, None).expect("water");

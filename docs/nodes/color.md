@@ -353,14 +353,16 @@ try shore: 20
 <!-- example: color.lava_tint -->
 ![Lava Tint example](examples/color.lava_tint.png)
 
-*Example (`assets/examples/color.lava_tint.terrane`): Lava glows near the crater and has a dark crust farther down.*
+*Example (`assets/examples/color.lava_tint.terrane`): Lava glows near the crater and turns to dark rock with white steam at the sea.*
 <!-- /example -->
 
 Colors lava over a color map in one pass. Hot lava glows from dark red to orange and yellow. Cooler
 lava has a dark crust with glowing cracks.
 
 - Inputs: **Color** (the map to color), **Lava** (a mask), **Heat** (a mask, optional; without a
-  wire all lava has a heat of 0.5). Lava Flow gives Lava and Heat.
+  wire all lava has a heat of 0.5), **Steam** (a mask, optional). Lava Flow gives Lava, Heat and
+  Steam. Steam lies over the water, so put Water Tint before this node. The Water layer of the 3D
+  view draws its water over the colors, so there you see only the steam on the rock.
 - **Glow**: how much of the lava is hot. 0.5 uses the Heat map as it is, 0 is cold rock, 1 is all
   molten.
 - **Colors**: **Hot Color** (the hottest lava; cooler lava turns orange, then dark red) and **Cool
@@ -373,7 +375,8 @@ like that of a hot body: green and blue fall faster than red when `t` gets lower
 of plates (the cells of a Voronoi pattern, bent by a little noise). The cracks between the plates
 get wider and brighter with `t`, and near `t = 1` the surface is open melt. The pattern belongs to
 the world, so tiles equal the whole. When a plate is only two to four pixels large, the pattern
-fades to its mean color. Pixels without lava keep their color exactly.
+fades to its mean color. White steam goes on top of the lava and of the water. Pixels without lava and
+steam keep their color exactly.
 
 **Lava Tint is slower than the 100 ns per pixel guideline of plan 2.3 rule 11.** The two plate
 patterns and two noises need about 550 ns for each pixel with lava. Pixels without lava do not
@@ -383,7 +386,7 @@ compute them, and lava usually covers only a small part of the world.
 Tips:
 
 - Connect Color of Palette Map or Water Tint to Color.
-- Connect Lava and Heat of Lava Flow to Lava and Heat.
+- Connect Lava, Heat and Steam of Lava Flow to Lava, Heat and Steam.
 - Use Glow to choose between fresh and cold lava.
 - Use a larger Crust Scale when you see no cracks.
 <!-- /guide-tips -->
@@ -398,6 +401,7 @@ effect crust_scale: Only when Cracks is above 0. A higher value makes larger pla
 port color: The color map of the ground and the water.
 port lava: Where the lava is. Connect Lava of Lava Flow.
 port heat: How hot the lava is at each point. Connect Heat of Lava Flow. Without a wire all lava is half hot.
+port steam: Where white steam lies, on land and on water. Connect Steam of Lava Flow. Without a wire there is no steam.
 port fx.mask: Colors only the lava in the white areas of the mask. The other lava keeps the ground color.
 port color: The color map with the lava on it.
 when: Use it as the last color node, after Water Tint, so that the lava is on top of all other colors.

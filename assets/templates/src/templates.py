@@ -374,7 +374,7 @@ VOLCANO_ISLAND = {
         ("Lava", [
             node("lava", "landform.lava_flow",
                  "Lava runs out of the crater. Runny and Length change its streams.",
-                 flows=9, length=6500.0, width=330.0, thickness=22.0, runny=0.6,
+                 flows=9, length=8000.0, width=330.0, thickness=22.0, runny=0.8,
                  crater_lake=0.6),
         ]),
         ("Water", [
@@ -410,6 +410,7 @@ VOLCANO_ISLAND = {
         "tint.color -> glow.color",
         "lava.lava -> glow.lava",
         "lava.heat -> glow.heat",
+        "lava.steam -> glow.steam",
         "sea.height -> height_out.height",
         "glow.color -> color_out.color",
     ],

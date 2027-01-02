@@ -1,6 +1,6 @@
 {
   "format": "terrane.project",
-  "generator": "terrane-core 1.1.5",
+  "generator": "terrane-core 1.2.8",
   "graph": {
     "edges": [
       {
@@ -11,66 +11,143 @@
         "slot": 0,
         "to": {
           "node": 1,
+          "port": "base"
+        }
+      },
+      {
+        "from": {
+          "node": 1,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 2,
           "port": "height"
         }
       },
       {
         "from": {
-          "node": 0,
+          "node": 1,
           "port": "crater"
         },
         "slot": 0,
         "to": {
-          "node": 1,
+          "node": 2,
           "port": "vents"
         }
       },
       {
         "from": {
-          "node": 1,
+          "node": 2,
           "port": "height"
         },
         "slot": 0,
         "to": {
+          "node": 3,
+          "port": "height"
+        }
+      },
+      {
+        "from": {
           "node": 2,
+          "port": "lava"
+        },
+        "slot": 0,
+        "to": {
+          "node": 3,
+          "port": "lava"
+        }
+      },
+      {
+        "from": {
+          "node": 3,
+          "port": "height"
+        },
+        "slot": 0,
+        "to": {
+          "node": 4,
           "port": "value"
         }
       },
       {
         "from": {
+          "node": 4,
+          "port": "color"
+        },
+        "slot": 0,
+        "to": {
+          "node": 5,
+          "port": "color"
+        }
+      },
+      {
+        "from": {
+          "node": 3,
+          "port": "water_depth"
+        },
+        "slot": 0,
+        "to": {
+          "node": 5,
+          "port": "water_depth"
+        }
+      },
+      {
+        "from": {
+          "node": 3,
+          "port": "water_type"
+        },
+        "slot": 0,
+        "to": {
+          "node": 5,
+          "port": "water_type"
+        }
+      },
+      {
+        "from": {
+          "node": 5,
+          "port": "color"
+        },
+        "slot": 0,
+        "to": {
+          "node": 6,
+          "port": "color"
+        }
+      },
+      {
+        "from": {
           "node": 2,
-          "port": "color"
-        },
-        "slot": 0,
-        "to": {
-          "node": 3,
-          "port": "color"
-        }
-      },
-      {
-        "from": {
-          "node": 1,
           "port": "lava"
         },
         "slot": 0,
         "to": {
-          "node": 3,
+          "node": 6,
           "port": "lava"
         }
       },
       {
         "from": {
-          "node": 1,
+          "node": 2,
           "port": "heat"
         },
         "slot": 0,
         "to": {
-          "node": 3,
+          "node": 6,
           "port": "heat"
+        }
+      },
+      {
+        "from": {
+          "node": 2,
+          "port": "steam"
+        },
+        "slot": 0,
+        "to": {
+          "node": 6,
+          "port": "steam"
         }
       }
     ],
-    "next_id": 4,
+    "next_id": 7,
     "nodes": [
       {
         "bypass": false,
@@ -78,24 +155,49 @@
         "label": null,
         "override_res": null,
         "params": {
-          "seed": {
-            "t": "Seed",
-            "v": 5
-          },
-          "size": {
+          "height": {
             "t": "Float",
-            "v": 3600.0
+            "v": -150.0
           }
         },
         "pos": [
           0.0,
           0.0
         ],
-        "type": "landform.volcano"
+        "type": "basic.constant"
       },
       {
         "bypass": false,
         "id": 1,
+        "label": null,
+        "override_res": null,
+        "params": {
+          "height": {
+            "t": "Float",
+            "v": 1500.0
+          },
+          "natural_height": {
+            "t": "Bool",
+            "v": false
+          },
+          "seed": {
+            "t": "Seed",
+            "v": 5
+          },
+          "size": {
+            "t": "Float",
+            "v": 5000.0
+          }
+        },
+        "pos": [
+          260.0,
+          0.0
+        ],
+        "type": "landform.volcano"
+      },
+      {
+        "bypass": false,
+        "id": 2,
         "label": null,
         "override_res": null,
         "params": {
@@ -105,50 +207,82 @@
           },
           "length": {
             "t": "Float",
-            "v": 2600.0
+            "v": 6500.0
+          },
+          "runny": {
+            "t": "Float",
+            "v": 1.0
           },
           "width": {
             "t": "Float",
-            "v": 260.0
-          }
-        },
-        "pos": [
-          260.0,
-          0.0
-        ],
-        "type": "landform.lava_flow"
-      },
-      {
-        "bypass": false,
-        "id": 2,
-        "label": null,
-        "override_res": null,
-        "params": {
-          "mode": {
-            "t": "Enum",
-            "v": "natural"
+            "v": 400.0
           }
         },
         "pos": [
           520.0,
           0.0
         ],
-        "type": "color.palette_map"
+        "type": "landform.lava_flow"
       },
       {
         "bypass": false,
         "id": 3,
         "label": null,
-        "note": "Lava glows near the crater and has a dark crust farther down.",
+        "override_res": null,
+        "params": {},
+        "pos": [
+          780.0,
+          0.0
+        ],
+        "type": "water.water_bodies"
+      },
+      {
+        "bypass": false,
+        "id": 4,
+        "label": null,
+        "override_res": null,
+        "params": {
+          "mode": {
+            "t": "Enum",
+            "v": "natural"
+          },
+          "range": {
+            "t": "Enum",
+            "v": "land"
+          }
+        },
+        "pos": [
+          1040.0,
+          0.0
+        ],
+        "type": "color.palette_map"
+      },
+      {
+        "bypass": false,
+        "id": 5,
+        "label": null,
+        "override_res": null,
+        "params": {},
+        "pos": [
+          1300.0,
+          0.0
+        ],
+        "type": "color.water_tint"
+      },
+      {
+        "bypass": false,
+        "id": 6,
+        "label": null,
+        "note": "Lava glows near the crater and turns to dark rock with white steam at the sea.",
         "override_res": null,
         "params": {
           "crust_scale": {
             "t": "Float",
-            "v": 110.0
+            "v": 150.0
           }
         },
         "pos": [
-          780.0,
+          1560.0,
           0.0
         ],
         "type": "color.lava_tint"
@@ -159,15 +293,15 @@
   "resources": [],
   "settings": {
     "examples.show": {
-      "node": 3,
+      "node": 6,
       "port": "color"
     }
   },
   "version": 1,
   "world": {
     "height_range": [
-      0.0,
-      2048.0
+      -500.0,
+      1500.0
     ],
     "rect": {
       "max": [

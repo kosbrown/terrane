@@ -5,7 +5,7 @@ world rect 0 0 16384 16384
 world height -1000 2600
 world sea 0
 world seed 0
-settings {"graph.frames":[{"id":1,"title":"Shape","rect":[-24.0,-52.0,208.0,256.0],"nodes":[0,1]},{"id":2,"title":"Erosion","rect":[280.0,-52.0,512.0,260.0],"nodes":[2]},{"id":3,"title":"Lava","rect":[584.0,-52.0,816.0,160.0],"nodes":[3]},{"id":4,"title":"Water","rect":[888.0,-52.0,1120.0,360.0],"nodes":[4]},{"id":5,"title":"Color","rect":[1192.0,-52.0,1424.0,532.0],"nodes":[5,6,7]},{"id":6,"title":"Outputs","rect":[1496.0,-52.0,1728.0,416.0],"nodes":[8,9]}]}
+settings {"graph.frames":[{"id":1,"title":"Shape","rect":[-24.0,-52.0,208.0,256.0],"nodes":[0,1]},{"id":2,"title":"Erosion","rect":[280.0,-52.0,512.0,260.0],"nodes":[2]},{"id":3,"title":"Lava","rect":[584.0,-52.0,816.0,180.0],"nodes":[3]},{"id":4,"title":"Water","rect":[888.0,-52.0,1120.0,360.0],"nodes":[4]},{"id":5,"title":"Color","rect":[1192.0,-52.0,1424.0,552.0],"nodes":[5,6,7]},{"id":6,"title":"Outputs","rect":[1496.0,-52.0,1728.0,416.0],"nodes":[8,9]}]}
 
 seabed: basic.noise
   seed = 21
@@ -35,10 +35,10 @@ water: erosion.hydraulic_erosion
 
 lava: landform.lava_flow
   flows = 9
-  length = 6500.0
+  length = 8000.0
   width = 330.0
   thickness = 22.0
-  runny = 0.6
+  runny = 0.8
   crater_lake = 0.6
   at 608 0
   note "Lava runs out of the crater. Runny and Length change its streams."
@@ -91,5 +91,6 @@ sea.water_type -> tint.water_type
 tint.color -> glow.color
 lava.lava -> glow.lava
 lava.heat -> glow.heat
+lava.steam -> glow.steam
 sea.height -> height_out.height
 glow.color -> color_out.color

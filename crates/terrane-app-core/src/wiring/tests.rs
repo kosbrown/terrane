@@ -416,6 +416,7 @@ fn lava_tint_gets_the_color_and_the_lava() {
     let lava = [
         "lava <- landform.lava_flow:lava",
         "heat <- landform.lava_flow:heat",
+        "steam <- landform.lava_flow:steam",
     ];
     let mut g = Graph::new(
         &[VOLCANO, LAVA_FLOW, WATER, PALETTE],
@@ -429,16 +430,21 @@ fn lava_tint_gets_the_color_and_the_lava() {
     );
     is(
         g.add(LAVA_TINT, PALETTE),
-        &["color <- color.palette_map:color", lava[0], lava[1]],
-        Some("Connected: Color, Lava, Heat."),
+        &[
+            "color <- color.palette_map:color",
+            lava[0],
+            lava[1],
+            lava[2],
+        ],
+        Some("Connected: Color, Lava, Heat, Steam."),
     );
     let tint = g.g.add_node(NodeDoc::new(TINT));
     g.wire((g.id(PALETTE), "color"), (tint, "color"));
     g.wire((g.id(WATER), "water_depth"), (tint, "water_depth"));
     is(
         g.add(LAVA_TINT, TINT),
-        &["color <- color.water_tint:color", lava[0], lava[1]],
-        Some("Connected: Color, Lava, Heat."),
+        &["color <- color.water_tint:color", lava[0], lava[1], lava[2]],
+        Some("Connected: Color, Lava, Heat, Steam."),
     );
     // another mask is not lava
     let g = Graph::new(

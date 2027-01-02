@@ -417,12 +417,19 @@ EXAMPLES = {
          "water.water_type -> tint.water_type"], ("tint", "color"), world=WORLD_COAST),
 
     "color.lava_tint": ex(
-        "Lava glows near the crater and has a dark crust farther down.",
-        [volcano(), n("lava", "landform.lava_flow", flows=5, length=2600.0, width=260.0),
-         palette(), n("tint", "color.lava_tint", crust_scale=110.0)],
-        ["ground.height -> lava.height", "ground.crater -> lava.vents",
-         "lava.height -> colour.value", "colour.color -> tint.color",
-         "lava.lava -> tint.lava", "lava.heat -> tint.heat"], ("tint", "color")),
+        "Lava glows near the crater and turns to dark rock with white steam at the sea.",
+        [n("seabed", "basic.constant", height=-150.0),
+         volcano(size=5000.0, natural_height=False, height=1500.0),
+         n("lava", "landform.lava_flow", flows=5, length=6500.0, width=400.0, runny=1.0),
+         n("sea", "water.water_bodies"),
+         palette(range="land"), n("water", "color.water_tint"),
+         n("tint", "color.lava_tint", crust_scale=150.0)],
+        ["seabed.height -> ground.base", "ground.height -> lava.height",
+         "ground.crater -> lava.vents", "lava.height -> sea.height", "lava.lava -> sea.lava",
+         "sea.height -> colour.value", "colour.color -> water.color",
+         "sea.water_depth -> water.water_depth", "sea.water_type -> water.water_type",
+         "water.color -> tint.color", "lava.lava -> tint.lava", "lava.heat -> tint.heat",
+         "lava.steam -> tint.steam"], ("tint", "color"), world=WORLD_COAST),
 
     # --- compose -------------------------------------------------------------------------
     "compose.cliff_boost": ex(

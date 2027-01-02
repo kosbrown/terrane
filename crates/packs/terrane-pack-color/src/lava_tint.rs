@@ -16,6 +16,9 @@
 //!    cracked.
 //! 4. `out = lerp(base, lava, m)`. Pixels without lava keep their color bit for bit; alpha is
 //!    kept.
+//! 5. With the Steam input, white steam lies on top: `out = lerp(out, STEAM, STEAM_COVER v)` for
+//!    a steam mask `v`, also where there is no lava. Steam over water needs a base color that
+//!    has the water.
 //!
 //! The pattern is locked to the world in fixed-point positions, so tiles equal the whole. A
 //! crack thinner than a pixel is drawn about one pixel wide and fainter; when the plates are only
@@ -40,6 +43,10 @@ use terrane_core::spec::{InputSpec, Locality, NodeCost, NodeSpec, OutputSpec};
 pub const HEAT_WITHOUT_INPUT: f32 = 0.5;
 /// Exponents of the glow ramp for red, green and blue.
 pub const RAMP_EXP: [f32; 3] = [1.3, 3.2, 5.5];
+/// The color of steam, linear RGB.
+pub const STEAM: [f32; 3] = [0.80, 0.82, 0.84];
+/// The share of the color that thick steam covers.
+pub const STEAM_COVER: f32 = 0.9;
 /// Period of the fine cracks as a share of Crust Scale.
 const FINE: f32 = 0.31;
 /// Pixel sizes (in plate sizes) from which the lines start to fade to their mean and at which
@@ -102,6 +109,7 @@ pub static SPEC: NodeSpec = NodeSpec {
         InputSpec::new("color", "Color", PortKind::Color),
         InputSpec::new("lava", "Lava", PortKind::Mask),
         InputSpec::new("heat", "Heat", PortKind::Mask).optional(),
+        InputSpec::new("steam", "Steam", PortKind::Mask).optional(),
     ],
     outputs: &[OutputSpec::new("color", "Color", PortKind::Color)],
     locality: Locality::Pointwise,
@@ -391,6 +399,8 @@ impl Node for LavaTint {
         let lava = input_on(ctx, "lava", &r)?;
         let heat = opt_input_on(ctx, "heat", &r)?;
         let (ms, mc) = (lava.data(), lava.channels as usize);
+        let steam = opt_input_on(ctx, "steam", &r)?;
+        let steam = steam.as_ref().map(|f| (f.data(), f.channels as usize));
         let hs = heat.as_ref().map(|f| (f.data(), f.channels as usize));
         let grid = Grid::from_region(&r)?;
         let pattern = if s.cracks > 0.0 {
@@ -411,6 +421,18 @@ impl Node for LavaTint {
                     return;
                 }
                 let start = y as usize * w;
+                let steam_over = |line: &mut [f32]| {
+                    let Some((v, c)) = steam else { return };
+                    let row = v[start * c..].iter().step_by(c);
+                    for (px, v) in line.chunks_exact_mut(4).zip(row) {
+                        let v = STEAM_COVER * unit01(*v);
+                        if v > 0.0 {
+                            for (p, s) in px.iter_mut().zip(STEAM) {
+                                *p += (s - *p) * v;
+                            }
+                        }
+                    }
+                };
                 hit.clear();
                 for x in 0..w {
                     let m = unit01(ms[(start + x) * mc]);
@@ -420,6 +442,7 @@ impl Node for LavaTint {
                     }
                 }
                 if hit.is_empty() {
+                    steam_over(line);
                     continue;
                 }
                 if let Some(p) = &pattern {
@@ -450,6 +473,7 @@ impl Node for LavaTint {
                         *v += (c - *v) * m;
                     }
                 }
+                steam_over(line);
             }
         });
         ctx.cancelled()?;
@@ -604,6 +628,35 @@ mod tests {
         let a = run(&p, r, None);
         let b = run(&p, r, Some(HEAT_WITHOUT_INPUT));
         assert_eq!(a.data(), b.data());
+    }
+
+    /// Steam lies on the base where there is no lava, and on the lava. Zero steam changes nothing.
+    #[test]
+    fn steam_lies_on_water_and_on_lava() {
+        let r = Region::on_grid(4.0, 0, 0, 6, 1);
+        let run = |steam: Option<[f32; 6]>| {
+            let lava = Field::from_fn(FieldKind::Mask, r, |x, _, _| f32::from(u8::from(x > 2)));
+            let mut b = MemBackend::new(&SPEC, r)
+                .input("color", Field::filled(FieldKind::Color, r, 0.1))
+                .input("lava", lava);
+            if let Some(s) = steam {
+                let f = Field::from_fn(FieldKind::Mask, r, |x, _, _| s[x as usize]);
+                b = b.input("steam", f);
+            }
+            b.run(&LavaTint).unwrap();
+            b.output_field("color").unwrap().as_ref().clone()
+        };
+        let none = run(None);
+        let some = run(Some([0.0, 0.5, 1.0, f32::NAN, 0.5, 1.0]));
+        assert!(none.bits_eq(&run(Some([0.0; 6]))));
+        for x in 0..6 {
+            assert_eq!(some.get(x, 0, 3), none.get(x, 0, 3), "alpha is kept");
+            for k in 0..3 {
+                let (a, b) = (none.get(x, 0, k).unwrap(), some.get(x, 0, k).unwrap());
+                let v = STEAM_COVER * [0.0, 0.5, 1.0, 0.0, 0.5, 1.0][x as usize];
+                assert!((b - (a + (STEAM[k as usize] - a) * v)).abs() < 1e-6);
+            }
+        }
     }
 
     /// The pattern is locked to the world: a tile has the bits of the whole.

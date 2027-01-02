@@ -75,7 +75,7 @@
         "Click the Lava Flow node one time, so that you still see the colors.",
         "Set Runny to 1.",
         "The lava is thin now and runs farther.",
-        "Set Length to 9000 m, and the streams reach the sea."
+        "Set Length to 9000 m. More hot lava reaches the sea and makes white steam."
       ],
       "target": {"node_type": "landform.lava_flow"},
       "look_for": "The Lava Flow node, in the frame Lava.",

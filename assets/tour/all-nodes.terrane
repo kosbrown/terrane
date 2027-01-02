@@ -1963,6 +1963,17 @@
       },
       {
         "from": {
+          "node": 132,
+          "port": "steam"
+        },
+        "slot": 0,
+        "to": {
+          "node": 134,
+          "port": "steam"
+        }
+      },
+      {
+        "from": {
           "node": 91,
           "port": "masks"
         },
