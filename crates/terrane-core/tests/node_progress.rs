@@ -342,6 +342,7 @@ fn a_tiled_request_finishes_a_node_with_its_last_tile() {
             let now = runs(&p.lock().unwrap()[0]);
             s.lock().unwrap().push((t.done, now));
         })),
+        ..TiledOpts::default()
     };
     tiled::evaluate(
         &ex,
@@ -379,6 +380,7 @@ fn a_tiled_node_is_finished_before_its_window_ends() {
         window: None,
         force: true,
         on_tile: None,
+        ..TiledOpts::default()
     };
     let (snap, target) = (GraphSnapshot::new(g, 0), PortRef::new(ids[2], "height"));
     std::thread::scope(|s| {
@@ -436,6 +438,7 @@ fn a_tiled_request_counts_only_what_a_world_field_does_not_have_in_the_cache() {
                 window: Some(4),
                 force: true,
                 on_tile: None,
+                ..TiledOpts::default()
             };
             let out = tiled::evaluate(
                 &ex,

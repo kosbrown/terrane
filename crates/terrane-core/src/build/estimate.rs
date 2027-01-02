@@ -107,12 +107,29 @@ pub struct Estimate {
     pub largest_job_bytes: u64,
     /// The node that runs when the build needs `least_bytes`.
     pub largest_node: String,
+    /// The part of `least_bytes` that the engine counts: the results of the simulations, one
+    /// tile, and the tiles that wait for other tiles.
+    pub engine_bytes: u64,
+    /// Bytes of waiting tiles that stay in memory. The others wait on the disk.
+    pub keep_bytes: u64,
+    /// Bytes of the waiting tiles on the disk at one time.
+    pub spill_bytes: u64,
+    /// Copies of finished tiles that the driver holds while it writes them.
+    pub copy_bytes: u64,
 }
 
 impl Estimate {
-    /// Bytes the preflight asks for on disk: output + scratch + refine levels.
+    /// The free memory that a build asks for: a tenth more than it must have, for what the nodes
+    /// use and no plan can know.
+    pub fn needed_bytes(&self) -> u64 {
+        self.least_bytes.saturating_add(self.least_bytes / 10)
+    }
+
+    /// Bytes the preflight asks for on disk: output + scratch, and the larger of the refine levels
+    /// and the waiting tiles. No build writes refine levels now, so the waiting tiles use their
+    /// part.
     pub fn disk_bytes(&self) -> u64 {
-        self.output_bytes + self.scratch_bytes + self.refine_bytes
+        self.output_bytes + self.scratch_bytes + self.refine_bytes.max(self.spill_bytes)
     }
 }
 
@@ -138,14 +155,6 @@ pub fn time_formula(t: &TimeInputs) -> (f64, f64, f64, f64) {
     let cpu = cpu / threads;
     let disk = t.scratch_bytes as f64 / DISK_RATE;
     (cpu + gpu + disk, cpu, gpu, disk)
-}
-
-/// Tile workers that fit: `min(threads, (budget - tile cache - prepare) / peak_worker)`, at
-/// least 1 (one job always runs, plan 2.9).
-pub fn workers(threads: u32, budget: u64, tile_cache: u64, prepare: u64, peak_worker: u64) -> u32 {
-    let free = budget.saturating_sub(tile_cache).saturating_sub(prepare);
-    let fit = free / peak_worker.max(1);
-    (fit.min(u64::from(threads.max(1))) as u32).max(1)
 }
 
 /// Bytes of scratch for `pixels` of `channels` f32 channels in `tiles` lz4 tiles.
@@ -202,7 +211,7 @@ pub fn preflight(e: &Estimate, out_dir: &Path, force: bool) -> Preflight {
 /// The memory that a build needs against what the computer has: refused when it must
 /// have more than [`Memory::room`], unless forced. An unknown memory passes.
 pub fn memory_check(e: &Estimate, memory: Option<Memory>, force: bool) -> Preflight {
-    let needed = e.least_bytes;
+    let needed = e.needed_bytes();
     match memory.map(|m| m.room()) {
         Some(free) if free < needed && !force => Preflight::Refused { needed, free },
         free => Preflight::Ok { needed, free },
@@ -259,16 +268,6 @@ mod tests {
     }
 
     #[test]
-    fn workers_follow_the_budget() {
-        // plan 2.9 example: about 3.5 GB free after cache and prepare; 355 MB per worker
-        let w = workers(3, 6_000_000_000, 2 * GIB, 500_000_000, 355_000_000);
-        assert_eq!(w, 3);
-        assert_eq!(workers(4, GIB, 2 * GIB, 0, 1), 1, "one job always runs");
-        assert_eq!(workers(8, 10 * GIB, 0, 0, 3 * GIB), 3);
-        assert_eq!(workers(0, 10 * GIB, 0, 0, 0), 1);
-    }
-
-    #[test]
     fn scratch_is_an_upper_bound_of_lz4() {
         let s = scratch_bytes(1 << 20, 1, 4);
         assert!(s >= (4u64 << 20) + 4 * 32);
@@ -293,17 +292,17 @@ mod tests {
             least_bytes: 10 * GIB,
             ..Estimate::default()
         };
-        let needed = 10 * GIB;
+        let needed = 11 * GIB;
         // the last GiB is not for the build
         assert_eq!(
-            memory_check(&e, computer(10 * GIB), false),
+            memory_check(&e, computer(11 * GIB), false),
             Preflight::Refused {
                 needed,
-                free: 9 * GIB
+                free: 10 * GIB
             }
         );
         for (memory, force) in [
-            (computer(11 * GIB), false),
+            (computer(12 * GIB), false),
             (computer(GIB), true),
             (None, false),
         ] {

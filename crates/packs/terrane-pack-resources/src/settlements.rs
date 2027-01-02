@@ -205,8 +205,9 @@ pub static SPEC: NodeSpec = NodeSpec {
     plain_prepare: true,
     cost: NodeCost {
         ns_per_px: 300.0, // first value, not measured
-        mem_layers: 4,
+        mem_layers: 1,
     },
+    mask_maps: 16,
     ..NodeSpec::new(names::SETTLEMENTS, "Settlements", names::CATEGORY)
 };
 

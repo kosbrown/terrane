@@ -141,8 +141,9 @@ pub static SPEC: NodeSpec = NodeSpec {
     plain_prepare: true,
     cost: NodeCost {
         ns_per_px: 200.0, // first value, not measured
-        mem_layers: 11,
+        mem_layers: 1,
     },
+    mask_maps: 21,
     ..NodeSpec::new(names::MINERAL_DEPOSITS, "Mineral Deposits", names::CATEGORY)
 };
 

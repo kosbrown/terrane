@@ -11,11 +11,12 @@
 //!    the journal moved to the CPU is switched off in the GPU session, so the engine plans it
 //!    on the CPU again; a layer made by a backend that the current setup does not give is
 //!    computed again. Every journal tile is verified (read back, blake3) and skipped when equal.
-//! 3. **Sweep**: blocks of tiles row-major from the south. Each layer of each Output node is
-//!    one tiled request per block (tiles are jobs of the evaluation pool, at most `workers` in
-//!    flight). Context passes (`prepare` of Global nodes, always on the CPU) happen inside the
-//!    first request that needs them and stay in the engine cache. Each finished tile is written
-//!    to the store (lz4, lossless) and journaled.
+//! 3. **Sweep**: first the context pass ([`ContextLayout`]) makes the simulations (`prepare` of
+//!    Global nodes, always on the CPU) and everything they read, in tiles. The results stay in
+//!    the engine cache until the last block. Then blocks of tiles row-major from the south. Each
+//!    layer of each Output node is one tiled request per block (tiles are jobs of the evaluation
+//!    pool, at most `workers` in flight). A tile that a later tile reads can wait on the disk.
+//!    Each finished tile is written to the store (lz4, lossless) and journaled at once.
 //! 4. **GPU failure**: a request whose GPU kernel failed was already finished on the CPU by the
 //!    evaluator; the kernel is off for the rest of the build. The driver then decides with
 //!    [`OnGpuFailure::decide`]: recompute (the layers that depend on the node are invalidated and
@@ -37,22 +38,25 @@
 
 use crate::build::estimate::{Estimate, Preflight, memory_check, preflight};
 use crate::build::export::{
-    ExportError, ExportSource, OutputInputs, PlannedOutput, WrittenFile, export_output_with,
+    ExportError, ExportSource, OutputInputs, OutputLayer, PlannedOutput, WrittenFile,
+    export_output_with,
 };
 use crate::build::export_tempestarium::{self as tempestarium, InputSources};
 use crate::build::export_usd::{UsdSources, usd_scene_sources};
 use crate::build::journal::{self, JOURNAL_VERSION, Journal, JournalState, Record, tile_hash};
-use crate::build::plan::{Block, BuildPlan, DeviceInfo};
+use crate::build::plan::{Block, BuildPlan, BuildTile, DeviceInfo, context_layout, set_targets};
 use crate::build::profile::OnGpuFailure;
 use crate::data::Data;
 use crate::eval::budget::Budget;
+use crate::eval::context::{ContextPins, ContextRun};
 use crate::eval::exec::ParallelExecutor;
 use crate::eval::lock_unpoisoned;
 use crate::eval::memory::{Memory, MemoryGuard, MemoryReader, gib, system_memory};
 use crate::eval::progress::{NodeProgress, NodeRun, ProgressHook};
 use crate::eval::request::{CancelToken, EvalError, EvalOpts};
+use crate::eval::spill::SpillDir;
 use crate::eval::threads::{EvalPool, IoThreads, enter_low_priority};
-use crate::eval::tiled::{self, TiledOpts};
+use crate::eval::tiled::{self, TileReady, TiledOpts, TiledOutcome, tile_grid};
 use crate::field::{Field, FieldKind};
 use crate::graph::{GraphSnapshot, NodeId, PortRef};
 use crate::io::common::IoError;
@@ -75,6 +79,8 @@ use thiserror::Error;
 pub const SCRATCH_DIR: &str = ".terrane-build";
 /// Name of the tile store inside the scratch folder.
 pub const STORE_DIR: &str = "store";
+/// Name of the folder inside the scratch folder for the tiles that later tiles read.
+const SPILL_DIR: &str = "kept";
 /// Codec of the scratch layers: lossless, so a resumed build equals an uninterrupted one.
 pub const SCRATCH_CODEC: Codec = Codec::F32Lz4;
 
@@ -220,8 +226,8 @@ pub fn run_build(
 ) -> Result<BuildReport, BuildError> {
     let _limit = EngineLimit::set(
         exec.engine().budget(),
-        engine_limit(&plan.estimate, block_copies(plan)),
-        plan.estimate.least_bytes,
+        engine_limit(&plan.estimate),
+        plan.estimate.engine_bytes,
     );
     let memory = opts.memory.clone().unwrap_or_else(system_memory);
     if let Some((m, _)) = memory() {
@@ -320,34 +326,15 @@ impl WorkView {
 /// Memory inside the nodes that the engine does not count (450 MiB measured with 4 workers).
 const SHORT_LIVED_BYTES: u64 = 768 << 20;
 
-/// Bytes of the two copies of one block at the end of its request: the tiles and the field that
-/// is put together from them. The driver holds them while the engine still holds its results.
-fn block_copies(plan: &BuildPlan) -> u64 {
-    let px = plan
-        .blocks
-        .iter()
-        .map(|b| {
-            b.tiles
-                .iter()
-                .map(|&i| plan.tiles[i].region.pixel_count())
-                .sum::<u64>()
-        })
-        .max()
-        .unwrap_or(0);
-    let channels = plan.layers().map(|(_, l)| l.kind.channels()).max();
-    2 * px * 4 * u64::from(channels.unwrap_or(0))
-}
-
 /// The bytes that the engine may use in a build. It does not count the tiles that the tile store
-/// keeps in memory, the copies of a block, and the short-lived memory inside the nodes, so these
-/// parts are taken from the budget. The prepare states and one worker always fit, as in the plan.
-fn engine_limit(e: &Estimate, block_copies: u64) -> u64 {
+/// keeps in memory, the copies of finished tiles, and the short-lived memory inside the nodes, so these
+/// parts are taken from the budget. What the plan must have always fits.
+fn engine_limit(e: &Estimate) -> u64 {
     let store = e.tile_cache_bytes.min(e.scratch_bytes);
-    let least = e.prepare_bytes.saturating_add(e.peak_worker_bytes);
     let short_lived = (e.budget / 8).min(SHORT_LIVED_BYTES);
     e.budget
-        .saturating_sub(store + short_lived + block_copies)
-        .max(least.min(e.budget))
+        .saturating_sub(store + short_lived + e.copy_bytes)
+        .max(e.engine_bytes.min(e.budget))
 }
 
 /// The limit of the engine's budget while a build runs.
@@ -385,7 +372,11 @@ struct Run<'a> {
     opts: &'a BuildOptions,
     cancel: &'a CancelToken,
     store: TileStore,
-    journal: Journal,
+    journal: Arc<Mutex<Journal>>,
+    /// The simulations of the build and what they read, from the start of the sweep on.
+    context: Option<Arc<ContextPins>>,
+    /// The tiles that [`Run::context`] is for.
+    prepared: BTreeSet<(String, usize)>,
     /// Verified or written tiles: `(layer, tile index)`.
     done: BTreeSet<(String, usize)>,
     /// Backends of this run (the plan's, updated by journal and fallbacks).
@@ -430,6 +421,8 @@ impl<'a> Run<'a> {
             remove_scratch(&scratch)?;
             JournalState::default()
         };
+        // left by a build that was stopped
+        remove_scratch(&scratch.join(SPILL_DIR))?;
         let store = open_store(plan, &scratch, opts.resume)?;
         let journal = Journal::open(&scratch).map_err(journal_error)?;
         let total = (plan.tiles.len() * plan.layers().count()) as u64;
@@ -440,7 +433,9 @@ impl<'a> Run<'a> {
             opts,
             cancel,
             store,
-            journal,
+            journal: Arc::new(Mutex::new(journal)),
+            context: None,
+            prepared: BTreeSet::new(),
             done: BTreeSet::new(),
             backends: plan.backends(),
             devices: plan.device.iter().cloned().collect(),
@@ -465,13 +460,16 @@ impl<'a> Run<'a> {
         if opts.resume {
             run.check_resume(&state)?;
         }
-        run.journal
-            .append_synced(&run.start_record(opts.resume))
-            .map_err(journal_error)?;
+        run.append_synced(&run.start_record(opts.resume))?;
         if opts.resume {
             run.verify_tiles(&state)?;
         }
         Ok(run)
+    }
+
+    fn append_synced(&self, r: &Record) -> Result<(), BuildError> {
+        let mut journal = lock_unpoisoned(&self.journal);
+        journal.append_synced(r).map_err(journal_error)
     }
 
     fn emit(&self, e: BuildEvent) {
@@ -522,12 +520,10 @@ impl<'a> Run<'a> {
                 new: format!("{} ({})", new.adapter, new.driver),
             });
         }
-        self.journal
-            .append_synced(&Record::DriverChange {
-                old: Some(old.clone()),
-                new: Some(new.clone()),
-            })
-            .map_err(journal_error)?;
+        self.append_synced(&Record::DriverChange {
+            old: Some(old.clone()),
+            new: Some(new.clone()),
+        })?;
         self.devices = state.devices.clone();
         if self.devices.last() != Some(new) {
             self.devices.push(new.clone());
@@ -611,10 +607,17 @@ impl<'a> Run<'a> {
     fn sweep(&mut self) -> Result<BuildOutcome, BuildError> {
         self.emit(BuildEvent::Phase("sweep"));
         let plan = self.plan;
+        let layers: Vec<_> = plan.layers().collect();
         'restart: loop {
+            match self.make_context() {
+                Err(BuildError::Eval { error, .. }) if error.is_cancelled() => {
+                    return Ok(BuildOutcome::Cancelled);
+                }
+                made => made?,
+            }
             for block in &plan.blocks {
-                for (out, l) in plan.layers() {
-                    match self.run_block(block, out, &l.layer)? {
+                for i in 0..layers.len() {
+                    match self.run_block(block, &layers[i..])? {
                         Step::Next => {}
                         Step::Restart => continue 'restart,
                         Step::End(outcome) => return Ok(outcome),
@@ -625,117 +628,233 @@ impl<'a> Run<'a> {
         }
     }
 
-    /// The missing tiles of one layer in one block: one request, then store and journal.
+    /// The tiles of `layer` in `block` that are not there yet.
+    fn missing(&self, block: &Block, layer: &str) -> Vec<usize> {
+        let done = |i: &usize| self.done.contains(&(layer.to_string(), *i));
+        (block.tiles.iter().copied()).filter(|i| !done(i)).collect()
+    }
+
+    /// Make the simulations and what they read, before the first tile. Their results do not
+    /// depend on a GPU, so they also serve the tiles after a GPU failure. Tiles that were finished
+    /// at the start and must be made again then get what they still need.
+    fn make_context(&mut self) -> Result<(), BuildError> {
+        let plan = self.plan;
+        let Some(whole) = plan.context.as_ref() else {
+            return Ok(());
+        };
+        let first = self.prepared.is_empty();
+        let mut targets = Vec::new();
+        for (out, l) in plan.layers() {
+            for (i, t) in plan.tiles.iter().enumerate() {
+                let tile = (l.layer.clone(), i);
+                if !self.done.contains(&tile) && self.prepared.insert(tile) {
+                    targets.push((l.target(out.node), t.region));
+                }
+            }
+        }
+        let layout = if first && self.done.is_empty() {
+            whole.clone()
+        } else {
+            let sets = set_targets(self.graph, &plan.outputs).filter(|_| first);
+            let sets = sets.map(|(_, t)| (t, plan.points_region)).collect();
+            let engine = self.exec.engine();
+            let rest = context_layout(engine, self.graph, &plan.opts, targets, sets);
+            match rest.map_err(|e| self.context_error(e))? {
+                Some(l) => Arc::new(l),
+                None => return Ok(()),
+            }
+        };
+        let tiles = plan.blocks.first().map_or(1, |b| b.tiles.len());
+        let pins = layout.run(&ContextRun {
+            exec: self.exec,
+            window: plan.estimate.workers,
+            spill: Some(self.spill()),
+            progress: self.work.watched(&plan.opts, tiles).progress,
+            cancel: self.cancel,
+        });
+        let pins = pins.map_err(|e| self.context_error(e))?;
+        self.report.prepares += pins.prepares;
+        self.report.peak_reserved = self.report.peak_reserved.max(pins.peak_reserved);
+        self.context = Some(Arc::new(
+            match self.context.take().and_then(Arc::into_inner) {
+                Some(mut before) => {
+                    before.absorb(pins);
+                    before
+                }
+                None => pins,
+            },
+        ));
+        Ok(())
+    }
+
+    /// An error before the first tile, with the first Output that reads the node.
+    fn context_error(&self, error: EvalError) -> BuildError {
+        let reads = |o: &&PlannedOutput| match &error {
+            EvalError::Node { node, .. } => {
+                BuildPlan::closure_of(self.graph, o.node).contains(node)
+            }
+            _ => true,
+        };
+        let mut raster = self.plan.outputs.iter().filter(|o| !o.layers.is_empty());
+        let output = raster.find(reads).or(self.plan.outputs.first());
+        BuildError::Eval {
+            output: output.map_or(NodeId(0), |o| o.node),
+            error,
+        }
+    }
+
+    /// Where tiles wait that later tiles read.
+    fn spill(&self) -> SpillDir {
+        SpillDir {
+            dir: scratch_dir(&self.opts.out_dir).join(SPILL_DIR),
+            keep: self.plan.estimate.keep_bytes,
+        }
+    }
+
+    /// The missing tiles of the first of `layers` in one block: one request. Later layers that are
+    /// other outputs of the same node, with the same missing tiles, come with it: the node makes
+    /// all its outputs at one time. Each tile goes to the store and the journal when it is ready.
     fn run_block(
         &mut self,
         block: &Block,
-        out: &PlannedOutput,
-        layer: &str,
+        layers: &[(&PlannedOutput, &OutputLayer)],
     ) -> Result<Step, BuildError> {
         if self.cancel.is_cancelled() {
             return Ok(Step::End(BuildOutcome::Cancelled));
         }
-        let missing: Vec<usize> = block
-            .tiles
-            .iter()
-            .copied()
-            .filter(|&i| !self.done.contains(&(layer.to_string(), i)))
-            .collect();
+        let Some(((out, layer), later)) = layers.split_first() else {
+            return Ok(Step::Next);
+        };
+        let missing = self.missing(block, &layer.layer);
         let Some(region) =
             crate::build::plan::union(missing.iter().map(|&i| self.plan.tiles[i].region))
         else {
             return Ok(Step::Next);
         };
-        let target = out
-            .layers
-            .iter()
-            .find(|l| l.layer == layer)
-            .map_or_else(|| PortRef::new(out.node, "height"), |l| l.target(out.node));
-        let answer = self.evaluate_field(&target, region, missing.len());
-        let field = match answer {
-            Answer::Field(f) => f,
-            Answer::Cancelled => return Ok(Step::End(BuildOutcome::Cancelled)),
-            Answer::Failed(error) => {
-                return Err(BuildError::Eval {
-                    output: out.node,
-                    error,
-                });
+        let target = layer.target(out.node);
+        // The tiles of a request lie on the grid of the world, those of the store begin at the
+        // corner of the build. In a region build they can differ.
+        let grid = tile_grid(&region, self.plan.tile_px);
+        let on_grid = |i: &usize| grid.iter().any(|g| g.region == self.plan.tiles[*i].region);
+        let hand_over = !self.plan.direct && missing.iter().all(on_grid);
+        let mut of_request = vec![(layer.layer.clone(), target.port.clone())];
+        let mut read_again = false;
+        for (o, l) in later {
+            let tiles = self.missing(block, &l.layer);
+            let t = l.target(o.node);
+            if hand_over && t.node == target.node && tiles == missing {
+                of_request.push((l.layer.clone(), t.port));
+            } else if !tiles.is_empty() {
+                read_again |= BuildPlan::closure_of(self.graph, t.node).contains(&target.node);
             }
-            Answer::GpuFailed(types) => return self.gpu_failure(&types),
-        };
-        for i in missing {
-            self.write_tile(&field, layer, i)?;
         }
-        Ok(Step::Next)
+        let writer = Arc::new(TileWriter {
+            store: self.store.clone(),
+            journal: self.journal.clone(),
+            layers: of_request,
+            tiles: (missing.iter().map(|&i| (i, self.plan.tiles[i]))).collect(),
+            at_once: self.plan.opts.compute.is_none(),
+            sink: self.opts.on_event.clone(),
+            done: self.done.len() as u64,
+            total: self.report.tiles_total,
+            written: Mutex::new(Written::default()),
+        });
+        let to = hand_over.then_some(HandOver { read_again });
+        let answer = self.evaluate_field(&target, region, &writer, to);
+        let mut written = std::mem::take(&mut *lock_unpoisoned(&writer.written));
+        if matches!(answer, Answer::Made) && written.error.is_none() && !writer.at_once {
+            written.error = writer.commit_all(&written.tiles).err();
+        }
+        if writer.at_once || matches!(answer, Answer::Made) {
+            for (l, i) in written.tiles.keys() {
+                self.done.insert((writer.layers[*l].0.clone(), *i));
+                self.report.tiles_written += 1;
+            }
+        }
+        let disk = self.store.stats().disk_bytes;
+        self.report.peak_scratch_bytes = self.report.peak_scratch_bytes.max(disk);
+        if let Some(e) = written.error {
+            return Err(e);
+        }
+        match answer {
+            Answer::Made => Ok(Step::Next),
+            Answer::Cancelled => Ok(Step::End(BuildOutcome::Cancelled)),
+            Answer::Failed(error) => Err(BuildError::Eval {
+                output: out.node,
+                error,
+            }),
+            Answer::GpuFailed(types) => self.gpu_failure(&types),
+        }
     }
 
-    /// One request of the sweep.
-    fn evaluate_field(&mut self, target: &PortRef, region: Region, tiles: usize) -> Answer {
+    /// One request of the sweep. Its tiles go to `writer`.
+    fn evaluate_field(
+        &mut self,
+        target: &PortRef,
+        region: Region,
+        writer: &Arc<TileWriter>,
+        hand_over: Option<HandOver>,
+    ) -> Answer {
         self.report.requests += 1;
+        let read_again = hand_over.as_ref().is_some_and(|h| h.read_again);
+        let hand_over = hand_over.is_some();
+        let mut more_ports: Vec<String> = Vec::new();
+        for (_, port) in &writer.layers {
+            if *port != target.port && !more_ports.contains(port) {
+                more_ports.push(port.clone());
+            }
+        }
+        let to = writer.clone();
         let topts = TiledOpts {
             tile_px: self.plan.tile_px,
             window: Some(self.plan.estimate.workers),
             force: !self.plan.direct,
-            on_tile: None,
+            on_tile: hand_over.then(|| Arc::new(move |t: &TileReady| to.take(t)) as _),
+            context: self.context.clone(),
+            spill: Some(self.spill()),
+            hand_over,
+            more_ports,
+            read_again,
         };
-        let out = tiled::evaluate(
-            self.exec,
-            self.graph,
-            target,
-            region,
-            &self.work.watched(&self.plan.opts, tiles),
-            &topts,
-            self.cancel,
-        );
-        self.report.peak_reserved = self.report.peak_reserved.max(out.stats.peak_reserved);
-        self.report.prepares += out
-            .report
+        let opts = self.work.watched(&self.plan.opts, writer.tiles.len());
+        let (exec, graph, cancel) = (self.exec, self.graph, self.cancel);
+        let (result, report, stats) = if hand_over {
+            let out = tiled::evaluate_tiled(exec, graph, target, region, &opts, &topts, cancel);
+            let TiledOutcome {
+                result,
+                report,
+                stats,
+            } = out;
+            (result.map(|_| None), report, stats)
+        } else {
+            let out = tiled::evaluate(exec, graph, target, region, &opts, &topts, cancel);
+            (out.result.map(Some), out.report, out.stats)
+        };
+        self.report.peak_reserved = self.report.peak_reserved.max(stats.peak_reserved);
+        self.report.prepares += report
             .timings
             .iter()
             .filter(|t| t.what == "prepare" && !t.cached)
             .count() as u64;
-        let failed_gpu: BTreeSet<String> = out
-            .report
+        let failed_gpu: BTreeSet<String> = report
             .gpu_notices
             .iter()
             .map(|n| n.type_id.clone())
             .collect();
-        match out.result {
+        match result {
             Err(e) if e.is_cancelled() || self.cancel.is_cancelled() => Answer::Cancelled,
             Err(e) => Answer::Failed(e),
             Ok(_) if !failed_gpu.is_empty() => Answer::GpuFailed(failed_gpu),
-            Ok(Data::Field(f)) => Answer::Field(f),
-            Ok(_) => Answer::Failed(EvalError::NoOutput {
+            Ok(None) => Answer::Made,
+            Ok(Some(Data::Field(f))) => {
+                writer.take_all(&f);
+                Answer::Made
+            }
+            Ok(Some(_)) => Answer::Failed(EvalError::NoOutput {
                 node: target.node,
                 port: target.port.clone(),
             }),
         }
-    }
-
-    fn write_tile(&mut self, field: &Field, layer: &str, i: usize) -> Result<(), BuildError> {
-        let t = self.plan.tiles[i];
-        let tile = field
-            .crop(&t.region)
-            .map_err(|e| BuildError::Internal(format!("tile {i} of {layer}: {e}")))?;
-        let hash = tile_hash(&tile);
-        let k = self.store.key(layer, 0, t.tx, t.ty)?;
-        self.store.write_tile(k, tile)?;
-        self.journal
-            .append(&Record::Tile {
-                layer: layer.into(),
-                tx: t.tx,
-                ty: t.ty,
-                blake3: hash,
-            })
-            .map_err(journal_error)?;
-        self.done.insert((layer.to_string(), i));
-        self.report.tiles_written += 1;
-        self.report.peak_scratch_bytes = self
-            .report
-            .peak_scratch_bytes
-            .max(self.store.stats().disk_bytes);
-        self.emit_tile(layer, i, TileState::Done);
-        Ok(())
     }
 
     fn emit_tile(&self, layer: &str, i: usize, state: TileState) {
@@ -779,7 +898,7 @@ impl<'a> Run<'a> {
                 tiles: affected,
                 action: action_id.into(),
             };
-            self.journal.append_synced(&r).map_err(journal_error)?;
+            self.append_synced(&r)?;
             self.report.fallbacks.push(r);
             self.backends.insert(*node, "cpu".into());
         }
@@ -806,9 +925,7 @@ impl<'a> Run<'a> {
 
     /// The journal gets the reason of a stop.
     fn stopped(&mut self, reason: String) -> Result<(), BuildError> {
-        self.journal
-            .append_synced(&Record::Stopped { reason })
-            .map_err(journal_error)
+        self.append_synced(&Record::Stopped { reason })
     }
 
     /// Seconds to compute `tiles` tiles again, by the plan's time per tile.
@@ -835,12 +952,10 @@ impl<'a> Run<'a> {
         if layers.is_empty() {
             return Ok(());
         }
-        self.journal
-            .append_synced(&Record::Invalidate {
-                layers: layers.clone(),
-                reason: reason.into(),
-            })
-            .map_err(journal_error)?;
+        self.append_synced(&Record::Invalidate {
+            layers: layers.clone(),
+            reason: reason.into(),
+        })?;
         for layer in &layers {
             for [tx, ty] in self.store.tiles_done(layer, 0)? {
                 self.store.remove_tile(self.store.key(layer, 0, tx, ty)?)?;
@@ -854,15 +969,11 @@ impl<'a> Run<'a> {
 
     fn finish(mut self, outcome: BuildOutcome) -> Result<BuildReport, BuildError> {
         if outcome == BuildOutcome::Cancelled {
-            self.journal
-                .append_synced(&Record::Cancelled)
-                .map_err(journal_error)?;
+            self.append_synced(&Record::Cancelled)?;
         }
         self.write_manifest(outcome == BuildOutcome::Complete)?;
         if outcome == BuildOutcome::Complete {
-            self.journal
-                .append_synced(&Record::Complete)
-                .map_err(journal_error)?;
+            self.append_synced(&Record::Complete)?;
             if !self.opts.keep_scratch {
                 remove_scratch(&scratch_dir(&self.opts.out_dir))?;
             }
@@ -888,6 +999,8 @@ impl<'a> Run<'a> {
         let points = self.evaluate_points()?;
         let scenes = self.evaluate_usd_sources()?;
         let heights = self.evaluate_tempestarium_heights()?;
+        // Nothing reads the simulations any more.
+        self.context = None;
         let pool = self
             .exec
             .engine()
@@ -983,7 +1096,7 @@ impl<'a> Run<'a> {
                 &target,
                 region,
                 &opts,
-                &TiledOpts::default(),
+                &self.after_context(),
                 self.cancel,
             );
             let data = r.result.map_err(|error| BuildError::Eval {
@@ -1031,10 +1144,18 @@ impl<'a> Run<'a> {
             target,
             self.plan.points_region,
             &self.plan.opts,
-            &TiledOpts::default(),
+            &self.after_context(),
             self.cancel,
         );
         r.result.map_err(|error| BuildError::Eval { output, error })
+    }
+
+    /// The options of a request of the export phase: it reads the results of the context pass.
+    fn after_context(&self) -> TiledOpts {
+        TiledOpts {
+            context: self.context.clone(),
+            ..TiledOpts::default()
+        }
     }
 
     /// `manifest.json` of the output folder: files with blake3 and the build facts.
@@ -1095,9 +1216,123 @@ enum Step {
     End(BuildOutcome),
 }
 
+/// A request gives each tile to its [`TileWriter`] when it is ready.
+struct HandOver {
+    /// A later layer of the block reads the same tiles ([`TiledOpts::read_again`]).
+    read_again: bool,
+}
+
+/// The tiles that a [`TileWriter`] has written, with their hashes.
+#[derive(Default)]
+struct Written {
+    /// By the place in [`TileWriter::layers`] and the index in the plan.
+    tiles: BTreeMap<(usize, usize), String>,
+    /// The first problem. Nothing is written after it.
+    error: Option<BuildError>,
+}
+
+/// Writes the tiles of one request to the store, each one when it is ready.
+struct TileWriter {
+    store: TileStore,
+    journal: Arc<Mutex<Journal>>,
+    /// The layers of the request, each with the output that gives it.
+    layers: Vec<(String, String)>,
+    /// The tiles to write, by their index in the plan.
+    tiles: BTreeMap<usize, BuildTile>,
+    /// A tile counts at once. With a GPU it counts at the end of the request: a request whose
+    /// kernel fails makes its tiles again.
+    at_once: bool,
+    sink: Option<EventSink>,
+    /// Finished tiles before this request, and all tiles of the build.
+    done: u64,
+    total: u64,
+    written: Mutex<Written>,
+}
+
+impl TileWriter {
+    /// A finished tile of a tiled request.
+    fn take(&self, t: &TileReady) {
+        let tile = (self.tiles.iter()).find(|(_, b)| b.region == t.tile.region);
+        let (Some((i, _)), Data::Field(f)) = (tile, &t.data) else {
+            return;
+        };
+        for (l, (_, port)) in self.layers.iter().enumerate() {
+            if *port == t.port {
+                self.put((l, *i), Field::clone(f));
+            }
+        }
+    }
+
+    /// All tiles of a request for one layer, from one field that covers them.
+    fn take_all(&self, f: &Field) {
+        for (i, t) in &self.tiles {
+            match f.crop(&t.region) {
+                Ok(tile) => self.put((0, *i), tile),
+                Err(e) => {
+                    let msg = format!("tile {i} of {}: {e}", self.layers[0].0);
+                    let error = &mut lock_unpoisoned(&self.written).error;
+                    error.get_or_insert(BuildError::Internal(msg));
+                }
+            }
+        }
+    }
+
+    fn put(&self, at: (usize, usize), tile: Field) {
+        let mut written = lock_unpoisoned(&self.written);
+        if written.error.is_some() {
+            return;
+        }
+        let hash = tile_hash(&tile);
+        let t = &self.tiles[&at.1];
+        let key = self.store.key(&self.layers[at.0].0, 0, t.tx, t.ty);
+        let stored = key.and_then(|k| self.store.write_tile(k, tile));
+        let mut result = stored.map_err(BuildError::from);
+        if self.at_once && result.is_ok() {
+            result = self.commit(at, &hash, written.tiles.len() as u64 + 1);
+        }
+        match result {
+            Ok(()) => {
+                written.tiles.insert(at, hash);
+            }
+            Err(e) => written.error = Some(e),
+        }
+    }
+
+    /// A tile is finished: the journal and the listener get it. It is number `n` of the request.
+    fn commit(&self, (l, i): (usize, usize), hash: &str, n: u64) -> Result<(), BuildError> {
+        let (t, layer) = (&self.tiles[&i], &self.layers[l].0);
+        let record = Record::Tile {
+            layer: layer.clone(),
+            tx: t.tx,
+            ty: t.ty,
+            blake3: hash.to_string(),
+        };
+        (lock_unpoisoned(&self.journal).append(&record)).map_err(journal_error)?;
+        if let Some(sink) = &self.sink {
+            sink(&BuildEvent::Tile {
+                layer: layer.clone(),
+                tx: t.tx,
+                ty: t.ty,
+                state: TileState::Done,
+                done: self.done + n,
+                total: self.total,
+            });
+        }
+        Ok(())
+    }
+
+    fn commit_all(&self, tiles: &BTreeMap<(usize, usize), String>) -> Result<(), BuildError> {
+        for ((at, hash), n) in tiles.iter().zip(1..) {
+            self.commit(*at, hash, n)?;
+        }
+        Ok(())
+    }
+}
+
 /// The answer of one request of the sweep.
 enum Answer {
-    Field(Arc<Field>),
+    /// The writer has its tiles.
+    Made,
     Cancelled,
     Failed(EvalError),
     /// Finished on the CPU after a GPU kernel of these node types failed.
@@ -1711,28 +1946,29 @@ mod tests {
             budget: mib(8000),
             tile_cache_bytes: mib(1000),
             scratch_bytes: mib(4000),
-            prepare_bytes: mib(300),
-            peak_worker_bytes: mib(900),
+            engine_bytes: mib(1200),
+            copy_bytes: mib(500),
             ..Estimate::default()
         };
-        assert_eq!(engine_limit(&e, mib(500)), mib(5732));
+        assert_eq!(engine_limit(&e), mib(5732));
         // a small build fills only a part of the store
         let small = Estimate {
             scratch_bytes: mib(100),
+            copy_bytes: 0,
             ..e.clone()
         };
-        assert_eq!(engine_limit(&small, 0), mib(7132));
-        // one worker always fits, but never more than the budget
+        assert_eq!(engine_limit(&small), mib(7132));
+        // what the build must have always fits, but never more than the budget
         let wide = Estimate {
-            peak_worker_bytes: mib(7200),
+            engine_bytes: mib(7500),
             ..e.clone()
         };
-        assert_eq!(engine_limit(&wide, 0), mib(7500));
+        assert_eq!(engine_limit(&wide), mib(7500));
         let too_wide = Estimate {
-            peak_worker_bytes: mib(9000),
+            engine_bytes: mib(9300),
             ..e
         };
-        assert_eq!(engine_limit(&too_wide, 0), mib(8000));
+        assert_eq!(engine_limit(&too_wide), mib(8000));
 
         let b = Budget::new(1000);
         {
@@ -1818,7 +2054,7 @@ mod tests {
                 profile: &smaller,
                 ..input.clone()
             };
-            BuildPlan::new(&input).unwrap().estimate.least_bytes
+            BuildPlan::new(&input).unwrap().estimate.needed_bytes()
         };
         let got = smaller_builds(&input, at(1024));
         assert_eq!(got[0].res, 1024, "{got:?}");
@@ -2582,6 +2818,53 @@ mod tests {
                 .values()
                 .all(|b| b == "cpu")
         );
+    }
+
+    /// A finished layer that must be made again reads a simulation that the rest of the build does
+    /// not read. The build prepares it then, as at the start.
+    #[test]
+    fn layers_made_again_after_a_gpu_fault_get_their_simulations() {
+        let mut g = GraphDoc::new();
+        let k = g.add_node(NodeDoc::new("t.konst"));
+        let sim = g.add_node(NodeDoc::new("t.sim"));
+        wire(&mut g, k, "height", sim, "height");
+        let first = output(&mut g, "first", &[("port", "mask")]);
+        wire(&mut g, sim, "mask", first, "mask");
+        let plain = output(&mut g, "plain", &[("format", "raw"), ("depth", "f32")]);
+        wire(&mut g, k, "height", plain, "height");
+        let g = GraphSnapshot::new(g, 1);
+        let tmp = tempfile::tempdir().unwrap();
+        // stopped after the first layer
+        let cancel = CancelToken::new();
+        let (stop, tiles) = (cancel.clone(), AtomicU64::new(0));
+        let opts = BuildOptions {
+            on_event: Some(Arc::new(move |e: &BuildEvent| {
+                let tile = matches!(e, BuildEvent::Tile { .. });
+                if tile && tiles.fetch_add(1, Ordering::SeqCst) == 15 {
+                    stop.cancel();
+                }
+            })),
+            ..build_opts(tmp.path())
+        };
+        let ex = executor();
+        let plan = plan_for(&ex, &g, &profile(128, 32), 2, Some(gpu("mock A", 0)));
+        let rep = run_build(&ex, &g, &plan, &opts, &cancel).unwrap();
+        assert_eq!((rep.tiles_written, rep.prepares), (16, 1));
+
+        let ex = executor();
+        let plan = plan_for(&ex, &g, &profile(128, 32), 2, Some(gpu("mock A", 1)));
+        let opts = BuildOptions {
+            resume: true,
+            ..build_opts(tmp.path())
+        };
+        let (cancel, memory) = (CancelToken::new(), system_memory());
+        let mut run = Run::start(&ex, &g, &plan, &opts, &cancel, &memory).unwrap();
+        assert_eq!(run.report.tiles_skipped, 16);
+        run.make_context().unwrap();
+        assert!(run.context.is_none(), "no simulation before the fault");
+        assert_eq!(run.sweep().unwrap(), BuildOutcome::Complete);
+        assert_eq!((run.report.fallbacks.len(), run.report.prepares), (1, 1));
+        assert!(run.context.as_ref().is_some_and(|c| !c.is_empty()));
     }
 
     #[test]

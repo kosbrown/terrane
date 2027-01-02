@@ -148,7 +148,7 @@ pub static SPEC: NodeSpec = NodeSpec {
     primary: Some(("color", "color")),
     cost: NodeCost {
         ns_per_px: 20.0,
-        mem_layers: 3,
+        mem_layers: 1,
     },
     impl_version: 1,
     ..NodeSpec::new("render.relief_shade", "Relief Shade", "render")

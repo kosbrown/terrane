@@ -16,7 +16,7 @@ use crate::data::Data;
 use crate::eval::budget::Budget;
 use crate::field::Field;
 use crate::node::GlobalState;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -177,6 +177,8 @@ struct Inner {
     map: HashMap<CacheKey, Entry>,
     /// LRU order: tick of last use -> key.
     order: BTreeMap<u64, CacheKey>,
+    /// See [`Cache::pin_when_stored`].
+    awaited: HashSet<CacheKey>,
     tick: u64,
     bytes: u64,
     hits: u64,
@@ -309,9 +311,18 @@ impl Cache {
         self.store(key, value, 1)
     }
 
+    /// [`Cache::insert_pinned`] for a value that a build must have: it is stored also when the
+    /// budget has no room for it.
+    pub(crate) fn insert_held(&self, key: CacheKey, value: CacheValue) {
+        self.pin_when_stored(key);
+        self.store(key, value, 0);
+    }
+
     fn store(&self, key: CacheKey, value: CacheValue, new_pins: u32) -> bool {
         let bytes = value.bytes();
         let mut g = self.lock();
+        let awaited = g.awaited.remove(&key);
+        let new_pins = new_pins + u32::from(awaited);
         let pins = g.map.get(&key).map_or(0, |e| e.pins);
         if pins > 0 {
             // Keep the pinned entry alive while it is replaced.
@@ -321,7 +332,10 @@ impl Cache {
         }
         g.remove(&key, &self.budget);
         if !g.charge_needed(&self.budget, bytes) {
-            return false;
+            if !awaited {
+                return false;
+            }
+            self.budget.force_charge(bytes);
         }
         g.tick += 1;
         let tick = g.tick;
@@ -338,6 +352,13 @@ impl Cache {
         g.bytes += bytes;
         g.inserts += 1;
         true
+    }
+
+    /// Bytes of the entries that nobody uses now.
+    pub fn unpinned_bytes(&self) -> u64 {
+        let g = self.lock();
+        let unpinned = g.map.values().filter(|e| e.pins == 0);
+        unpinned.map(|e| e.bytes).sum()
     }
 
     /// Evict unpinned entries (least recently used first) until `bytes` can be charged to the
@@ -441,6 +462,24 @@ impl Cache {
         }
     }
 
+    /// Pin the entry of `key` now, or in the moment in which it is stored. It is then stored also
+    /// when the budget has no room for it. So nothing can remove a result between the step that
+    /// makes it and the one that holds it.
+    pub(crate) fn pin_when_stored(&self, key: CacheKey) {
+        let mut g = self.lock();
+        match g.map.get_mut(&key) {
+            Some(e) => e.pins += 1,
+            None => {
+                g.awaited.insert(key);
+            }
+        }
+    }
+
+    /// Wait no longer for the entry of `key`. True when it came and is pinned.
+    pub(crate) fn has_come(&self, key: &CacheKey) -> bool {
+        !self.lock().awaited.remove(key)
+    }
+
     /// Undo one [`Cache::pin`].
     pub fn unpin(&self, key: &CacheKey) {
         if let Some(e) = self.lock().map.get_mut(key) {
@@ -451,6 +490,14 @@ impl Cache {
     /// Remove an entry (pinned or not).
     pub fn remove(&self, key: &CacheKey) -> Option<CacheValue> {
         self.lock().remove(key, &self.budget)
+    }
+
+    /// Remove an entry that nothing uses now.
+    pub(crate) fn remove_unpinned(&self, key: &CacheKey) {
+        let mut g = self.lock();
+        if g.map.get(key).is_some_and(|e| e.pins == 0) {
+            g.remove(key, &self.budget);
+        }
     }
 
     /// Remove every unpinned entry.
@@ -585,6 +632,30 @@ mod tests {
         c.unpin(&key(2));
         c.unpin(&key(2)); // saturates
         assert_eq!(c.stats().pinned, 0);
+    }
+
+    #[test]
+    fn an_awaited_entry_is_pinned_when_it_comes() {
+        let size = outputs(8).bytes();
+        let c = Cache::new(Budget::new(size));
+        c.pin_when_stored(key(1));
+        assert!(c.insert(key(1), outputs(8)));
+        assert!(c.has_come(&key(1)));
+        assert!(!c.insert(key(2), outputs(8)), "the first one cannot go");
+        // also when the budget has no room
+        c.pin_when_stored(key(2));
+        assert!(c.insert(key(2), outputs(8)));
+        assert_eq!(c.budget().used(), 2 * size);
+        // one that is there already, and one that never comes
+        c.pin_when_stored(key(2));
+        c.pin_when_stored(key(3));
+        assert!(c.has_come(&key(2)) && !c.has_come(&key(3)));
+        assert!(!c.insert(key(3), outputs(8)));
+        c.unpin(&key(1));
+        c.unpin(&key(2));
+        assert_eq!(c.shrink_to(0), size);
+        c.unpin(&key(2));
+        assert_eq!(c.shrink_to(0), size);
     }
 
     #[test]

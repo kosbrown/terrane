@@ -201,6 +201,7 @@ pub static SPEC: NodeSpec = NodeSpec {
         ns_per_px: 520.0, // mountains at 1024 with one thread, release build
         mem_layers: 4,
     },
+    mask_maps: 29,
     ..NodeSpec::new(names::RESOURCE_MAP, "Resource Map", names::CATEGORY)
 };
 

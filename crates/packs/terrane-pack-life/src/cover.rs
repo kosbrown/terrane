@@ -901,7 +901,11 @@ pub static COVER_SPEC: NodeSpec = NodeSpec {
     // bypass passes the wetness through as the density (rule 9)
     primary: Some(("wetness", "density")),
     context_inputs: CONTEXT,
-    cost: COST,
+    cost: NodeCost {
+        mem_layers: 2,
+        ..COST
+    },
+    mask_maps: 31,
     ..NodeSpec::new("life.plant_cover", "Plant Cover", "life")
 };
 

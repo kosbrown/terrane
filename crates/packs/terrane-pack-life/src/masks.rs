@@ -61,6 +61,7 @@ pub static COLLECTOR_SPEC: NodeSpec = NodeSpec {
         ns_per_px: 8.0, // Q1b: measured, docs/perf/final/node-costs.json
         mem_layers: 1,
     },
+    mask_maps: 31,
     ..NodeSpec::new("life.mask_collector", "Mask Collector", "life")
 };
 

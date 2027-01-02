@@ -325,6 +325,8 @@ pub static SPEC: NodeSpec = NodeSpec {
         ns_per_px: 1300.0, // Q1b: measured, docs/perf/final/node-costs.json
         mem_layers: 16,
     },
+    prepare_layers: 27,
+    state_layers: 7,
     ..NodeSpec::new("water.water_bodies", "Water Bodies", "water")
 };
 

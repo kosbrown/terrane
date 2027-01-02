@@ -162,10 +162,12 @@ pub static THERMAL_SPEC: NodeSpec = NodeSpec {
     primary: Some(("height", "height")),
     cost: NodeCost {
         ns_per_px: 8100.0, // Q1b: measured, docs/perf/final/node-costs.json
-        mem_layers: 10,
+        mem_layers: 11,
     },
     // 2: weathering measures the excess on the bedrock (GP4b, see `talus`)
     impl_version: 2,
+    prepare_layers: 12,
+    state_layers: 5,
     ..NodeSpec::new("erosion.thermal_erosion", "Thermal Erosion", "erosion")
 };
 

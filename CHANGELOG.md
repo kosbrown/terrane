@@ -12,6 +12,22 @@ All notable changes to Terrane are in this file. The format follows
   preview. Each square fills from the bottom to the top while its node calculates: with the part that the node
   tells, and with its finished tiles. This is also in the preview.
 
+### Changed
+
+- **Large builds need much less memory and time.** A build that is finer than its simulations first makes what
+  the simulations read, in parts and one time only. Large results that wait go to the disk. A test project with
+  many nodes at 8,192 px and a context resolution of 2,048 px now needs 3.6 GiB with a memory budget of 4 GB.
+  The same project at 4,096 px with a context resolution of 512 px is ready in about 2.5 minutes, before in 19
+  minutes. All results stay the same.
+- **A stopped build keeps each finished tile.** Before, it kept only finished blocks of tiles. The simulations
+  still run again after Resume.
+
+### Fixed
+
+- **A build stays near its memory budget.** It did not count the results that it keeps, the states of the
+  simulations and a part of the masks, so it could take much more memory and then stop.
+- **The plan of a build tells the needed memory better.**
+
 ## 1.2.8 - 2027-01-01
 
 Terrane uses less memory and works faster, a build does not start when it cannot fit, and Auto connect repairs

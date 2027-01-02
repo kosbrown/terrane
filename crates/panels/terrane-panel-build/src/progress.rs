@@ -26,6 +26,8 @@ pub struct PlanSummary {
     pub output_bytes: u64,
     pub scratch_bytes: u64,
     pub refine_bytes: u64,
+    /// What the check of the free disk asks for, with the tiles that wait there.
+    pub disk_bytes: u64,
     pub peak_bytes: u64,
     pub budget_bytes: u64,
     pub disk_needed: u64,
@@ -104,6 +106,7 @@ impl PlanSummary {
             output_bytes: num("/bytes/output"),
             scratch_bytes: num("/bytes/scratch"),
             refine_bytes: num("/bytes/refine"),
+            disk_bytes: num("/bytes/disk"),
             peak_bytes: num("/bytes/peak"),
             budget_bytes: num("/bytes/budget"),
             disk_needed: num("/preflight/needed"),
@@ -131,9 +134,11 @@ impl PlanSummary {
         })
     }
 
-    /// Bytes on disk: output, scratch and refine levels (plan 5 "estimate of disk").
+    /// Bytes on disk: output, scratch and refine levels (plan 5 "estimate of disk"), or more when
+    /// many tiles wait there.
     pub fn disk_bytes(&self) -> u64 {
-        self.output_bytes + self.scratch_bytes + self.refine_bytes
+        let parts = self.output_bytes + self.scratch_bytes + self.refine_bytes;
+        parts.max(self.disk_bytes)
     }
 
     /// The nodes planned on the GPU.

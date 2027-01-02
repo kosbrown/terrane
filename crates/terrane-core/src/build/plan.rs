@@ -17,7 +17,7 @@
 //!   resolution, tile size, context resolution, region, resource revisions).
 
 use crate::build::estimate::{
-    self, Estimate, NodeTime, TILE_CACHE_BYTES, TimeInputs, scratch_bytes, time_formula,
+    Estimate, NodeTime, TILE_CACHE_BYTES, TimeInputs, scratch_bytes, time_formula,
 };
 use crate::build::export::{
     OUTPUT_TAG, OutFormat, OutLayout, OutPort, OutputLayer, OutputSettings, PlannedOutput,
@@ -31,10 +31,11 @@ use crate::build::profile::BuildProfile;
 use crate::data::PortKind;
 use crate::eval::backend::{BackendSnapshot, BackendTag, JobSize};
 use crate::eval::cache::CacheKey;
+use crate::eval::context::{CONTEXT_TILE_PX, ContextLayout, port_bytes};
 use crate::eval::engine::{Engine, Plan, StepKind};
-use crate::eval::exec::{MASK_SET_MAPS, StepUse, context_closure, job_bytes, plan_need};
-use crate::eval::request::{EvalOpts, ResourceTable};
-use crate::eval::tiled::WORLD_FIELD_MAX_RES;
+use crate::eval::exec::{StepUse, context_closure, job_bytes, plan_need, state_bytes};
+use crate::eval::request::{EvalError, EvalOpts, ResourceTable};
+use crate::eval::tiled::{WORLD_FIELD_MAX_RES, ports_read, tile_grid};
 use crate::field::FieldKind;
 use crate::gpu::types::{ComputePolicy, GpuSetup};
 use crate::graph::{GraphSnapshot, NodeId, PortRef};
@@ -45,7 +46,7 @@ use crate::registry::Registry;
 use crate::spec::{Locality, NodeSpec, OutputSpec, Upsample};
 use crate::world::WorldInfo;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
 use thiserror::Error;
 
@@ -141,7 +142,7 @@ pub struct NodePlan {
     /// Channels of all field outputs. A step makes and keeps all of them.
     #[serde(default)]
     pub all_channels: u32,
-    /// Maps of the mask set outputs ([`MASK_SET_MAPS`] for each one).
+    /// Maps of the mask set outputs ([`NodeSpec::mask_maps`] for each one).
     #[serde(default)]
     pub mask_maps: u32,
     /// Bytes of the results off the request grid (world fields that a simulation reads). The
@@ -214,6 +215,9 @@ pub struct BuildPlan {
     pub key: String,
     /// The options of every request of the build.
     pub opts: EvalOpts,
+    /// How the simulations and their inputs are made before the tiles (`None`: the first tile
+    /// that reads them makes them).
+    pub context: Option<Arc<ContextLayout>>,
     /// The region point sets are evaluated on (at most 8192 pixels per side).
     pub points_region: Region,
 }
@@ -272,12 +276,44 @@ impl BuildPlan {
             Region::on_grid(region.px, 0, 0, largest.w, largest.h),
         );
         let reference = reference_tile(&tiles);
-        let view = TileView { reference, direct };
+        let view = TileView {
+            reference,
+            direct,
+            ready: None,
+        };
+        // One small tile already is as large as all that its simulations read: the pass would only
+        // make these fields a second time.
+        let one_small_tile = tiles.len() == 1 && tile_px <= CONTEXT_TILE_PX;
+        let has_tiles = outputs.iter().any(|o| !o.layers.is_empty());
+        let context = (has_tiles && !direct && !opts.bypass_cache && !one_small_tile)
+            .then(|| {
+                let mut targets = Vec::new();
+                for (o, l) in outputs
+                    .iter()
+                    .flat_map(|o| o.layers.iter().map(move |l| (o, l)))
+                {
+                    targets.extend(tiles.iter().map(|t| (l.target(o.node), t.region)));
+                }
+                let sets = set_targets(input.graph, &outputs).map(|(_, t)| (t, points_region));
+                context_layout(input.engine, input.graph, &opts, targets, sets.collect())
+            })
+            .transpose()
+            .map_err(|e| PlanError::Eval(e.to_string()))?
+            .flatten();
+        let ready = context.as_ref().map(ContextLayout::kept_keys);
+        let view = TileView {
+            ready: ready.as_ref(),
+            ..view
+        };
         let (nodes, mut marks, need) =
             plan_nodes(input, &outputs, &opts, &snap, view, &mut notices)?;
         wrong_mask_key(input.graph, &nodes)?;
         let device = device_info(input.compute.as_ref());
-        let estimate = estimate_build(input, &region, &tiles, tile_px, &outputs, &nodes, need);
+        let estimate = {
+            let layout = context.as_ref();
+            let tiles = (tiles.as_slice(), tile_px);
+            estimate_build(input, &region, tiles, &outputs, &nodes, need, layout)
+        };
         marks.climate = (nodes.values()).any(|n| CLIMATE_NODES.contains(&n.type_id.as_str()));
         marks.lake_deposits = nodes.values().any(|n| n.type_id == HYDRAULIC);
         marks.bicubic_import = (nodes.iter())
@@ -302,6 +338,7 @@ impl BuildPlan {
             notices,
             key,
             opts,
+            context: context.map(Arc::new),
             points_region,
         })
     }
@@ -374,8 +411,9 @@ pub fn smaller_builds(input: &BuildInput<'_>, room: u64) -> Vec<SmallerBuild> {
             profile: &profile,
             ..input.clone()
         });
-        let least_bytes = plan.ok()?.estimate.least_bytes;
-        (least_bytes <= room).then_some(SmallerBuild {
+        let e = plan.ok()?.estimate;
+        let least_bytes = e.least_bytes;
+        (e.needed_bytes() <= room).then_some(SmallerBuild {
             res,
             context_res,
             least_bytes,
@@ -649,9 +687,44 @@ fn points_region(region: &Region, outputs: &[PlannedOutput], notices: &mut Vec<S
     }
 }
 
+/// The point sets and paths that the export phase evaluates, each with its Output node.
+pub(crate) fn set_targets<'a>(
+    graph: &'a GraphSnapshot,
+    outputs: &'a [PlannedOutput],
+) -> impl Iterator<Item = (NodeId, PortRef)> + 'a {
+    outputs.iter().flat_map(move |o| {
+        let points = o.is_points().then(|| PortRef::new(o.node, "points"));
+        let all = points.into_iter().chain(usd_scene_sources(graph, o));
+        all.map(|t| (o.node, t)).collect::<Vec<_>>()
+    })
+}
+
+/// The context pass of a build for its `tiles` and for the point sets and paths of its export.
+/// When these do not allow the pass, it is only for the tiles.
+pub(crate) fn context_layout(
+    engine: &Engine,
+    graph: &GraphSnapshot,
+    opts: &EvalOpts,
+    mut tiles: Vec<(PortRef, Region)>,
+    sets: Vec<(PortRef, Region)>,
+) -> Result<Option<ContextLayout>, EvalError> {
+    let new = |targets: &[_]| ContextLayout::new(engine, graph, opts, targets, CONTEXT_TILE_PX);
+    if !sets.is_empty() {
+        let n = tiles.len();
+        tiles.extend(sets);
+        if let Ok(Some(l)) = new(&tiles) {
+            return Ok(Some(l));
+        }
+        tiles.truncate(n);
+    }
+    new(&tiles)
+}
+
 /// The tile that stands for all tiles of a build.
 #[derive(Clone, Copy)]
-struct TileView {
+struct TileView<'a> {
+    /// The results that are there before the first tile ([`ContextLayout::kept_keys`]).
+    ready: Option<&'a HashSet<CacheKey>>,
     reference: Region,
     /// One direct request gives the whole build ([`BuildPlan::direct`]).
     direct: bool,
@@ -664,8 +737,11 @@ struct BuildNeed {
     request: u64,
     /// The node that runs when `request` is reached.
     node: Option<NodeId>,
-    /// One tile, when the results of the simulations are there.
+    /// One tile with what it reads from other tiles, when the results of the simulations are
+    /// there.
     tile: u64,
+    /// The node that runs when `tile` is reached.
+    tile_node: Option<NodeId>,
     /// Outputs and work of the largest single job.
     largest_job: u64,
     /// Pixels that one tile of a node computes for each pixel of the tile.
@@ -675,7 +751,14 @@ struct BuildNeed {
 impl BuildNeed {
     /// Counts the plan of one tile of `node`. `stored` has the nodes whose tiles the request
     /// keeps, so a tile of another node reads them and does not make them again.
-    fn add(&mut self, reg: &Registry, plan: &Plan, stored: &BTreeSet<NodeId>) {
+    fn add(
+        &mut self,
+        reg: &Registry,
+        plan: &Plan,
+        stored: &BTreeSet<NodeId>,
+        ready: Option<&HashSet<CacheKey>>,
+    ) {
+        let there = |i: usize| ready.is_some_and(|k| k.contains(&plan.steps[i].key));
         let simulated = context_closure(plan);
         let own = plan.steps[plan.target].node;
         let mut uses = vec![StepUse::Skip; plan.steps.len()];
@@ -685,14 +768,30 @@ impl BuildNeed {
                 continue;
             }
             let s = &plan.steps[i];
+            if there(i) {
+                uses[i] = StepUse::Held;
+                continue;
+            }
             let read = s.node != own
                 && stored.contains(&s.node)
                 && s.region.same_grid(&plan.region)
                 && !simulated.contains(&i);
-            uses[i] = if read { StepUse::Read } else { StepUse::Run };
+            uses[i] = if read { StepUse::Held } else { StepUse::Run };
             if !read {
                 open.extend(s.deps());
             }
+        }
+        // The tiles that it reads are all there before its first step runs.
+        let mut tiles = 0;
+        for (i, s) in plan.steps.iter().enumerate() {
+            if uses[i] != StepUse::Held || there(i) {
+                continue;
+            }
+            let mut ports = BTreeSet::new();
+            for (c, _) in uses.iter().enumerate().filter(|(_, u)| **u == StepUse::Run) {
+                ports_read(plan, c, i, &mut ports);
+            }
+            tiles += port_bytes(reg.spec(&s.type_id), &s.region, &ports);
         }
         let tile_px = plan.region.pixel_count().max(1) as f64;
         for (s, u) in plan.steps.iter().zip(&uses) {
@@ -703,15 +802,19 @@ impl BuildNeed {
             }
         }
         let all = plan_need(reg, plan, &uses);
-        if all.bytes > self.request {
-            self.request = all.bytes;
+        if all.bytes + tiles > self.request {
+            self.request = all.bytes + tiles;
             self.node = all.step.map(|i| plan.steps[i].node);
         }
         self.largest_job = self.largest_job.max(all.largest_job);
         for i in simulated {
             uses[i] = StepUse::Skip;
         }
-        self.tile = self.tile.max(plan_need(reg, plan, &uses).bytes);
+        let tile = plan_need(reg, plan, &uses);
+        if tile.bytes + tiles > self.tile {
+            self.tile = tile.bytes + tiles;
+            self.tile_node = tile.step.map(|i| plan.steps[i].node);
+        }
     }
 }
 
@@ -722,7 +825,7 @@ fn plan_nodes(
     outputs: &[PlannedOutput],
     opts: &EvalOpts,
     snap: &BackendSnapshot,
-    view: TileView,
+    view: TileView<'_>,
     notices: &mut Vec<String>,
 ) -> Result<(BTreeMap<NodeId, NodePlan>, KeyMarks, BuildNeed), PlanError> {
     let reference = view.reference;
@@ -776,7 +879,7 @@ fn plan_nodes(
     let mut need = BuildNeed::default();
     for plan in &plans {
         add_world_fields(input, plan, &reference, &mut nodes, &mut seen_steps);
-        need.add(reg, plan, &stored);
+        need.add(reg, plan, &stored, view.ready);
     }
     for (id, pad) in &need.padding {
         if let Some(n) = nodes.get_mut(id) {
@@ -826,8 +929,8 @@ fn add_world_fields(
             _ => {}
         }
         if step.store && !step.region.same_grid(reference) {
-            n.world_field_bytes += job_bytes(reg.spec(&step.type_id), step).output
-                + step.region.pixel_count() * 4 * u64::from(n.mask_maps);
+            let spec = reg.spec(&step.type_id);
+            n.world_field_bytes += job_bytes(spec, step).output + state_bytes(spec, step);
         }
     }
 }
@@ -930,12 +1033,7 @@ fn new_node_plan(input: &BuildInput<'_>, id: NodeId, spec: &NodeSpec) -> NodePla
             .filter_map(|o| o.kind.field_kind())
             .map(|k| u32::from(k.channels()))
             .sum(),
-        mask_maps: spec
-            .outputs
-            .iter()
-            .filter(|o| o.kind == PortKind::Masks)
-            .map(|_| MASK_SET_MAPS)
-            .sum(),
+        mask_maps: spec.all_mask_maps(),
         world_field_bytes: 0,
     }
 }
@@ -1016,15 +1114,23 @@ fn device_info(compute: Option<&GpuSetup>) -> Option<DeviceInfo> {
     })
 }
 
+/// Tiles that wait for other tiles: at least so much stays in memory.
+const MIN_KEPT_BYTES: u64 = 128 << 20;
+/// A waiting tile goes with its last reader and is packed on the disk, so only a part of all
+/// waiting bytes is there at one time: 22 to 29 % measured. The plan asks for one half.
+const SPILL_PART: u64 = 2;
+/// The process itself, and small memory inside the nodes that no spec says.
+pub const PROCESS_BYTES: u64 = 256 << 20;
+
 /// The estimate of plan 2.5 (time, disk) and 2.9 (memory, workers).
 fn estimate_build(
     input: &BuildInput<'_>,
     region: &Region,
-    tiles: &[BuildTile],
-    tile_px: u32,
+    (tiles, tile_px): (&[BuildTile], u32),
     outputs: &[PlannedOutput],
     nodes: &BTreeMap<NodeId, NodePlan>,
     need: BuildNeed,
+    context: Option<&ContextLayout>,
 ) -> Estimate {
     let px = region.pixel_count();
     // The largest tile: a build that is smaller than a tile has no full one.
@@ -1053,32 +1159,68 @@ fn estimate_build(
     });
     let block_side = u64::from((BLOCK_PX / tile_px.max(1)).max(1));
     let block_px = (block_side * block_side * tile_area).min(px);
+    let direct = tiles.len() == 1;
     let live_scratch: u64 = nodes
         .values()
         .filter(|n| n.materialised)
         .map(|n| block_px * 4 * u64::from(n.channels))
         .sum();
-    let prepare: u64 = nodes
-        .values()
-        .map(|n| n.sim_px * 4 * (u64::from(n.mem_layers) + u64::from(n.channels)))
-        .sum();
     let refine = refine_bytes(nodes, &input.world, region_share(input, region));
     let budget = input.profile.mem_budget.unwrap_or(input.budget);
     let tile_cache = tile_cache_bytes(budget);
     let stored = tile_cache.min(scratch);
-    // A tiled request keeps the tiles of its stored nodes until the last tile has read them.
-    let kept_tiles = if tiles.len() > 1 { live_scratch } else { 0 };
-    let peak_worker = need.tile;
-    let workers = estimate::workers(
-        input.threads,
-        budget.saturating_sub(kept_tiles),
-        tile_cache,
-        prepare,
-        peak_worker,
-    );
-    let with_workers = |n: u32| {
-        let tiles = kept_tiles.saturating_add(u64::from(n).saturating_mul(peak_worker));
-        stored.saturating_add(need.request.max(tiles))
+    let pass = |n: u32| {
+        let need = context.map(|c| c.need(input.engine.registry(), n));
+        need.unwrap_or_default()
+    };
+    let one = pass(1);
+    // Without the pass, the states of the simulations stay while the cache has room.
+    let simulated: u64 = nodes
+        .values()
+        .map(|n| n.sim_px * 4 * (u64::from(n.mem_layers) + u64::from(n.channels)))
+        .sum();
+    let prepare = if context.is_some() {
+        one.stays
+    } else {
+        simulated
+    };
+    let request = if context.is_some() { 0 } else { need.request };
+    let working = |n: u32| {
+        let tiles = u64::from(n).saturating_mul(need.tile);
+        (pass(n).peak).max(request).max(one.stays + tiles)
+    };
+    // Tiles that wait for other tiles. Some stay in memory, the others go to the disk.
+    let waiting = if direct {
+        0
+    } else {
+        one.kept.max(live_scratch)
+    };
+    let least_kept = waiting.min(MIN_KEPT_BYTES);
+    let channels = outputs.iter().flat_map(|o| &o.layers);
+    let channels = channels.map(|l| u64::from(l.kind.channels())).max();
+    // The tiles of a request lie on the grid of the world. In a region build that does not begin
+    // there, the driver puts a whole block together and cuts the tiles of the store from it.
+    let grid = tile_grid(region, tile_px);
+    let same = |t: &BuildTile| grid.iter().any(|g| g.region == t.region);
+    let copied = if !direct && tiles.iter().all(same) {
+        tile_area
+    } else {
+        block_px
+    };
+    let copies = 2 * copied * 4 * channels.unwrap_or(0);
+    let fixed = stored + copies + PROCESS_BYTES;
+    let fits = |n: &u32| fixed + working(*n) + least_kept <= budget;
+    let workers = (2..=input.threads.max(1)).rev().find(fits).unwrap_or(1);
+    let engine = working(1) + least_kept;
+    // The steps of one tile run side by side while there is room, so they get a part of it.
+    let room = budget.saturating_sub(fixed + working(workers) + least_kept);
+    let keep = (least_kept + room / 2).min(waiting);
+    let node = if one.peak > request.max(one.stays + need.tile) {
+        one.node
+    } else if request > one.stays + need.tile {
+        need.node
+    } else {
+        need.tile_node
     };
     Estimate {
         seconds,
@@ -1092,19 +1234,22 @@ fn estimate_build(
         refine_bytes: refine,
         live_scratch_bytes: live_scratch,
         prepare_bytes: prepare,
-        peak_worker_bytes: peak_worker,
+        peak_worker_bytes: need.tile,
         budget,
         tile_cache_bytes: tile_cache,
         workers,
         peak_bytes: peak_bytes(
             budget,
-            with_workers(workers),
-            kept_bytes(nodes, px) + stored + prepare + peak_worker,
+            fixed + working(workers) + keep,
+            kept_bytes(nodes, px) + stored + prepare + need.tile,
         ),
-        least_bytes: with_workers(1),
-        largest_job_bytes: need.largest_job,
-        largest_node: need
-            .node
+        least_bytes: fixed + engine,
+        largest_job_bytes: need.largest_job.max(one.largest_job),
+        engine_bytes: engine,
+        keep_bytes: keep,
+        spill_bytes: (waiting - keep) / SPILL_PART,
+        copy_bytes: copies,
+        largest_node: node
             .and_then(|id| nodes.get(&id))
             .map(|n| n.label.clone())
             .unwrap_or_default(),

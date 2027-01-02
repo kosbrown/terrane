@@ -472,6 +472,8 @@ pub static HYDRO_SPEC: NodeSpec = NodeSpec {
     // 2: the flow mask of a request finer than S upsamples ln(area) linearly. 3: the sediment of
     // a lake covers its bed (`prepare` only: the GPU kernel of the tile phase stays the same).
     impl_version: 3,
+    mask_maps: 11,
+    state_layers: 10,
     ..NodeSpec::new("erosion.hydraulic_erosion", "Hydraulic Erosion", "erosion")
 };
 

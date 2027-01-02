@@ -252,9 +252,30 @@ pub struct NodeSpec {
     /// level below it. Off (the default), only the level of the request runs, and a call of
     /// `ctx.parent` fails the step.
     pub reads_parent: bool,
+    /// The node can give other bits in tiles than in one piece. Off for all nodes now. A build
+    /// with such a node before a simulation does not make the inputs of its simulations in tiles
+    /// (`eval/context.rs`).
+    pub whole_context: bool,
+    /// Maps that a mask set output can have, for the memory plan. The node says the real number
+    /// only when it runs.
+    pub mask_maps: u16,
+    /// Scratch layers of `prepare`, counted as [`NodeCost::mem_layers`]. 0: the same number.
+    pub prepare_layers: u16,
+    /// Layers of one channel in the state of `prepare`, for the memory plan. 0: as many as all
+    /// outputs of the node have.
+    pub state_layers: u16,
 }
 
+/// The usual [`NodeSpec::mask_maps`]: the snow, sand and ice nodes write one to three.
+pub const MASK_SET_MAPS: u16 = 3;
+
 impl NodeSpec {
+    /// Layers of all maps of the mask set outputs.
+    pub fn all_mask_maps(&self) -> u32 {
+        let sets = self.outputs.iter().filter(|o| o.kind == PortKind::Masks);
+        sets.map(|_| u32::from(self.mask_maps)).sum()
+    }
+
     /// A spec with no ports, params, tags or actions; Pointwise; not maskable.
     pub const fn new(type_id: &'static str, label: &'static str, category: &'static str) -> Self {
         Self {
@@ -277,6 +298,10 @@ impl NodeSpec {
             output_adjust: true,
             plain_prepare: false,
             reads_parent: false,
+            whole_context: false,
+            mask_maps: MASK_SET_MAPS,
+            prepare_layers: 0,
+            state_layers: 0,
         }
     }
 

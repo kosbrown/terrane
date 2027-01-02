@@ -1,6 +1,7 @@
 # After 1.2.7: memory and time of very large builds
 
-This is a plan for the next update. Nothing here is in 1.2.7. Version 1.1.7 has the same fault.
+This was the plan after 1.2.7. Version 1.1.7 has the same fault. The section "Done after 1.2.8" tells
+what is built and what is still open.
 
 ## What happens
 
@@ -71,3 +72,67 @@ Not measured yet; these are the likely causes.
 
 Until then: a build at 16,384 px with Hydraulic Erosion and Snow Cover needs a machine with more
 than 16 GB, or no other large program at the same time.
+
+## Done after 1.2.8
+
+### Why the budget did not hold
+
+The memory gate of a request (`MemoryGate` in `eval/exec.rs`) counted only its own jobs. It did not
+count the pinned results, the results that come from another request, the kept tiles and the states of
+the simulations. The cost of the nodes also counted 3 maps for a set of masks; real sets have 11 to
+31. So a build with a budget of 7 GB could take 10 to 13 GB. The simulations also read fields of two
+times their size in one piece, and each block made them again.
+
+### What is new
+
+1. **The context pass** (`eval/context.rs`). Before the first tile, the build makes all that its
+   simulations read, in tiles of about 2,048 px, and then runs the simulations. The results that the
+   tiles read stay in memory (`ContextPins`). Each large input is made one time for all blocks. A
+   kept field has only the outputs that are read, so it has a key of its own (`part_key`). A plan
+   takes it only when it has all that the plan needs (`ContextPins::serves`).
+2. **Smaller pixels in tiles.** A field that a simulation reads with larger pixels is made smaller
+   tile by tile (`reduction`). It is never there in one piece.
+3. **Paths and points** do not depend on the region. When only these are read, the pass makes one
+   tile of at most 512 px.
+4. **Kept tiles on the disk** (`eval/bank.rs`, `eval/spill.rs`). When the part for kept results is
+   full, the oldest go to `kept` in the scratch folder, without loss. A checksum finds a damaged part.
+5. **An honest gate.** What is held for the whole run goes off the limit (`MemoryGate::less`).
+6. **Costs that are measured:** `mask_maps`, `prepare_layers` and `state_layers` in `NodeSpec`.
+7. **The check before a build** adds 10 % to the calculated least memory.
+8. **Each tile is in the journal when it is ready,** not only after its block.
+9. **One request for all layers of one node.** The layers of a splat map, or the height and the mask of
+   a mesh, come from the same tiles (`TiledOpts::more_ports`).
+10. **The points of the export** also read the results of the pass.
+11. **The disk part of the plan** asks for half of the bytes of the waiting tiles, because these go with
+   their last reader and are packed.
+
+A build with one tile of at most 2,048 px, and a build in one piece, work as before. So does a node that
+reads a field of the whole world at more than 8,192 px.
+
+### Measured
+
+Linux, 4 cores, 16 GB, CPU only, 4 threads, a project with 21 nodes and many simulations. Memory is the
+highest size of the process.
+
+| Image / context / tile | Budget | 1.2.8 | Now |
+| --- | --- | --- | --- |
+| 8,192 / 4,096 / 2,048 | 8 GB | not run here | 7,496 MiB, 1,113 s |
+| 8,192 / 4,096 / 2,048 | 5 GB | not run here | 5,593 MiB, 972 s |
+| 8,192 / 2,048 / 2,048 | 4 GB | not run here | 3,700 MiB, 820 s |
+| 8,192 / 1,024 / 2,048 | 7 GB | not run here | 6,499 MiB, 511 s |
+| 4,096 / 1,024 / 2,048 | default | stopped at 12,719 MiB after 654 s | 5,989 MiB, 150 s |
+| 4,096 / 512 / 1,024 | default | 10,551 MiB, 1,165 s | 5,812 MiB, 148 s |
+| 2,048 / 512 / 512 | default | 6,347 MiB, 104 s | 4,227 MiB, 70 s |
+
+With one thread the build of 8,192 / 1,024 takes 6,108 MiB, so the memory does not grow with each thread.
+More than 4 cores are not measured.
+
+Where both versions finish, the files have the same hashes. This is also so for all templates at
+2,048 / 512 / 512, and for seven of them at 1,024 / 256 / 256. 1.2.8 cannot finish the builds at 8,192 px on this computer, so their hashes are
+not compared.
+
+### Open
+
+- A resume runs the simulations again. Their states cannot go to the disk yet.
+- 3D Picture at 16,384 px is not measured again.
+- The time of the plan is still a rough value.
