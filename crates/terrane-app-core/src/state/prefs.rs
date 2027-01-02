@@ -119,7 +119,7 @@ impl ProgressPlace {
     pub const TITLE: &'static str = "Calculation progress";
     /// The line under the setting.
     pub const NOTE: &'static str =
-        "Where the squares of the nodes show while a preview calculates.";
+        "Where the squares of the nodes show while a preview or a build calculates.";
 
     /// The words on the switch.
     pub const fn label(self) -> &'static str {

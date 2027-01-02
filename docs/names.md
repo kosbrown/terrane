@@ -636,7 +636,7 @@ approved with the final sketch of the squares:
 | "`<n>` of `<m>` nodes" (always "nodes") | Beside the squares while a preview calculates: finished nodes and all nodes that this preview runs | approved |
 | Calculation progress | Setting in Settings > Appearance: the place of the squares | approved |
 | Graph bar / Status bar | Choices of Calculation progress; Graph bar is the default | approved |
-| "Where the squares of the nodes show while a preview calculates." | Note under the setting | approved |
+| "Where the squares of the nodes show while a preview or a build calculates." | Note under the setting | approved |
 
 The words of the setting are constants of `ProgressPlace` in
 `crates/terrane-app-core/src/state/prefs.rs`. The probe `/panels/settings` has `progress_place`
@@ -803,7 +803,7 @@ same in 1.2.9. The words are new.
 | Text | Where | Status |
 |---|---|---|
 | Stop at water | Setting of Lava Flow (on or off; its id is `stop_at_sea`) | approved |
-| Steam | Output of Lava Flow and input of Lava Tint (a mask) | proposed |
+| Steam | Output of Lava Flow and input of Lava Tint (a mask) | approved |
 
 ## Lava in Water Bodies
 
