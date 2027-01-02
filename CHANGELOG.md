@@ -18,6 +18,12 @@ All notable changes to Terrane are in this file. The format follows
   tells, and with its finished tiles. This is also in the preview.
 - **Force resume in the Build tab.** It continues a stopped build also when the free memory or disk looks too
   small. The build still stops before the computer runs out of memory.
+- **Each build has a report**, also with debug mode off. It says the result, the time, the highest memory and, when
+  the build stopped, the likely cause and what to do. Then come the settings, the steps, the time of each node,
+  the memory over time and the events. The report is there also when the system stops the build, or when Terrane
+  or the computer stops. The newest 20 stay in `~/.local/state/terrane/builds`. Terrane sends nothing.
+- **Build report in the Build tab**: time, memory, a graph of the memory, the steps and the slowest nodes, with
+  Copy report, Save report... and Open report folder. Earlier builds lists the builds before, to compare them.
 - **The log of debug mode tells more about a build:** its settings, each step, the time of each node, and the
   memory of the build, of the app and of the computer.
 

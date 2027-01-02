@@ -27,8 +27,9 @@ use terrane_core::eval::progress::{NodeProgress, NodeRun};
 use terrane_core::graph::NodeId;
 use terrane_core::perf_check::Board;
 
+use super::build_report::store::{self, Lost};
 use super::private::{self, SharedPrivate};
-use super::{Memory, crash, log, report};
+use super::{Memory, boot_id, crash, free_memory, gb, is_short, log, report};
 use crate::failure::utc;
 
 /// Time between two states in the file.
@@ -133,26 +134,6 @@ struct State {
     /// What runs; empty: nothing.
     work: String,
     facts: Vec<String>,
-}
-
-fn boot_id() -> String {
-    let id = std::fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap_or_default();
-    id.trim().to_string()
-}
-
-fn gb(bytes: u64) -> String {
-    format!("{:.1} GB", bytes as f64 / (1u64 << 30) as f64)
-}
-
-/// The computer had almost no free memory.
-fn is_short(free: u64, total: u64) -> bool {
-    free < (total / 20).max(512 << 20)
-}
-
-/// The free and the whole memory of the computer.
-fn free_memory() -> Option<(u64, u64)> {
-    let m = terrane_core::eval::memory::Memory::read()?;
-    Some((m.available, m.total))
 }
 
 /// How the thread ends.
@@ -386,31 +367,58 @@ impl Drop for Signals {
     }
 }
 
+/// The new reports of a [`Search`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Found {
+    /// Runs of the app.
+    pub runs: usize,
+    /// Builds that are in no report about a run of the app.
+    pub builds: usize,
+}
+
 /// The search for runs that did not end as they should, on a thread of its own.
-pub struct Search(Receiver<usize>);
+pub struct Search(Receiver<Found>);
 
 impl Search {
     pub fn start(dir: PathBuf, private: SharedPrivate) -> Option<Self> {
         let (tx, rx) = channel();
         std::thread::Builder::new()
             .name("terrane-last-run".into())
-            .spawn(move || tx.send(find(&dir, &private).len()))
+            .spawn(move || tx.send(find_all(&dir, &private)))
             .ok()?;
         Some(Self(rx))
     }
 
     /// The number of new reports, when the search is at its end.
-    pub fn poll(&self) -> Option<usize> {
+    pub fn poll(&self) -> Option<Found> {
         match self.0.try_recv() {
             Ok(n) => Some(n),
             Err(std::sync::mpsc::TryRecvError::Empty) => None,
-            Err(std::sync::mpsc::TryRecvError::Disconnected) => Some(0),
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => Some(Found::default()),
         }
     }
 }
 
-/// Write a report for each run in `dir` that ended without a clean end. Returns their files.
-pub fn find(dir: &Path, private: &SharedPrivate) -> Vec<PathBuf> {
+/// The builds and the runs that lost their app. The report about a run has the one about its build
+/// in it, so the user has one file to send.
+fn find_all(dir: &Path, private: &SharedPrivate) -> Found {
+    let builds = store::dir_of(dir);
+    let mut lost = builds.map_or_else(Vec::new, |d| store::recover(&d, private));
+    let runs = find(dir, private, &mut lost).len();
+    // with debug mode off the run has no report: the crash goes to the one of the build
+    for b in &lost {
+        if let Some(crash) = crash_of(dir, b.app, b.at) {
+            let crash = report::known(private, &crash);
+            let _ = store::write_report(&b.path, &format!("{}\nCrash\n{crash}", b.text));
+        }
+    }
+    let builds = lost.len();
+    Found { runs, builds }
+}
+
+/// Write a report for each run in `dir` that ended without a clean end. Returns their files. The
+/// builds of these runs go from `lost` into their reports.
+pub fn find(dir: &Path, private: &SharedPrivate, lost: &mut Vec<Lost>) -> Vec<PathBuf> {
     let Ok(all) = std::fs::read_dir(dir) else {
         return Vec::new();
     };
@@ -444,7 +452,11 @@ pub fn find(dir: &Path, private: &SharedPrivate) -> Vec<PathBuf> {
         }
         let state = serde_json::Deserializer::from_str(&text).into_iter::<State>();
         let state = state.flatten().next().unwrap_or_default();
-        let report = lost_run(dir, &state, private);
+        // a process number comes again, so the time counts too
+        let of_run = |b: &Lost| b.app == state.pid && b.at >= state.started - 5.0;
+        let build = lost.iter().rposition(of_run).map(|i| lost.remove(i));
+        let build = build.map(|b| b.text);
+        let report = lost_run(dir, &state, build.as_deref(), private);
         match write_report(dir, &report, state.pid) {
             Ok(file) => {
                 reports.push(file);
@@ -522,9 +534,9 @@ fn cause(state: &State, crash: bool) -> String {
     all.join(" Also possible: ")
 }
 
-fn lost_run(dir: &Path, state: &State, private: &SharedPrivate) -> String {
+fn lost_run(dir: &Path, state: &State, build: Option<&str>, private: &SharedPrivate) -> String {
     let time = |t: f64| utc(UNIX_EPOCH + Duration::from_secs_f64(t.clamp(0.0, 1e11)));
-    let crash = crash_of(dir, state);
+    let crash = crash_of(dir, state.pid, state.started);
     let mut out = String::new();
     let mut add = |line: &str| {
         out += line;
@@ -575,17 +587,21 @@ fn lost_run(dir: &Path, state: &State, private: &SharedPrivate) -> String {
         add("\nCrash");
         add(&crash);
     }
+    if let Some(build) = build {
+        add("\nThe build that ran");
+        add(build);
+    }
     // all is clean already; a name can be known only since then
     report::known(private, &out)
 }
 
 /// The crash file, when it is of this run.
-fn crash_of(dir: &Path, state: &State) -> Option<String> {
+fn crash_of(dir: &Path, pid: u32, started: f64) -> Option<String> {
     let text = std::fs::read_to_string(dir.join(crash::CRASH_FILE)).ok()?;
-    let mine = format!("{}{}", crash::PROCESS, state.pid);
+    let mine = format!("{}{}", crash::PROCESS, pid);
     let when = std::fs::metadata(dir.join(crash::CRASH_FILE)).and_then(|m| m.modified());
     let when = when.ok()?.duration_since(UNIX_EPOCH).ok()?.as_secs_f64();
-    (text.lines().any(|l| l == mine) && when >= state.started).then_some(text)
+    (text.lines().any(|l| l == mine) && when >= started).then_some(text)
 }
 
 /// The last log lines of this run. Two windows write to the same file.
@@ -624,50 +640,27 @@ fn tail(path: &Path) -> std::io::Result<String> {
 pub struct BuildEnd {
     pub signal: Option<i32>,
     pub code: Option<i32>,
-    /// The last lines that it wrote, without private data.
-    pub lines: Vec<String>,
+    /// The report of the build ([`super::build_report`]).
+    pub report: String,
 }
 
-/// The first lines of the report about a build.
-pub(super) fn build_head(end: &BuildEnd, live: &Live) -> String {
-    let total = free_memory().map(|(_, total)| total);
-    let short = live
-        .lowest
-        .zip(total)
-        .filter(|(free, total)| is_short(*free, *total));
+/// "SIGKILL, 9".
+pub fn signal_word(s: i32) -> String {
+    let name = signal_hook::low_level::signal_name(s).unwrap_or("signal");
+    format!("{name}, {s}")
+}
+
+/// The line in the log about a build without a result.
+pub(super) fn build_line(end: &BuildEnd) -> String {
     let how = match (end.signal, end.code) {
-        (Some(s), _) => {
-            let name = signal_hook::low_level::signal_name(s).unwrap_or("signal");
-            format!("The system or another program stopped it ({name}, {s}).")
-        }
+        (Some(s), _) => format!(
+            "The system or another program stopped it ({}).",
+            signal_word(s)
+        ),
         (None, Some(c)) => format!("Exit code {c}."),
         (None, None) => "No exit code.".into(),
     };
-    let cause = match short {
-        Some((free, total)) => format!(
-            "too little memory. Only {} of {} was free.",
-            gb(free),
-            gb(total)
-        ),
-        None => "not known.".into(),
-    };
-    let mut out = format!(
-        "The build ended without a result. {how}\n{}\nLikely cause: {cause}\n",
-        report::STAYS_HERE
-    );
-    if let Some(b) = &live.build {
-        out += &format!(
-            "Build: {} px, {}, {} of {} steps\n",
-            b.res, b.phase, b.done, b.total
-        );
-    }
-    out += "\nLast lines of the build\n";
-    for l in &end.lines {
-        out += l;
-        out.push('\n');
-    }
-    out.push('\n');
-    out
+    format!("The build ended without a result. {how}")
 }
 
 #[cfg(test)]

@@ -159,6 +159,10 @@ pub enum BuildEvent {
     /// Every node of the running request with its state and its finished part in percent. It
     /// comes when one of them changes, at most once in each look.
     Nodes(Vec<(NodeId, NodeRun, u8)>),
+    /// The nodes of which a step runs at this moment. A node of a tiled request is
+    /// [`NodeRun::Running`] also while it waits for its next tile. It comes when the set changes,
+    /// at most once in each look.
+    Busy(Vec<NodeId>),
 }
 
 /// Receives build events on the driver's thread, and [`BuildEvent::Work`] and
@@ -280,6 +284,7 @@ impl WorkView {
         let view = self.0.clone();
         let mut last = None;
         let mut shown = Vec::new();
+        let mut worked = Vec::new();
         let report = move || {
             while let Err(RecvTimeoutError::Timeout) = gone.recv_timeout(WORK_PERIOD) {
                 let Some((progress, tiles)) = lock_unpoisoned(&view).clone() else {
@@ -291,6 +296,10 @@ impl WorkView {
                     shown = nodes;
                 }
                 let busy: Vec<NodeId> = progress.busy().collect();
+                if busy != worked {
+                    sink(&BuildEvent::Busy(busy.clone()));
+                    worked.clone_from(&busy);
+                }
                 // The same node as before while it runs: the line does not jump between two.
                 let same = last.as_ref().and_then(|(node, _)| *node);
                 let same = same.filter(|n| busy.contains(n));

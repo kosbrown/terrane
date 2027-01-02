@@ -68,6 +68,8 @@ code lives.
 | File dialog of the desktop (app, window only) | `terrane-file-dialog` (shows as `terrane-file-di`); `zbus` starts a helper thread for its connection | 1 for each open dialog, ends with its answer or a cancel in the app (after at most 3 s when the portal does not answer) | `terrane-app` `native_dialog::NativeDialogs::open` |
 | State file of debug mode (app, while debug mode is on) | `terrane-state` (writes what runs now, and the free memory, every 2 s) | 1, ends with debug mode | `terrane-app-core` `debug::last_run::Watch` |
 | Search for a run that did not end correctly (app, at start) | `terrane-last-run` (shows as `terrane-last-ru`) | 0 or 1, ends when the folder is read | `terrane-app-core` `debug::last_run::Search` |
+| Memory of a build (app, while a build runs) | `terrane-build-m` (reads the memory each second, writes it to the report of the build) | 0 or 1, ends with the build | `terrane-app-core` `debug::build_report::Recorder` |
+| Earlier builds (app, when the list is open) | `terrane-builds` (reads the facts of the earlier builds) | 0 or 1, ends when the folder is read | `terrane-panel-build` `report` |
 | Performance check (app in debug mode, `terrane bench --check`) | `terrane-check` (app only; waits for the engine of the check, which has its own evaluation pool), `terrane-check-m` (measures the memory) | 0 or 1 each, end with the check | `terrane-core` `perf_check` |
 
 Evaluation threads have 8 MB stacks. A test (`only_named_threads_exist`) checks that a process
