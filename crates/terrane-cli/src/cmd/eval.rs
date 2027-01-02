@@ -366,6 +366,11 @@ pub fn selftest_kernels(
             continue;
         };
         let ks = k.spec();
+        // A test needs the results of all nodes before this one, on the CPU and on the GPU: with
+        // a large graph that took longer than the build.
+        if gs.executor.selftest(ks.type_id, ks.kernel_version) != SelfTest::Pending {
+            continue;
+        }
         {
             let mut tested = setup.selftested.lock().unwrap_or_else(|p| p.into_inner());
             if !tested.insert(ks.type_id.to_string()) {

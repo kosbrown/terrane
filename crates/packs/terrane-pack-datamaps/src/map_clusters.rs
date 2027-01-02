@@ -91,7 +91,7 @@ static PARAMS: &[ParamSpec] = &[
 ];
 
 pub static SPEC: NodeSpec = NodeSpec {
-    help: "Groups the pixels into classes by the values of two or three maps (k-means): pixels with similar values fall in one class. Each map is first scaled to 0..1. Class 1 has the lowest values of Map A. The Class output holds the class number; the Masks output holds one mask per class. The class centres are found on the whole world at the simulation resolution; the edges follow the full-resolution maps.",
+    help: "Groups the pixels into classes by the values of two or three maps (k-means): pixels with similar values fall in one class. Each map is first scaled to 0..1. Class 1 has the lowest values of Map A. The Class output holds the class number; the Mask set output holds one mask per class. The class centres are found on the whole world at the simulation resolution; the edges follow the full-resolution maps.",
     params: PARAMS,
     inputs: &[
         InputSpec::new("a", "Map A", PortKind::Scalar).combine(Combine::Choose),
@@ -102,7 +102,7 @@ pub static SPEC: NodeSpec = NodeSpec {
     ],
     outputs: &[
         OutputSpec::new("class", "Class", PortKind::Scalar).upsample(Upsample::Nearest),
-        OutputSpec::new("masks", "Masks", PortKind::Masks),
+        OutputSpec::new("masks", "Mask set", PortKind::Masks),
     ],
     locality: Locality::Global {
         base_res: 256,

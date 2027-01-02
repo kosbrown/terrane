@@ -813,6 +813,48 @@ pub fn caption(ui: &Ui, rect: Rect, text: &str, right: bool) {
     ui.painter().galley(r.min, g, t.text_secondary);
 }
 
+/// The widths of the plates and the gaps of two captions in one line (points).
+const CAPTION_GAPS: f32 = 48.0;
+
+/// The captions at the bottom: `left`, and the parts of `right` that have room beside it. The first
+/// parts are the most important ones. When `right` starts with the place under the pointer
+/// (`pointed`) and there is no room, `left` keeps only its first words.
+pub fn captions(ui: &Ui, rect: Rect, left: &str, right: &[String], pointed: bool) {
+    let width = |text: &str| {
+        let font = TextRole::Caption.font();
+        let color = egui::Color32::WHITE;
+        let g = ui.painter().layout_no_wrap(text.to_owned(), font, color);
+        g.size().x
+    };
+    let (left, right) = fitting(left, right, pointed, rect.width() - CAPTION_GAPS, &width);
+    caption(ui, rect, &left, false);
+    if !right.is_empty() {
+        caption(ui, rect, &right, true);
+    }
+}
+
+fn fitting(
+    left: &str,
+    right: &[String],
+    pointed: bool,
+    room: f32,
+    width: &dyn Fn(&str) -> f32,
+) -> (String, String) {
+    let short = left.split(',').next().unwrap_or(left);
+    // without the pointer the place for the camera stays
+    let lefts = [Some(left), pointed.then_some(short)];
+    for l in lefts.into_iter().flatten() {
+        let free = room - width(l);
+        for n in (1..=right.len()).rev() {
+            let r = right[..n].join(" \u{b7} ");
+            if width(&r) <= free {
+                return (l.to_owned(), r);
+            }
+        }
+    }
+    (left.to_owned(), String::new())
+}
+
 /// "1,234" with thousands separators.
 pub fn thousands(v: f64) -> String {
     let n = v.round() as i64;
@@ -845,6 +887,22 @@ mod tests {
                 assert!(c >= 4.5, "dark {} over {under:?}: {c:.2}", t.dark);
             }
         }
+    }
+
+    #[test]
+    fn the_captions_never_cover_each_other() {
+        // one point for each letter
+        let width = |s: &str| s.chars().count() as f32;
+        let left = "Camera: isometric, azimuth 45";
+        let right = ["X 1 m Y 2 m", "Height 3 m", "World 9 m"].map(String::from);
+        let at = |room, pointed| fitting(left, &right, pointed, room, &width);
+        let all = "X 1 m Y 2 m \u{b7} Height 3 m \u{b7} World 9 m";
+        assert_eq!(at(100.0, true), (left.into(), all.into()));
+        assert_eq!(at(56.0, true).1, "X 1 m Y 2 m \u{b7} Height 3 m");
+        assert_eq!(at(42.0, true), (left.into(), "X 1 m Y 2 m".into()));
+        let short = ("Camera: isometric".into(), "X 1 m Y 2 m".into());
+        assert_eq!(at(30.0, true), short);
+        assert_eq!(at(30.0, false), (left.into(), String::new()));
     }
 
     #[test]

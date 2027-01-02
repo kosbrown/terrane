@@ -42,7 +42,7 @@ static PARAMS: &[ParamSpec] = &[ParamSpec::new(
 pub static SPEC: NodeSpec = NodeSpec {
     help: "Joins two or more masks into one.",
     params: PARAMS,
-    inputs: &[InputSpec::new("masks", "Masks", PortKind::Mask).variadic()],
+    inputs: &[InputSpec::new("masks", "Mask", PortKind::Mask).variadic()],
     outputs: &[OutputSpec::new("mask", "Mask", PortKind::Mask)],
     primary: Some(("masks", "mask")),
     tags: &["combine"],
@@ -50,10 +50,10 @@ pub static SPEC: NodeSpec = NodeSpec {
         ns_per_px: 2.0,
         mem_layers: 0,
     },
-    ..NodeSpec::new("basic.combine_masks", "Combine Masks", "mask")
+    ..NodeSpec::new("basic.combine_masks", "Mask Combine", "mask")
 };
 
-/// The Combine Masks node.
+/// The Mask Combine node.
 pub struct CombineMasks;
 
 impl Node for CombineMasks {

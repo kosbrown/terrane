@@ -112,6 +112,7 @@ impl InspectorPanel {
             clipboard: self.clipboard.as_deref(),
             memory: &mut self.memory,
             requests: Vec::new(),
+            tool: cx.app.ui.tool,
             now: 0,
             histogram: None,
         };

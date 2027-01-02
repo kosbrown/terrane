@@ -74,10 +74,13 @@ fn a_clean_end_leaves_nothing_and_a_running_app_is_no_lost_run() {
         ),
     );
     until(|| running_files(d.path()).len() == 2);
-    assert!(find(d.path(), &private).is_empty(), "both windows are open");
+    assert!(
+        find(d.path(), &private, &mut Vec::new()).is_empty(),
+        "both windows are open"
+    );
     drop((a, b));
     assert!(running_files(d.path()).is_empty());
-    assert!(find(d.path(), &private).is_empty());
+    assert!(find(d.path(), &private, &mut Vec::new()).is_empty());
 }
 
 #[test]
@@ -133,7 +136,7 @@ fn a_lost_run_gives_one_report_with_its_state_its_log_and_the_cause() {
     let crash = d.path().join(crash::CRASH_FILE);
     std::fs::write(&crash, "Process: 78\nPanic: no").expect("a file");
 
-    let found = find(d.path(), &private);
+    let found = find(d.path(), &private, &mut Vec::new());
     assert_eq!(found.len(), 1);
     let text = std::fs::read_to_string(&found[0]).expect("the report");
     for want in [
@@ -150,7 +153,10 @@ fn a_lost_run_gives_one_report_with_its_state_its_log_and_the_cause() {
         assert!(!text.contains(no), "{no} in\n{text}");
     }
     assert!(running_files(d.path()).is_empty());
-    assert!(find(d.path(), &private).is_empty(), "only once");
+    assert!(
+        find(d.path(), &private, &mut Vec::new()).is_empty(),
+        "only once"
+    );
 }
 
 #[test]
@@ -195,7 +201,7 @@ fn a_panic_keeps_the_state_and_the_next_start_adds_the_crash_file() {
     end(false);
     let text = format!("{}{}\nPanic: here", crash::PROCESS, std::process::id());
     std::fs::write(d.path().join(crash::CRASH_FILE), text).expect("a file");
-    let found = find(d.path(), &private);
+    let found = find(d.path(), &private, &mut Vec::new());
     assert_eq!(found.len(), 1);
     let text = std::fs::read_to_string(&found[0]).expect("the report");
     assert!(text.contains("Likely cause: an error in Terrane"), "{text}");
@@ -208,7 +214,7 @@ fn a_damaged_state_gives_a_report_and_a_new_empty_one_waits() {
     let private = SharedPrivate::default();
     std::fs::write(d.path().join("running-5-1.json"), "{\"vers").expect("a file");
     std::fs::write(d.path().join("running-6-1.json"), "").expect("a file");
-    let found = find(d.path(), &private);
+    let found = find(d.path(), &private, &mut Vec::new());
     assert_eq!(found.len(), 1);
     let text = std::fs::read_to_string(&found[0]).expect("the report");
     assert!(text.contains("The last state cannot be read."), "{text}");
@@ -226,22 +232,53 @@ fn only_the_newest_reports_stay() {
 }
 
 #[test]
-fn the_report_about_a_build_names_the_signal_and_the_memory() {
+fn the_log_line_about_a_build_names_the_signal() {
     let end = BuildEnd {
         signal: Some(9),
         code: None,
-        lines: vec!["phase: tiles".into()],
+        report: "the facts".into(),
     };
-    let live = Live {
-        lowest: Some(1 << 20),
-        ..Live::default()
-    };
-    let text = build_head(&end, &live);
-    assert!(text.contains("SIGKILL, 9"), "{text}");
-    assert!(text.contains("Likely cause: too little memory."), "{text}");
-    assert!(text.contains(report::STAYS_HERE) && text.contains("phase: tiles"));
-    let text = build_head(&end, &Live::default());
-    assert!(text.contains("Likely cause: not known."), "{text}");
+    assert_eq!(
+        build_line(&end),
+        "The build ended without a result. The system or another program stopped it (SIGKILL, 9)."
+    );
+}
+
+#[test]
+fn the_report_about_a_run_has_the_build_that_ran() {
+    let d = tempfile::tempdir().expect("a folder");
+    let (logs, builds) = (d.path().join("logs"), d.path().join("builds"));
+    std::fs::create_dir_all(&logs).expect("a folder");
+    std::fs::create_dir_all(&builds).expect("a folder");
+    let run = state(77);
+    leave(&logs, &run);
+    for (app, n) in [(77, 1), (5, 2)] {
+        let line = serde_json::json!({"t": 0.0, "fact": "start", "app": app, "at": run.started + 9.0, "size": [64 * n, 64]});
+        let name = format!("terrane-build-2027010100000{n}-{app}.jsonl");
+        std::fs::write(builds.join(name), format!("{line}\n")).expect("facts");
+    }
+    let crash = format!("{}5\nPanic: here", crash::PROCESS);
+    std::fs::write(logs.join(crash::CRASH_FILE), crash).expect("a file");
+    let found = find_all(&logs, &SharedPrivate::default());
+    assert_eq!(
+        found,
+        Found { runs: 1, builds: 1 },
+        "the other build has its own report"
+    );
+    let other = builds.join("terrane-build-20270101000002-5.txt");
+    let other = std::fs::read_to_string(other).expect("the report");
+    assert!(other.contains("Panic: here"), "one file to send: {other}");
+    let report = std::fs::read_dir(&logs)
+        .expect("logs")
+        .flatten()
+        .find(|e| e.path().extension().is_some_and(|x| x == "txt"))
+        .expect("a report");
+    let text = std::fs::read_to_string(report.path()).expect("the report");
+    assert!(
+        text.contains("The build that ran") && text.contains("64 x 64 px"),
+        "{text}"
+    );
+    assert!(!text.contains("128 x 64 px"));
 }
 
 #[test]

@@ -18,7 +18,9 @@ use crate::field::Field;
 use crate::node::GlobalState;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 /// A blake3 cache key.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -170,6 +172,15 @@ struct Entry {
     bytes: u64,
     tick: u64,
     pins: u32,
+    /// The time that it took to make the value.
+    cost: Duration,
+}
+
+impl Entry {
+    /// Nanoseconds to make one KiB of the value again.
+    fn worth(&self) -> u128 {
+        self.cost.as_nanos() * 1024 / u128::from(self.bytes.max(1))
+    }
 }
 
 #[derive(Default)]
@@ -251,7 +262,18 @@ impl Inner {
 /// The result cache. Thread-safe; one lock, never held across node code.
 pub struct Cache {
     inner: Mutex<Inner>,
+    /// The [`Working`] guards that live.
+    working: AtomicUsize,
     budget: Budget,
+}
+
+/// A calculation that runs ([`Cache::work`]).
+pub struct Working<'a>(&'a Cache);
+
+impl Drop for Working<'_> {
+    fn drop(&mut self) {
+        self.0.working.fetch_sub(1, Ordering::AcqRel);
+    }
 }
 
 impl fmt::Debug for Cache {
@@ -265,6 +287,7 @@ impl Cache {
     pub fn new(budget: Budget) -> Self {
         Self {
             inner: Mutex::new(Inner::default()),
+            working: AtomicUsize::new(0),
             budget,
         }
     }
@@ -346,6 +369,7 @@ impl Cache {
                 bytes,
                 tick,
                 pins: pins + new_pins,
+                cost: Duration::ZERO,
             },
         );
         g.order.insert(tick, key);
@@ -437,6 +461,18 @@ impl Cache {
         self.lock().tick
     }
 
+    /// Tells that a calculation with this cache runs, until the guard drops. A step can take
+    /// minutes without one look at the cache.
+    pub fn work(&self) -> Working<'_> {
+        self.working.fetch_add(1, Ordering::AcqRel);
+        Working(self)
+    }
+
+    /// Whether a calculation runs ([`Cache::work`]).
+    pub fn works(&self) -> bool {
+        self.working.load(Ordering::Acquire) > 0
+    }
+
     /// Evict unpinned entries that were last used at `since` or before, oldest first, until the
     /// cache holds at most `bytes`. Newer entries stay, also above `bytes`. Returns the bytes freed.
     pub fn shrink_old(&self, bytes: u64, since: u64) -> u64 {
@@ -445,6 +481,34 @@ impl Cache {
         while g.bytes > bytes {
             let oldest = g.oldest_unpinned().filter(|(tick, _)| *tick <= since);
             let Some((_, key)) = oldest else { break };
+            freed += g.evict(&key, &self.budget).unwrap_or(0);
+        }
+        freed
+    }
+
+    /// The time that the value of `key` took, for [`Cache::shrink_cheap`].
+    pub fn set_cost(&self, key: &CacheKey, cost: Duration) {
+        if let Some(e) = self.lock().map.get_mut(key) {
+            e.cost = cost;
+        }
+    }
+
+    /// Evict unpinned entries until the cache holds at most `bytes`: first those that are made
+    /// again in the shortest time for their size, and of equal ones the oldest. Returns the bytes
+    /// freed.
+    pub fn shrink_cheap(&self, bytes: u64) -> u64 {
+        let mut g = self.lock();
+        if g.bytes <= bytes {
+            return 0;
+        }
+        let unpinned = g.map.iter().filter(|(_, e)| e.pins == 0);
+        let mut order: Vec<_> = unpinned.map(|(k, e)| (e.worth(), e.tick, *k)).collect();
+        order.sort_unstable();
+        let mut freed = 0;
+        for (_, _, key) in order {
+            if g.bytes <= bytes {
+                break;
+            }
             freed += g.evict(&key, &self.budget).unwrap_or(0);
         }
         freed
@@ -680,6 +744,29 @@ mod tests {
         c.clear();
         assert!(c.is_empty());
         assert_eq!(b.used(), 0);
+    }
+
+    #[test]
+    fn cheap_results_go_first_and_the_results_in_use_stay() {
+        let c = Cache::new(Budget::new(1000));
+        for i in 1..=4 {
+            c.insert(key(i), outputs(4)); // 64 bytes each
+        }
+        c.insert(key(5), outputs(2));
+        let ms = Duration::from_millis;
+        c.set_cost(&key(1), ms(9));
+        c.set_cost(&key(2), ms(1));
+        c.set_cost(&key(3), ms(5));
+        c.set_cost(&key(5), ms(4)); // for its size more than 3
+        c.pin(&key(4)); // no cost
+        assert_eq!(c.shrink_cheap(300), 0);
+        assert_eq!(c.shrink_cheap(208), 64);
+        assert!(!c.contains(&key(2)));
+        assert_eq!(c.shrink_cheap(144), 64);
+        assert!(!c.contains(&key(3)));
+        assert_eq!(c.shrink_cheap(0), 80);
+        assert!(c.contains(&key(4)));
+        assert_eq!(c.bytes(), 64);
     }
 
     #[test]

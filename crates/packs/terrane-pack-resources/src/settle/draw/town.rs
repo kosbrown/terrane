@@ -15,11 +15,12 @@ use std::collections::BinaryHeap;
 use terrane_core::noise::simplex::simplex2_h;
 use terrane_core::noise::value::{Freq, KeyHash, NoiseKey, lattice2};
 use terrane_core::ops::fmath;
-use terrane_core::ops::hash::hash_unit;
+use terrane_core::ops::hash::{hash, hash_unit};
 use terrane_core::region::Region;
 
 const SALT_TOWN: u32 = 0x544F_0001;
 const SALT_GROUND: u32 = 0x544F_0003;
+const SALT_LOOK: u32 = 0x544F_0004;
 
 /// A town has a square and a wall from this many people on.
 const TOWN_PEOPLE: f64 = 1000.0;
@@ -129,6 +130,15 @@ pub fn sizes(h: &History) -> Vec<f64> {
 pub(super) fn turned(d: DVec2, angle: f64) -> DVec2 {
     let (s, c) = fmath::sin_cos64(angle);
     DVec2::new(c * d.x - s * d.y, s * d.x + c * d.y)
+}
+
+/// The seed of a place with this look. Look 0 has the seed of the node.
+fn seed_of(seed: u64, look: u32) -> u64 {
+    if look == 0 {
+        return seed;
+    }
+    let part = |k: u32| u64::from(hash(seed, SALT_LOOK, look.into(), 0, k));
+    (part(0) << 32) | part(1)
 }
 
 /// The ground of S between the middles of its cells.
@@ -413,6 +423,8 @@ impl Town {
     /// `size` is the size of the picture against its rule, see [`sizes`].
     pub fn new(h: &History, i: usize, links: &[DVec2], size: f64, g: Ground, seed: u64) -> Self {
         let p = &h.places[i];
+        let seed = seed_of(seed, p.look);
+        let turn = p.turn_deg.to_radians();
         // the founding order names a place: it stays the same in later years
         let u = |k: u32| f64::from(hash_unit(seed, SALT_TOWN, i as i64, 0, k));
         let ruin = p.ended.is_some();
@@ -423,7 +435,12 @@ impl Town {
 
         // main street, ways to other places, ways to the fields
         let (sin, cos) = fmath::sin_cos64(f64::from(p.yaw_deg).to_radians());
-        let along = DVec2::new(cos, sin);
+        let level = DVec2::new(cos, sin);
+        let along = if turn == 0.0 {
+            level
+        } else {
+            turned(level, turn)
+        };
         let mut to = vec![along, -along];
         let free = |to: &[DVec2], d: DVec2| to.iter().all(|t| t.dot(d) < 0.78);
         for q in links {
@@ -468,7 +485,8 @@ impl Town {
                 ruin,
                 old: p.ended.is_some_and(|e| h.year - e > OLD_RUIN),
                 walled: town,
-                along,
+                along: level,
+                turn,
                 true_radius: radius,
                 size,
                 field_reach: length,

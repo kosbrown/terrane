@@ -45,7 +45,7 @@ use crate::model::{
     set_preview_sim_res, sim_choices, sim_label, state_tag, wires_into,
 };
 use crate::panel::{ACTION_TAG, InspectorPanel};
-use crate::param_ui::{Change, Env, PaintInfo, PaletteChoice, param_row};
+use crate::param_ui::{self, Change, Env, PaintInfo, PaletteChoice, param_row};
 use crate::thumbs::{THUMB_PX, output_thumb_image, thumb_image};
 use crate::why_failed::banner_ui;
 
@@ -215,6 +215,7 @@ impl InspectorPanel {
             clipboard: clipboard.as_deref(),
             memory: &mut self.memory,
             requests: Vec::new(),
+            tool: cx.app.ui.tool,
             now,
             histogram,
         };
@@ -383,6 +384,7 @@ impl InspectorPanel {
             clipboard: self.clipboard.as_deref(),
             memory: &mut self.memory,
             requests: Vec::new(),
+            tool: cx.app.ui.tool,
             now: 0,
             histogram: None,
         };
@@ -1083,12 +1085,8 @@ fn edit_places_ui(ui: &mut Ui, cx: &mut AppCtx<'_>, spec: &NodeSpec, id: NodeId)
     if !spec.params.iter().any(|p| is_places_table(&p.kind)) {
         return;
     }
-    let on = cx.app.ui.tool == Tool::Places;
-    // Words: docs/dev/v127/approve.md
-    let button = Button::new("Edit places").icon(Icon::Pencil).selected(on);
-    if ui.add(button).clicked() {
+    if let Some(tool) = param_ui::edit_places_button(ui, cx.app.ui.tool, "Edit settlements") {
         cx.app.queue(Action::Select(vec![id]));
-        let tool = if on { Tool::Navigate } else { Tool::Places };
         cx.app.queue(Action::Tool(tool));
     }
     ui.add_space(6.0);

@@ -143,10 +143,18 @@ const HINT_PIECE_GAP: f32 = 3.0;
 /// The least space between the mouse help and the key hints.
 const HELP_SPACE: f32 = 16.0;
 
-/// The key hints of `pane` in a right-to-left row.
+/// The key hints of `pane` in a right-to-left row: only the first ones that fit beside the texts
+/// at the left, so a long message never runs into them.
 fn key_hints(ui: &mut Ui, pane: &str) {
+    let all = pane_keys(pane);
+    let mut room = ui.available_width() - HELP_SPACE;
+    let fits = all.iter().take_while(|hint| {
+        room -= hint_width(ui, hint);
+        room >= 0.0
+    });
+    let fits = fits.count();
     // right to left: draw the hints reversed so they read left to right
-    for (k, what) in pane_keys(pane).iter().rev() {
+    for (k, what) in all[..fits].iter().rev() {
         ui.add_space(HINT_SPACE);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = HINT_PIECE_GAP;
@@ -155,12 +163,16 @@ fn key_hints(ui: &mut Ui, pane: &str) {
     }
 }
 
+fn hint_width(ui: &Ui, (k, what): &(&str, &str)) -> f32 {
+    HINT_SPACE + key_hint_width(ui, k, what, HINT_PIECE_GAP) + HINT_GAP
+}
+
 /// The width that the key hints of `pane` take at the right end of the bar.
 fn hints_width(ui: &Ui, pane: &str) -> f32 {
-    let one = |(k, what): &(&str, &str)| {
-        HINT_SPACE + key_hint_width(ui, k, what, HINT_PIECE_GAP) + HINT_GAP
-    };
-    pane_keys(pane).iter().map(one).sum()
+    pane_keys(pane)
+        .iter()
+        .map(|hint| hint_width(ui, hint))
+        .sum()
 }
 
 /// How the mouse moves the camera, if the bar has the space for it before the key hints, which
@@ -169,7 +181,8 @@ fn mouse_help(ui: &mut Ui, help: &str, keys: f32) {
     let font = TextRole::Caption.font();
     let color = tokens(ui.ctx()).text_secondary;
     let text = ui.painter().layout_no_wrap(help.into(), font, color);
-    if text.size().x + HELP_SPACE + keys <= ui.available_width() {
+    let gap = ui.spacing().item_spacing.x;
+    if text.size().x + gap + HELP_SPACE + keys <= ui.available_width() {
         ui.label(text).hit(ui, help, HitRole::Label);
     }
 }
@@ -551,5 +564,28 @@ mod tests {
         let setup = app.bridge.opts(&doc).compute.expect("setup");
         setup.session.switch_off_session();
         assert_eq!(chip(&app), "CPU \u{b7} 3 threads");
+    }
+
+    #[test]
+    fn key_hints_without_room_are_left_out() {
+        let ctx = egui::Context::default();
+        let mut free = Vec::new();
+        for width in [80.0, 200.0, 300.0, 900.0_f32] {
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                let row = Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(width, 20.0));
+                let layout = Layout::right_to_left(Align::Center);
+                let ui = &mut ui.new_child(egui::UiBuilder::new().max_rect(row).layout(layout));
+                ui.spacing_mut().item_spacing.x = HINT_GAP;
+                key_hints(ui, "viewport");
+                free.push((ui.available_width(), width - hints_width(ui, "viewport")));
+            });
+            out.textures_delta.clear();
+        }
+        assert!(free.iter().all(|f| f.0 >= HELP_SPACE), "{free:?}");
+        let (left, all) = *free.last().expect("the wide bar");
+        assert!(
+            (left - all).abs() < 1.0,
+            "the wide bar has all hints: {free:?}"
+        );
     }
 }

@@ -18,10 +18,12 @@
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
+use terrane_app_core::debug::build_report::{End, Recorder};
 use terrane_core::project::format::SaveJob;
 
 /// Name of the thread that starts the child and reads its standard output (at most 15 bytes,
@@ -72,6 +74,8 @@ pub struct ChildSpec {
     pub profile_json: String,
     /// The output folder (files and manifest are read from it after the run).
     pub out_dir: PathBuf,
+    /// The report of a build; a plan has none.
+    pub report: Option<Arc<Recorder>>,
 }
 
 /// A running (or finished) child.
@@ -86,12 +90,14 @@ pub struct ChildRun {
     killed: bool,
     /// The child writes the output files.
     exporting: bool,
+    report: Option<Arc<Recorder>>,
 }
 
 impl ChildRun {
     /// Start the run on its own thread; returns at once.
     pub fn start(spec: ChildSpec) -> Result<Self, String> {
         let (tx, rx) = channel();
+        let report = spec.report.clone();
         std::thread::Builder::new()
             .name(OUT_THREAD.into())
             .spawn(move || run(spec, &tx))
@@ -105,6 +111,7 @@ impl ChildRun {
             cancel_sent: false,
             killed: false,
             exporting: false,
+            report,
         })
     }
 
@@ -187,6 +194,9 @@ impl ChildRun {
             return false;
         }
         self.cancel_asked.get_or_insert_with(Instant::now);
+        if let Some(r) = &self.report {
+            r.cancel();
+        }
         self.follow_cancel();
         self.cancel_sent
     }
@@ -194,7 +204,14 @@ impl ChildRun {
 
 impl Drop for ChildRun {
     fn drop(&mut self) {
-        if !self.finished && !self.cancel_sent {
+        if self.finished {
+            return;
+        }
+        // the app closes: nobody waits for the end of the child
+        if let Some(r) = &self.report {
+            r.closed();
+        }
+        if !self.cancel_sent {
             self.cancel();
         }
     }
@@ -213,25 +230,35 @@ fn signal(name: &str, pid: u32) -> bool {
 
 /// The body of the runner thread.
 fn run(spec: ChildSpec, tx: &Sender<ChildEvent>) {
-    if let Err(e) = write_inputs(&spec) {
-        let _ = tx.send(ChildEvent::Failed(e));
-        return;
+    let report = spec.report.as_deref();
+    if let Some(r) = &spec.report {
+        r.begin();
     }
-    let mut child = match spawn(&spec) {
+    let mut child = match write_inputs(&spec).and_then(|()| spawn(&spec)) {
         Ok(c) => c,
         Err(e) => {
+            if let Some(r) = report {
+                r.failed(&e);
+            }
             let _ = tx.send(ChildEvent::Failed(e));
             return;
         }
     };
+    if let Some(r) = report {
+        r.started(child.id());
+    }
     let _ = tx.send(ChildEvent::Started(child.id()));
-    let err_reader = child.stderr.take().and_then(|e| read_log(e, tx.clone()));
+    let err_reader =
+        (child.stderr.take()).and_then(|e| read_log(e, tx.clone(), spec.report.clone()));
     let mut done_files = None;
     if let Some(out) = child.stdout.take() {
         for line in BufReader::new(out).lines() {
             let Ok(line) = line else { break };
             if let Some(files) = done_files_of(&line) {
                 done_files = Some(files);
+            }
+            if let Some(r) = report {
+                r.line(&line);
             }
             let _ = tx.send(ChildEvent::Line(line));
         }
@@ -244,6 +271,16 @@ fn run(spec: ChildSpec, tx: &Sender<ChildEvent>) {
     let code = status.and_then(|s| s.code());
     if let Some(h) = err_reader {
         let _ = h.join();
+    }
+    // before the last event: the tab finds the whole report
+    if let Some(r) = report {
+        let files = done_files.as_deref().unwrap_or_default();
+        r.end(End {
+            signal,
+            code,
+            files: file_sizes(&spec.out_dir, files),
+            ..End::default()
+        });
     }
     if let Some(files) = done_files {
         let _ = tx.send(ChildEvent::Files(check_files(&spec.out_dir, &files)));
@@ -282,12 +319,16 @@ fn spawn(spec: &ChildSpec) -> Result<Child, String> {
 fn read_log(
     err: impl Read + Send + 'static,
     tx: Sender<ChildEvent>,
+    report: Option<Arc<Recorder>>,
 ) -> Option<std::thread::JoinHandle<()>> {
     std::thread::Builder::new()
         .name(ERR_THREAD.into())
         .spawn(move || {
             for line in BufReader::new(err).lines() {
                 let Ok(line) = line else { break };
+                if let Some(r) = &report {
+                    r.text(&line);
+                }
                 let _ = tx.send(ChildEvent::Log(line));
             }
         })
@@ -321,6 +362,16 @@ fn check_files(out_dir: &Path, files: &[String]) -> Vec<(String, bool)> {
         .iter()
         .map(|f| (f.clone(), out_dir.join(f).is_file()))
         .collect()
+}
+
+/// The type and the size of each file. The user gives the files their names, so a report has none.
+fn file_sizes(out_dir: &Path, files: &[String]) -> Vec<(String, u64)> {
+    let size = |f: &String| {
+        let path = out_dir.join(f);
+        let kind = path.extension().unwrap_or_default().to_string_lossy();
+        Some((kind.into_owned(), std::fs::metadata(&path).ok()?.len()))
+    };
+    files.iter().filter_map(size).collect()
 }
 
 /// `complete` of the output folder's manifest.
@@ -357,6 +408,7 @@ mod tests {
             profile_path: dir.join("src").join(PROFILE_FILE),
             profile_json: "{}".into(),
             out_dir: dir.join("out"),
+            report: None,
         }
     }
 

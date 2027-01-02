@@ -165,6 +165,10 @@ pub enum BuildEvent {
     /// Every node of the running request with its state and its finished part in percent. It
     /// comes when one of them changes, at most once in each look.
     Nodes(Vec<(NodeId, NodeRun, u8)>),
+    /// The nodes of which a step runs at this moment. A node of a tiled request is
+    /// [`NodeRun::Running`] also while it waits for its next tile. It comes when the set changes,
+    /// at most once in each look.
+    Busy(Vec<NodeId>),
 }
 
 /// Receives build events on the driver's thread, and [`BuildEvent::Work`] and
@@ -286,6 +290,7 @@ impl WorkView {
         let view = self.0.clone();
         let mut last = None;
         let mut shown = Vec::new();
+        let mut worked = Vec::new();
         let report = move || {
             while let Err(RecvTimeoutError::Timeout) = gone.recv_timeout(WORK_PERIOD) {
                 let Some((progress, tiles)) = lock_unpoisoned(&view).clone() else {
@@ -297,6 +302,10 @@ impl WorkView {
                     shown = nodes;
                 }
                 let busy: Vec<NodeId> = progress.busy().collect();
+                if busy != worked {
+                    sink(&BuildEvent::Busy(busy.clone()));
+                    worked.clone_from(&busy);
+                }
                 // The same node as before while it runs: the line does not jump between two.
                 let same = last.as_ref().and_then(|(node, _)| *node);
                 let same = same.filter(|n| busy.contains(n));
@@ -1345,12 +1354,29 @@ fn same_kernel(a: &str, b: &str) -> bool {
     a.starts_with("gpu/") && kv(a) == kv(b)
 }
 
+/// How long [`remove_scratch`] tries again while another program still uses the folder.
+const REMOVE_WAIT: Duration = Duration::from_secs(5);
+
 /// Remove a scratch folder (only the folder the driver owns).
+///
+/// The folder can get a new file while it is removed: from the last writes of a build that was
+/// just stopped, or from a file system that keeps a deleted file until its last reader closes it.
+/// So "not empty" and "busy" are tried again for [`REMOVE_WAIT`].
 fn remove_scratch(dir: &Path) -> Result<(), BuildError> {
-    match std::fs::remove_dir_all(dir) {
-        Ok(()) => Ok(()),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(IoError::os(dir, &e).into()),
+    use std::io::ErrorKind::{DirectoryNotEmpty, NotFound, ResourceBusy};
+    let start = Instant::now();
+    loop {
+        match std::fs::remove_dir_all(dir) {
+            Ok(()) => return Ok(()),
+            Err(e) if e.kind() == NotFound && !dir.exists() => return Ok(()),
+            Err(e)
+                if matches!(e.kind(), DirectoryNotEmpty | ResourceBusy | NotFound)
+                    && start.elapsed() < REMOVE_WAIT =>
+            {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Err(e) => return Err(IoError::os(dir, &e).into()),
+        }
     }
 }
 
@@ -1913,6 +1939,30 @@ mod tests {
             tile,
             ..BuildProfile::new("test", res, 256)
         }
+    }
+
+    /// A stopped build can still write for a moment while the next build clears its folder.
+    #[test]
+    #[allow(clippy::disallowed_methods)] // the other program of the test
+    fn a_scratch_folder_that_still_gets_files_is_removed() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("scratch");
+        std::fs::create_dir_all(dir.join("t")).unwrap();
+        let writer = std::thread::spawn({
+            let dir = dir.clone();
+            move || {
+                let end = Instant::now() + Duration::from_millis(300);
+                let mut n = 0;
+                while Instant::now() < end {
+                    n += 1;
+                    let _ = std::fs::write(dir.join("t").join(format!("{n}")), b"x");
+                    let _ = std::fs::write(dir.join(format!("{n}")), b"x");
+                }
+            }
+        });
+        remove_scratch(&dir).unwrap();
+        writer.join().unwrap();
+        assert!(!dir.exists());
     }
 
     fn build_opts(dir: &Path) -> BuildOptions {

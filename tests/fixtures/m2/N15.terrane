@@ -525,7 +525,7 @@
       {
         "bypass": false,
         "id": 13,
-        "label": "Mask Collector",
+        "label": "Mask Set Merge",
         "override_res": null,
         "params": {},
         "pos": [
@@ -537,7 +537,7 @@
       {
         "bypass": false,
         "id": 14,
-        "label": "Mask Split",
+        "label": "Mask Set Split",
         "override_res": null,
         "params": {
           "key": {

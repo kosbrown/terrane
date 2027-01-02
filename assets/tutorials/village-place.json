@@ -109,12 +109,12 @@
       "title": "Put your village on the map",
       "body": [
         "Set Years to 0.",
-        "In the inspector, click Edit places.",
+        "In the inspector, click Edit settlements.",
         "Click your place on the map.",
         "A village with 250 people stands there now."
       ],
-      "target": {"label": "Edit places", "pane": "inspector"},
-      "look_for": "Edit places, near the top of the inspector.",
+      "target": {"label": "Edit settlements", "pane": "inspector"},
+      "look_for": "Edit settlements, near the top of the inspector.",
       "done_when": {"kind": "param_changed", "type": "resources.settlements", "param": "my_places"}
     },
     {

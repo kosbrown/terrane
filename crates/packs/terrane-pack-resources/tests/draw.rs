@@ -54,6 +54,8 @@ fn history(land: &Land, seats: &[Seat]) -> History {
             can_feed: 0.0,
             row: None,
             fixed: false,
+            turn_deg: 0.0,
+            look: 0,
             farmed: 0.0,
             field_people: 0.0,
         });
@@ -528,6 +530,97 @@ fn no_stream_runs_through_a_house() {
     assert!(streams > 1000, "{streams}");
 }
 
+/// The same country with other values of turn and look in all places.
+fn changed(c: &Ready, turn_deg: f64, look: u32) -> Ready {
+    let mut h = c.history.clone();
+    for p in &mut h.places {
+        (p.turn_deg, p.look) = (turn_deg, look);
+    }
+    let land = c.world.land_at(c.land.region.w);
+    Ready::with(c.world.clone(), land, h)
+}
+
+#[test]
+fn a_turned_place_is_the_same_place_turned() {
+    // level ground without water, so nothing but the turn moves a house
+    let flat = || nature::world(16.0, |_, _| 50.0);
+    let p = DVec2::splat(8000.0);
+    let plan = |people: f64, turn_deg: f64, look: u32| {
+        let land = flat().land_at(256);
+        let mut h = history(&land, &[(p, people, 4, None)]);
+        (h.places[0].turn_deg, h.places[0].look) = (turn_deg, look);
+        Ready::with(flat(), land, h).plan
+    };
+    for people in [60.0, 400.0, 2500.0, 9000.0] {
+        let before = plan(people, 0.0, 0).houses_of(0);
+        for deg in [30.0f64, 90.0, -135.0] {
+            let after = plan(people, deg, 0).houses_of(0);
+            let (sin, cos) = fmath::sin_cos64(deg.to_radians());
+            let near = |q: &DVec2| {
+                let d = *q - p;
+                let d = DVec2::new(cos * d.x - sin * d.y, sin * d.x + cos * d.y);
+                after.iter().any(|a| a.distance(p + d) < 12.0)
+            };
+            let same = before.iter().filter(|q| near(q)).count() as f64;
+            let share = same / before.len() as f64;
+            println!("{people} people, {deg} degrees: {share:.2}");
+            assert!(share > 0.8, "{people} people, {deg} degrees: {share}");
+        }
+        // another look is another plan, with about as many houses
+        let other = plan(people, 0.0, 1).houses_of(0);
+        let same = before.iter().filter(|q| other.contains(q)).count();
+        assert!(2 * same < before.len(), "{people} people: {same}");
+        let share = other.len() as f64 / before.len() as f64;
+        assert!((0.7..1.4).contains(&share), "{people} people: {share}");
+        assert_eq!(other, plan(people, 0.0, 1).houses_of(0));
+        assert_ne!(other, plan(people, 0.0, 2).houses_of(0));
+    }
+}
+
+const TURNS: [(f64, u32); 4] = [(20.0, 0), (75.0, 0), (180.0, 2), (-110.0, 5)];
+
+#[test]
+fn a_turned_place_is_dry() {
+    let c = small_country(natural(16.0), 512);
+    for (turn, look) in TURNS {
+        let t = changed(&c, turn, look);
+        let (a, b) = (c.plan.houses() as f64, t.plan.houses() as f64);
+        assert!((0.8..1.25).contains(&(b / a)), "{turn} {look}: {b} of {a}");
+        for h in t.plan.house_middles() {
+            assert!(!c.water.stream_within(h, 3.0) && c.water.open(h).0 <= 0.4);
+        }
+        for i in 0..t.history.places.len() {
+            for q in t.plan.streets(i).iter().flatten() {
+                assert!(c.water.open(*q).0 <= 0.4, "place {i}: a street in water");
+            }
+        }
+    }
+}
+
+/// Outside the place the road to the partner stays where it is.
+#[test]
+fn a_turned_place_is_joined_with_its_roads() {
+    let c = plain_country();
+    let mut seen = 0;
+    for (turn, look) in TURNS {
+        let t = changed(&c, turn, look);
+        for (i, p) in t.history.places.iter().enumerate() {
+            // the first street is the road to the partner
+            let before = c.plan.streets(i);
+            let end = *before[0].last().unwrap();
+            if p.ended.is_some() || end.distance(p.pos) < 900.0 {
+                continue;
+            }
+            let near = (t.plan.streets(i).iter().flatten())
+                .map(|q| q.distance(end))
+                .fold(f64::MAX, f64::min);
+            assert!(near < 60.0, "{turn} {look}, place {i}: {near} m");
+            seen += 1;
+        }
+    }
+    assert!(seen > 12, "{seen}");
+}
+
 #[test]
 fn a_cancelled_run_stops() {
     let c = plain_country();
@@ -622,6 +715,16 @@ fn pictures() {
         }
     }
     save("s16", &map);
+    for (name, turn, look) in [("turn40", 40.0, 0), ("turn90", 90.0, 0), ("look1", 0.0, 1)] {
+        let t = changed(&c, turn, look);
+        for i in 0..c.history.places.len() {
+            let r = c.around(c.history.places[i].pos, 1024, 1.6);
+            save(&format!("{name}_{i}"), &t.draw(r, Show::Settlements)[0]);
+            if look == 1 {
+                save(&format!("turn0_{i}"), &c.draw(r, Show::Settlements)[0]);
+            }
+        }
+    }
     save("s16_built", &built);
     save("s16_fields", &fields);
     let r = c.world.info.grid_region(1024);

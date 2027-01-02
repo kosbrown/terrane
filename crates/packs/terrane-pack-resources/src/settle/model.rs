@@ -142,6 +142,9 @@ pub struct Place {
     pub row: Option<u32>,
     /// The user gave the number of people or the kind.
     pub fixed: bool,
+    /// How far the user turned the drawing to the left (degrees), and the number of its look.
+    pub turn_deg: f64,
+    pub look: u32,
 }
 
 /// Two places that trade.
@@ -396,6 +399,7 @@ fn links_of(sim: &Sim) -> Vec<Link> {
 
 fn place_of(sim: &Sim, t: &Town) -> Place {
     let people = t.central();
+    let row = t.row.map(|r| &sim.s.my_places[r as usize]);
     Place {
         pos: t.pos,
         founded: t.founded as f32,
@@ -415,7 +419,9 @@ fn place_of(sim: &Sim, t: &Town) -> Place {
             0.0
         },
         row: t.row,
-        fixed: (t.row).is_some_and(|r| sim.s.my_places[r as usize].fixed_people().is_some()),
+        fixed: row.is_some_and(|r| r.fixed_people().is_some()),
+        turn_deg: row.map_or(0.0, |r| r.turn),
+        look: row.map_or(0, |r| r.look),
     }
 }
 

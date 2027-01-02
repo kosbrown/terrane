@@ -27,6 +27,7 @@ pub mod header;
 pub mod hints;
 pub mod minimap;
 pub mod model;
+pub mod names;
 pub mod no_output;
 pub mod note;
 pub mod ops;

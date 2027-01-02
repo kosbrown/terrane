@@ -592,11 +592,19 @@ pub fn event_json(e: &BuildEvent) -> Value {
             let node = |(id, run, percent): &(NodeId, NodeRun, u8)| json!([id.0, run, percent]);
             json!({"event": "nodes", "nodes": nodes.iter().map(node).collect::<Vec<_>>()})
         }
+        BuildEvent::Busy(nodes) => {
+            json!({"event": "busy", "nodes": nodes.iter().map(|n| n.0).collect::<Vec<_>>()})
+        }
     }
 }
 
-/// The `start` progress object: the plan in short.
+/// The `start` progress object: the plan in short, and what it expects.
 fn start_json(p: &Prepared) -> Value {
+    let e = &p.plan.estimate;
+    let (disk_needed, disk_free) = match preflight(e, &p.out_dir, false) {
+        Preflight::Ok { needed, free } => (needed, free),
+        Preflight::Refused { needed, free } => (needed, Some(free)),
+    };
     json!({
         "event": "start",
         "profile": p.profile.name,
@@ -608,7 +616,14 @@ fn start_json(p: &Prepared) -> Value {
         "threads": p.setup.threads,
         "backend": p.setup.backend_name(),
         "out_dir": p.out_dir.display().to_string(),
-        "estimate_seconds": p.plan.estimate.seconds,
+        "estimate_seconds": e.seconds,
+        "nodes": p.plan.nodes.len(),
+        "workers": e.workers,
+        "memory_needed": e.least_bytes,
+        "memory_peak": e.peak_bytes,
+        "memory_budget": e.budget,
+        "disk_needed": disk_needed,
+        "disk_free": disk_free,
     })
 }
 
@@ -663,7 +678,7 @@ fn text_sink() -> EventSink {
             nodes,
             ..
         } => eprintln!("terrane: build: {node} ({nodes_done} of {nodes} nodes are ready)"),
-        BuildEvent::Nodes(_) => {}
+        BuildEvent::Nodes(_) | BuildEvent::Busy(_) => {}
         BuildEvent::Tile { done, total, .. } => {
             let step = progress_step(*done, *total);
             if last.swap(step, Ordering::Relaxed) != step {

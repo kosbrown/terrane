@@ -81,7 +81,7 @@ pub const fn height_input() -> InputSpec {
 }
 
 pub const fn masks_input() -> InputSpec {
-    InputSpec::new(port::MASKS, "Masks", PortKind::Masks).optional()
+    InputSpec::new(port::MASKS, "Mask set", PortKind::Masks).optional()
 }
 
 /// An optional number map: a second wire takes the place of the first one.

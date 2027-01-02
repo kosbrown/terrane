@@ -94,6 +94,8 @@ pub struct GraphStyle {
     pub no_category: Option<Color32>,
     /// The colors of the data kinds, in the order of [`DataKind::ALL`].
     pub kinds: [Color32; 6],
+    /// The color of a set of masks: far from the one mask's color, so that the two are not mixed up.
+    pub mask_set: Color32,
     pub card: CardStyle,
     pub wire: WireStyle,
     pub squares: SquareStyle,
@@ -165,6 +167,7 @@ const GRAPH_DARK: GraphStyle = GraphStyle {
         hex(0xC78BF0),
         hex(0xE5A73B),
     ],
+    mask_set: hex(0x2FC6CF),
     card: CardStyle {
         // not quite the full color: the graph stays calmer than the terrain beside it
         band: 0.78,
@@ -212,6 +215,7 @@ const GRAPH_LIGHT: GraphStyle = GraphStyle {
         hex(0xC78BF0),
         hex(0xE5A73B),
     ],
+    mask_set: hex(0x128E99),
     card: CardStyle {
         band: 0.85,
         ..GRAPH_DARK.card
@@ -250,6 +254,7 @@ const GRAPH_NEON: GraphStyle = GraphStyle {
         hex(0xA95CFF),
         hex(0x5FF5C6),
     ],
+    mask_set: hex(0x4DE1FF),
     card: CardStyle {
         band: 0.20,
         body: 0.05,

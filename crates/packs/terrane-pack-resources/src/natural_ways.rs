@@ -83,7 +83,7 @@ pub static SPEC: NodeSpec = NodeSpec {
         OutputSpec::new(port::PASSES, "Passes", PortKind::Mask),
         OutputSpec::new(port::BOAT_RIVERS, "Boat Rivers", PortKind::Mask),
         OutputSpec::new(port::PLACES, "Resource Places", PortKind::Points),
-        OutputSpec::new(port::MASKS, "Masks", PortKind::Masks),
+        OutputSpec::new(port::MASKS, "Mask set", PortKind::Masks),
     ],
     locality: LOCALITY,
     plain_prepare: true,

@@ -8,18 +8,21 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use egui::{Context, RawInput, Rect, pos2, vec2};
+use egui::{Context, RawInput, Rect, Ui, UiBuilder, pos2, vec2};
 use serde_json::Value;
 use terrane_app_core::action::Action;
 use terrane_app_core::automation::probes::ScriptProbes;
 use terrane_app_core::core::AppCore;
 use terrane_app_core::ctx::{GpuHandles, HostInfo};
+use terrane_app_core::panel::{AppCtx, Panel, PanelId, Slot};
 use terrane_app_core::state::AppState;
 use terrane_app_core::state::document::Document;
 use terrane_core::project::format::Project;
 use terrane_core::registry::Registry;
 use terrane_panel_build::progress::SmallerSize;
-use terrane_panel_build::{BuildPanel, BuildState};
+use terrane_panel_build::report::{COPY, EARLIER, FOLDER, GRAPH_LABEL, LABEL, SAVE};
+use terrane_panel_build::{BuildPanel, BuildState, tab_ui};
+use terrane_ui_kit::hit::HitRegistry;
 
 /// The fake command: `plan` prints a plan object; `build` prints progress, writes the output
 /// file and a manifest into `--out`, and on SIGINT writes an incomplete manifest and exits 2.
@@ -58,6 +61,20 @@ echo '{"event":"work","node":"Volcano","nodes_done":1,"nodes":4,"tiles":4}'
 echo '{"event":"nodes","nodes":[[1,"done",100],[2,"running",40]]}'
 i=0
 while [ $i -lt "${FAKE_STEPS:-5}" ]; do sleep 0.1; i=$((i+1)); done
+if [ -e "$here/stop-once" ]; then
+  rm "$here/stop-once"
+  echo '{"event":"done","outcome":"stopped","message":"little memory","files":[],"notices":[]}'
+  echo '{"event":"error","message":"the build stopped","exit_code":1}'
+  exit 1
+fi
+if [ -e "$here/die-once" ]; then
+  rm "$here/die-once"
+  kill -9 $$
+fi
+if [ -e "$here/ask-once" ]; then
+  rm "$here/ask-once"
+  kill -INT $$
+fi
 echo '{"event":"tile","layer":"h","tx":0,"ty":0,"state":"done","done":1,"total":4}'
 echo '{"event":"tile","layer":"h","tx":1,"ty":0,"state":"done","done":2,"total":4}'
 echo '{"event":"tile","layer":"h","tx":0,"ty":1,"state":"done","done":3,"total":4}'
@@ -90,6 +107,29 @@ fn write_fake_cli(dir: &Path, steps: u32) -> PathBuf {
     wrapper
 }
 
+/// The room for the tab in the narrowest inspector (260 points).
+const NARROW: f32 = 236.0;
+
+/// Draws the Build tab in the place of the inspector.
+struct TabPanel;
+
+impl Panel for TabPanel {
+    fn id(&self) -> PanelId {
+        PanelId("inspector")
+    }
+    fn title(&self) -> &str {
+        "Inspector"
+    }
+    fn slot(&self) -> Slot {
+        Slot::Inspector
+    }
+    fn ui(&mut self, ui: &mut Ui, cx: &mut AppCtx<'_>) {
+        let mut room = ui.available_rect_before_wrap();
+        room.set_width(NARROW);
+        ui.scope_builder(UiBuilder::new().max_rect(room), |ui| tab_ui(ui, cx));
+    }
+}
+
 /// An app core with the build panel, the basic pack and the N01 document after its first frame
 /// on `ctx`; builds go to `out` and use the command `cli`.
 fn core_for(ctx: &Context, out: &Path, cli: &Path) -> AppCore {
@@ -104,7 +144,8 @@ fn core_for(ctx: &Context, out: &Path, cli: &Path) -> AppCore {
 fn core_with(reg: Registry, doc: Document, ctx: &Context, out: &Path, cli: &Path) -> AppCore {
     let mut app = AppState::new(Arc::new(reg));
     app.doc = doc;
-    let mut core = AppCore::new(vec![Box::new(BuildPanel)], HostInfo::default()).with_state(app);
+    let panels: Vec<Box<dyn Panel>> = vec![Box::new(BuildPanel), Box::new(TabPanel)];
+    let mut core = AppCore::new(panels, HostInfo::default()).with_state(app);
     // the first frame loads the toolbar's profile; the test's output folder goes into it
     frame(&mut core, ctx);
     let st = core.extensions().get_or_default::<BuildState>();
@@ -386,6 +427,33 @@ fn a_cancelled_build_resumes_with_its_journal_and_a_new_build_does_not() {
     assert_eq!(builds.len(), 2, "{args}");
     assert!(!builds[0].contains("--resume"), "{}", builds[0]);
     assert!(builds[1].contains("--resume"), "{}", builds[1]);
+}
+
+/// After a stop, and after an end by the system, both resumes are there. Force resume leaves out
+/// the check before the start.
+#[test]
+fn a_stopped_or_killed_build_can_be_resumed_also_by_force() {
+    for (how, outcome) in [("stop-once", "stopped"), ("die-once", "failed")] {
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("out");
+        let ctx = Context::default();
+        let mut core = core_for(&ctx, &out, &write_fake_cli(dir.path(), 1));
+        std::fs::write(dir.path().join(how), "").unwrap();
+        core.app_mut().queue(Action::Build);
+        let p = run_until(&mut core, &ctx, |p| p["state"] == "finished");
+        assert_eq!(p["build"]["outcome"], outcome, "{p:#}");
+        assert_eq!(p["can_resume"], true, "{how}");
+        core.extensions()
+            .get_or_default::<BuildState>()
+            .request_force_resume();
+        let p = run_until(&mut core, &ctx, |p| p["build"]["outcome"] == "complete");
+        assert_eq!(p["can_resume"], false);
+        let args = std::fs::read_to_string(dir.path().join("args.txt")).unwrap();
+        let builds: Vec<&str> = args.lines().filter(|l| l.starts_with("build ")).collect();
+        assert_eq!(builds.len(), 2, "{args}");
+        assert!(!builds[0].contains("--force"), "{}", builds[0]);
+        assert!(builds[1].contains("--resume --force"), "{}", builds[1]);
+    }
 }
 
 #[test]
@@ -680,6 +748,79 @@ fn only_a_build_that_ran_and_gave_no_result_makes_a_debug_report() {
         "it says what is wrong"
     );
     assert_eq!(report("no program", 0o644), None, "it did not start");
+}
+
+/// Every build has a report, also with debug mode off: folded in when all is well, open after a
+/// stop.
+#[test]
+fn each_build_writes_a_report_and_the_tab_shows_it() {
+    for (how, result) in [
+        (None, "Complete"),
+        (Some("die-once"), "Stopped from outside"),
+        (Some("ask-once"), "Stopped from outside"),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = Context::default();
+        let mut core = core_for(
+            &ctx,
+            &dir.path().join("out"),
+            &write_fake_cli(dir.path(), 25),
+        );
+        core.app_mut().log_dir = Some(dir.path().join("logs"));
+        assert!(core.app().debug.is_none());
+        if let Some(how) = how {
+            std::fs::write(dir.path().join(how), "").unwrap();
+        }
+        core.app_mut().queue(Action::Build);
+        run_until(&mut core, &ctx, |p| {
+            p["build"]["report"]["result"] == "Running" && p["build"]["report"]["samples"] != 0
+        });
+        let shown = |label: &str| !HitRegistry::frame(&ctx).all_by_label(label).is_empty();
+        frame(&mut core, &ctx);
+        assert!(shown(LABEL) && !shown(COPY), "quiet while it runs");
+        let p = run_until(&mut core, &ctx, |p| p["state"] == "finished");
+        assert_eq!(p["build"]["report"]["result"], result, "{p:#}");
+        let st = core.extensions().get_or_default::<BuildState>();
+        let outcome = format!("{:?}", st.build.as_ref().unwrap().progress.outcome);
+        let want = match how {
+            None => "Complete",
+            Some("die-once") => "program stopped it (SIGKILL, 9)",
+            Some(_) => "program asked the build to stop",
+        };
+        assert!(outcome.contains(want), "{outcome}");
+        // the tab says it: no message on top of the report
+        assert_eq!(core.toasts().items().is_empty(), how.is_some());
+        frame(&mut core, &ctx);
+        frame(&mut core, &ctx);
+        for label in [COPY, SAVE, FOLDER, GRAPH_LABEL, EARLIER] {
+            assert_eq!(shown(label), how.is_some(), "{label}");
+        }
+        let hits = HitRegistry::frame(&ctx);
+        for label in [LABEL, COPY, SAVE, FOLDER, GRAPH_LABEL, EARLIER] {
+            for h in hits.all_by_label(label) {
+                assert!(h.rect.width() > 40.0 && h.rect.width() <= NARROW, "{h:?}");
+            }
+        }
+        let all = std::fs::read_dir(dir.path().join("builds")).unwrap();
+        let mut all: Vec<PathBuf> = all.flatten().map(|e| e.path()).collect();
+        all.sort();
+        assert_eq!(all.len(), 2, "the facts and the report: {all:?}");
+        let text = std::fs::read_to_string(&all[1]).unwrap();
+        for want in [
+            "Terrane build report",
+            "1024 x 1024 px",
+            "(node 2, ",
+            "Tiles:",
+        ] {
+            assert!(text.contains(want), "{want} in\n{text}");
+        }
+        assert_eq!(text.contains("SIGKILL, 9"), how == Some("die-once"));
+        assert_eq!(text.contains("Likely cause:"), how.is_some(), "{text}");
+        // no name of the document, no folder
+        for no in ["N01", "n01", &*dir.path().to_string_lossy()] {
+            assert!(!text.contains(no), "{no} in\n{text}");
+        }
+    }
 }
 
 /// The room in the memory that the app makes before a build (`terrane_panel_build::room`).

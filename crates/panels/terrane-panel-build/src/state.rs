@@ -24,7 +24,9 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use terrane_app_core::action::Action;
-use terrane_app_core::debug::last_run::{BuildEnd, BuildNow};
+use terrane_app_core::debug::build_report::Recorder;
+use terrane_app_core::debug::last_run::{BuildEnd, BuildNow, signal_word};
+use terrane_app_core::debug::show_folder;
 use terrane_app_core::dispatch::Forwarded;
 use terrane_app_core::file_browser::{FileBrowser, home_dir};
 use terrane_app_core::image_size::{self, ProfileWidth};
@@ -52,6 +54,7 @@ use crate::launch::{
 };
 use crate::memory::{RssPeaks, rss_of};
 use crate::progress::{BuildProgress, Outcome, PlanSummary, SmallerSize};
+use crate::report::{self, ReportPart};
 use crate::room::{MemoryReader, ROOM_TIME, Room, app_memory};
 use crate::variants::{VariantProgress, Variants};
 
@@ -72,6 +75,8 @@ pub const SNAPSHOT_DIR: &str = "terrane-build";
 
 /// The command's flag that continues a cancelled build from its journal.
 pub const RESUME_FLAG: &str = "--resume";
+/// The command's flag that leaves out the checks of the free memory and disk before the start.
+pub const FORCE_FLAG: &str = "--force";
 /// The Output node's parameter with the base name of its files.
 const OUTPUT_NAME_PARAM: &str = "name";
 
@@ -88,6 +93,33 @@ enum Launch {
     Fresh,
     /// Continue the journal of a cancelled or stopped build.
     Resume,
+    /// The same without the checks of the free memory and disk before the start. The build
+    /// still stops when the computer runs out of memory.
+    ForceResume,
+}
+
+impl Launch {
+    fn resumes(self) -> bool {
+        self != Self::Fresh
+    }
+
+    /// The flags of the command.
+    fn flags(self) -> &'static [&'static str] {
+        match self {
+            Self::Fresh => &[],
+            Self::Resume => &[RESUME_FLAG],
+            Self::ForceResume => &[RESUME_FLAG, FORCE_FLAG],
+        }
+    }
+
+    /// For the report.
+    fn word(self) -> &'static str {
+        match self {
+            Self::Fresh => "Build",
+            Self::Resume => "Resume",
+            Self::ForceResume => "Force resume",
+        }
+    }
 }
 
 /// A child that can start: only the memory for it is not known yet.
@@ -103,13 +135,20 @@ struct Prepared {
 }
 
 impl Prepared {
-    /// Start the child while the app holds `app_rss` bytes. Returns its threads too.
-    fn start(mut self, app_rss: u64) -> Result<(ChildRun, u32), String> {
+    /// Start the child while the app holds `app_rss` bytes. Returns its threads too. `report`
+    /// makes the report of a build.
+    fn start(
+        mut self,
+        app_rss: u64,
+        report: impl FnOnce(&BuildProfile, &ChildSettings) -> Option<Arc<Recorder>>,
+    ) -> Result<(ChildRun, u32), String> {
         self.facts.app_rss = app_rss;
         let p = &self.profile;
         let inherit = p.compute == ProfileCompute::Inherit;
         let settings = ChildSettings::resolve(&self.facts, p.threads, inherit, p.mem_budget);
+        let report = report(p, &settings);
         let spec = &mut self.spec;
+        spec.report = report;
         spec.args = child_args(
             self.mode,
             &self.project,
@@ -159,6 +198,8 @@ pub struct BuildRun {
     /// The signal that ended the child.
     pub signal: Option<i32>,
     pub rss: RssPeaks,
+    /// The report of this build.
+    pub report: Arc<Recorder>,
     /// Longest time between two frames while the child ran.
     pub max_frame_gap: Duration,
     pub elapsed_s: f64,
@@ -180,7 +221,7 @@ impl BuildRun {
         lost.then(|| BuildEnd {
             signal: self.signal,
             code: self.exit_code,
-            lines: self.log.clone(),
+            report: self.report.report(),
         })
     }
 
@@ -195,15 +236,16 @@ impl BuildRun {
         }
     }
 
-    /// Whether the run ended early with its journal kept (cancelled or stopped), so a resume
-    /// can continue it (plan 2.5 "Journal and resume"). A resume that the command refused (too
+    /// Whether the run ended early with its journal kept (cancelled, stopped, or ended by an
+    /// error or by the system after the tiles were started), so a resume can continue it (plan
+    /// 2.5 "Journal and resume"). A resume that the command refused (too
     /// little free memory or disk) did not touch the journal: the user can try again.
     pub fn resumable(&self) -> bool {
         let refused = self.resumed && self.exit_code == Some(EXIT_REFUSED);
         !self.running()
             && match self.progress.outcome {
                 Some(Outcome::Cancelled | Outcome::Stopped(_)) => true,
-                Some(Outcome::Failed(_)) => refused,
+                Some(Outcome::Failed(_)) => refused || self.progress.sweeping(),
                 _ => false,
             }
     }
@@ -221,6 +263,8 @@ pub struct BuildState {
     starting: Option<Starting>,
     /// Reads the memory of the app before a build.
     memory: Option<MemoryReader>,
+    /// The part "Build report" of the tab.
+    pub(crate) report: ReportPart,
     /// Builds started in this session.
     pub builds_started: u64,
     /// The toolbar's profile choice seen last.
@@ -236,8 +280,8 @@ pub struct BuildState {
     pub(crate) size_drag: bool,
     last_frame: Option<Instant>,
     last_rss: Option<Instant>,
-    /// Resume was asked for (the tab's button); taken by the next tick.
-    resume_requested: bool,
+    /// A resume was asked for (the tab's buttons); taken by the next tick.
+    resume_requested: Option<Launch>,
     /// A build was started: the tab goes to its top, where the progress is.
     pub(crate) show_run: bool,
     /// A message for the tab (a refusal or a start failure).
@@ -266,6 +310,7 @@ impl BuildState {
             self.poll_build(cx);
         }
         self.maybe_replan(cx);
+        self.report.tick(ctx, cx);
         let busy = self.build.as_ref().is_some_and(BuildRun::running)
             || matches!(self.plan, PlanState::Running(..));
         if self.starting.is_some() {
@@ -346,20 +391,30 @@ impl BuildState {
 
     /// Ask for [`Self::resume_build`] on the next frame (the tab's Resume button).
     pub fn request_resume(&mut self) {
-        self.resume_requested = true;
+        self.resume_requested = Some(Launch::Resume);
+    }
+
+    /// The same for the tab's Force resume button: the command does not check the free memory
+    /// and disk before the start.
+    pub fn request_force_resume(&mut self) {
+        self.resume_requested = Some(Launch::ForceResume);
     }
 
     /// Continue the last cancelled or stopped build (`terrane build --resume`): the finished
     /// tiles in its journal are kept. The command refuses when the document or the profile
     /// changed since (another build key).
     pub fn resume_build(&mut self, cx: &mut AppCtx<'_>) {
+        self.resume(cx, Launch::Resume);
+    }
+
+    fn resume(&mut self, cx: &mut AppCtx<'_>, how: Launch) {
         if !self.can_resume(cx.app) {
             let msg = "There is no cancelled build in this output folder to resume.".to_string();
             cx.app.toast(Status::Warning, msg.clone());
             self.message = Some((Status::Warning, msg));
             return;
         }
-        self.launch(cx, Launch::Resume);
+        self.launch(cx, how);
     }
 
     fn launch(&mut self, cx: &mut AppCtx<'_>, how: Launch) {
@@ -393,7 +448,7 @@ impl BuildState {
         self.planned_for = Some((revision, self.editor.profile.clone()));
         self.changed_at = None;
         let plan = self.prepare(cx, ChildMode::Plan, Launch::Fresh);
-        self.plan = match plan.and_then(|p| p.start(rss_of("self").unwrap_or(0))) {
+        self.plan = match plan.and_then(|p| p.start(rss_of("self").unwrap_or(0), |_, _| None)) {
             Ok((run, _)) => PlanState::Running(run, Vec::new(), Vec::new()),
             Err(msg) => PlanState::Failed(msg),
         };
@@ -412,9 +467,7 @@ impl BuildState {
             );
             return;
         }
-        let Some(io) = cx.app.io() else { return };
-        // the file manager is started on an IO thread; the app does not wait for it
-        drop(io.submit(move || std::process::Command::new("xdg-open").arg(dir).status()));
+        show_folder(Path::new("xdg-open"), &dir);
     }
 
     /// Ask for the folder that holds the build's output folder.
@@ -553,8 +606,8 @@ impl BuildState {
     }
 
     fn take_actions(&mut self, cx: &mut AppCtx<'_>) {
-        if std::mem::take(&mut self.resume_requested) {
-            self.resume_build(cx);
+        if let Some(how) = self.resume_requested.take() {
+            self.resume(cx, how);
         }
         for a in cx.app.take_panel_actions(PANEL_ID) {
             let Ok(f) = a.into_any().downcast::<Forwarded>() else {
@@ -619,8 +672,15 @@ impl BuildState {
         };
         cx.app.bridge.keep_cache_small();
         let (out_dir, res) = (child.spec.out_dir.clone(), child.profile.res);
-        match child.start(app_rss) {
-            Ok((run, threads)) => {
+        let variants = self.variants.count;
+        let mut report = None;
+        let started = child.start(app_rss, |profile, settings| {
+            let r = report::recorder(cx, profile, settings, how.word(), variants, &out_dir);
+            report = Some(r.clone());
+            Some(r)
+        });
+        match (started, report) {
+            (Ok((run, threads)), Some(report)) => {
                 self.builds_started += 1;
                 self.build = Some(BuildRun {
                     run,
@@ -633,16 +693,17 @@ impl BuildState {
                     files_found: None,
                     manifest_complete: None,
                     exit_code: None,
-                    resumed: how == Launch::Resume,
+                    resumed: how.resumes(),
                     signal: None,
                     rss: RssPeaks::new(default_limit()),
+                    report,
                     max_frame_gap: Duration::ZERO,
                     elapsed_s: 0.0,
                 });
             }
-            Err(msg) => {
+            (started, _) => {
                 cx.app.bridge.set_build_running(false);
-                self.refuse(cx, msg);
+                self.refuse(cx, started.err().unwrap_or_default());
             }
         }
     }
@@ -680,9 +741,7 @@ impl BuildState {
         let mut extra = Vec::new();
         if mode == ChildMode::Build {
             extra.extend(self.variants.args());
-            if how == Launch::Resume {
-                extra.push(RESUME_FLAG.into());
-            }
+            extra.extend(how.flags().iter().map(|f| (*f).into()));
         }
         Ok(Prepared {
             mode,
@@ -697,6 +756,7 @@ impl BuildState {
                 profile_path: dir.join(PROFILE_FILE),
                 profile_json,
                 out_dir: self.out_dir(cx.app),
+                report: None,
             },
         })
     }
@@ -729,7 +789,13 @@ impl BuildState {
         };
     }
 
+    fn tab_shown(&self) -> bool {
+        self.tab_drawn_at
+            .is_some_and(|t| t.elapsed() < TAB_SHOWN_FOR)
+    }
+
     fn poll_build(&mut self, cx: &mut AppCtx<'_>) {
+        let shown = self.tab_shown();
         let Some(b) = self.build.as_mut() else { return };
         if !b.running() {
             return;
@@ -753,12 +819,13 @@ impl BuildState {
                 d.build_now(Some(b.now()));
             } else {
                 if let Some(end) = b.lost() {
-                    d.build_ended(end);
+                    d.build_ended(&end);
                 }
                 d.build_now(None);
             }
         }
-        if self.last_rss.is_none_or(|t| now - t >= RSS_INTERVAL) {
+        let sampled = self.last_rss.is_none_or(|t| now - t >= RSS_INTERVAL);
+        if sampled {
             self.last_rss = Some(now);
             b.rss.sample(
                 rss_of("self"),
@@ -766,18 +833,20 @@ impl BuildState {
             );
         }
         if !b.running() {
+            self.report.forget();
             self.last_frame = None;
             cx.app.bridge.set_build_running(false);
             let (status, text) = outcome_toast(b);
-            cx.app.toast(status, text);
+            // the tab says the same, and the message would hide the report
+            let complete = b.progress.outcome == Some(Outcome::Complete);
+            if complete || !shown {
+                cx.app.toast(status, text);
+            }
         }
     }
 
     fn maybe_replan(&mut self, cx: &mut AppCtx<'_>) {
-        let shown = self
-            .tab_drawn_at
-            .is_some_and(|t| t.elapsed() < TAB_SHOWN_FOR);
-        if !shown || self.building() || matches!(self.plan, PlanState::Running(..)) {
+        if !self.tab_shown() || self.building() || matches!(self.plan, PlanState::Running(..)) {
             return;
         }
         let key = (cx.app.doc.revision(), self.editor.profile.clone());
@@ -869,7 +938,21 @@ fn apply_event(b: &mut BuildRun, e: ChildEvent) {
             if code.is_none() && b.run.cancel_sent() && b.progress.outcome.is_none() {
                 b.progress.outcome = Some(Outcome::Cancelled);
             }
-            let reason = b.log.last().cloned();
+            // SIGTERM from another program ends the child like a cancel
+            if b.progress.outcome == Some(Outcome::Cancelled) && !b.run.cancelling() {
+                let why = "the system or another program asked the build to stop";
+                b.progress.outcome = Some(Outcome::Stopped(why.into()));
+            }
+            // the last line says nothing about a stop from outside
+            let last = b.log.last();
+            let last = last.filter(|l| b.signal != Some(9) && !l.starts_with("phase: "));
+            let reason = match (last, b.signal) {
+                (None, Some(s)) => Some(format!(
+                    "the system or another program stopped it ({})",
+                    signal_word(s)
+                )),
+                (last, _) => last.cloned(),
+            };
             b.progress.exited(code, reason.as_deref());
         }
         ChildEvent::Failed(m) => {
@@ -973,6 +1056,7 @@ fn build_probe(b: &BuildRun) -> Value {
         "elapsed_s": b.elapsed_s,
         "max_frame_gap_ms": b.max_frame_gap.as_secs_f64() * 1000.0,
         "rss": b.rss.to_json(),
+        "report": report::probe(&b.report),
     })
 }
 

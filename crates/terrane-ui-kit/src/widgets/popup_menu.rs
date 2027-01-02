@@ -250,6 +250,11 @@ impl<'a> PopupMenu<'a> {
         self.width = Some(w.max(metrics::MIN_TARGET));
         self
     }
+
+    /// The width of a button that shows a text of this width in full.
+    pub fn width_for(text: f32) -> f32 {
+        8.0 + text + 6.0 + metrics::ICON_SMALL + 6.0
+    }
 }
 
 impl Widget for PopupMenu<'_> {
@@ -264,9 +269,7 @@ impl Widget for PopupMenu<'_> {
         let g = ui
             .painter()
             .layout_no_wrap(current.clone(), TextRole::Button.font(), t.text);
-        let width = self
-            .width
-            .unwrap_or(8.0 + g.size().x + 6.0 + metrics::ICON_SMALL + 6.0);
+        let width = self.width.unwrap_or(PopupMenu::width_for(g.size().x));
         let (rect, mut response) = ui.allocate_exact_size(
             egui::vec2(width, metrics::CONTROL_HEIGHT_DENSE),
             Sense::click(),

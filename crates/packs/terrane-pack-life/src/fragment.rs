@@ -131,7 +131,7 @@ static PARAMS: &[ParamSpec] = &[
 static INPUTS: &[InputSpec] = &[
     InputSpec::new("height", "Height", PortKind::Height),
     InputSpec::new("density", "Density", PortKind::Mask).optional(),
-    InputSpec::new("masks", "Masks", PortKind::Masks).optional(),
+    InputSpec::new("masks", "Mask set", PortKind::Masks).optional(),
 ];
 
 static OUTPUTS: &[OutputSpec] = &[
@@ -140,7 +140,7 @@ static OUTPUTS: &[OutputSpec] = &[
     OutputSpec::new("debris_depth", "Debris depth", PortKind::Scalar),
     OutputSpec::new("color", "Colour", PortKind::Color),
     OutputSpec::new("points", "Points", PortKind::Points),
-    OutputSpec::new("masks", "Masks", PortKind::Masks),
+    OutputSpec::new("masks", "Mask set", PortKind::Masks),
 ];
 
 const COST: NodeCost = NodeCost {

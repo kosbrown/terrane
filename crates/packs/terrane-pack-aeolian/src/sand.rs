@@ -127,7 +127,7 @@ pub static SPEC: NodeSpec = NodeSpec {
             .combine(Combine::Add),
         InputSpec::new("collect", "Collect", PortKind::Mask).optional(),
         InputSpec::new("block", "Block", PortKind::Mask).optional(),
-        InputSpec::new("masks", "Masks", PortKind::Masks).optional(),
+        InputSpec::new("masks", "Mask set", PortKind::Masks).optional(),
     ],
     outputs: &[
         OutputSpec::new("height", "Height", PortKind::Height).upsample(Upsample::Smooth),
@@ -135,7 +135,7 @@ pub static SPEC: NodeSpec = NodeSpec {
         OutputSpec::new("bedrock", "Bedrock", PortKind::Height),
         OutputSpec::new("shadow", "Shadow", PortKind::Mask),
         OutputSpec::new("slip_face", "Slip face", PortKind::Mask),
-        OutputSpec::new("masks", "Masks", PortKind::Masks),
+        OutputSpec::new("masks", "Mask set", PortKind::Masks),
     ],
     locality: Locality::Global {
         base_res: 512,

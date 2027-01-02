@@ -6,7 +6,7 @@ place. Settlements lets villages and towns grow over the years. After these node
 makes the roads.
 
 The usual order of the nodes is: Water Bodies, Plant Cover, Mineral Deposits, Natural Ways,
-Resource Map, Settlements, Road Network. Connect Masks from each node to the next one. Each node
+Resource Map, Settlements, Road Network. Connect Mask set from each node to the next one. Each node
 also works with a wire to Height only: it then estimates what is missing.
 
 | Node | Type id | Locality | Notes |
@@ -124,7 +124,7 @@ its first place comes. No such number means that this map has no rock for it: tr
 | "Too many places. Ore amount ... is used." | The map is very large. Use a lower Ore amount. |
 | "Ore amount is 0. The map has no ore." | Raise Ore amount if you want ore. |
 | "No land, so no ore." | The map has only water. |
-| "Water: estimated. Connect Water Bodies for a better map." | Connect Masks of Water Bodies. |
+| "Water: estimated. Connect Water Bodies for a better map." | Connect Mask set of Water Bodies. |
 
 **What stays the same.** A preview and a build have the same places. A larger map keeps the places
 of the old part when its ground is the same. When the ground changes, for example by more erosion,
@@ -155,7 +155,7 @@ records. All numbers and their origin are in
 <!-- guide-tips -->
 Tips:
 
-- Connect Masks of Plant Cover or Water Bodies to Masks.
+- Connect Mask set of Plant Cover or Water Bodies to Mask set.
 - A small map often has no ore. Raise Ore amount to get some.
 - Connect Volcano of the node Volcano to Volcanic Rock.
 <!-- /guide-tips -->
@@ -170,7 +170,7 @@ effect clay_amount: A high value gives more clay, and 0 gives none. Clay is good
 effect stone_amount: A high value gives more stone for walls, and 0 gives none.
 effect peat_amount: A high value gives more peat, and 0 gives none. Peat is wet ground that people can burn.
 port height: The ground. Use the same ground as for the other resource nodes.
-port masks: The water and the plants from the nodes before. Without a wire the node estimates the water. Connect Masks of Plant Cover, or Masks of Water Bodies when you have no plants.
+port masks: The water and the plants from the nodes before. Without a wire the node estimates the water. Connect Mask set of Plant Cover, or Mask set of Water Bodies when you have no plants.
 port rainfall: Rain in a year, in mm. Without a wire it is 800 mm.
 port snowfall: Snow in a year, as mm of water. Connect it together with Rainfall.
 port temperature: The mean temperature of the year. Without a wire it is 12 degrees.
@@ -240,7 +240,7 @@ effect harbours_amount: A high value gives more harbours, also at less good plac
 effect passes_amount: A high value gives more passes, also those that few walks use. A low value keeps only the important ones, and 0 gives none.
 effect boat_river: A low value lets boats use small rivers. A high value leaves only the large rivers.
 port height: The ground. Use the same ground as for the other resource nodes.
-port masks: The water from the nodes before. Without a wire the node estimates the water. Connect Masks of Mineral Deposits, or Masks of Water Bodies.
+port masks: The water from the nodes before. Without a wire the node estimates the water. Connect Mask set of Mineral Deposits, or Mask set of Water Bodies.
 port rainfall: Rain in a year, in mm. Without a wire it is 800 mm.
 port snowfall: Snow in a year, as mm of water. Connect it together with Rainfall.
 port temperature: The mean temperature of the year. Without a wire it is 12 degrees. Warm land loses more water, so its rivers are smaller.
@@ -292,7 +292,7 @@ Tips:
 
 - Start with Height only, then add Water Bodies and Plant Cover.
 - Set Show to one need to see why a place is weak.
-- Connect Masks and Resource Places to Settlements.
+- Connect Mask set and Resource Places to Settlements.
 <!-- /guide-tips -->
 
 <!-- guide-page -->
@@ -308,7 +308,7 @@ effect temperature_value: Cold ground has little food. This value has no effect 
 effect rainfall_value: Dry ground has little food and fewer trees. This value has no effect when the input Rainfall has a wire.
 effect sim_res: A low value is faster and has less detail. Other values than 0 can move the springs and the other places.
 port height: The ground. This is the only wire that the node needs.
-port masks: Water, trees and rock from the nodes before. Without a wire the node estimates them. Connect Masks of the last node before this one: Natural Ways, Mineral Deposits or Plant Cover.
+port masks: Water, trees and rock from the nodes before. Without a wire the node estimates them. Connect Mask set of the last node before this one: Natural Ways, Mineral Deposits or Plant Cover.
 port soil: How deep the soil is. Deep soil gives good fields. Connect Soil of Soil Cover. Do not connect plants.
 port rainfall: Rain in a year, in mm. Without a wire the setting Rainfall is used.
 port snowfall: Snow in a year, as mm of water. Connect it together with Rainfall.
@@ -327,7 +327,7 @@ port natural_ways: How easily people can pass here.
 port total: The weakest of the five needs sets it. Metals and easy ways add to it.
 port people_possible: How many people the ground around a place can feed.
 port places: Springs, ore, harbours and passes as points. Connect them to Mineral Places of Settlements.
-port masks: All masks from before, and the new ones. Connect it to Masks of Settlements.
+port masks: All masks from before, and the new ones. Connect it to Mask set of Settlements.
 when: Use it to find good places for people, by hand or with Settlements.
 not: Do not use Water as a mask of lakes and rivers. Use the outputs of Water Bodies for that.
 similar resources.settlements: Uses this map and lets villages grow over the years.
@@ -431,18 +431,28 @@ where no village uses the ground.
 | Building Material | red-brown |
 | Land | gray |
 
-The button **Edit places** starts a tool in the view, also in the view from the top. The key T
-starts it too. The tool shows all places of this year.
+The button **Edit settlements** starts a tool in the view, also in the view from the top. The button is
+near the top of the inspector and above the list My places. The key T starts the tool too. You can
+also click the ground with the right mouse button: *Add settlement here* puts a place there. On a place,
+*Edit settlement* opens its card. The tool shows all places of this year.
 
 - Click free ground to add a place. The bar at the bottom says what a click adds.
-- Click a place to see its card. Drag a place to move it.
+- Click a place to see its card. Drag a settlement to move it.
 - In the card, choose *Hamlet* (40 people), *Village* (250), *Town* (2,000) or *City* (10,000), or
   type a number of people. The place always has this number, and its mark has a ring.
+- A selected place has a ring with two handles. Drag the handle on the ring to change the number of
+  people. Drag the handle outside the ring to turn the streets and houses; Ctrl (Cmd on a Mac) gives
+  steps of 15 degrees.
+- In the card, *Turn* is the same angle as a number, and *New look* draws the place in another way.
+  With *Draw as* set to *Dots*, they do nothing.
 - *By itself* lets the place grow and shrink. The card also shows how many people the land and the
   trade can feed.
 - The arrow keys select the next place in their direction.
 - Press Delete to delete the place. A red cross shows that no place begins there. Click the cross,
-  and then *Allow places here*, to end this.
+  and then *Allow settlements here*, to end this.
+
+The caption at the bottom right shows X, Y and the height of the ground under the pointer. X and Y
+are the same numbers as in the list My places.
 
 All other places stay where they are. The tool writes them to My places when you change something.
 Each change is one step for Undo.
@@ -478,7 +488,7 @@ Not in this version: war, illness, tired soil and a climate that changes.
 <!-- guide-tips -->
 Tips:
 
-- Connect Masks and Resource Places of Resource Map.
+- Connect Mask set and Resource Places of Resource Map.
 - Move Years to see how the villages grow.
 - Connect Places and Trade Links to Road Network to get roads.
 <!-- /guide-tips -->
@@ -499,9 +509,9 @@ effect show: Settlements shows villages, fields and forest. Scarcest need shows 
 effect draw_as: Houses and fields draws each village as from the air. Dots draws one round mark for each place.
 effect draw_towns: Off shows the land and the fields without places. Town Layer always has the places.
 port height: The ground. Use the same ground as for Resource Map.
-port masks: Water, plants, ore and good land from the nodes before. Connect Masks of Resource Map. With other masks the node estimates the resources.
+port masks: Water, plants, ore and good land from the nodes before. Connect Mask set of Resource Map. With other masks the node estimates the resources.
 port mineral_places: Ore places for mines. Connect Resource Places of Resource Map.
-port area: Where people can live. White is yes and black is no. Connect Paint Mask to draw this area. Do not connect Land of Resource Map, because Masks has it already.
+port area: Where people can live. White is yes and black is no. Connect Paint Mask to draw this area. Do not connect Land of Resource Map, because Mask set has it already.
 port map: A picture of the villages, the fields and the forest.
 port places: Villages, towns and ruins as points, with the number of people. Connect them to Towns of Road Network.
 port buildings: Ground with houses, in true size.

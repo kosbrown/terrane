@@ -153,6 +153,42 @@ impl ColumnKind {
     }
 }
 
+/// The width that a column needs: a choice column shows each of its options in full.
+fn least_width(ui: &Ui, kind: &ColumnKind) -> f32 {
+    const LEAST: f32 = 48.0;
+    let ColumnKind::Choice(options) = kind else {
+        return LEAST;
+    };
+    let width = |o: &String| {
+        let font = TextRole::Button.font();
+        let color = egui::Color32::WHITE;
+        let g = ui.painter().layout_no_wrap(o.clone(), font, color);
+        PopupMenu::width_for(g.size().x).ceil()
+    };
+    options.iter().map(width).fold(LEAST, f32::max)
+}
+
+/// The width of each column. The flexible columns share `free`; one that needs more than its share
+/// takes it from the others.
+fn shared_widths(columns: &[TableColumn], least: &[f32], free: f32, flex: f32) -> Vec<f32> {
+    let share = free / flex;
+    let (mut left, mut others) = (free, flex);
+    for (c, l) in columns.iter().zip(least) {
+        if c.width <= 0.0 && *l > share {
+            left -= l;
+            others -= 1.0;
+        }
+    }
+    let rest = left / others.max(1.0);
+    (columns.iter().zip(least))
+        .map(|(c, l)| match c.width > 0.0 {
+            true => c.width,
+            false if *l > share => *l,
+            false => rest.max(*l),
+        })
+        .collect()
+}
+
 fn clamp_f(v: f64, a: f64, b: f64) -> f64 {
     if a.is_nan() || b.is_nan() {
         return v;
@@ -325,16 +361,8 @@ impl<'a> TableEditor<'a> {
             let flex = columns.iter().filter(|c| c.width <= 0.0).count().max(1) as f32;
             let gaps = 4.0 * (columns.len() + 1) as f32;
             let free = (w - INDEX_WIDTH - metrics::CONTROL_HEIGHT_DENSE - fixed - gaps).max(0.0);
-            let widths: Vec<f32> = columns
-                .iter()
-                .map(|c| {
-                    if c.width > 0.0 {
-                        c.width
-                    } else {
-                        (free / flex).max(48.0)
-                    }
-                })
-                .collect();
+            let least: Vec<f32> = columns.iter().map(|c| least_width(ui, &c.kind)).collect();
+            let widths = shared_widths(columns, &least, free, flex);
             // Header.
             ui.horizontal(|ui| {
                 ui.add_space(INDEX_WIDTH);
@@ -674,6 +702,39 @@ mod tests {
             TableColumn::text("Name").width(80.0),
             TableColumn::choice("Mode", &["Add", "Max"]),
         ]
+    }
+
+    /// Each option of a choice column can be read, also in a narrow table.
+    #[test]
+    fn a_choice_column_shows_its_longest_option() {
+        let columns = [
+            TableColumn::float("X", 0.0, 1.0, 0),
+            TableColumn::choice("Kind", &["By itself", "Town"]),
+            TableColumn::int("People", 0, 5),
+        ];
+        let least = [48.0, 90.0, 48.0];
+        let wide = shared_widths(&columns, &least, 300.0, 3.0);
+        assert_eq!(wide, [100.0; 3]);
+        let narrow = shared_widths(&columns, &least, 210.0, 3.0);
+        assert_eq!(narrow, [60.0, 90.0, 60.0]);
+        assert_eq!(shared_widths(&columns, &least, 120.0, 3.0), least);
+        let ctx = egui::Context::default();
+        crate::fonts::install(&ctx);
+        let run = |f: &mut dyn FnMut(&mut Ui)| {
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| f(ui));
+            out.textures_delta.clear();
+        };
+        run(&mut |_| ());
+        run(&mut |ui| {
+            let font = TextRole::Button.font();
+            let text = "By itself".to_owned();
+            let g = ui
+                .painter()
+                .layout_no_wrap(text, font, egui::Color32::WHITE);
+            // the button cuts its text 8 points before its right side
+            assert!(least_width(ui, &columns[1].kind) >= g.size().x + 16.0);
+            assert_eq!(least_width(ui, &columns[0].kind), 48.0);
+        });
     }
 
     #[test]

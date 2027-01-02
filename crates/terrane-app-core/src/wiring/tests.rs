@@ -267,7 +267,7 @@ fn water_bodies_gets_the_lava_of_the_lava_flow() {
             lava,
             "masks <- erosion.hydraulic_erosion:masks",
         ],
-        Some("Connected: Height, Lava, Masks."),
+        Some("Connected: Height, Lava, Mask set."),
     );
     // a crater without lava and the mask of a slope are not lava
     let g = Graph::new(
@@ -634,7 +634,7 @@ fn controls_stay_open() {
                 "height <- erosion.thermal_erosion:height",
                 "masks <- erosion.thermal_erosion:masks",
             ],
-            Some("Connected: Height, Masks."),
+            Some("Connected: Height, Mask set."),
         );
     }
     is(

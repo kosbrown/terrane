@@ -108,8 +108,10 @@ pub struct Seed {
     pub ruin: bool,
     pub old: bool,
     pub walled: bool,
-    /// Direction of the main street.
+    /// Direction of the main street before the turn.
     pub along: DVec2,
+    /// How far the user turned the place (radians).
+    pub turn: f64,
     /// Radius of the true outline (m).
     pub true_radius: f64,
     /// The size against the rule, below 1 where neighbours are near.
@@ -244,6 +246,11 @@ impl Look {
             .map(|s| self.pos + shape::middle(&self.poly(s)))
     }
 
+    /// The streets on the map, for the tests.
+    pub fn street_lines(&self) -> Vec<Vec<DVec2>> {
+        self.streets.iter().map(|s| self.at_world(&s.0)).collect()
+    }
+
     fn poly(&self, s: &Shape) -> Poly {
         let from = s.from as usize;
         self.corners[from..from + usize::from(s.n)]
@@ -278,6 +285,15 @@ impl Look {
 }
 
 impl Builder<'_> {
+    /// `v` of the place as it is without a turn, after the turn.
+    fn spin(&self, v: DVec2) -> DVec2 {
+        if self.s.turn == 0.0 {
+            v
+        } else {
+            turned(v, self.s.turn)
+        }
+    }
+
     fn dice(&self, part: i64) -> Dice {
         Dice {
             seed: self.s.seed,
@@ -362,13 +378,24 @@ impl Builder<'_> {
         }
         let length = (1.7 * radius).max(s.field_reach);
         let width = if s.walled { 10.5 } else { 11.0 } * self.unit;
-        for (k, d) in to.into_iter().enumerate() {
-            let bend = 6.0 * dice.next();
-            let line = match roads.get(k).filter(|r| !r.is_empty()) {
-                Some(road) => route::stepped(road, STREET_STEP_M, length),
-                // one step for all sizes, for the same reason
-                None => path(self.g, s.pos, d, length, STREET_STEP_M, bend),
-            };
+        let lines: Vec<Vec<DVec2>> = (to.iter().enumerate())
+            .map(|(k, d)| {
+                let bend = 6.0 * dice.next();
+                match roads.get(k).filter(|r| !r.is_empty()) {
+                    Some(road) => route::stepped(road, STREET_STEP_M, length),
+                    // one step for all sizes, for the same reason
+                    None => path(self.g, s.pos, self.spin(*d), length, STREET_STEP_M, bend),
+                }
+            })
+            .collect();
+        let lines = if s.turn == 0.0 {
+            lines
+        } else {
+            roads.resize(to.len(), Vec::new());
+            let is_road: Vec<bool> = roads.iter().map(|r| !r.is_empty()).collect();
+            self.turned_streets(&to, lines, &is_road, length)
+        };
+        for line in lines {
             let dry = self.dry_points(&line).max(1);
             let line: Vec<DVec2> = line[..dry].iter().map(|p| *p - s.pos).collect();
             let n = line.iter().take_while(|p| p.length() < radius).count();
@@ -376,6 +403,110 @@ impl Builder<'_> {
                 .streets
                 .push((line, width as f32, n.max(1) as u32));
         }
+    }
+
+    /// The streets of a place that the user turned. Inside the place they have the plan `lines` of
+    /// the directions `to`, turned. Outside, the roads stay where they are, and each one bends to
+    /// the nearest street. A road that cannot bend (too far, or over water) goes to the middle.
+    fn turned_streets(
+        &self,
+        to: &[DVec2],
+        lines: Vec<Vec<DVec2>>,
+        is_road: &[bool],
+        length: f64,
+    ) -> Vec<Vec<DVec2>> {
+        /// A road that would bend more than this (radians) goes to the middle.
+        const MOST_BEND: f64 = 1.3;
+        let pos = self.s.pos;
+        let radius = self.look.radius;
+        let angle = |d: DVec2| fmath::atan2_64(d.y, d.x);
+        let bend_of = |street: usize, road: usize| {
+            let a = angle(self.spin(to[street])) - angle(to[road]);
+            a - TAU * (a / TAU).round()
+        };
+        let joined = route::joined(to, is_road, bend_of);
+        let mut out = Vec::with_capacity(lines.len());
+        let mut straight: Vec<usize> = Vec::new();
+        for (k, line) in lines.iter().enumerate() {
+            // the same street as before the turn, if it stays dry
+            let inside = |l: &[DVec2]| {
+                let n = l.iter().take_while(|p| p.distance(pos) < radius).count();
+                l[..n.max(1)].to_vec()
+            };
+            let own = if is_road[k] {
+                let spun: Vec<DVec2> = (line.iter()).map(|p| pos + self.spin(*p - pos)).collect();
+                let spun = inside(&spun);
+                if self.dry_points(&spun) == spun.len() {
+                    spun
+                } else {
+                    let d = self.spin(to[k]);
+                    inside(&path(self.g, pos, d, radius, STREET_STEP_M, 0.0))
+                }
+            } else {
+                inside(line)
+            };
+            let road = joined.iter().find(|j| j.0 == k).map(|j| j.1);
+            let bent = road
+                .filter(|r| bend_of(k, *r).abs() < MOST_BEND)
+                .and_then(|r| self.bent(&own, &lines[r], bend_of(k, r), length));
+            match (bent, road) {
+                (Some(l), _) => out.push(l),
+                (None, Some(r)) => {
+                    straight.push(r);
+                    // two streets side by side are one
+                    if bend_of(k, r).abs() > 0.6 {
+                        out.push(self.out_of(&own, self.spin(to[k]), length));
+                    }
+                }
+                (None, None) if is_road[k] => {
+                    out.push(self.out_of(&own, self.spin(to[k]), length));
+                }
+                (None, None) => out.push(line.clone()),
+            }
+        }
+        out.extend(straight.into_iter().map(|r| lines[r].clone()));
+        out
+    }
+
+    /// The street `own` and a path between the fields after it.
+    fn out_of(&self, own: &[DVec2], to: DVec2, length: f64) -> Vec<DVec2> {
+        let Some(last) = own.last() else {
+            return Vec::new();
+        };
+        let mut line = own.to_vec();
+        let more = (length - last.distance(self.s.pos)).max(STREET_STEP_M);
+        line.extend(
+            path(self.g, *last, to, more, STREET_STEP_M, 0.0)
+                .into_iter()
+                .skip(1),
+        );
+        line
+    }
+
+    /// The street `own` of the place, a soft bend, and the rest of `road`. `None` when the bend is
+    /// not dry, or the road ends before it.
+    fn bent(&self, own: &[DVec2], road: &[DVec2], bend: f64, length: f64) -> Option<Vec<DVec2>> {
+        let pos = self.s.pos;
+        let radius = self.look.radius;
+        let from = *own.last()?;
+        let far = radius * (1.15 + 0.6 * bend.abs()) + STREET_STEP_M;
+        let k = road.iter().position(|p| p.distance(pos) > far)?;
+        let to = road[k];
+        let after = road.get(k + 1).copied().unwrap_or(to + (to - road[k - 1]));
+        let l = from.distance(to);
+        let out = (from - pos).normalize_or((to - pos).normalize_or(DVec2::X)) * l;
+        let on = (after - to).normalize_or(DVec2::X) * l;
+        let n = (1.2 * l / STREET_STEP_M).ceil().max(2.0) as usize;
+        let curve = (1..n).map(|i| {
+            let t = i as f64 / n as f64;
+            let (a, b) = (t * t * (3.0 - 2.0 * t), t * (1.0 - t));
+            from + (to - from) * a + (out * (1.0 - t) - on * t) * b
+        });
+        let line: Vec<DVec2> = (own.iter().copied().chain(curve))
+            .chain(road[k..].iter().copied())
+            .collect();
+        let line = route::stepped(&line, STREET_STEP_M, length + 0.5 * bend.abs() * far);
+        (self.dry_points(&line) >= line.len().min(own.len() + n)).then_some(line)
     }
 
     fn bridges(&mut self) {
@@ -505,7 +636,9 @@ impl Builder<'_> {
             // about six tents in the first ring
             let ring = 1.0 + (f64::from(k) / 6.5).floor();
             let angle = TAU * (f64::from(k) / 6.5 + turn) + dice.range(-0.3, 0.3);
-            let q = turned(DVec2::X, angle) * (30.0 + 27.0 * ring + dice.range(-7.0, 7.0)) * u;
+            let q = self.spin(turned(DVec2::X, angle))
+                * (30.0 + 27.0 * ring + dice.range(-7.0, 7.0))
+                * u;
             let r = dice.range(9.5, 13.0) * u;
             let near = set.iter().any(|s| s.distance(q) < 27.0 * u);
             if near || dice.next() < 0.1 || self.wet(q, 1.4 * r) || self.above(q).abs() > 25.0 {
@@ -543,7 +676,7 @@ impl Builder<'_> {
         self.look.square = (0..9)
             .map(|k| {
                 let r = open * dice.range(0.9, 1.08);
-                turned(DVec2::X, TAU * (f64::from(k) + start) / 9.0) * r
+                self.spin(turned(DVec2::X, TAU * (f64::from(k) + start) / 9.0)) * r
             })
             .collect();
         let round = (open * 0.75) as f32;
@@ -554,8 +687,8 @@ impl Builder<'_> {
         if church {
             let size = 23.0 * u;
             for _ in 0..40 {
-                let at = dice.turn() * dice.range(58.0, 78.0) * u;
-                let east = turned(DVec2::X, dice.range(-0.35, 0.35));
+                let at = self.spin(dice.turn()) * dice.range(58.0, 78.0) * u;
+                let east = self.spin(turned(DVec2::X, dice.range(-0.35, 0.35)));
                 let p = shape::rect(at, DVec2::new(size, 0.8 * size), east);
                 if self.street_at(at).0 > size + 9.0 * u && self.dry(&p) {
                     self.church(at, size, east);
@@ -681,8 +814,9 @@ impl Builder<'_> {
                 let away = spacing * (i as f64 / PI).sqrt();
                 let turn = PI * (3.0 - 5.0f64.sqrt()) * i as f64 + start;
                 let near = if i == 0 { 0.0 } else { 0.2 * spacing };
-                turned(DVec2::X, turn) * away
-                    + DVec2::new(dice.range(-1.0, 1.0), dice.range(-1.0, 1.0)) * near
+                let at = turned(DVec2::X, turn) * away
+                    + DVec2::new(dice.range(-1.0, 1.0), dice.range(-1.0, 1.0)) * near;
+                self.spin(at)
             })
             .collect();
         let seen = |q: DVec2| {
@@ -758,7 +892,8 @@ impl Builder<'_> {
                     let size = 0.27 * shape::area(&part).sqrt();
                     self.look.greens.push(part.clone());
                     if shape::area(&part) > 0.3 * block_area {
-                        self.church(at, size, turned(DVec2::X, dice.range(-0.35, 0.35)));
+                        let east = self.spin(turned(DVec2::X, dice.range(-0.35, 0.35)));
+                        self.church(at, size, east);
                         self.trees(&part, 7, &mut dice);
                     }
                 } else {

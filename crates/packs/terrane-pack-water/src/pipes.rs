@@ -953,7 +953,7 @@ pub static SPEC: NodeSpec = NodeSpec {
         OutputSpec::new("velocity", "Velocity", PortKind::Vector2),
         OutputSpec::new("water", "Water", PortKind::Mask),
         OutputSpec::new("wetted", "Wetted", PortKind::Mask),
-        OutputSpec::new("masks", "Masks", PortKind::Masks),
+        OutputSpec::new("masks", "Mask set", PortKind::Masks),
     ],
     locality: GLOBAL,
     primary: Some(("height", "water_surface")),

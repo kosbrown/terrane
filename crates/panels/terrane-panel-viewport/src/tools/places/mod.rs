@@ -5,6 +5,7 @@
 //! | click on free ground | add a place of the last kind |
 //! | click on a place | select it: the card shows its kind and its people |
 //! | drag a place | move it |
+//! | drag a handle of the ring | turn the place, or change its size ([`handles`]) |
 //! | arrow keys | select the next place in this direction |
 //! | Delete | delete the selected place |
 //! | Escape | deselect; with nothing selected the tool ends |
@@ -15,9 +16,10 @@
 //! are. Both together are one undo step.
 
 mod card;
+mod handles;
 pub mod rows;
 
-use egui::{Color32, Key, PointerButton, Pos2, Rect, Stroke, Ui, Vec2, vec2};
+use egui::{Color32, CursorIcon, Key, PointerButton, Pos2, Rect, Stroke, Ui, Vec2, vec2};
 use glam::DVec2;
 use serde_json::{Value, json};
 use terrane_app_core::action::{Action, Tool, is_places_table};
@@ -26,13 +28,15 @@ use terrane_app_core::state::AppState;
 use terrane_core::data::Data;
 use terrane_core::graph::{NodeId, PortRef};
 use terrane_ui_kit::fonts::TextRole;
+use terrane_ui_kit::hit::{HitEntry, HitRegistry, HitRole};
 use terrane_ui_kit::theme::controls;
 use terrane_ui_kit::theme::tokens;
 
 use crate::options_bar::ToolOptions;
 use crate::tools::transform::{
-    ToolCx, draw_tag, find_target, is_node_delete, register_handle, set_param, strip_queued,
+    SNAP_DEG, ToolCx, draw_tag, is_node_delete, set_param, snap, strip_queued, target_of,
 };
+use handles::{Part, Ring, Sides, draw_outline, people_for, turn_of, whole_turn};
 use rows::{Kind, Live, Row, What};
 
 /// The output of the node with the places of the present year.
@@ -47,6 +51,13 @@ const STEP_YEARS: f64 = 10.0;
 /// The setting that says where the places come from, and its value My places only.
 const COME_FROM: &str = "come_from";
 const ONLY_MINE: &str = "mine";
+/// The setting with the kind of the picture, and its value without houses.
+const DRAW_AS: &str = "draw_as";
+const DOTS: &str = "dots";
+/// The largest number of a look.
+const MAX_LOOK: i64 = 1_000_000;
+/// The frames from a choice in the menu to the start of the tool.
+const START_FRAMES: u8 = 10;
 
 /// One place on the screen.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -61,6 +72,8 @@ struct Mark {
     /// The point of the output.
     point: Option<usize>,
     what: What,
+    /// How far the drawing is turned to the left (degrees).
+    turn: f64,
     /// The node has run with this row and gave no place for it.
     in_water: bool,
 }
@@ -83,6 +96,8 @@ struct Table {
     year: f64,
     /// The year that an edit writes in the rows ([`rows::kept_year`]).
     kept_year: f64,
+    /// The picture has houses that can turn and can have another look.
+    turns: bool,
     /// See [`node_signature`].
     signature: u64,
 }
@@ -101,6 +116,49 @@ enum Selected {
     Free(DVec2),
 }
 
+/// What a drag changes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum How {
+    /// From the ground under the pointer to the place.
+    Move { offset: DVec2 },
+    /// From the direction of the pointer to the turn (degrees).
+    Turn { offset: f64 },
+    /// From the distance of the pointer to the ring (points).
+    /// `people`: the number at the start.
+    Size { offset: f32, people: f64 },
+}
+
+/// One change of a row, with its name in Undo.
+type Edit = (&'static str, Box<dyn FnOnce(&mut Row)>);
+
+/// What a person wants at a place on the ground, before the tool is ready for it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Want {
+    Add(DVec2),
+    Edit(DVec2),
+}
+
+#[derive(Clone, Debug)]
+struct Pending {
+    node: NodeId,
+    /// The new places, in the order of the clicks.
+    adds: Vec<DVec2>,
+    /// The place to select, after the new ones are there.
+    edit: Option<DVec2>,
+    /// Frames in which the tool can still start; 0 = it has started.
+    start: u8,
+}
+
+/// What a right click on the ground offers.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Offer {
+    pub node: NodeId,
+    /// The ground under the pointer, in the world.
+    pub ground: Option<DVec2>,
+    /// The place under the pointer.
+    pub place: Option<DVec2>,
+}
+
 #[derive(Clone, Debug)]
 struct Drag {
     /// The rows at the start, with all places kept.
@@ -109,8 +167,11 @@ struct Drag {
     /// The mark that moves. The place is stored once, at the end of the drag.
     mark: usize,
     moved: bool,
-    /// From the ground under the pointer to the place.
-    offset: DVec2,
+    how: How,
+    /// Where the card was: it stays there while the ring changes.
+    card: Option<Rect>,
+    /// The sides of the handles: they stay under the pointer, also at the edge of the view.
+    sides: Option<Sides>,
 }
 
 #[derive(Debug, Default)]
@@ -129,6 +190,15 @@ pub struct PlacesTool {
     anchor: Option<Pos2>,
     /// The text of the field People while the user types.
     typed: Option<String>,
+    /// The text of the field Turn while the user types.
+    typed_turn: Option<String>,
+    /// The ring of the selected place, on the screen.
+    ring: Option<Ring>,
+    pending: Option<Pending>,
+    /// An edit of this frame waits in the queue: `table` and `marks` are from before it.
+    queued: bool,
+    /// The menu is open for this node: it wants to know the places too.
+    menu_node: Option<NodeId>,
     message: Option<String>,
 }
 
@@ -142,16 +212,34 @@ impl Default for Next {
     }
 }
 
-/// The output that the tool needs from the engine, while the tool is on.
-pub fn wanted_output(app: &AppState) -> Option<PortRef> {
-    let on = app.ui.tool == Tool::Places;
-    // in every frame: without a copy of the table
-    let id = on.then(|| app.selection.primary()).flatten()?;
-    let spec = app
-        .registry()
-        .spec(&app.doc.project.graph.nodes.get(&id)?.type_id)?;
-    let has_table = spec.params.iter().any(|p| is_places_table(&p.kind));
-    has_table.then(|| PortRef::new(id, PLACES_PORT))
+fn has_places(app: &AppState, id: NodeId) -> bool {
+    let node = app.doc.project.graph.nodes.get(&id);
+    let spec = node.and_then(|n| app.registry().spec(&n.type_id));
+    spec.is_some_and(|s| s.params.iter().any(|p| is_places_table(&p.kind)))
+}
+
+/// The node whose places a right click changes: the selected one, else the nearest one before the
+/// shown output, else the first one.
+pub fn node_for_menu(app: &AppState) -> Option<NodeId> {
+    let selected = app.selection.primary().filter(|id| has_places(app, *id));
+    if selected.is_some() {
+        return selected;
+    }
+    let g = &app.doc.project.graph;
+    let mut row: Vec<NodeId> = app.preview_target().map(|t| t.node).into_iter().collect();
+    let mut seen: std::collections::BTreeSet<NodeId> = row.iter().copied().collect();
+    while !row.is_empty() {
+        if let Some(id) = row.iter().find(|id| has_places(app, **id)) {
+            return Some(*id);
+        }
+        let before = (g.edges.iter())
+            .filter(|e| row.contains(&e.to.node))
+            .map(|e| e.from.node);
+        let before: Vec<NodeId> = before.collect();
+        row = before.into_iter().filter(|id| seen.insert(*id)).collect();
+        row.sort();
+    }
+    g.nodes.keys().copied().find(|id| has_places(app, *id))
 }
 
 /// The marks of `rows` and of the last result. `fresh`: the result belongs to these rows. Else the
@@ -197,6 +285,7 @@ fn marks_of(rows: &[Row], points: &[Live], fresh: bool, year: f64) -> Vec<Mark> 
             row: Some(r),
             point: point_of[r],
             what: row.what,
+            turn: row.turn(),
             in_water: fresh && point.is_none() && !row.is_deleted(),
         })
     };
@@ -210,6 +299,7 @@ fn marks_of(rows: &[Row], points: &[Live], fresh: bool, year: f64) -> Vec<Mark> 
             row: None,
             point: Some(i),
             what: What::ByItself,
+            turn: 0.0,
             in_water: false,
         })
     });
@@ -224,6 +314,7 @@ impl PlacesTool {
     pub fn reset(&mut self) {
         self.deselect();
         self.anchor = None;
+        self.ring = None;
         self.marks.clear();
         self.table = None;
         self.result = None;
@@ -233,6 +324,7 @@ impl PlacesTool {
     fn deselect(&mut self) {
         self.selected = None;
         self.typed = None;
+        self.typed_turn = None;
         if self.drag.take().is_some() {
             // the mark goes back
             self.seen = None;
@@ -241,6 +333,7 @@ impl PlacesTool {
 
     /// Escape: deselect. `true` when there was a selection.
     pub fn escape(&mut self) -> bool {
+        self.pending = None;
         let had = self.selected.is_some();
         self.deselect();
         had
@@ -249,6 +342,7 @@ impl PlacesTool {
     fn select(&mut self, s: Selected) {
         if self.selected != Some(s) {
             self.typed = None;
+            self.typed_turn = None;
         }
         self.selected = Some(s);
     }
@@ -262,15 +356,17 @@ impl PlacesTool {
         self.marks.iter().find(is).copied()
     }
 
+    /// The mark under `p`. A place goes before the cross of a deleted one.
     fn mark_at(&self, cx: &mut ToolCx<'_>, p: Pos2) -> Option<Mark> {
-        let mut best: Option<(f32, Mark)> = None;
+        let mut best: Option<((bool, f32), Mark)> = None;
         for m in &self.marks {
             let Some(s) = cx.screen_of(m.pos) else {
                 continue;
             };
             let d = s.distance(p);
-            if d <= REACH_PT && best.is_none_or(|b| d < b.0) {
-                best = Some((d, *m));
+            let rank = (m.deleted(), d);
+            if d <= REACH_PT && best.is_none_or(|b| rank < b.0) {
+                best = Some((rank, *m));
             }
         }
         best.map(|b| b.1)
@@ -283,20 +379,26 @@ impl PlacesTool {
         }
     }
 
+    /// Whether [`Self::kept`] can give all places now.
+    fn can_keep(&self) -> bool {
+        let all = self.result.is_some() && self.marks.iter().all(|m| m.row.is_some());
+        !self.queued && (self.fresh() || all)
+    }
+
     /// The rows with all places of the present year, and the row of the place `m`.
     fn kept(&self, app: &mut AppState, m: Option<&Mark>) -> Option<(Vec<Row>, Option<usize>)> {
         let t = self.table.as_ref()?;
+        if !self.can_keep() {
+            let text = "The settlements are not ready. Try again in a moment.";
+            app.toast(terrane_ui_kit::tokens::Status::Info, text);
+            return None;
+        }
         if let Some(result) = self.result.as_ref().filter(|_| self.fresh()) {
             let (rows, new_index) = rows::keep(&t.rows, &result.points, t.kept_year);
             let row = m.and_then(|m| m.point.or_else(|| Some(new_index[m.row?])));
             return Some((rows, row));
         }
-        // the edit before this one kept all places; else their positions are not known yet
-        if self.result.is_none() || self.marks.iter().any(|m| m.row.is_none()) {
-            let text = "The places are not ready. Try again in a moment.";
-            app.toast(terrane_ui_kit::tokens::Status::Info, text);
-            return None;
-        }
+        // the edit before this one kept all places
         Some((t.rows.clone(), m.and_then(|m| m.row)))
     }
 
@@ -313,19 +415,24 @@ impl PlacesTool {
         }
         let tx = set_param(label, t.node, t.param, rows::write(&rows));
         app.queue(Action::Apply(tx));
+        self.queued = true;
         true
     }
 
-    /// Change what the selected place is.
-    fn change(&mut self, app: &mut AppState, label: &str, what: What) {
-        let Some(m) = self.selected_mark().filter(|m| m.what != what) else {
+    /// Change the row of the place `m`. Each edit is one undo step, and begins with the result of
+    /// the edit before it.
+    fn change(&mut self, app: &mut AppState, m: &Mark, edits: Vec<Edit>) {
+        if edits.is_empty() {
+            return;
+        }
+        let Some((mut rows, Some(i))) = self.kept(app, Some(m)) else {
             return;
         };
-        let Some((mut rows, Some(i))) = self.kept(app, Some(&m)) else {
-            return;
-        };
-        rows[i].what = what;
-        if self.commit(app, label, rows) {
+        for (label, edit) in edits {
+            edit(&mut rows[i]);
+            if !self.commit(app, label, rows.clone()) {
+                return;
+            }
             self.selected = Some(Selected::Row(i));
         }
     }
@@ -349,9 +456,9 @@ impl PlacesTool {
             rows[i].what = What::Deleted;
         }
         let label = if m.deleted() {
-            "Allow places here"
+            "Allow settlements here"
         } else {
-            "Delete place"
+            "Delete settlement"
         };
         if self.commit(app, label, rows) {
             self.deselect();
@@ -359,25 +466,22 @@ impl PlacesTool {
     }
 
     /// Read the setting and the result again when one of them is new.
-    fn read(&mut self, app: &AppState) -> std::result::Result<(), String> {
+    fn read(&mut self, app: &AppState, node: Option<NodeId>) -> std::result::Result<(), String> {
         let latest = app.bridge.latest();
-        let seen = (
-            app.doc.revision(),
-            app.selection.primary(),
-            latest.map_or(0, |l| l.generation),
-        );
+        let seen = (app.doc.revision(), node, latest.map_or(0, |l| l.generation));
         // a mark that moves stays, also when a new result arrives
         let same = self.seen == Some(seen) || self.drag.is_some();
         if same && self.table.is_some() {
             return Ok(());
         }
-        let t = find_target(app, Tool::Places)?;
+        let t = target_of(app, Tool::Places, node)?;
         if self.table.as_ref().is_some_and(|old| old.node != t.node) {
             self.reset();
         }
         let years = t.params.float(YEARS).unwrap_or(0.0);
         let year = (years / STEP_YEARS).floor() * STEP_YEARS;
         let only_mine = t.params.choice(COME_FROM).is_ok_and(|v| v == ONLY_MINE);
+        let dots = t.params.choice(DRAW_AS).is_ok_and(|v| v == DOTS);
         let rows = rows::read(&t.value);
         let table = Table {
             node: t.node,
@@ -387,6 +491,7 @@ impl PlacesTool {
             kept_year: rows::kept_year(&rows, year, only_mine),
             rows,
             year,
+            turns: rows::has_turn(&t.spec.kind) && !dots,
             signature: node_signature(&app.doc.project.graph, t.node),
         };
         let port = PortRef::new(t.node, PLACES_PORT);
@@ -406,9 +511,143 @@ impl PlacesTool {
         Ok(())
     }
 
+    /// The output that the tool needs from the engine, while the tool is on or the menu is open.
+    pub fn wanted_output(&self, app: &AppState) -> Option<PortRef> {
+        // in every frame: without a copy of the table
+        let on = app.ui.tool == Tool::Places;
+        let id = on.then(|| app.selection.primary()).flatten();
+        let id = id.filter(|id| has_places(app, *id)).or(self.menu_node)?;
+        Some(PortRef::new(id, PLACES_PORT))
+    }
+
+    /// What the menu offers at the point `p` of the screen; `None` without a node for places. With
+    /// `p` = `None` the menu comes from the keyboard.
+    pub fn offer(&mut self, cx: &mut ToolCx<'_>, p: Option<Pos2>) -> Option<Offer> {
+        let node = node_for_menu(cx.app)?;
+        let world = cx.app.doc.project.world.rect;
+        let ground = p.and_then(|p| cx.hit(p)).map(|g| g.truncate());
+        self.menu_node = Some(node);
+        let mut offer = Offer {
+            node,
+            ground: ground.filter(|g| world.contains(*g)),
+            place: None,
+        };
+        self.find_place(cx, p, &mut offer);
+        Some(offer)
+    }
+
+    /// Looks for the place under the pointer. Without the tool its result comes a bit later. A
+    /// deleted place is free ground.
+    pub fn find_place(&mut self, cx: &mut ToolCx<'_>, p: Option<Pos2>, offer: &mut Offer) {
+        if self.drag.is_none() && self.read(cx.app, Some(offer.node)).is_ok() {
+            let place = p.and_then(|p| self.mark_at(cx, p));
+            offer.place = place.filter(|m| !m.deleted()).map(|m| m.pos);
+        }
+    }
+
+    /// The menu is closed.
+    pub fn menu_closed(&mut self) {
+        self.menu_node = None;
+    }
+
+    /// Starts the tool for `node`, and remembers the click until the tool is ready. Clicks that wait
+    /// already stay.
+    fn start(&mut self, app: &mut AppState, node: NodeId, want: Option<Want>) {
+        if self.pending.as_ref().is_some_and(|p| p.node != node) {
+            self.pending = None;
+        }
+        if let Some(want) = want {
+            self.wait_for(node, want);
+        }
+        if let Some(p) = &mut self.pending {
+            p.start = START_FRAMES;
+        }
+        if app.selection.primary() != Some(node) || app.selection.len() != 1 {
+            app.queue(Action::Select(vec![node]));
+        }
+        if app.ui.tool != Tool::Places {
+            app.queue(Action::Tool(Tool::Places));
+        }
+    }
+
+    fn wait_for(&mut self, node: NodeId, want: Want) {
+        let p = self.pending.get_or_insert(Pending {
+            node,
+            adds: Vec::new(),
+            edit: None,
+            start: 0,
+        });
+        match want {
+            Want::Add(pos) => {
+                p.adds.push(pos);
+                p.edit = None;
+            }
+            Want::Edit(pos) => p.edit = Some(pos),
+        }
+    }
+
+    pub fn start_edit(&mut self, app: &mut AppState, o: &Offer) {
+        self.start(app, o.node, None);
+    }
+
+    pub fn start_add(&mut self, app: &mut AppState, o: &Offer) {
+        self.start(app, o.node, o.ground.map(Want::Add));
+    }
+
+    pub fn start_edit_place(&mut self, app: &mut AppState, o: &Offer) {
+        self.start(app, o.node, o.place.map(Want::Edit));
+    }
+
+    /// Forgets a click that waits when the user has left the tool or the node.
+    pub fn check_pending(&mut self, app: &AppState) {
+        let Some(p) = &mut self.pending else { return };
+        let on = app.ui.tool == Tool::Places && app.selection.primary() == Some(p.node);
+        if on {
+            p.start = 0;
+        } else if p.start == 0 {
+            self.pending = None;
+        } else {
+            p.start -= 1;
+        }
+    }
+
+    /// Does what waits, when the places are known.
+    fn do_pending(&mut self, app: &mut AppState) {
+        let Some(p) = &mut self.pending else { return };
+        let edit = p.edit;
+        if !p.adds.is_empty() {
+            if self.can_keep() {
+                let adds = self.pending.take().map(|p| p.adds).unwrap_or_default();
+                let node = self.table.as_ref().map(|t| t.node);
+                self.add_all(app, &adds);
+                if let (Some(pos), Some(node)) = (edit, node) {
+                    self.wait_for(node, Want::Edit(pos));
+                }
+            }
+            return;
+        }
+        let m = edit.and_then(|pos| self.marks.iter().find(|m| m.pos.distance(pos) <= SAME_M));
+        if let Some(m) = m.copied() {
+            self.select(m.row.map_or(Selected::Free(m.pos), Selected::Row));
+        } else if edit.is_some() && !self.fresh() {
+            return;
+        }
+        self.pending = None;
+    }
+
+    /// A drag changes a place: the camera stays.
+    pub fn is_dragging(&self) -> bool {
+        self.drag.is_some()
+    }
+
+    fn turns(&self) -> bool {
+        self.table.as_ref().is_some_and(|t| t.turns)
+    }
+
     /// One frame: keys, pointer, then the marks.
     pub fn frame(&mut self, cx: &mut ToolCx<'_>) {
-        if let Err(e) = self.read(cx.app) {
+        self.queued = false;
+        if let Err(e) = self.read(cx.app, cx.app.selection.primary()) {
             self.reset();
             self.message = Some(e);
             return;
@@ -425,6 +664,11 @@ impl PlacesTool {
             strip_queued(cx.app, is_node_delete);
         }
         self.arrows(cx);
+        self.do_pending(cx.app);
+        let chosen = self.selected_mark().filter(|m| !m.deleted());
+        let turns = self.turns();
+        let card = self.card_rect(cx.map.rect);
+        self.ring = chosen.and_then(|m| Ring::of(cx, &m, turns, card, None));
         self.pointer(cx);
         self.draw(cx);
     }
@@ -466,9 +710,36 @@ impl PlacesTool {
     fn pointer(&mut self, cx: &mut ToolCx<'_>) {
         let r = cx.response;
         let alt = cx.mods().alt;
-        if r.drag_started_by(PointerButton::Primary)
-            && !alt
-            && let Some(start) = cx.press_origin()
+        let start = cx.press_origin();
+        let starts = r.drag_started_by(PointerButton::Primary) && !alt;
+        let part = start.and_then(|p| self.ring.as_ref()?.part_at(p));
+        if starts
+            && let (Some(part), Some(start), Some(ring)) = (part, start, self.ring)
+            && let Some(m) = self.selected_mark()
+            && let Some((rows, Some(row))) = self.kept(cx.app, Some(&m))
+        {
+            let how = match part {
+                Part::Turn => turn_under(cx, &m, start).map(|deg| How::Turn {
+                    offset: m.turn - deg,
+                }),
+                Part::Size => Some(How::Size {
+                    offset: ring.radius - start.distance(ring.middle),
+                    people: m.people.unwrap_or(Kind::default().people()),
+                }),
+            };
+            let mark = self.marks.iter().position(|o| *o == m);
+            self.drag = mark.zip(how).map(|(mark, how)| Drag {
+                rows,
+                row,
+                mark,
+                moved: false,
+                how,
+                card: self.card_rect(cx.map.rect),
+                sides: Some(ring.sides),
+            });
+        } else if starts
+            && part.is_none()
+            && let Some(start) = start
             && let Some(m) = self.mark_at(cx, start).filter(|m| !m.deleted())
             && let Some(ground) = cx.ground(start)
             && let Some((rows, Some(row))) = self.kept(cx.app, Some(&m))
@@ -479,32 +750,50 @@ impl PlacesTool {
                 row,
                 mark,
                 moved: false,
-                offset: m.pos - ground.truncate(),
+                how: How::Move {
+                    offset: m.pos - ground.truncate(),
+                },
+                card: None,
+                sides: None,
             });
         }
         if let Some(mut d) = self.drag.take() {
             if r.dragged_by(PointerButton::Primary)
                 && let Some(now) = r.interact_pointer_pos()
-                && let Some(ground) = cx.ground(now)
+                && let Some(mut m) = self.marks.get(d.mark).copied()
             {
-                let pos = ground.truncate() + d.offset;
-                if cx.app.doc.project.world.rect.contains(pos)
-                    && let Some(m) = self.marks.get_mut(d.mark)
-                {
-                    d.moved |= m.pos != pos;
-                    m.pos = pos;
-                    if m.row.is_none() {
-                        self.selected = Some(Selected::Free(pos));
-                    }
+                let before = m;
+                self.drag_to(cx, &mut m, d.how, now);
+                d.moved |= m != before;
+                self.marks[d.mark] = m;
+                if m.row.is_none() {
+                    self.selected = Some(Selected::Free(m.pos));
                 }
+                // the ring follows in this frame
+                let turns = self.turns();
+                self.ring = Ring::of(cx, &m, turns, d.card, d.sides);
             }
             let ends =
                 r.drag_stopped_by(PointerButton::Primary) || !cx.ui.input(|i| i.pointer.any_down());
             if !ends {
                 self.drag = Some(d);
             } else if let Some(m) = self.marks.get(d.mark).filter(|_| d.moved) {
-                d.rows[d.row].pos = m.pos;
-                if self.commit(cx.app, "Move place", d.rows) {
+                let row = &mut d.rows[d.row];
+                let label = match d.how {
+                    How::Move { .. } => {
+                        row.pos = m.pos;
+                        "Move settlement"
+                    }
+                    How::Turn { .. } => {
+                        row.set_turn(m.turn);
+                        "Turn settlement"
+                    }
+                    How::Size { .. } => {
+                        row.what = m.what;
+                        "Change size"
+                    }
+                };
+                if self.commit(cx.app, label, d.rows) {
                     self.select(Selected::Row(d.row));
                 } else {
                     self.seen = None;
@@ -512,10 +801,41 @@ impl PlacesTool {
             }
         } else if r.clicked_by(PointerButton::Primary) && !alt {
             let p = r.interact_pointer_pos().unwrap_or_default();
-            if let Some(m) = self.mark_at(cx, p) {
+            if self.ring.is_some_and(|ring| ring.part_at(p).is_some()) {
+                // a click on a handle is no click on the ground
+            } else if let Some(m) = self.mark_at(cx, p) {
                 self.select(m.row.map_or(Selected::Free(m.pos), Selected::Row));
+            } else if self.waits_at(cx, p) {
+                // this place comes already
             } else if let Some(ground) = cx.ground(p) {
                 self.add(cx.app, ground.truncate());
+            }
+        }
+    }
+
+    /// The mark `m` with the pointer at `now`.
+    fn drag_to(&self, cx: &ToolCx<'_>, m: &mut Mark, how: How, now: Pos2) {
+        match how {
+            How::Move { offset } => {
+                let pos = cx.ground(now).map(|g| g.truncate() + offset);
+                let world = cx.app.doc.project.world.rect;
+                m.pos = pos.filter(|p| world.contains(*p)).unwrap_or(m.pos);
+            }
+            How::Turn { offset } => {
+                let deg = turn_under(cx, m, now).map(|deg| deg + offset);
+                let step = if cx.mods().command { SNAP_DEG } else { 1.0 };
+                m.turn = deg.map_or(m.turn, |d| whole_turn(snap(d, step)));
+            }
+            How::Size {
+                offset,
+                people: before,
+            } => {
+                if let Some(ring) = &self.ring {
+                    let people = people_for(now.distance(ring.middle) + offset, before);
+                    m.people = Some(people);
+                    m.kind = Kind::of_people(people);
+                    m.what = What::People(people);
+                }
             }
         }
     }
@@ -524,14 +844,32 @@ impl PlacesTool {
         if !app.doc.project.world.rect.contains(pos) {
             return;
         }
+        match self.table.as_ref().map(|t| t.node) {
+            // the click waits for the places
+            Some(node) if !self.can_keep() => self.wait_for(node, Want::Add(pos)),
+            _ => self.add_all(app, &[pos]),
+        }
+    }
+
+    /// New places, each with its own undo step.
+    fn add_all(&mut self, app: &mut AppState, places: &[DVec2]) {
         let Some((mut rows, _)) = self.kept(app, None) else {
             return;
         };
-        rows.push(Row::new(pos, self.next.0));
-        let last = rows.len() - 1;
-        if self.commit(app, "Add place", rows) {
-            self.select(Selected::Row(last));
+        for pos in places {
+            rows.push(Row::new(*pos, self.next.0));
+            if !self.commit(app, "Add settlement", rows.clone()) {
+                return;
+            }
+            self.select(Selected::Row(rows.len() - 1));
         }
+    }
+
+    /// A new place waits under `p`.
+    fn waits_at(&self, cx: &mut ToolCx<'_>, p: Pos2) -> bool {
+        let adds = self.pending.iter().flat_map(|w| &w.adds);
+        let mut points = adds.filter_map(|pos| cx.screen_of(*pos));
+        points.any(|s| s.distance(p) <= REACH_PT)
     }
 
     fn draw(&mut self, cx: &mut ToolCx<'_>) {
@@ -549,6 +887,33 @@ impl PlacesTool {
             }
         }
         let size = size_for(cx.map.rect.area(), seen.len());
+        if let Some(d) = &self.drag
+            && let Some(m) = self.marks.get(d.mark)
+        {
+            draw_outline(cx, m, self.turns());
+        }
+        let over = cx.hover();
+        let hot = match (&self.drag, over) {
+            (Some(d), _) => match d.how {
+                How::Turn { .. } => Some(Part::Turn),
+                How::Size { .. } => Some(Part::Size),
+                How::Move { .. } => None,
+            },
+            (None, Some(p)) => self.ring.and_then(|r| r.part_at(p)),
+            _ => None,
+        };
+        if self.drag.is_some() {
+            cx.ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
+        } else if hot.is_some()
+            || (over.and_then(|p| self.mark_at(cx, p))).is_some_and(|m| !m.deleted())
+        {
+            cx.ui.ctx().set_cursor_icon(CursorIcon::Grab);
+        }
+        for pos in self.pending.iter().flat_map(|p| &p.adds) {
+            if let Some(s) = cx.screen_of(*pos) {
+                draw_waiting(&painter, s);
+            }
+        }
         for (i, m, s) in seen {
             let chosen = chosen == Some(*m);
             if m.deleted() {
@@ -556,16 +921,29 @@ impl PlacesTool {
             } else {
                 draw_place(&painter, s, m, size, chosen.then_some(t.accent));
             }
-            register_handle(cx.ui, format!("Place {}", i + 1), s);
+            let target = Rect::from_center_size(s, Vec2::splat(2.0 * REACH_PT));
+            let name = format!("Place {}", i + 1);
+            let entry = HitEntry::new(name, HitRole::Button, target).with_pane("viewport");
+            HitRegistry::register(cx.ui.ctx(), entry);
+        }
+        // over the marks of other places: the handles are always in view
+        if let Some(ring) = &self.ring {
+            ring.draw(cx, hot);
         }
     }
 
     /// The place of the card in the viewport `rect`, while a place is selected.
     pub fn card_rect(&self, rect: Rect) -> Option<Rect> {
-        let deleted = self.selected_mark()?.deleted();
-        let quiet = self.drag.is_none();
-        let anchor = self.anchor.filter(|a| quiet && rect.contains(*a))?;
-        Some(card::rect_beside(anchor, rect, deleted))
+        let m = self.selected_mark()?;
+        if let Some(d) = &self.drag {
+            return d.card;
+        }
+        let anchor = self.anchor.filter(|a| rect.contains(*a))?;
+        let reach = match m.deleted() {
+            true => REACH_PT,
+            false => Ring::reach(m.people.unwrap_or_default()),
+        };
+        Some(card::rect_beside(anchor, rect, reach, m.deleted()))
     }
 
     pub fn probe(&self) -> Value {
@@ -582,10 +960,13 @@ impl PlacesTool {
             "deleted": count(&|m| m.deleted()),
             "in_water": count(&|m| m.in_water),
             "dragging": self.drag.is_some(),
+            "waiting": self.pending.is_some(),
+            "turns": t.turns,
             "selected": self.selected_mark().map(|m| json!({
-                "x": m.pos.x, "y": m.pos.y, "kind": m.kind.id(), "people": m.people,
+                "row": m.row, "x": m.pos.x, "y": m.pos.y, "kind": m.kind.id(), "people": m.people,
                 "can_feed": m.can_feed, "own": m.what.fixed_people().is_some(),
-                "deleted": m.deleted(), "in_water": m.in_water,
+                "deleted": m.deleted(), "in_water": m.in_water, "turn": m.turn,
+                "look": m.row.and_then(|r| t.rows.get(r)).map_or(0, Row::look),
             })),
         })
     }
@@ -663,6 +1044,29 @@ fn draw_place(painter: &egui::Painter, s: Pos2, m: &Mark, size: f32, chosen: Opt
     }
 }
 
+/// A new place that waits for the result: a ring without a disc.
+fn draw_waiting(painter: &egui::Painter, s: Pos2) {
+    let ring: Vec<Pos2> = (0..=24)
+        .map(|k| s + Vec2::angled(std::f32::consts::TAU * k as f32 / 24.0) * 9.0)
+        .collect();
+    let dark = Color32::from_black_alpha(150);
+    for (wide, color) in [(4.0, dark), (2.0, Color32::WHITE)] {
+        painter.extend(egui::Shape::dashed_line(
+            &ring,
+            Stroke::new(wide, color),
+            4.0,
+            3.0,
+        ));
+    }
+}
+
+/// The turn (degrees) of the direction from the place to the ground at `p`, as the handle shows it.
+fn turn_under(cx: &ToolCx<'_>, m: &Mark, p: Pos2) -> Option<f64> {
+    let z = cx.ground_z(m.pos);
+    let way = cx.map.on_plane(p, z)? - m.pos;
+    (way.length() > 1e-9).then(|| turn_of(way))
+}
+
 fn draw_cross(painter: &egui::Painter, s: Pos2, color: Color32) {
     for (width, color) in [(4.0, Color32::from_black_alpha(150)), (2.0, color)] {
         for d in [vec2(5.0, 5.0), vec2(5.0, -5.0)] {
@@ -682,12 +1086,14 @@ impl ToolOptions for PlacesTool {
         };
         let text = match &self.message {
             Some(m) => m.clone(),
-            None => format!("Click the map to add a {kind}. Drag a place to move it."),
+            None => format!("Click the map to add a {kind}. Drag a settlement to move it."),
         };
         let color = tokens(ui.ctx()).text_secondary;
         controls::label(ui, TextRole::Caption.rich(&text).color(color));
     }
 }
 
+#[cfg(test)]
+mod host_tests;
 #[cfg(test)]
 mod tests;

@@ -38,7 +38,7 @@ fn terrain(dir: &Path) -> AppState {
     // three Height wires, and the masks from erosion to erosion to water
     assert_eq!(s.doc.project.graph.edges.len(), 5);
     let text: Vec<&str> = s.pending_toasts().iter().map(|t| t.1.as_str()).collect();
-    let masks = "Connected: Height, Masks.";
+    let masks = "Connected: Height, Mask set.";
     assert_eq!(text, [masks; 2], "one wire needs no message");
     s.drain_toasts_into(&mut Toasts::default());
     s

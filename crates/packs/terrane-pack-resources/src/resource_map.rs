@@ -193,7 +193,7 @@ pub static SPEC: NodeSpec = NodeSpec {
         OutputSpec::new(port::TOTAL, "Total", PortKind::Mask),
         OutputSpec::new(port::PEOPLE_POSSIBLE, "People", PortKind::Scalar),
         OutputSpec::new(port::PLACES, "Resource Places", PortKind::Points),
-        OutputSpec::new(port::MASKS, "Masks", PortKind::Masks),
+        OutputSpec::new(port::MASKS, "Mask set", PortKind::Masks),
     ],
     locality: LOCALITY,
     plain_prepare: true,

@@ -332,6 +332,8 @@ impl BuildProgress {
             Some("notice") => self.notice(text(&v, "message")),
             Some("tile") => self.tile(&v),
             Some("done") => self.finish(&v),
+            // The command ends a stopped build with an error line too: the stop is the reason.
+            Some("error") if matches!(self.outcome, Some(Outcome::Stopped(_))) => {}
             Some("error") => {
                 let msg = text(&v, "message");
                 let code = v.get("exit_code").and_then(Value::as_i64);
@@ -366,6 +368,11 @@ impl BuildProgress {
             Some(2) => Outcome::Cancelled,
             _ => Outcome::Failed(reason),
         });
+    }
+
+    /// Whether the tiles were started: then the output folder has a journal.
+    pub fn sweeping(&self) -> bool {
+        matches!(self.phase.as_str(), "sweep" | "export")
     }
 
     /// The present step in a word.
@@ -624,6 +631,21 @@ mod tests {
         );
         p.exited(Some(2), None);
         assert_eq!(p.outcome.as_ref().map(Outcome::name), Some("cancelled"));
+    }
+
+    #[test]
+    fn the_error_line_after_a_stop_keeps_the_stop() {
+        let mut p = BuildProgress::default();
+        feed(
+            &mut p,
+            json!({"event": "done", "outcome": "stopped", "message": "little memory"}),
+        );
+        feed(
+            &mut p,
+            json!({"event": "error", "message": "the build stopped", "exit_code": 1}),
+        );
+        p.exited(Some(1), None);
+        assert_eq!(p.outcome, Some(Outcome::Stopped("little memory".into())));
     }
 
     #[test]

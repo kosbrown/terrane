@@ -11,8 +11,8 @@ the tiling: a tile of a region gives the same result as the same part of the who
 | Rock Scatter | `life.rock_scatter` | Halo | as Fragment Scatter | as Fragment Scatter |
 | Plant Cover | `life.plant_cover` | Halo | height, wetness, fresh water, snow, sand, dead zone, masks (all but height optional) | density, biome, canopy_height, color, points, masks, species_0..7 |
 | Habitat Layers | `life.habitat_layers` | Halo | as Plant Cover | layer_0..3, points, density, masks |
-| Mask Collector | `life.mask_collector` | Pointwise | up to six mask sets | masks |
-| Mask Split | `life.mask_split` | Pointwise | masks | one output per standard key, depth, selected |
+| Mask Set Merge | `life.mask_collector` | Pointwise | up to six mask sets | masks |
+| Mask Set Split | `life.mask_split` | Pointwise | masks | one output per standard key, depth, selected |
 
 **Points.** The points of a node are the same for every view and every tile. They are placed
 on the whole world from a coarse copy of the inputs. A world can hold at most about one
@@ -22,7 +22,7 @@ world needs a spacing of at least 4 m.
 
 **Masks.** Every node with a masks input passes the set through and adds its own masks. Masks
 with the same key take the larger value. Depths (keys that end in `_depth`) are added.
-Plant Cover and Habitat Layers only pass on snow, sand and water in Masks. Connect them to their own
+Plant Cover and Habitat Layers only pass on snow, sand and water in Mask set. Connect them to their own
 inputs to remove plants.
 
 ## Fragment Scatter
@@ -371,10 +371,10 @@ try temp_sea: 0
 try amount: 0.3
 <!-- /guide-page -->
 
-## Mask Collector
+## Mask Set Merge
 
 <!-- example: life.mask_collector -->
-![Mask Collector example](examples/life.mask_collector.png)
+![Mask Set Merge example](examples/life.mask_collector.png)
 
 *Example (`assets/examples/life.mask_collector.terrane`): Collects the snow and water masks into one set; each key gets its own colour.*
 <!-- /example -->
@@ -386,30 +386,30 @@ the inputs does not matter. No settings.
 <!-- guide-tips -->
 Tips:
 
-- Connect the Masks outputs of several nodes.
-- Connect the result to Mask Split, or to the Masks input of the next node.
+- Connect the Mask set outputs of several nodes.
+- Connect the result to Mask Set Split, or to the Mask set input of the next node.
 <!-- /guide-tips -->
 
 <!-- guide-page -->
 how: The node takes up to six mask sets and gives one set. When two sets have a mask with the same name, the whiter value wins. Depths with the same name are added. The order of the inputs does not matter. It has no settings.
-port masks: The first mask set, for example Masks of Snow Cover.
-port masks_2: The second mask set, for example Masks of Water Bodies.
+port masks: The first mask set, for example Mask set of Snow Cover.
+port masks_2: The second mask set, for example Mask set of Water Bodies.
 port masks_3: The third mask set. Leave it open when you do not need it.
 port masks_4: The fourth mask set. Leave it open when you do not need it.
 port masks_5: The fifth mask set. Leave it open when you do not need it.
 port masks_6: The sixth mask set. Leave it open when you do not need it.
-port masks: All masks in one wire. Connect it to Mask Split, or to the Masks input of the next node.
+port masks: All masks in one wire. Connect it to Mask Set Split, or to the Mask set input of the next node.
 when: Use it when masks come from two or more nodes and you want one wire. Use it to join the snow of two Snow Cover nodes.
-not: Do not use it for one mask set. Do not use it when the nodes follow each other in one line. The Masks input of the next node does the same.
+not: Do not use it for one mask set. Do not use it when the nodes follow each other in one line. The Mask set input of the next node does the same.
 similar life.mask_split: Does the opposite: it takes single masks out of a set.
 similar color.color_layers: Puts colors together with a mask for each color.
-look: The one wire has the snow and the water. Mask Split after it gives both masks.
+look: The one wire has the snow and the water. Mask Set Split after it gives both masks.
 <!-- /guide-page -->
 
-## Mask Split
+## Mask Set Split
 
 <!-- example: life.mask_split -->
-![Mask Split example](examples/life.mask_split.png)
+![Mask Set Split example](examples/life.mask_split.png)
 
 *Example (`assets/examples/life.mask_split.terrane`): Takes the snow mask out of the mask set of Snow Cover.*
 <!-- /example -->
@@ -423,7 +423,7 @@ the set gives 0.
 <!-- guide-tips -->
 Tips:
 
-- Connect a Masks output, for example of Water Bodies.
+- Connect a Mask set output, for example of Water Bodies.
 - Use each output as a usual mask.
 - Set Key to take out one more mask by its name.
 <!-- /guide-tips -->
@@ -431,7 +431,7 @@ Tips:
 <!-- guide-page -->
 how: A mask set is one wire with many masks. Each mask has a name. The node gives each usual mask its own output. A mask that is not in the set is black, and its depth is 0.
 effect key: Selects the mask for the Selected output. The other outputs do not change. An empty field makes Selected black. Write a usual name, such as snow, or a name that starts with user. For example, write user.species.oak. Another word stops the node with an error.
-port masks: The mask set. Many nodes have an output with the name Masks, for example Snow Cover, Water Bodies and Plant Cover.
+port masks: The mask set. Many nodes have an output with the name Mask set, for example Snow Cover, Water Bodies and Plant Cover.
 port snow: White where snow lies.
 port snow_depth: The depth of the snow, in metres.
 port water: White where water is: sea, lakes and streams.

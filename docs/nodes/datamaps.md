@@ -522,7 +522,7 @@ and hollows differently (rock on ridges, soil in hollows, trees on footslopes).
   (default 1). Larger values give more Flat and Slope pixels.
 
 Input: **Height**. Outputs: **Class** (the class number 1 to 10; resampled as nearest, so class
-numbers are never blended) and **Masks** (one 0/1 mask per class, keys `user.flat`,
+numbers are never blended) and **Mask set** (one 0/1 mask per class, keys `user.flat`,
 `user.peak`, `user.ridge`, `user.shoulder`, `user.spur`, `user.slope`, `user.hollow`,
 `user.footslope`, `user.valley`, `user.pit`).
 
@@ -544,7 +544,7 @@ smoothing). CPU only.
 <!-- guide-tips -->
 Tips:
 
-- Use the Masks output to limit nodes to one class, for example ridges.
+- Use the Mask set output to limit nodes to one class, for example ridges.
 - Search Radius sets the size of the landforms that the node finds.
 - Connect Class to Value of Palette Map to see all classes in one map.
 <!-- /guide-tips -->
@@ -556,7 +556,7 @@ effect radius: How far each point looks. A higher value finds more ground as rid
 effect flatness: A higher value counts gentle ground as level. Then more ground becomes Flat, Shoulder and Footslope. With 15 most ground in the example was Flat.
 port height: The ground to look at.
 port class: The number of the type, from 1 for Flat to 10 for Pit. Connect it to Palette Map to see all types.
-port masks: One mask for each type, for example user.ridge and user.valley. Connect it to Mask Split and write the name in Key.
+port masks: One mask for each type, for example user.ridge and user.valley. Connect it to Mask Set Split and write the name in Key.
 when: Use it to treat ridges, slopes and valleys in different ways. For example, put rock on ridges and soil in hollows.
 not: Do not use it when you need only one type. Feature Select or Curvature is easier. Do not use the class number as a height or as a mask.
 similar datamaps.terrain_metrics: Gives a number for high and low ground, not a type.
@@ -729,7 +729,7 @@ alike in all of them fall in one class: for example height and slope into "low a
 
 Inputs: **Map A**, **Map B** and optional **Map C** (any scalar maps: heights, masks, slope in
 degrees...). Outputs: **Class** (1 to k; class 1 has the lowest Map A, then by Map B and Map C;
-resampled as nearest) and **Masks** (one 0/1 mask per class, keys `user.cluster_1` to
+resampled as nearest) and **Mask set** (one 0/1 mask per class, keys `user.cluster_1` to
 `user.cluster_<k>`). Bypassed, the node passes Map A through.
 
 Method: at S each map is scaled to 0..1 by its lowest and highest value (so maps of different
@@ -749,7 +749,7 @@ Tips:
 
 - Connect two maps, for example a height to Map A and a slope to Map B.
 - Classes sets how many classes the node makes.
-- Use the Masks output to color or limit each class.
+- Use the Mask set output to color or limit each class.
 <!-- /guide-tips -->
 
 <!-- guide-page -->
@@ -761,7 +761,7 @@ port a: The first map, for example a height. It also sets the order of the group
 port b: The second map, for example the slope.
 port c: A third map, for example the hours of sun. You do not need it.
 port class: The number of the group, from 1 up. Connect it to Palette Map to see the groups.
-port masks: One mask for each group, with the names user.cluster_1, user.cluster_2 and so on. Mask Split can take one out.
+port masks: One mask for each group, with the names user.cluster_1, user.cluster_2 and so on. Mask Set Split can take one out.
 when: Use it to divide the terrain into areas that belong together. For example, find low and wet, or high and sunny ground.
 not: Do not use it when you know the limits. Band Select is easier. Do not use a rough map, because the groups then get many small spots. Make the map smooth first.
 similar datamaps.landform_classes: Has ten fixed types with names.

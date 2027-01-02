@@ -17,6 +17,8 @@
 //! - the modules below: [`launch`] (command line, threads, compute and the memory and GPU
 //!   budget split), [`child`] (the process and its output), [`progress`] (the JSON lines),
 //!   [`editor`] (profiles, saved in the document), [`memory`] (resident memory samples),
+//!   [`report`] (the part "Build report" of the tab; the facts are in
+//!   `terrane_app_core::debug::build_report`),
 //!   [`room`] (the app gives its memory back before a build),
 //!   [`variants`] (seed variants, HL15) and [`state`] (what ties them together).
 //!
@@ -28,6 +30,7 @@ pub mod editor;
 pub mod launch;
 pub mod memory;
 pub mod progress;
+pub mod report;
 pub mod room;
 pub mod state;
 pub mod tab;

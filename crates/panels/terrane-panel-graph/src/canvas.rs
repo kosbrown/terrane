@@ -82,6 +82,7 @@ use crate::header::{self, HeaderState, Pressed};
 use crate::hints;
 use crate::minimap::{self, MapCard};
 use crate::model::{self, Geometry, Layout, PortShape, Side};
+use crate::names;
 use crate::no_output::{self, NoOutput};
 use crate::note::{self, NoteEditor, NoteOutcome};
 use crate::ops::{self, Pending};
@@ -725,7 +726,8 @@ impl GraphPanel {
             .map(|(id, n)| {
                 let spec = reg.spec(&n.type_id);
                 // a cheap bound first: most cards of a large graph are out of view
-                let tallest = model::max_height(spec, self.previews.modes().get(*id).is_some());
+                let preview = self.previews.modes().get(*id).is_some();
+                let tallest = model::max_height(spec, preview);
                 let bound = [
                     n.pos[0],
                     n.pos[1],
@@ -733,10 +735,12 @@ impl GraphPanel {
                     n.pos[1] + tallest,
                 ];
                 if !model::overlaps(grown(bound), vis) {
+                    // for the small map
+                    let usual = n.pos[1] + model::open_height(spec, preview);
                     return Card {
                         id: *id,
                         spec,
-                        rect: bound,
+                        rect: [bound[0], bound[1], bound[2], usual],
                         layout: out_of_view.clone(),
                         visible: false,
                     };
@@ -1949,7 +1953,7 @@ impl GraphPanel {
                 let soft = Stroke::new(wire.halo_w * scale, col.gamma_multiply(wire.halo));
                 painter.add(Shape::line(points.clone(), soft));
             }
-            painter.add(Shape::line(points, Stroke::new(w, col)));
+            paint_wire(&painter, points, w, col, kind, t.canvas);
         }
         self.paint_hidden_links(&painter, rect, &t, app);
         self.paint_ghosts(&painter, rect, &t, ghosts, width);
@@ -1997,10 +2001,8 @@ impl GraphPanel {
                         Side::In => (p, a),
                     };
                     let col = feedback.color.unwrap_or(model::kind_color(&t, *kind));
-                    painter.add(Shape::line(
-                        view::wire_points(from, to, 16),
-                        Stroke::new(width + 0.5, col),
-                    ));
+                    let points = view::wire_points(from, to, 16);
+                    paint_wire(&painter, points, width + 0.5, col, *kind, t.canvas);
                     Self::paint_drop_text(&painter, rect, &t, p, &feedback);
                 }
             }
@@ -2533,18 +2535,13 @@ impl GraphPanel {
             );
             if show_text {
                 let (anchor, off) = match side {
-                    Side::In => (Align2::LEFT_CENTER, vec2(10.0 * z, 0.0)),
-                    Side::Out => (Align2::RIGHT_CENTER, vec2(-10.0 * z, 0.0)),
-                };
-                let label = if p.required && !wired && side == Side::In {
-                    format!("{} *", p.label)
-                } else {
-                    p.label.to_string()
+                    Side::In => (Align2::LEFT_CENTER, vec2(names::INSET * z, 0.0)),
+                    Side::Out => (Align2::RIGHT_CENTER, vec2(-names::INSET * z, 0.0)),
                 };
                 painter.text(
                     centre + off,
                     anchor,
-                    label,
+                    names::drawn(p, wired),
                     FontId::new(metrics::TEXT_CAPTION * z, fonts::family(Weight::Regular)),
                     look.ports.gamma_multiply(strength),
                 );
@@ -3154,6 +3151,24 @@ fn preview_menu(
     }
 }
 
+/// Paint a wire: one line, or two lines side by side for a set of masks. `hole` is the color
+/// between the two.
+fn paint_wire(
+    painter: &egui::Painter,
+    points: Vec<Pos2>,
+    w: f32,
+    col: Color32,
+    kind: PortKind,
+    hole: Color32,
+) {
+    if kind == PortKind::Masks {
+        painter.add(Shape::line(points.clone(), Stroke::new(w * 3.0, col)));
+        painter.add(Shape::line(points, Stroke::new(w, hole)));
+    } else {
+        painter.add(Shape::line(points, Stroke::new(w, col)));
+    }
+}
+
 /// Paint a port marker.
 pub fn paint_port(
     painter: &egui::Painter,
@@ -3178,10 +3193,14 @@ pub fn paint_port(
                 painter.circle_filled(c, r * 0.4, col);
             }
         }
-        PortShape::DoubleRing => {
-            painter.circle_filled(c, r, fill);
-            painter.circle_stroke(c, r, stroke);
-            painter.circle_stroke(c, r * 0.5, Stroke::new(1.0, hole));
+        // three sheets, one behind the other: a set of masks
+        PortShape::Stack => {
+            for (k, x) in [0.8, 0.0, -0.8].into_iter().enumerate() {
+                let sheet = Rect::from_center_size(c + vec2(x * r, 0.0), vec2(r * 1.1, r * 2.6));
+                let fill = if k == 2 { fill } else { hole };
+                painter.rect_filled(sheet, 1.0, fill);
+                painter.rect_stroke(sheet, 1.0, stroke, StrokeKind::Inside);
+            }
         }
         PortShape::Square => {
             let q = Rect::from_center_size(c, Vec2::splat(r * 1.7));

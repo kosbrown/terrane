@@ -198,7 +198,7 @@ pub static SPEC: NodeSpec = NodeSpec {
         OutputSpec::new(port::FOREST_LEFT, "Forest Left", PortKind::Mask),
         OutputSpec::new(port::TRADE_LINKS, "Trade Links", PortKind::Path),
         OutputSpec::new(port::PEOPLE_PER_KM2, "People per km2", PortKind::Scalar),
-        OutputSpec::new(port::MASKS, "Masks", PortKind::Masks),
+        OutputSpec::new(port::MASKS, "Mask set", PortKind::Masks),
         OutputSpec::new(port::TOWN_LAYER, "Town Layer", PortKind::Color),
     ],
     locality: LOCALITY,
@@ -594,7 +594,11 @@ fn points_of(h: &History, land: &Land) -> PointSet {
             pos: p.pos.into(),
             z: land.cell_of(p.pos).map_or(0.0, |c| land.h[c]),
             scale: radius.max(RADIUS_MIN_M) as f32,
-            yaw: p.yaw_deg,
+            yaw: if p.turn_deg == 0.0 {
+                p.yaw_deg
+            } else {
+                p.yaw_deg + p.turn_deg as f32
+            },
             class,
             color: color::point(class),
         });

@@ -10,7 +10,6 @@
 //! build ended without a clean end. The first one comes also with debug mode off.
 
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use egui::{Align, Context, Layout, Ui};
@@ -18,7 +17,8 @@ use serde_json::json;
 use terrane_app_core::action::Action;
 use terrane_app_core::automation::probes::ScriptProbes;
 use terrane_app_core::ctx::GpuHandles;
-use terrane_app_core::debug::{ErrorEntry, last_run, local_clock, report, slowest};
+use terrane_app_core::debug::build_report::store;
+use terrane_app_core::debug::{ErrorEntry, last_run, local_clock, report, show_folder, slowest};
 use terrane_app_core::engine_bridge::short_time;
 use terrane_app_core::failure::node_name;
 use terrane_app_core::file_browser::{FileBrowser, FileFilter, home_dir};
@@ -56,8 +56,12 @@ const CHECK_WAITS: &str = "Wait until the build ends.";
 /// The messages about a report that is there already.
 pub const LAST_RUN: &str = "Terrane did not end correctly the last time. A report is in the log \
                             folder. It stays on this computer.";
-pub const BUILD_LOST: &str = "The build ended without a result. A report is in the log folder. It \
-                              stays on this computer.";
+pub const BUILD_LOST: &str = "The build ended without a result. For a problem, send the report in \
+                              the log folder: it has all facts. Terrane does not send it.";
+pub const BUILD_STOPPED: &str = "Terrane stopped during the last build. There is a report about \
+                                 it. Terrane does not send it.";
+/// The button of that message.
+pub const REPORT_FOLDER: &str = "Open report folder";
 const SAVE_TAG: &str = "debug.report";
 const WIDTH: f32 = 360.0;
 /// All sections and two errors; a small main window gets less, and the rest scrolls.
@@ -71,8 +75,8 @@ pub struct DebugPanel {
     saving: Option<Saving>,
     /// A report about a build goes to the log folder.
     writing: Option<IoTicket<std::io::Result<PathBuf>>>,
-    /// The messages with the button [`FOLDER`].
-    notices: Vec<u64>,
+    /// The messages with a button that shows a folder.
+    notices: Vec<(u64, PathBuf)>,
     /// The program that shows a folder.
     opener: PathBuf,
 }
@@ -134,20 +138,6 @@ impl DebugPanel {
         }
     }
 
-    /// Show the log folder. A thread of its own waits for the opener: it can run as long as the
-    /// file manager, and on an IO thread of the app that would hold up saving.
-    fn show_folder(&self, dir: PathBuf) {
-        let mut command = Command::new(&self.opener);
-        command
-            .arg(dir)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        let _ = std::thread::Builder::new()
-            .name("terrane-open-folder".into())
-            .spawn(move || command.status());
-    }
-
     /// Tell about the reports that Terrane writes by itself.
     fn reports(&mut self, ctx: &Context, cx: &mut AppCtx<'_>) {
         let soon = Duration::from_millis(100);
@@ -156,8 +146,13 @@ impl DebugPanel {
                 None => ctx.request_repaint_after(soon),
                 Some(found) => {
                     cx.app.last_run = None;
-                    if found > 0 {
-                        self.notice(cx, LAST_RUN);
+                    let logs = cx.app.log_dir.clone();
+                    if found.runs > 0 {
+                        self.notice(cx, LAST_RUN, FOLDER, logs.clone());
+                    }
+                    if found.builds > 0 {
+                        let dir = logs.as_deref().and_then(store::dir_of);
+                        self.notice(cx, BUILD_STOPPED, REPORT_FOLDER, dir);
                     }
                 }
             }
@@ -177,7 +172,8 @@ impl DebugPanel {
                     self.writing = None;
                     // without a report the message of the build is enough
                     if matches!(done, Ok(Ok(_))) {
-                        self.notice(cx, BUILD_LOST);
+                        let logs = cx.app.log_dir.clone();
+                        self.notice(cx, BUILD_LOST, FOLDER, logs);
                     }
                 }
             }
@@ -185,20 +181,22 @@ impl DebugPanel {
         let events = cx.ext.get::<ToastEvents>().map(|e| e.0.clone());
         for e in events.unwrap_or_default() {
             let (ToastEvent::Action(id, _) | ToastEvent::Closed(id) | ToastEvent::Expired(id)) = e;
-            let mine = self.notices.iter().position(|n| *n == id);
+            let mine = self.notices.iter().position(|n| n.0 == id);
             if let Some(i) = mine {
-                self.notices.remove(i);
+                let (_, dir) = self.notices.remove(i);
                 if matches!(e, ToastEvent::Action(..)) {
-                    self.run(Ask::Folder, ctx, cx);
+                    show_folder(&self.opener, &dir);
                 }
             }
         }
     }
 
-    fn notice(&mut self, cx: &mut AppCtx<'_>, text: &str) {
-        let button = vec![FOLDER.to_string()];
+    /// A message with a button that shows `dir`.
+    fn notice(&mut self, cx: &mut AppCtx<'_>, text: &str, button: &str, dir: Option<PathBuf>) {
+        let Some(dir) = dir else { return };
+        let button = vec![button.to_string()];
         let id = cx.toasts.push_actions(Status::Info, text, button, None);
-        self.notices.push(id);
+        self.notices.push((id, dir));
     }
 
     fn run(&mut self, ask: Ask, ctx: &Context, cx: &mut AppCtx<'_>) {
@@ -232,7 +230,7 @@ impl DebugPanel {
             }
             Ask::Folder => {
                 if let Some(dir) = cx.app.log_dir.clone() {
-                    self.show_folder(dir);
+                    show_folder(&self.opener, &dir);
                 }
             }
         }
@@ -369,7 +367,7 @@ fn body(ui: &mut Ui, app: &mut AppState, gpu: &GpuHandles) -> Option<Ask> {
     fact(ui, "Limit for nodes", &format_bytes(limit));
 
     section_header(ui, "GPU");
-    gpu_facts(ui, gpu);
+    gpu_facts(ui, gpu, app.bridge.build_running());
 
     section_header(ui, "Last errors");
     if debug.errors().len() == 0 {
@@ -485,7 +483,7 @@ fn slow_nodes(ui: &mut Ui, app: &AppState) -> Option<NodeId> {
     select
 }
 
-fn gpu_facts(ui: &mut Ui, gpu: &GpuHandles) {
+fn gpu_facts(ui: &mut Ui, gpu: &GpuHandles, build_running: bool) {
     fact(ui, "Display adapter", &gpu.renderer.adapter);
     let Some(c) = &gpu.compute else {
         fact(ui, "Compute adapter", "-");
@@ -496,8 +494,10 @@ fn gpu_facts(ui: &mut Ui, gpu: &GpuHandles) {
     let driver = format!("{} {}", caps.driver, caps.driver_info);
     fact(ui, "Driver", driver.trim());
     let used = format_bytes(s.pool_bytes);
-    // a budget without a limit has no size to show
+    // a budget without a limit has no size to show; the small one of the window during a build is
+    // not the one that the user set
     let memory = match s.budget_bytes {
+        _ if build_running => used,
         u64::MAX => used,
         budget => format!("{used} / {}", format_bytes(budget)),
     };

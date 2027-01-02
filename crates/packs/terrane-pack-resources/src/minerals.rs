@@ -135,7 +135,7 @@ pub static SPEC: NodeSpec = NodeSpec {
         OutputSpec::new(port::IRON, "Iron", PortKind::Mask),
         OutputSpec::new(port::SALT, "Salt", PortKind::Mask),
         OutputSpec::new(port::PLACES, "Resource Places", PortKind::Points),
-        OutputSpec::new(port::MASKS, "Masks", PortKind::Masks),
+        OutputSpec::new(port::MASKS, "Mask set", PortKind::Masks),
     ],
     locality: LOCALITY,
     plain_prepare: true,
