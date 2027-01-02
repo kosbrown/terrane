@@ -1098,23 +1098,23 @@ The texts are in `crates/panels/terrane-panel-build/src/report.rs`, `crates/pane
 
 | Text | Where | Status |
 |---|---|---|
-| Build report | Part of the Build tab; "Terrane build report" is the first line of the file | proposed |
-| Time; Memory now; Most memory, build; Most memory, app; Lowest free memory | Facts in that part | proposed |
-| Memory over time; Build, App, Still free; "Top: 64.0 GiB, all memory" | The graph, its key and its top | proposed |
-| Steps: Start, Plan, "Prepare, first tile", Tiles, Files | List in that part and table in the file | proposed |
-| Slowest nodes; "39 s in 3 runs", "3 s, not ready"; "Nodes, first to last tile" | List in that part; the last one when only that time is known | proposed |
-| "Likely cause: ...", the sentence what to do, "Stopped at: ..." | That part and the file, after a stop | proposed |
+| Build report | Part of the Build tab; "Terrane build report" is the first line of the file | approved |
+| Time; Memory now; Most memory, build; Most memory, app; Lowest free memory | Facts in that part | approved |
+| Memory over time; Build, App, Still free; "Top: 64.0 GiB, all memory" | The graph, its key and its top | approved |
+| Steps: Start, Plan, "Prepare, first tile", Tiles, Files | List in that part and table in the file | approved |
+| Slowest nodes; "39 s in 3 runs", "3 s, not ready"; "Nodes, first to last tile" | List in that part; the last one when only that time is known | approved |
+| "Likely cause: ...", the sentence what to do, "Stopped at: ..." | That part and the file, after a stop | approved |
 | Copy report, Save report... | Buttons (the words of the Debug window) | approved |
-| Open report folder | Button, also in the message at the start | proposed |
-| "Report copied.", "Report saved.", "Cannot save the report: ..." | Messages | proposed |
-| Earlier builds; "No earlier builds.", "Reading..."; "Complete, 1 Jan 23:57" | List in that part | proposed |
-| Running, Complete, Cancelled, Did not start, Stopped, Failed, Stopped from outside, Terrane stopped | Results in that list | proposed |
-| "Terrane stopped during the last build. There is a report about it. Terrane does not send it." | Message at the start | proposed |
-| "The build ended without a result. For a problem, send the report in the log folder: it has all facts. Terrane does not send it." | Message with debug mode on | proposed |
-| "Build stopped: the system or another program asked the build to stop"; "Build failed: the system or another program stopped it (SIGKILL, 9)" | Messages of the Build tab | proposed |
-| In short, Result, Most memory, At the end, Settings, "Plan: expected and real", "Nodes, the slowest first", Events, Files, Last lines of the build | Headings and facts of the file | proposed |
-| Expected; Real, Until now, Until the stop; Least memory, Memory limit, Compute in the build | Table of the plan in the file | proposed |
-| At, Build, App, Free, Swap, Wait, Working | Columns of the memory in the file | proposed |
-| `builds`, `terrane-build-<time>-<process>.txt` and `.jsonl`, `terrane-build-report.txt` | Folder next to `logs`, and the files | proposed |
+| Open report folder | Button, also in the message at the start | approved |
+| "Report copied.", "Report saved.", "Cannot save the report: ..." | Messages | approved |
+| Earlier builds; "No earlier builds.", "Reading..."; "Complete, 1 Jan 23:57" | List in that part | approved |
+| Running, Complete, Cancelled, Did not start, Stopped, Failed, Stopped from outside, Terrane stopped | Results in that list | approved |
+| "Terrane stopped during the last build. There is a report about it. Terrane does not send it." | Message at the start | approved |
+| "The build ended without a result. For a problem, send the report in the log folder: it has all facts. Terrane does not send it." | Message with debug mode on | approved |
+| "Build stopped: the system or another program asked the build to stop"; "Build failed: the system or another program stopped it (SIGKILL, 9)" | Messages of the Build tab | approved |
+| In short, Result, Most memory, At the end, Settings, "Plan: expected and real", "Nodes, the slowest first", Events, Files, Last lines of the build | Headings and facts of the file | approved |
+| Expected; Real, Until now, Until the stop; Least memory, Memory limit, Compute in the build | Table of the plan in the file | approved |
+| At, Build, App, Free, Swap, Wait, Working | Columns of the memory in the file | approved |
+| `builds`, `terrane-build-<time>-<process>.txt` and `.jsonl`, `terrane-build-report.txt` | Folder next to `logs`, and the files | approved |
 
 Probe `/panels/build` has `build/report`: `result`, `samples`, `steps`, `highest_bytes` and `cause`.
